@@ -9,7 +9,7 @@ export { CHROME, SB, check, done, previewFrame } from './board-lib.mjs';
 import { SB, launch as launchBrowser } from './board-lib.mjs';
 
 /**
- * Storybook 11.0.0-rc.0's dev server answers 404 for `/vite-inject-mocker-entry.js` on every preview
+ * Storybook 11's dev server (11.0.0-rc.0 to 11.0.1) answers 404 for `/vite-inject-mocker-entry.js` on every preview
  * load (plain stories too), and each story frame is a preview. Those 404s are not the page's errors.
  */
 const KNOWN_404 = /\/vite-inject-mocker-entry\.js$/;

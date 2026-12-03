@@ -16,9 +16,10 @@
 import type { ViewportChoice } from './canvas-file';
 
 /**
- * Storybook's default viewport list (`MINIMAL_VIEWPORTS` from `storybook/viewport`, 11.0.0-rc.0),
- * used when the project configures none. Copied rather than imported: importing `storybook/viewport`
- * in the preview makes Vite find a new dependency on first load and reload every open page.
+ * Storybook's default viewport list (`MINIMAL_VIEWPORTS` from `storybook/viewport`; the same in
+ * 11.0.0-rc.0 and 11.0.1), used when the project configures none. Copied rather than imported:
+ * importing `storybook/viewport` in the preview makes Vite find a new dependency on the first page
+ * load after its dependency cache was built, and reload every open page (still so in 11.0.1).
  * `viewports.test.ts` checks the copy still matches Storybook's.
  */
 export const MINIMAL_VIEWPORTS = {
