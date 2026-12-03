@@ -12,7 +12,7 @@ import { installSidebarDrag } from './sidebar-drag';
 
 const ADD_TO_CANVAS_TOOL_ID = `${ADDON_ID}/add-to-canvas`;
 
-export function registerBoard(api: API) {
+export function registerAddStories(api: API) {
   addons.add(ADD_TO_CANVAS_TOOL_ID, {
     type: types.TOOL,
     title: 'Add to canvas',

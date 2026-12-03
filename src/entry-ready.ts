@@ -24,7 +24,7 @@ export interface EntryReadyRequest {
   storyId: string;
 }
 
-export interface EntryReadyResponse {
+interface EntryReadyResponse {
   id: string;
   /** `true` when the preview loaded the entry; `false` when it gave up (the manager navigates anyway). */
   ready: boolean;

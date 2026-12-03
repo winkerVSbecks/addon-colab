@@ -100,7 +100,7 @@ await page.evaluate(() => {
 await page.waitForTimeout(600);
 const notice = await page.evaluate(
   () =>
-    document.querySelector('#storybook-preview-iframe').contentDocument.querySelector('[data-colab-board-notice]')
+    document.querySelector('#storybook-preview-iframe').contentDocument.querySelector('[data-colab-notice]')
       ?.textContent ?? '',
 );
 check(

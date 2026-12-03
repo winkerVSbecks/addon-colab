@@ -39,7 +39,7 @@ export function storyManagerUrl(storyId: string, base?: string) {
 }
 
 /** The parts of the preview document a story's height is measured from. */
-export interface MeasurableDocument {
+interface MeasurableDocument {
   getElementById: (id: string) => Element | null;
   body: Element;
   defaultView: { getComputedStyle: (element: Element) => CSSStyleDeclaration } | null;

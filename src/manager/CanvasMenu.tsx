@@ -15,7 +15,7 @@ import type { CanvasSummary, InvalidCanvas } from '../channel';
 import type { CanvasListingState } from './use-canvas-listing';
 import { canvasDetails, duplicateNames } from './wording';
 
-export interface CanvasMenuProps {
+interface CanvasMenuProps {
   listing: CanvasListingState;
   /** File id of the canvas being shown, if any. */
   currentFileId?: string;

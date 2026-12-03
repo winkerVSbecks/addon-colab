@@ -4,7 +4,7 @@
  * file is written can open before the sidebar knows the canvas. `create_canvas` waits here first.
  */
 
-export interface WaitForEntryOptions {
+interface WaitForEntryOptions {
   /** Give up after this long and let the caller continue anyway. Default 3000 ms. */
   timeoutMs?: number;
   /** Time between index reads. Default 50 ms. */

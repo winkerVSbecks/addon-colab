@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { beforeEach, describe, expect, it } from 'vitest';
 
-import { elementTargetSchema } from '../canvas-file';
+import { elementTargetSchema } from '../../canvas-file';
 import {
   accessibleName,
   describeElement,
@@ -16,7 +16,7 @@ import {
   selectorFor,
 } from './element-target';
 
-/** A story root (like the board's `[data-colab-story-root]`) holding `html`, with a twin next to it. */
+/** A story root (like a story's `#storybook-root`) holding `html`, with a twin next to it. */
 function story(html: string): HTMLElement {
   document.body.innerHTML = `<div data-colab-story-root="a">${html}</div><div data-colab-story-root="b">${html}</div>`;
   return document.querySelector('[data-colab-story-root="a"]') as HTMLElement;

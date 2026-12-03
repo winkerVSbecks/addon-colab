@@ -22,7 +22,7 @@ export type CanvasPageState =
   /** The canvas server did not answer (for example in a static build, or the dev server stopped). */
   | { kind: 'error'; message: string };
 
-export interface CanvasPageViewProps {
+interface CanvasPageViewProps {
   state: CanvasPageState;
   /** Renders a loaded canvas; see `CollectionPage`. */
   renderCanvas: (canvas: CanvasFile) => ReactNode;

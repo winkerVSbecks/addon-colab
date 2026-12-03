@@ -2,9 +2,9 @@
  * Preview side of opening a canvas entry: makes sure the preview can load the entry, so Storybook
  * never shows its own error page ("importers[path] is not a function") for a canvas.
  *
- * The cause is the one `board/stories-module.ts` describes: the preview's map of story files (the
+ * The cause is the one `stories-module.ts` describes: the preview's map of story files (the
  * builder's stories module) can lag behind Storybook's index, or stay stale. A canvas entry's CSF
- * stub is a story file like any other, so a canvas opened in that window fails before the board (and
+ * stub is a story file like any other, so a canvas opened in that window fails before the page (and
  * its own retries) exists. Two parts:
  *
  * 1. **Before navigating** (`answerEntryReady`): the manager asks whether an entry can be loaded
@@ -29,19 +29,19 @@ import {
   ENTRY_READY_RESPONSE,
   type EntryReadyRequest,
 } from '../entry-ready';
-import { type StoriesChangedTarget, isStaleStoriesModuleError, reloadStoriesModule } from './board/stories-module';
+import { type StoriesChangedTarget, isStaleStoriesModuleError, reloadStoriesModule } from './stories-module';
 
 /** The parts of `window.__STORYBOOK_PREVIEW__` this uses. */
 export interface EntryPreview extends StoriesChangedTarget {
   loadStory: (selection: { storyId: string }) => Promise<unknown>;
 }
 
-export function getEntryPreview(): EntryPreview | undefined {
+function getEntryPreview(): EntryPreview | undefined {
   const preview = (globalThis as { __STORYBOOK_PREVIEW__?: Partial<EntryPreview> }).__STORYBOOK_PREVIEW__;
   return preview && typeof preview.loadStory === 'function' ? (preview as EntryPreview) : undefined;
 }
 
-export interface EntryReadyOptions {
+interface EntryReadyOptions {
   getPreview?: () => EntryPreview | undefined;
   reload?: (preview: EntryPreview) => Promise<boolean>;
   now?: () => number;
@@ -96,7 +96,7 @@ export function answerEntryReady(channel: ChannelLike, options: EntryReadyOption
 }
 
 /** Delays before each recovery attempt for one canvas entry; no more attempts after the last. */
-export const RECOVERY_DELAYS_MS = [300, 1_000, 2_500, 5_000];
+const RECOVERY_DELAYS_MS = [300, 1_000, 2_500, 5_000];
 
 /**
  * The safety net: when Storybook reports the canvas entry it is showing as missing, refresh the map

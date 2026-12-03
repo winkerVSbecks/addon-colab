@@ -17,7 +17,7 @@ import { styled } from 'storybook/theming/emotion';
 
 import type { CanvasView } from '../../canvas-file';
 
-export const VIEW_LABELS: Record<CanvasView, string> = {
+const VIEW_LABELS: Record<CanvasView, string> = {
   grid: 'Grid',
   rows: 'Rows',
   columns: 'Columns',
@@ -32,9 +32,9 @@ const VIEW_ICONS: Record<CanvasView, React.ReactNode> = {
   rows: <ListUnorderedIcon />,
   columns: <SideBySideIcon />,
 };
-export const VIEWS: readonly CanvasView[] = ['grid', 'rows', 'columns'];
+const VIEWS: readonly CanvasView[] = ['grid', 'rows', 'columns'];
 
-export interface CollectionToolbarProps {
+interface CollectionToolbarProps {
   name: string;
   /** The canvas's description, shown after the name (in full in its tooltip). */
   description?: string;
@@ -114,7 +114,7 @@ const Tally = styled.span(({ theme }) => ({
 
 const Group = styled.span({ display: 'inline-flex', alignItems: 'center', gap: 2 });
 
-export function storyCount(count: number): string {
+function storyCount(count: number): string {
   return count === 1 ? '1 story' : `${count} stories`;
 }
 

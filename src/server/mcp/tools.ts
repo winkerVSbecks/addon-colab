@@ -37,7 +37,7 @@ import {
   summarizeThread,
 } from './format';
 
-export const MCP_SERVER_NAME = 'storybook-addon-colab';
+const MCP_SERVER_NAME = 'storybook-addon-colab';
 
 /** The stories in Storybook's index (not docs entries or canvases), by story id. */
 export type StoryIndex = Readonly<Record<string, StoryInfo>>;

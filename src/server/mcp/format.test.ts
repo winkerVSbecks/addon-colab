@@ -29,7 +29,7 @@ describe('describeAnchor', () => {
       () => undefined,
     );
     expect(location).toMatchObject({ type: 'element', name: 'Delete', context: 'Row C Delete' });
-    // The look-alike count is for the board's pin matching only.
+    // The look-alike count is for the page's pin matching only.
     expect(location).not.toHaveProperty('lookAlikes');
   });
 

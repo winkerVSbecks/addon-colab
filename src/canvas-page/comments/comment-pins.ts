@@ -9,7 +9,7 @@
  * An anchor whose frame is no longer on the canvas has no place on the page (`orphan`); the comment
  * still shows in the list. A `canvas` anchor (about the canvas as a whole) has no pin at all.
  */
-import type { Anchor, ElementTarget, Thread as Comment } from '../canvas-file';
+import type { Anchor, ElementTarget, Thread as Comment } from '../../canvas-file';
 
 export interface Point {
   x: number;
@@ -17,9 +17,9 @@ export interface Point {
 }
 
 /** An anchor that can have a pin: on a story or an element in it. */
-export type PinnedAnchor = Exclude<Anchor, { type: 'canvas' }>;
+type PinnedAnchor = Exclude<Anchor, { type: 'canvas' }>;
 
-export interface PinFrame {
+interface PinFrame {
   id: string;
   x: number;
   y: number;
@@ -32,7 +32,7 @@ export interface PinFrame {
  */
 export type ElementOffset = { kind: 'offset'; offset: Point } | { kind: 'detached' } | { kind: 'pending' };
 
-export type PinPlacement =
+type PinPlacement =
   | { state: 'attached' | 'detached' | 'pending'; point: Point; frameId?: string }
   | { state: 'orphan'; frameId: string };
 

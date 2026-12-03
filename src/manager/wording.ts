@@ -1,7 +1,7 @@
 /** Text helpers for the Canvases menu and dialogs, kept apart from the components so they can be tested in Node. */
 import { canvasNameKey } from '../canvas-entry';
 
-export function plural(count: number, one: string, many = `${one}s`): string {
+function plural(count: number, one: string, many = `${one}s`): string {
   return `${count} ${count === 1 ? one : many}`;
 }
 

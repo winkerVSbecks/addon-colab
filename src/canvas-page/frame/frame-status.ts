@@ -17,7 +17,7 @@ export type FrameStatus =
   | { kind: 'error'; message: string; detail: string };
 
 /** The parts of the preview document the status is read from. */
-export interface PreviewDocumentLike {
+interface PreviewDocumentLike {
   body: { classList: { contains: (name: string) => boolean } } | null;
   getElementById: (id: string) => { textContent: string | null } | null;
 }

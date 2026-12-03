@@ -11,7 +11,7 @@
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 
-import { storyTitle, storyTitleFromId } from '../../board/story-title';
+import { storyTitle, storyTitleFromId } from './story-title';
 import { StoryFrameView } from './StoryFrameView';
 import { type FrameStatus, hasIframe, readPreviewStatus } from './frame-status';
 import { measureStoryHeight, storyFrameUrl, storyManagerUrl } from './frame-url';
@@ -19,10 +19,10 @@ import { type LoadHandle, type LoadQueue, storyFrameQueue } from './load-queue';
 import { useNearViewport } from './use-near-viewport';
 
 /** Body height before the story has been measured. */
-export const PLACEHOLDER_HEIGHT = 160;
+const PLACEHOLDER_HEIGHT = 160;
 const MIN_BODY_HEIGHT = 40;
 
-export interface StoryFrameProps {
+interface StoryFrameProps {
   storyId: string;
   /** Width of the story in CSS pixels. */
   width: number;
@@ -78,7 +78,7 @@ export interface StoryFrameProps {
 }
 
 /** What `overlay` is told about the frame. */
-export interface StoryFrameOverlayProps {
+interface StoryFrameOverlayProps {
   /** The story's iframe while one is mounted (it unmounts when the frame is far away). */
   iframe: HTMLIFrameElement | null;
   status: FrameStatus;

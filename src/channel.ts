@@ -69,9 +69,9 @@ export type CanvasChangeEvent =
   | { type: 'invalid'; id: string; errors: string[]; source: 'external' };
 
 /** A story to add. The store gives it an id. */
-export type StoryItemInput = Omit<StoryItem, 'id'>;
-export type ThreadInput = Pick<Thread, 'author' | 'body' | 'anchor'>;
-export type ReplyInput = Pick<Reply, 'author' | 'body'>;
+type StoryItemInput = Omit<StoryItem, 'id'>;
+type ThreadInput = Pick<Thread, 'author' | 'body' | 'anchor'>;
+type ReplyInput = Pick<Reply, 'author' | 'body'>;
 
 /**
  * Every store operation: its arguments and its result. The store (`src/server/canvas-store.ts`)
@@ -221,11 +221,6 @@ export type CanvasErrorCode =
   | 'CONFLICT'
   | 'UNKNOWN_OPERATION'
   | 'INTERNAL';
-
-export interface CanvasErrorPayload {
-  code: CanvasErrorCode;
-  errors?: string[];
-}
 
 /**
  * What travels on the channel. Everything except the request `id` is a JSON string (see

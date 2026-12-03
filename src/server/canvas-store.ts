@@ -68,7 +68,7 @@ import type {
 } from '../channel';
 
 /** One method per `CanvasOperations` entry, plus change subscription and the file watcher. */
-export type CanvasStoreOperations = {
+type CanvasStoreOperations = {
   [Op in CanvasOperation]: CanvasOperationArgs<Op> extends void
     ? () => Promise<CanvasOperationResult<Op>>
     : (args: CanvasOperationArgs<Op>) => Promise<CanvasOperationResult<Op>>;
@@ -100,7 +100,7 @@ export interface CanvasStore extends CanvasStoreOperations {
   viewportOptions(): { options: readonly ViewportOption[]; known: boolean };
 }
 
-export interface CanvasStoreOptions {
+interface CanvasStoreOptions {
   /** Canvas directory; resolved against the current working directory. */
   dir: string;
   /** Clock for timestamps (tests). */

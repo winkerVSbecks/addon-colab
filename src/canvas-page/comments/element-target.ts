@@ -23,7 +23,7 @@
  *
  * Works on any DOM (the preview page, or happy-dom in tests). No React.
  */
-import { type ElementTarget, type TargetIdentityFacts, isBareTarget } from '../canvas-file';
+import { type ElementTarget, type TargetIdentityFacts, isBareTarget } from '../../canvas-file';
 
 /** Story facts for a target. */
 export interface TargetStory {
@@ -32,7 +32,7 @@ export interface TargetStory {
   importPath: string;
 }
 
-export const TEST_ID_ATTRIBUTES = ['data-testid', 'data-test-id', 'data-test', 'data-cy', 'data-qa'] as const;
+const TEST_ID_ATTRIBUTES = ['data-testid', 'data-test-id', 'data-test', 'data-cy', 'data-qa'] as const;
 
 /** Attributes that name an element, in order of preference (they also make good selectors). */
 const NAMING_ATTRIBUTES = ['aria-label', 'name', 'alt', 'placeholder', 'title', 'for'] as const;
@@ -45,7 +45,7 @@ const MAX_ATTRIBUTE_VALUE = 120;
 // Escaping
 
 /** `CSS.escape`, with a fallback for environments without it. */
-export function cssEscape(value: string): string {
+function cssEscape(value: string): string {
   const css = (globalThis as { CSS?: { escape?: (value: string) => string } }).CSS;
   if (css?.escape) return css.escape(value);
   let result = '';
@@ -329,7 +329,7 @@ function stableClasses(element: Element): string[] {
  * Selectors for the element on its own, best first. Not checked for uniqueness. The last one is
  * always the bare tag.
  */
-export function ownSelectors(element: Element): string[] {
+function ownSelectors(element: Element): string[] {
   const tag = tagOf(element);
   const candidates: string[] = [];
   for (const name of TEST_ID_ATTRIBUTES) {
@@ -474,10 +474,7 @@ export function htmlSnippet(element: Element, max = MAX_TEXT): string {
 // Identity: is this the same element?
 
 /** What a target stores about an element's identity (the rest of `ElementTarget` is about its story). */
-export type TargetIdentity = Pick<
-  ElementTarget,
-  'selector' | 'html' | 'text' | 'role' | 'name' | 'context' | 'lookAlikes'
->;
+type TargetIdentity = Pick<ElementTarget, 'selector' | 'html' | 'text' | 'role' | 'name' | 'context' | 'lookAlikes'>;
 
 const MAX_CONTEXT = 300;
 
@@ -497,7 +494,7 @@ function openingTag(html: string): string {
  * a name, the same tag and text; without text either, the same opening tag. Context and look-alikes are
  * not part of this (see `resolveTarget`).
  */
-export function hasIdentity(element: Element, target: Omit<TargetIdentity, 'selector'>): boolean {
+function hasIdentity(element: Element, target: Omit<TargetIdentity, 'selector'>): boolean {
   if (target.role && roleOf(element) !== target.role) return false;
   if (target.name) return accessibleName(element) === target.name;
   const tag = snippetTag(target.html);
@@ -540,7 +537,7 @@ function inContext(element: Element, root: Element, context: string, memo: Map<E
  * and false for every look-alike. Undefined when no ancestor does that (two "Save" buttons side by
  * side in one toolbar).
  */
-export function distinguishingContext(element: Element, root: Element, lookAlikes: Element[]): string | undefined {
+function distinguishingContext(element: Element, root: Element, lookAlikes: Element[]): string | undefined {
   const memo = new Map<Element, string>();
   const others = lookAlikes.filter((other) => other !== element);
   const own = clip(spacedText(element), MAX_CONTEXT);
@@ -561,7 +558,7 @@ const TEST_ID_SELECTOR = new RegExp(
 const ID_SELECTOR = /^#(?:[\w\u0080-￿-]|\\[0-9a-f]{1,6} ?|\\.)+$/i;
 
 /** Whether a selector is a test id or a hand-written id on its own: it names one element on purpose. */
-export function isIdentitySelector(selector: string): boolean {
+function isIdentitySelector(selector: string): boolean {
   return TEST_ID_SELECTOR.test(selector) || ID_SELECTOR.test(selector);
 }
 
@@ -571,7 +568,7 @@ export function isIdentitySelector(selector: string): boolean {
  * none of them is added or removed. A selector with a class, attribute or id names a property of
  * the element itself.
  */
-export function isPositionalSelector(selector: string): boolean {
+function isPositionalSelector(selector: string): boolean {
   if (/:nth-of-type\(|:scope\b/.test(selector)) return true;
   return !/[.#[]/.test(selector);
 }
@@ -624,9 +621,7 @@ function dropUndefinedFacts(facts: TargetIdentityFacts): TargetIdentityFacts {
   return Object.fromEntries(Object.entries(facts).filter(([, value]) => value !== undefined)) as TargetIdentityFacts;
 }
 
-export type ResolvedTarget =
-  | { kind: 'found'; element: Element; by: 'selector' | 'id' | 'search' }
-  | { kind: 'detached' };
+type ResolvedTarget = { kind: 'found'; element: Element; by: 'selector' | 'id' | 'search' } | { kind: 'detached' };
 
 /**
  * THE RULE. A pin attaches to an element only with positive evidence that it is the pinned element

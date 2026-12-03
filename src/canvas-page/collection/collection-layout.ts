@@ -10,7 +10,7 @@ import type { CanvasView } from '../../canvas-file';
 export const DESKTOP_WIDTH = 1280;
 export const DESKTOP_HEIGHT = 800;
 /** Narrowest grid card (CSS px, border included) before the grid drops a column. */
-export const MIN_CARD_WIDTH = 280;
+const MIN_CARD_WIDTH = 280;
 /** Space between cards and rows. */
 export const GAP = 24;
 /** A story frame's body has a 1px border on each side. */
@@ -20,7 +20,7 @@ export const FRAME_BORDER = 2;
  */
 export const COLUMN_WIDTH = 480;
 
-export interface GridLayout {
+interface GridLayout {
   columns: number;
   /** Width of one card, border included. */
   cardWidth: number;

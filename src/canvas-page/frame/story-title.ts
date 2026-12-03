@@ -3,7 +3,7 @@
  * or when the story no longer exists, a readable title is made from the story id.
  */
 
-export interface StoryTitle {
+interface StoryTitle {
   /** Shown above the frame, e.g. "Button / Primary". */
   short: string;
   /** For tooltips and labels, e.g. "Example/Button › Primary". */

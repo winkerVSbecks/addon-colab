@@ -13,7 +13,7 @@ import type { ViewportConfig } from './collection/viewport-config';
 import { useManagerTheme } from './manager-theme';
 import { canvasPageStateFromError, initialCanvasPageState } from './page-state';
 
-export interface CanvasPageProps {
+interface CanvasPageProps {
   /** The canvas file id (file name without `.json`). */
   fileId: string;
   channel: ChannelLike;
@@ -25,7 +25,7 @@ export interface CanvasPageProps {
   viewports?: ViewportConfig;
 }
 
-export function useCanvasPageState(fileId: string, channel: ChannelLike): CanvasPageState {
+function useCanvasPageState(fileId: string, channel: ChannelLike): CanvasPageState {
   const [state, setState] = useState<CanvasPageState>(() => initialCanvasPageState(fileId) ?? { kind: 'loading' });
 
   useEffect(() => {

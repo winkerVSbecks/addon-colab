@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import type { Anchor, ElementTarget, Thread as Comment } from '../canvas-file';
+import type { Anchor, ElementTarget, Thread as Comment } from '../../canvas-file';
 import {
   type ElementOffset,
   anchorFrameId,
@@ -57,7 +57,7 @@ describe('pinPlacement', () => {
     expect(pinPlacement(elementAnchor, frames, at({ kind: 'pending' }))).toMatchObject({ state: 'pending' });
   });
 
-  it('has no place on the board for an anchor to a removed frame', () => {
+  it('has no place on the page for an anchor to a removed story', () => {
     expect(pinPlacement({ ...elementAnchor, itemId: 'frame_gone' }, frames, at({ kind: 'detached' }))).toEqual({
       state: 'orphan',
       frameId: 'frame_gone',

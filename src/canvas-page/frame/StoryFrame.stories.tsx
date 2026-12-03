@@ -176,7 +176,7 @@ function ManyFrames({ count }: { count: number }) {
 
 /**
  * Twenty frames down the page: only the frames near the viewport have an iframe; the rest are
- * same-size placeholders until scrolled to. Used by scripts/check-board-story-frame.mjs.
+ * same-size placeholders until scrolled to. Used by scripts/check-story-frame.mjs.
  */
 export const Many: Story = {
   decorators: [

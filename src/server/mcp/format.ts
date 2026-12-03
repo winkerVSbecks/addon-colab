@@ -47,7 +47,7 @@ export interface FormatContext {
   canvasUrl: (canvasId: string) => string;
 }
 
-export interface StorySummary {
+interface StorySummary {
   itemId: string;
   storyId: string;
   /** From the story index; absent when the story is not in it. */
@@ -110,7 +110,7 @@ export interface ThreadSummary {
 }
 
 /** What every collection tool returns: the canvas, its link and its stories in order. */
-export interface CanvasOverview {
+interface CanvasOverview {
   canvasId: string;
   name: string;
   description?: string;
@@ -125,14 +125,14 @@ export interface CanvasOverview {
   openThreadCount: number;
 }
 
-export interface CanvasDetails extends CanvasOverview {
+interface CanvasDetails extends CanvasOverview {
   createdAt: string;
   threads: ThreadSummary[];
 }
 
 const onCanvas = (canvas: CanvasFile, itemId: string) => canvas.items.some((item) => item.id === itemId);
 
-export function summarizeStory(item: CanvasFile['items'][number], context: FormatContext): StorySummary {
+function summarizeStory(item: CanvasFile['items'][number], context: FormatContext): StorySummary {
   const story = context.lookup(item.storyId);
   return {
     itemId: item.id,
@@ -145,7 +145,7 @@ export function summarizeStory(item: CanvasFile['items'][number], context: Forma
 }
 
 /** A stored viewport choice the way the tools take it: the viewport's name, or a width in px. */
-export function viewportValue(choice: ViewportChoice): string | number {
+function viewportValue(choice: ViewportChoice): string | number {
   return 'name' in choice ? choice.name : choice.width;
 }
 

@@ -16,7 +16,7 @@ import type { ThemeVars } from 'storybook/theming';
 import type { ChannelLike } from './channel';
 import { ADDON_ID } from './constants';
 
-export const THEME_REQUEST = `${ADDON_ID}/theme-request`;
+const THEME_REQUEST = `${ADDON_ID}/theme-request`;
 export const THEME_CHANGED = `${ADDON_ID}/theme-changed`;
 
 function decodeTheme(data: unknown): ThemeVars | undefined {

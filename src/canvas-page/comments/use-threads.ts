@@ -29,7 +29,7 @@ export interface Draft {
   nudges?: number;
 }
 
-export interface UseThreadsOptions {
+interface UseThreadsOptions {
   canvas: CanvasFile;
   channel: ChannelLike;
   onError: (message: string) => void;

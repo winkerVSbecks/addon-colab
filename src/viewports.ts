@@ -140,9 +140,9 @@ export function ownViewport(
 }
 
 /** Where a story's viewport came from. `view`: none applies; the view's default size is used. */
-export type ViewportSource = 'item' | 'story' | 'canvas' | 'view';
+type ViewportSource = 'item' | 'story' | 'canvas' | 'view';
 
-export interface ResolvedViewport {
+interface ResolvedViewport {
   source: ViewportSource;
   /** The option's key, for a named viewport. */
   key?: string;
@@ -216,13 +216,6 @@ export function resolveStoryViewport({
 /** The `globals` URL parameter value that sets the viewport global, e.g. `viewport.value:mobile1`. */
 export function viewportGlobalsParam(global: string): string {
   return `viewport.value:${global}`;
-}
-
-/** How a choice reads in a menu or message: "Small mobile · 320 × 568", "390px wide". */
-export function describeChoice(choice: ViewportChoice, options: readonly ViewportOption[]): string {
-  if ('width' in choice) return `${choice.width}px wide`;
-  const option = options.find((entry) => entry.key === choice.name);
-  return option ? `${option.name} (${option.key})` : choice.name;
 }
 
 /** "320 × 568" or "320 wide". */

@@ -40,7 +40,7 @@ const ScrollList = styled(ActionList)({ maxHeight: 320, overflowY: 'auto' });
  * Adds `storyId` to the end of the canvas's stories (every view shows them in list order). Returns
  * the new item's id.
  */
-export async function addStoryToCanvas(channel: ChannelLike, canvasId: string, storyId: string): Promise<string> {
+async function addStoryToCanvas(channel: ChannelLike, canvasId: string, storyId: string): Promise<string> {
   const { items } = await requestCanvas(channel, 'addItems', { canvasId, items: [{ storyId }] });
   return items[0]!.id;
 }

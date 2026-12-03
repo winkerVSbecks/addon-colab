@@ -23,7 +23,7 @@ export const COLAB_MCP_ENDPOINT = '/colab/mcp';
 /** Requests carry small JSON-RPC messages; anything larger is refused. */
 export const MAX_BODY_BYTES = 1024 * 1024;
 
-export interface McpHandlerOptions {
+interface McpHandlerOptions {
   store: CanvasStore;
   stories?: StoryIndexSource;
   /** See `ColabMcpServerOptions.waitForCanvas`. */

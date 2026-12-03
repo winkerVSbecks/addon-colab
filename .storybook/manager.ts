@@ -2,8 +2,8 @@
  * Test fixture: a project that customises sidebar labels with `sidebar.renderLabel`.
  *
  * The addon makes sidebar story rows draggable onto canvases without touching this slot, so this
- * label must still render (and the rows must still drag). The checks in
- * `scripts/check-board-drag.mjs` look for `data-project-label`.
+ * label must still render (and the rows must still drag). The browser checks drag sidebar rows
+ * with this label in place (`scripts/check-collection-add.mjs`, `check-collection-columns.mjs`).
  */
 import React from 'react';
 

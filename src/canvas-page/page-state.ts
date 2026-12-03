@@ -11,7 +11,7 @@ import type { CanvasPageState } from './CanvasPageView';
  * opens files named like a canvas id and answers NOT_FOUND for anything else, so the page must not
  * ask: the file exists, and the fix is to rename it.
  */
-export function badFileNameErrors(fileId: string): string[] {
+function badFileNameErrors(fileId: string): string[] {
   return [`file name: "${fileId}" is not a canvas id (a lowercase slug such as "design-review")`];
 }
 

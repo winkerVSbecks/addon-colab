@@ -23,7 +23,7 @@ import { Badge, Button, ToggleButton } from 'storybook/internal/components';
 import { ChevronLeftIcon, CommentIcon, SidebarAltIcon } from '@storybook/icons';
 import { styled } from 'storybook/theming/emotion';
 
-import { describeTarget, timeAgo } from '../../board/comment-pins';
+import { describeTarget, timeAgo } from './comment-pins';
 import type { StoryItem, Thread } from '../../canvas-file';
 import { storyFrameTitles } from '../frame/StoryFrame';
 import {
@@ -42,7 +42,7 @@ import {
 import { AuthorIcon, AuthorName, Composer, Muted, agentText, authorLabel } from './thread-ui';
 
 /** The sidebar's width on screen, in CSS px at Storybook zoom 100%. */
-export const THREAD_SIDEBAR_WIDTH = 320;
+const THREAD_SIDEBAR_WIDTH = 320;
 
 export interface ThreadSidebarProps {
   threads: readonly Thread[];
@@ -254,7 +254,7 @@ const ReplyBox = styled.div(({ theme }) => ({
 }));
 
 /** Storybook's toolbar zoom of the page this runs in: the preview iframe's drawn over its layout width. */
-export function useFrameZoom(): number {
+function useFrameZoom(): number {
   const [zoom, setZoom] = useState(1);
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -298,7 +298,7 @@ function groupTitle(group: ThreadGroup, storyName: (storyId: string) => string):
 }
 
 /** What a thread is about: "button “Log in” in Header / Logged In", a story's name, or the canvas. */
-export function threadAbout(
+function threadAbout(
   thread: Thread,
   items: readonly StoryItem[],
   storyName: (storyId: string) => string = defaultStoryName,

@@ -12,7 +12,7 @@ import { styled } from 'storybook/theming/emotion';
 
 import type { FrameStatus } from './frame-status';
 
-export interface StoryFrameViewProps {
+interface StoryFrameViewProps {
   storyId: string;
   /** Shown in the header, e.g. "Button / Primary". */
   title: string;

@@ -11,13 +11,13 @@ import { ThemeProvider, convert, ensure, getPreferredColorScheme, themes } from 
 /** `'light'`, `'dark'`, a theme from `create()`, or nothing for the system colour scheme. */
 export type ThemeChoice = 'light' | 'dark' | ThemeVars | undefined;
 
-export function resolveTheme(choice: ThemeChoice) {
+function resolveTheme(choice: ThemeChoice) {
   if (choice && typeof choice === 'object') return ensure(choice);
   return convert(themes[choice ?? getPreferredColorScheme()]);
 }
 
 /** The theme choices a story's parameters make for the canvas page. */
-export interface CanvasThemeParameters {
+interface CanvasThemeParameters {
   /** `parameters.colab.theme`: wins over the manager theme. */
   theme?: ThemeChoice;
   /** `parameters.docs.theme`: used only until (or unless) the manager says which theme it uses. */

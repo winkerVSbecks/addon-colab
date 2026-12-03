@@ -24,9 +24,9 @@ export const CANVAS_SCHEMA_VERSION = 2;
 export const CANVAS_ID_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const ID_PATTERN = /^[A-Za-z0-9_-]+$/;
 
-export const MAX_CANVAS_NAME_LENGTH = 200;
-export const MAX_CANVAS_DESCRIPTION_LENGTH = 2000;
-export const MAX_ITEM_NOTE_LENGTH = 500;
+const MAX_CANVAS_NAME_LENGTH = 200;
+const MAX_CANVAS_DESCRIPTION_LENGTH = 2000;
+const MAX_ITEM_NOTE_LENGTH = 500;
 /** Custom widths, in CSS px. Storybook's own minimum for a viewport is 40px. */
 export const MIN_VIEWPORT_WIDTH = 40;
 export const MAX_VIEWPORT_WIDTH = 4000;
@@ -39,7 +39,7 @@ export const threadStatusSchema = z.enum(['open', 'resolved']);
 
 /** How the canvas page shows the stories. */
 export const canvasViewSchema = z.enum(['grid', 'rows', 'columns']);
-export const DEFAULT_CANVAS_VIEW = 'grid' satisfies z.infer<typeof canvasViewSchema>;
+const DEFAULT_CANVAS_VIEW = 'grid' satisfies z.infer<typeof canvasViewSchema>;
 
 export const canvasNameSchema = z.string().trim().min(1).max(MAX_CANVAS_NAME_LENGTH);
 export const canvasDescriptionSchema = z.string().trim().min(1).max(MAX_CANVAS_DESCRIPTION_LENGTH);
@@ -113,7 +113,7 @@ export const elementAnchorSchema = z.object({
  * place the pin relative to the story's top-left corner; without them the pin sits at the corner.
  * Like element anchors, `itemId` may refer to a removed item; `storyId` still identifies the story.
  */
-export const storyAnchorSchema = z
+const storyAnchorSchema = z
   .object({
     type: z.literal('story'),
     itemId: id,
@@ -132,7 +132,7 @@ export const storyAnchorSchema = z
   });
 
 /** A thread about the canvas as a whole, not one story (also what a thread at a spot on the 0.1.0 board became). */
-export const canvasAnchorSchema = z.object({ type: z.literal('canvas') });
+const canvasAnchorSchema = z.object({ type: z.literal('canvas') });
 
 export const anchorSchema = z.discriminatedUnion('type', [elementAnchorSchema, storyAnchorSchema, canvasAnchorSchema]);
 
@@ -199,14 +199,11 @@ export const canvasFileSchema = z
   });
 
 export type Author = z.infer<typeof authorSchema>;
-export type ThreadStatus = z.infer<typeof threadStatusSchema>;
 export type CanvasView = z.infer<typeof canvasViewSchema>;
 export type ViewportChoice = z.infer<typeof viewportChoiceSchema>;
 export type StoryItem = z.infer<typeof storyItemSchema>;
 export type ElementTarget = z.infer<typeof elementTargetSchema>;
 export type ElementAnchor = z.infer<typeof elementAnchorSchema>;
-export type StoryAnchor = z.infer<typeof storyAnchorSchema>;
-export type CanvasAnchor = z.infer<typeof canvasAnchorSchema>;
 export type Anchor = z.infer<typeof anchorSchema>;
 export type Reply = z.infer<typeof replySchema>;
 export type Thread = z.infer<typeof threadSchema>;
@@ -234,7 +231,7 @@ const v1AnchorSchema = z.discriminatedUnion('type', [
 ]);
 
 /** The 0.1.0 file. Its comments are checked by the version 2 rules after the upgrade. */
-export const canvasFileV1Schema = z.object({
+const canvasFileV1Schema = z.object({
   schemaVersion: z.literal(1),
   id: z.string(),
   name: z.string(),
@@ -250,7 +247,7 @@ export const canvasFileV1Schema = z.object({
   strokes: z.array(z.unknown()),
 });
 
-export type CanvasFileV1 = z.infer<typeof canvasFileV1Schema>;
+type CanvasFileV1 = z.infer<typeof canvasFileV1Schema>;
 
 /**
  * Turns a version 1 file into version 2 (unvalidated; pass the result to `validateCanvasFile`).
@@ -259,7 +256,7 @@ export type CanvasFileV1 = z.infer<typeof canvasFileV1Schema>;
  * frame anchors becoming story anchors and spot (`position`) anchors becoming canvas anchors.
  * Strokes are dropped. The view is the default (grid).
  */
-export function upgradeCanvasFileV1(v1: CanvasFileV1): Record<string, unknown> {
+function upgradeCanvasFileV1(v1: CanvasFileV1): Record<string, unknown> {
   return {
     schemaVersion: CANVAS_SCHEMA_VERSION,
     id: v1.id,
@@ -302,7 +299,7 @@ function dropRetiredFields(value: Record<string, unknown>): Record<string, unkno
 // Reading and writing
 // ---------------------------------------------------------------------------------------------
 
-export type CanvasValidationResult =
+type CanvasValidationResult =
   | {
       ok: true;
       canvas: CanvasFile;
@@ -414,7 +411,7 @@ export class CanvasEditError extends Error {
   }
 }
 
-export type StoryItemInput = Omit<StoryItem, 'id'> & { id?: string };
+type StoryItemInput = Omit<StoryItem, 'id'> & { id?: string };
 
 /**
  * Inserts story items at `index` (clamped; the end when absent), in the given order. Items without an

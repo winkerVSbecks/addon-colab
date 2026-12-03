@@ -16,7 +16,7 @@ import { styled } from 'storybook/theming/emotion';
 import { MAX_VIEWPORT_WIDTH, MIN_VIEWPORT_WIDTH, type ViewportChoice } from '../../canvas-file';
 import { type ViewportOption, viewportSize } from '../../viewports';
 
-export interface ViewportMenuProps {
+interface ViewportMenuProps {
   /** The project's viewports. */
   options: readonly ViewportOption[];
   /** The stored choice; undefined is the default. */
@@ -112,7 +112,7 @@ const ErrorText = styled.p(({ theme }) => ({
 }));
 
 /** The icon for a Storybook viewport type. */
-export function ViewportIcon({ type }: { type?: string }) {
+function ViewportIcon({ type }: { type?: string }) {
   switch (type) {
     case 'mobile':
       return <MobileIcon />;

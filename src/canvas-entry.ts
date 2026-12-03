@@ -21,8 +21,8 @@ export const CANVAS_PARAMETER = 'colabCanvas';
 
 const META_PREFIX = 'colab-canvas-';
 /** Export names of the generated CSF stub; Storybook derives the `--canvas` / `--invalid` suffix from them. */
-export const CANVAS_EXPORT_NAME = 'Canvas';
-export const INVALID_EXPORT_NAME = 'Invalid';
+const CANVAS_EXPORT_NAME = 'Canvas';
+const INVALID_EXPORT_NAME = 'Invalid';
 
 /** Lowercase letters, digits and single dashes: unchanged by Storybook's own id sanitising. */
 function slug(value: string): string {

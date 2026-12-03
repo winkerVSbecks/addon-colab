@@ -6,7 +6,7 @@ import { addons, types } from 'storybook/manager-api';
 import { type ChannelLike, onCanvasChanged } from './channel';
 import { ADDON_ID } from './constants';
 import { CanvasTool } from './manager/CanvasTool';
-import { registerBoard } from './manager/board';
+import { registerAddStories } from './manager/add-stories';
 import { trackBrokenCanvases } from './manager/broken-status';
 import { installCanvasLayout } from './manager/layout';
 import { leaveCanvas, leaveRemovedCanvas } from './manager/navigation';
@@ -47,5 +47,5 @@ addons.register(ADDON_ID, (api) => {
   channel.on(STORY_INDEX_INVALIDATED, () => void leaveRemovedCanvas(api));
 
   // Adding stories: drag them from the sidebar onto a canvas page, or "Add to canvas" in the toolbar.
-  registerBoard(api);
+  registerAddStories(api);
 });

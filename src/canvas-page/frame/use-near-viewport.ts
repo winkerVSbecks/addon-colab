@@ -6,8 +6,8 @@
  */
 import { type RefObject, useEffect, useState } from 'react';
 
-export const MOUNT_MARGIN = '50%';
-export const EVICT_MARGIN = '150%';
+const MOUNT_MARGIN = '50%';
+const EVICT_MARGIN = '150%';
 
 /** The nearest ancestor that scrolls, or null for the document's viewport. */
 function scrollRoot(element: Element): Element | null {

@@ -8,8 +8,8 @@
  * `elementAtStoryPoint` lifts `inert` for the duration of the call (synchronously, so nothing renders
  * or can be focused in between) and puts it back as it was.
  */
-import type { TargetStory } from '../../board/element-target';
-import { pickTarget } from '../../board/element-target';
+import type { TargetStory } from './element-target';
+import { pickTarget } from './element-target';
 import {
   type Point,
   type Rect,
@@ -85,7 +85,7 @@ export function elementAtStoryPoint(doc: Document, point: Point): Element | null
   }
 }
 
-export interface StoryHit {
+interface StoryHit {
   doc: Document;
   root: HTMLElement;
   /** The element the user means (`pickTarget`), or null for the story as a whole. */

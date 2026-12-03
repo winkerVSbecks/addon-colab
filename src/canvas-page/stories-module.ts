@@ -47,7 +47,7 @@ let handingOver = 0;
 
 /**
  * Whether a reload is handing its `importFn` to the preview right now. The preview re-renders its
- * selection meanwhile and emits `STORY_UNCHANGED`; the board ignores that one, so a reload never
+ * selection meanwhile and emits `STORY_UNCHANGED`; the canvas page ignores that one, so a reload never
  * triggers another round of refreshes (and reloads) by itself.
  */
 export function isReloadingStoriesModule(): boolean {

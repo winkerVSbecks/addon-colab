@@ -63,7 +63,7 @@ export function storyRectToLayer(
  * outside the visible story (scrolled away inside the frame), so the pin is drawn at the nearest
  * edge, dimmed.
  */
-export interface PinBox {
+interface PinBox {
   left: number;
   top: number;
   clamped: boolean;

@@ -55,7 +55,7 @@ function useSubmit(open: boolean) {
   return { pending, error, run };
 }
 
-export interface CanvasNameDialogProps {
+interface CanvasNameDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   mode: 'create' | 'rename';
@@ -98,7 +98,7 @@ export function CanvasNameDialog({ open, onOpenChange, mode, initialName = '', o
             <Modal.Title>{title}</Modal.Title>
             <Modal.Description>
               {creating
-                ? 'A canvas is a board for arranging live stories, commenting on them and sketching. It is saved as a JSON file in the canvas folder.'
+                ? 'A canvas is a collection of live stories to review and discuss together. It is saved as a JSON file in the canvas folder.'
                 : 'Only the name changes. The file name and the link to this canvas stay the same.'}
             </Modal.Description>
           </Modal.Header>
@@ -134,7 +134,7 @@ export function CanvasNameDialog({ open, onOpenChange, mode, initialName = '', o
   );
 }
 
-export interface CanvasDeleteDialogProps {
+interface CanvasDeleteDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   /** Display name, or the file name for a broken canvas. */

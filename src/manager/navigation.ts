@@ -53,7 +53,7 @@ export async function openCanvas(
 }
 
 /** Whether the canvas with this file id is the page being shown. */
-export function isCanvasOpen(api: Pick<API, 'getUrlState'>, fileId: string): boolean {
+function isCanvasOpen(api: Pick<API, 'getUrlState'>, fileId: string): boolean {
   return api.getUrlState().storyId === canvasStoryId(fileId);
 }
 

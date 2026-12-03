@@ -26,7 +26,7 @@ function currentPreview(): PreviewLike | undefined {
 }
 
 /** A story's own viewport from its prepared story; `projectGlobal` is the project's `initialGlobals.viewport`. */
-export function preparedStoryViewport(story: PreparedStoryLike, projectGlobal: unknown): OwnViewport | undefined {
+function preparedStoryViewport(story: PreparedStoryLike, projectGlobal: unknown): OwnViewport | undefined {
   const globals = story.storyGlobals ?? {};
   const global = 'viewport' in globals ? globals.viewport : projectGlobal;
   const config = story.parameters?.viewport;

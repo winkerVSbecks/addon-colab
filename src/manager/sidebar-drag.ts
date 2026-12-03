@@ -18,7 +18,7 @@ import { STORY_DRAG_TYPE } from '../constants';
 import { isCanvasEntry, isCanvasStoryId } from '../canvas-entry';
 
 /** What this module needs from the manager API. */
-export interface SidebarDragApi {
+interface SidebarDragApi {
   selectStory: (storyId: string) => void;
   getData: (storyId: string) => { type?: string; tags?: string[] } | undefined;
 }

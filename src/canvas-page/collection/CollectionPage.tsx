@@ -57,7 +57,7 @@ import {
   setStoryItemViewport,
 } from '../../canvas-file';
 import { type ChannelLike, requestCanvas } from '../../channel';
-import { BoardNotice, type BoardNoticeContent } from '../board/BoardNotice';
+import { PageNotice, type PageNoticeContent } from './PageNotice';
 import { type FrameCommentActions, FrameComments, ThreadCount } from '../comments/FrameComments';
 import { ThreadSidebar } from '../comments/ThreadSidebar';
 import { scrollIntoScroller } from '../comments/frame-geometry';
@@ -83,12 +83,12 @@ import {
 } from './collection-layout';
 
 /** While the page scrolls, stories wait this long after the last scroll event before they boot. */
-export const SCROLL_SETTLE_MS = 150;
+const SCROLL_SETTLE_MS = 150;
 
 /** The drag data type of a frame being reordered; the value is its item id. */
-export const ITEM_DRAG_TYPE = 'application/x-colab-item';
+const ITEM_DRAG_TYPE = 'application/x-colab-item';
 
-export interface CollectionPageProps {
+interface CollectionPageProps {
   canvas: CanvasFile;
   channel: ChannelLike;
   /** The project's Storybook viewport configuration; Storybook's defaults when absent. */
@@ -246,7 +246,7 @@ function useStableOrder(ids: readonly string[]): string[] {
 }
 
 /** Where the thread sidebar's shown or hidden state is remembered (this browser, every canvas). */
-export const THREAD_SIDEBAR_KEY = 'addon-colab/thread-sidebar';
+const THREAD_SIDEBAR_KEY = 'addon-colab/thread-sidebar';
 
 function rememberedSidebar(): boolean | null {
   try {
@@ -442,7 +442,7 @@ export function CollectionPage({ canvas, channel, viewports }: CollectionPagePro
   const [optimistic, setOptimistic] = useState<{ base: CanvasFile; canvas: CanvasFile } | null>(null);
   const shown = optimistic && optimistic.base === canvas ? optimistic.canvas : canvas;
   const [live, setLive] = useState<Record<string, boolean>>({});
-  const [notice, setNotice] = useState<BoardNoticeContent | null>(null);
+  const [notice, setNotice] = useState<PageNoticeContent | null>(null);
   const [drop, setDrop] = useState<number | null>(null);
   const [dragging, setDragging] = useState(false);
   const [draggedItem, setDraggedItem] = useState<string | null>(null);
@@ -853,7 +853,7 @@ export function CollectionPage({ canvas, channel, viewports }: CollectionPagePro
           />
         )}
       </Main>
-      <BoardNotice notice={notice} onDismiss={dismissNotice} />
+      <PageNotice notice={notice} onDismiss={dismissNotice} />
     </Page>
   );
 }

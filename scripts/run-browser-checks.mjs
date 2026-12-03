@@ -1,13 +1,13 @@
-// Runs the browser checks (scripts/check-board-*.mjs and scripts/check-collection-*.mjs) against a throwaway Storybook.
+// Runs the browser checks (scripts/check-*.mjs) against a throwaway Storybook.
 //
 //   pnpm check:browser                 # every check
-//   pnpm check:browser draw comments   # only checks whose file name contains one of the words
+//   pnpm check:browser threads views   # only checks whose file name contains one of the words
 //
 // It starts `storybook dev` with scripts/check-storybook (the addon loaded from src/, the example
 // stories plus scripts/fixtures) on $PORT (default 6190), with canvases in .sb-checks/canvases, a
 // git-ignored folder it empties before and deletes after the run ($CHECK_WORK_DIR to use another
 // folder, e.g. when two runs share a checkout; give each its own $PORT too). It never reads or writes
-// .storybook/canvases. Needs the installed Google Chrome 157+ ($CHROME to override its path).
+// .storybook/canvases. Needs an installed Google Chrome ($CHROME to override its path).
 //
 // Some checks delete a story file in scripts/fixtures and put it back. A check the runner kills
 // (SIGKILL after 10 minutes, or $CHECK_TIMEOUT_MS) cannot do that, so the runner puts back any tracked fixture that is
@@ -44,7 +44,7 @@ function restoreFixtures() {
 restoreFixtures();
 
 const checks = readdirSync(join(ROOT, 'scripts'))
-  .filter((name) => /^check-(board|collection)-.*\.mjs$/.test(name))
+  .filter((name) => /^check-(collection-.+|story-frame)\.mjs$/.test(name))
   .filter((name) => filters.length === 0 || filters.some((word) => name.includes(word)))
   .sort();
 if (checks.length === 0) {

@@ -17,7 +17,7 @@ let send: ((theme: ThemeVars) => void) | undefined;
  * The manager's theme. Storybook sets it to `addons.setConfig({ theme })` or, without one, `create()`
  * (the system colour scheme); `live` is the state's theme once a manager component has seen it.
  */
-export function currentManagerTheme(): ThemeVars {
+function currentManagerTheme(): ThemeVars {
   return live ?? (addons.getConfig().theme as ThemeVars | undefined) ?? create();
 }
 

@@ -5,7 +5,7 @@
  * has rendered, failed, or the frame left the viewport) or a deadline passes, whichever comes first.
  */
 
-export interface LoadQueueOptions {
+interface LoadQueueOptions {
   /** Frames booting at the same time. */
   concurrency?: number;
   /** A started task gives its slot back after this long even if it never settles (ms). */
@@ -35,8 +35,8 @@ export interface LoadQueue {
   stats: () => { active: number; queued: number };
 }
 
-export const DEFAULT_CONCURRENCY = 3;
-export const DEFAULT_SETTLE_TIMEOUT = 1500;
+const DEFAULT_CONCURRENCY = 3;
+const DEFAULT_SETTLE_TIMEOUT = 1500;
 
 interface Task {
   start: () => void;

@@ -24,15 +24,8 @@ import { PopoverProvider } from 'storybook/internal/components';
 import { CommentIcon, UserIcon } from '@storybook/icons';
 import { keyframes, styled } from 'storybook/theming/emotion';
 
-import { describeTarget, stackIndexes } from '../../board/comment-pins';
-import {
-  accessibleName,
-  collapsedText,
-  describeElement,
-  identityFacts,
-  resolveTarget,
-  roleOf,
-} from '../../board/element-target';
+import { describeTarget, stackIndexes } from './comment-pins';
+import { accessibleName, collapsedText, describeElement, identityFacts, resolveTarget, roleOf } from './element-target';
 import { type Thread, isBareTarget } from '../../canvas-file';
 import type { FrameStatus } from '../frame/frame-status';
 import {
@@ -263,7 +256,7 @@ const CountBadge = styled.span(({ theme }) => ({
 }));
 
 /** "1 open thread", "3 open threads". */
-export function threadCountLabel(count: number): string {
+function threadCountLabel(count: number): string {
   return count === 1 ? '1 open thread' : `${count} open threads`;
 }
 

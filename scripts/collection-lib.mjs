@@ -5,8 +5,8 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-export { SB, check, done } from './board-lib.mjs';
-import { SB, launch as launchBrowser } from './board-lib.mjs';
+export { SB, check, done } from './check-lib.mjs';
+import { SB, launch as launchBrowser } from './check-lib.mjs';
 
 /**
  * Storybook 11's dev server (11.0.0-rc.0 to 11.0.1) answers 404 for `/vite-inject-mocker-entry.js` on every preview
@@ -14,7 +14,7 @@ import { SB, launch as launchBrowser } from './board-lib.mjs';
  */
 const KNOWN_404 = /\/vite-inject-mocker-entry\.js$/;
 
-/** `launch` from board-lib, with `errors` holding page errors minus the dev server's known 404s. */
+/** `launch` from check-lib, with `errors` holding page errors minus the dev server's known 404s. */
 export async function launch(options) {
   const session = await launchBrowser(options);
   const other404s = [];

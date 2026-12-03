@@ -1,5 +1,5 @@
 /**
- * A short message at the bottom-left of the board: something the user did that did not work (a
+ * A short message at the bottom-left of the canvas page: something the user did that did not work (a
  * failed save, a canvas dropped on a canvas), or something that can be undone (a removed frame,
  * with an Undo button). Clears itself after a few seconds.
  */
@@ -8,21 +8,21 @@ import React, { useEffect } from 'react';
 import { Button } from 'storybook/internal/components';
 import { styled } from 'storybook/theming/emotion';
 
-export interface BoardNoticeContent {
+export interface PageNoticeContent {
   message: string;
   /** `error`: something failed. `info`: something happened that the user may want to undo. */
   tone: 'error' | 'info';
   action?: { label: string; run: () => void };
 }
 
-export interface BoardNoticeProps {
-  notice: BoardNoticeContent | null;
+interface PageNoticeProps {
+  notice: PageNoticeContent | null;
   onDismiss: () => void;
 }
 
 /** How long a notice stays: longer when it offers an action. */
-export const NOTICE_MS = 6000;
-export const ACTION_NOTICE_MS = 10000;
+const NOTICE_MS = 6000;
+const ACTION_NOTICE_MS = 10000;
 
 const Box = styled.div(({ theme }) => ({
   position: 'absolute',
@@ -46,7 +46,7 @@ const Box = styled.div(({ theme }) => ({
   '&[data-tone="info"]': { borderLeft: `3px solid ${theme.color.secondary}` },
 }));
 
-export function BoardNotice({ notice, onDismiss }: BoardNoticeProps) {
+export function PageNotice({ notice, onDismiss }: PageNoticeProps) {
   useEffect(() => {
     if (!notice) return;
     const timer = setTimeout(onDismiss, notice.action ? ACTION_NOTICE_MS : NOTICE_MS);
@@ -55,7 +55,7 @@ export function BoardNotice({ notice, onDismiss }: BoardNoticeProps) {
   return (
     <div role="status" aria-live="polite">
       {notice && (
-        <Box data-colab-board-notice={notice.tone} data-tone={notice.tone}>
+        <Box data-colab-notice={notice.tone} data-tone={notice.tone}>
           <span>{notice.message}</span>
           {notice.action && (
             <Button

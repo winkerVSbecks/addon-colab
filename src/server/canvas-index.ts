@@ -46,12 +46,12 @@ export function canvasFilePattern(dir: string): RegExp {
 }
 
 /** The canvas file id for a path: the file name without `.json`. */
-export function canvasFileId(fileName: string): string {
+function canvasFileId(fileName: string): string {
   return basename(fileName.replace(/\\/g, '/'), FILE_SUFFIX);
 }
 
 /** The `stories` entry for the canvas directory. Creates the directory so the glob has something to watch. */
-export function canvasStoriesEntry(dir: string): StoriesEntry {
+function canvasStoriesEntry(dir: string): StoriesEntry {
   try {
     mkdirSync(dir, { recursive: true });
   } catch (error) {
@@ -61,12 +61,12 @@ export function canvasStoriesEntry(dir: string): StoriesEntry {
 }
 
 /** What the indexer knows about one canvas file. Exported for tests. */
-export type CanvasEntryInfo =
+type CanvasEntryInfo =
   | { fileId: string; valid: true; name: string; sharedName?: boolean }
   | { fileId: string; valid: false };
 
 /** Reads a canvas file for the sidebar. Never throws; `null` when the file is gone. */
-export async function readCanvasEntryInfo(fileName: string): Promise<CanvasEntryInfo | null> {
+async function readCanvasEntryInfo(fileName: string): Promise<CanvasEntryInfo | null> {
   const fileId = canvasFileId(fileName);
   let text: string;
   try {
@@ -108,7 +108,7 @@ async function nameIsShared(fileName: string, fileId: string, name: string): Pro
 }
 
 /** The index entry for a canvas file. Exported for tests. */
-export function canvasIndexInput(fileName: string, info: CanvasEntryInfo): StoryIndexInput {
+function canvasIndexInput(fileName: string, info: CanvasEntryInfo): StoryIndexInput {
   return {
     type: 'story',
     importPath: fileName,
@@ -181,7 +181,7 @@ const toPosix = (path: string) => path.replace(/\\/g, '/');
 const IMPORTER_LINE = /^\s*"(?:[^"\\]|\\.)*":\s*\(\)\s*=>\s*import\(("(?:[^"\\]|\\.)*")\),?\s*$/;
 const IMPORTER_CALL = 'importers[path]()';
 
-export interface StoriesModuleCanvasOptions {
+interface StoriesModuleCanvasOptions {
   /** Whether an import specifier in the module (an absolute file path) is a canvas file. */
   isCanvasFile: (specifier: string) => boolean;
   /** How the module names files in the canvas folder: `./` + the folder relative to the working directory. */
