@@ -14,11 +14,15 @@
 //   reload of the tab (like pan and zoom), and another tab does not have it;
 // - the marker's reset button and the toolbar's "Reset temporary widths" put stories back; choosing a
 //   viewport in a story's menu saves it and clears that story's temporary width; choosing one in the
-//   toolbar menu clears every story's.
+//   toolbar menu clears every story's;
+// - an agent's saved viewport takes effect the same way: set_story_viewport clears that story's
+//   temporary width, update_collection { viewport } clears every story's, and the page still sends
+//   nothing.
 // Run with `pnpm check:browser collection-canvas-width`.
 import { readFileSync, writeFileSync } from 'node:fs';
 
 import {
+  SB,
   boxInPage,
   check,
   chooseView,
@@ -519,6 +523,79 @@ check(
   (await frameFacts(page, 'item-b')).width === 834,
   (await frameFacts(page, 'item-b')).width,
 );
+
+// --- An agent's viewport choice clears temporary widths, like the menus -------------------------------------
+/** Calls a tool on the addon's MCP endpoint, as a coding agent would. */
+async function mcp(name, args) {
+  const response = await fetch(`${SB}/colab/mcp`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }),
+  });
+  const body = await response.json();
+  if (body.error || body.result.isError) throw new Error(`${name}: ${JSON.stringify(body.error ?? body.result)}`);
+}
+// Now: collection tablet (834); item-h its own mobile2 (414); item-b none (834).
+await slider.focus();
+await page.keyboard.press('ArrowRight');
+await preview.locator('[data-colab-item="item-h"] [data-colab-width-handle]').focus();
+await page.keyboard.press('PageUp');
+await settle(page, 300);
+check(
+  'two stories at temporary widths again',
+  (await marker(page, 'item-b')) === '844' && (await marker(page, 'item-h')) === '834',
+);
+await page.evaluate(() => (document.querySelector('#storybook-preview-iframe').contentWindow.__colabOps.length = 0));
+await mcp('set_story_viewport', { collectionId: 'collection', itemId: 'item-b', viewport: 'mobile1' });
+await page
+  .waitForFunction(
+    () =>
+      !document
+        .querySelector('#storybook-preview-iframe')
+        .contentDocument.querySelector('[data-colab-item="item-b"] [data-colab-temporary-width]'),
+    null,
+    { timeout: 5000 },
+  )
+  .catch(() => {});
+await waitReady(page, 'item-b');
+await settle(page, 300);
+check(
+  "an agent's set_story_viewport clears that story's temporary width and the story shows the choice",
+  (await marker(page, 'item-b')) === null && (await frameFacts(page, 'item-b')).width === 320,
+  { marker: await marker(page, 'item-b'), width: (await frameFacts(page, 'item-b')).width },
+);
+check("… and leaves the other story's", (await marker(page, 'item-h')) === '834');
+await slider.focus();
+await page.keyboard.press('PageUp');
+await settle(page, 300);
+check('item-b at a temporary width again', (await marker(page, 'item-b')) !== null);
+await mcp('update_collection', { collectionId: 'collection', viewport: null });
+await page
+  .waitForFunction(
+    () =>
+      !document
+        .querySelector('#storybook-preview-iframe')
+        .contentDocument.querySelector('[data-colab-temporary-width]'),
+    null,
+    { timeout: 5000 },
+  )
+  .catch(() => {});
+await settle(page, 300);
+check(
+  "an agent's update_collection { viewport } clears every story's temporary width",
+  (await marker(page, 'item-b')) === null && (await marker(page, 'item-h')) === null,
+);
+check(
+  '… and the stories show their saved viewports',
+  (await frameFacts(page, 'item-b')).width === 320 && (await frameFacts(page, 'item-h')).width === 414,
+);
+check(
+  '… and nothing temporary was kept for the tab',
+  (await inPage(page, (doc) => doc.defaultView.sessionStorage.getItem('addon-colab/canvas-widths/collection'))) ===
+    null,
+);
+const agentWrites = await writesSent(page);
+check('the page sent no write while the agent changed viewports', agentWrites.length === 0, agentWrites);
 check('no page errors', errors.length === 0, errors);
 await browser.close();
 done();

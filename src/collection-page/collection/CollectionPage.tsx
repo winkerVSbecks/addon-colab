@@ -75,7 +75,7 @@ import { type CanvasHandle, CanvasSurface } from '../canvas/CanvasSurface';
 import { CanvasZoomControls } from '../canvas/CanvasZoomControls';
 import { TemporaryWidth } from '../canvas/TemporaryWidth';
 import { WidthHandle } from '../canvas/WidthHandle';
-import { useTemporaryWidths } from '../canvas/temporary-widths';
+import { clearedByViewportChange, useTemporaryWidths } from '../canvas/temporary-widths';
 import {
   type Point,
   type Size,
@@ -628,6 +628,19 @@ export function CollectionPage({ collection, channel, viewports }: CollectionPag
   const own = useStoryViewports(storyIds, viewports?.initialGlobal);
   // Canvas: widths tried with the width handle, in this tab only.
   const temporary = useTemporaryWidths(collection.id, ids);
+  // A saved viewport always visibly takes effect, whoever saved it (a menu here, another tab, an
+  // agent): when the saved collection's viewport or a story's changes, the matching temporary widths
+  // go. Before paint, so a story never shows its old temporary width under the new choice.
+  const savedBefore = useRef(collection);
+  const { set: setTemporary, clear: clearTemporary } = temporary;
+  useLayoutEffect(() => {
+    const before = savedBefore.current;
+    savedBefore.current = collection;
+    if (before === collection) return;
+    const cleared = clearedByViewportChange(before, collection);
+    if (cleared === 'all') clearTemporary();
+    else for (const itemId of cleared) setTemporary(itemId, null);
+  }, [collection, setTemporary, clearTemporary]);
   // The agent tools check viewport names against the list this page reports.
   useEffect(() => {
     requestCollection(channel, 'reportViewportOptions', { options: [...options] }).catch(() => undefined);

@@ -19,7 +19,7 @@
  */
 import { useCallback, useMemo, useState } from 'react';
 
-import { MAX_VIEWPORT_WIDTH, MIN_VIEWPORT_WIDTH } from '../../collection-file';
+import { type CollectionFile, MAX_VIEWPORT_WIDTH, MIN_VIEWPORT_WIDTH, sameViewport } from '../../collection-file';
 
 /** Item id → temporary width in px. */
 export type TemporaryWidths = ReadonlyMap<string, number>;
@@ -72,6 +72,24 @@ export function presentTemporaryWidths(widths: TemporaryWidths, itemIds: readonl
   const ids = new Set(itemIds);
   const present = [...widths].filter(([id]) => ids.has(id));
   return present.length === widths.size ? widths : new Map(present);
+}
+
+/**
+ * The temporary widths a change to the saved collection clears, so a saved viewport always visibly
+ * takes effect, whoever saved it (a menu in this tab, another tab, or an agent's `update_collection`
+ * or `set_story_viewport`): `'all'` when the collection-wide viewport changed, else the ids of the
+ * stories whose own viewport changed. Stories added or put back by the change are left alone.
+ */
+export function clearedByViewportChange(before: CollectionFile, after: CollectionFile): 'all' | string[] {
+  if (before.id !== after.id) return [];
+  if (!sameViewport(before.viewport, after.viewport)) return 'all';
+  const previous = new Map(before.items.map((item) => [item.id, item]));
+  return after.items
+    .filter((item) => {
+      const was = previous.get(item.id);
+      return !!was && !sameViewport(was.viewport, item.viewport);
+    })
+    .map((item) => item.id);
 }
 
 function read(collectionId: string): TemporaryWidths {

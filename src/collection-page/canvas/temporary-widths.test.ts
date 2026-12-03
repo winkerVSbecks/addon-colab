@@ -3,8 +3,10 @@ import { act, createElement } from 'react';
 import { type Root, createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import type { CollectionFile, StoryItem } from '../../collection-file';
 import {
   type TemporaryWidthsState,
+  clearedByViewportChange,
   parseTemporaryWidths,
   presentTemporaryWidths,
   serializeTemporaryWidths,
@@ -126,5 +128,48 @@ describe('useTemporaryWidths', () => {
     act(() => state.clear());
     expect(state.widths.size).toBe(0);
     expect(sessionStorage.getItem('addon-colab/canvas-widths/one')).toBeNull();
+  });
+});
+
+describe('clearedByViewportChange', () => {
+  const file = (items: StoryItem[], viewport?: CollectionFile['viewport']): CollectionFile =>
+    ({
+      schemaVersion: 3,
+      id: 'c',
+      name: 'C',
+      view: 'canvas',
+      createdAt: '2026-12-01T10:00:00.000Z',
+      updatedAt: '2026-12-01T10:00:00.000Z',
+      items,
+      threads: [],
+      ...(viewport ? { viewport } : {}),
+    }) as CollectionFile;
+  const a: StoryItem = { id: 'a', storyId: 's--a' };
+  const b: StoryItem = { id: 'b', storyId: 's--b', viewport: { name: 'mobile1' } };
+
+  it('clears every story when the collection-wide viewport changes (set, changed or removed)', () => {
+    expect(clearedByViewportChange(file([a, b]), file([a, b], { name: 'tablet' }))).toBe('all');
+    expect(clearedByViewportChange(file([a, b], { name: 'tablet' }), file([a, b], { width: 700 }))).toBe('all');
+    expect(clearedByViewportChange(file([a, b], { width: 700 }), file([a, b]))).toBe('all');
+  });
+
+  it('clears the stories whose own viewport changed (set, changed or removed), and only those', () => {
+    expect(clearedByViewportChange(file([a, b]), file([{ ...a, viewport: { width: 500 } }, b]))).toEqual(['a']);
+    expect(clearedByViewportChange(file([a, b]), file([a, { ...b, viewport: { name: 'mobile2' } }]))).toEqual(['b']);
+    expect(clearedByViewportChange(file([a, b]), file([a, { ...b, viewport: undefined }]))).toEqual(['b']);
+  });
+
+  it('clears nothing for other changes, new stories, or the same choice', () => {
+    expect(clearedByViewportChange(file([a, b]), file([b, { ...a, note: 'n' }]))).toEqual([]);
+    expect(clearedByViewportChange(file([a]), file([a, b]))).toEqual([]);
+    expect(
+      clearedByViewportChange(
+        file([a, b], { name: 'tablet' }),
+        file([a, { ...b, viewport: { name: 'mobile1' } }], { name: 'tablet' }),
+      ),
+    ).toEqual([]);
+    expect(clearedByViewportChange(file([a, b]), { ...file([a, { ...b, viewport: undefined }]), id: 'other' })).toEqual(
+      [],
+    );
   });
 });
