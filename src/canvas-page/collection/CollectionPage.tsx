@@ -13,6 +13,10 @@
  * in Columns the column's width. A frame loads with the matching viewport global in its URL, so only
  * frames whose viewport changes reload.
  *
+ * Comments (`../comments`): comment mode (the toolbar's Comment button, or `C`) lets a press on any
+ * story start a thread on the element under the pointer, or on the story as a whole; each frame
+ * shows its open threads as pins and their count in its header. Thread state lives in `useThreads`.
+ *
  * Stories are added by dragging them from Storybook's sidebar onto the page (they land where they
  * are dropped) or with "Add to canvas" in the manager toolbar; removed from a frame's header (with
  * Undo); and reordered by dragging a frame's grip, or with the arrow keys on the grip. Every change
@@ -39,6 +43,7 @@ import {
   type CanvasFile,
   type CanvasView,
   type StoryItem,
+  type Thread,
   type ViewportChoice,
   moveStoryItem,
   removeStoryItem,
@@ -48,6 +53,8 @@ import {
 } from '../../canvas-file';
 import { type ChannelLike, requestCanvas } from '../../channel';
 import { BoardNotice, type BoardNoticeContent } from '../board/BoardNotice';
+import { type FrameCommentActions, FrameComments, ThreadCount } from '../comments/FrameComments';
+import { type Draft, useCommentModeKeys, useThreads } from '../comments/use-threads';
 import { StoryFrame, storyFrameTitles } from '../frame/StoryFrame';
 import { storyFrameQueue } from '../frame/load-queue';
 import { CollectionToolbar } from './CollectionToolbar';
@@ -271,6 +278,14 @@ interface CollectionItemProps {
   drop?: 'before' | 'after';
   dragged: boolean;
   actions: { readonly current: ItemActions | null };
+  /** The item's threads, open and resolved. */
+  threads: readonly Thread[] | undefined;
+  commentMode: boolean;
+  /** The thread being written, when it is on this item. */
+  draft: Draft | null;
+  /** The thread open from its pin, when it is on this item. */
+  openThread: string | null;
+  commentActions: { readonly current: FrameCommentActions | null };
 }
 
 const CollectionItem = memo(function CollectionItem({
@@ -285,8 +300,15 @@ const CollectionItem = memo(function CollectionItem({
   drop,
   dragged,
   actions,
+  threads,
+  commentMode,
+  draft,
+  openThread,
+  commentActions,
 }: CollectionItemProps) {
-  const title = storyFrameTitles(item.storyId).full;
+  const titles = storyFrameTitles(item.storyId);
+  const title = titles.full;
+  const openCount = threads?.filter((thread) => thread.status === 'open').length ?? 0;
   const grid = view === 'grid';
   return (
     <Item
@@ -304,18 +326,35 @@ const CollectionItem = memo(function CollectionItem({
         fit={grid ? fit : undefined}
         viewport={frame.global}
         hold={frame.pending}
-        headerActions={
-          <ViewportMenu
-            scope="item"
-            options={options}
-            value={item.viewport}
-            onChange={(choice) => actions.current?.setViewport(item.id, choice)}
-            defaultLabel="Default"
-            defaultHint={frame.defaultHint}
-            label={frame.label}
-            type={frame.type}
-            ariaLabel={`Viewport for ${title}`}
+        overlay={(frame) => (
+          <FrameComments
+            itemId={item.id}
+            storyId={item.storyId}
+            storyName={titles.short}
+            iframe={frame.iframe}
+            status={frame.status}
+            threads={threads}
+            mode={commentMode}
+            draft={draft}
+            openId={openThread}
+            actions={commentActions}
           />
+        )}
+        headerActions={
+          <>
+            <ThreadCount count={openCount} />
+            <ViewportMenu
+              scope="item"
+              options={options}
+              value={item.viewport}
+              onChange={(choice) => actions.current?.setViewport(item.id, choice)}
+              defaultLabel="Default"
+              defaultHint={frame.defaultHint}
+              label={frame.label}
+              type={frame.type}
+              ariaLabel={`Viewport for ${title}`}
+            />
+          </>
         }
         note={item.note}
         noteMode={grid && notes ? 'line' : 'full'}
@@ -595,6 +634,22 @@ export function CollectionPage({ canvas, channel, viewports }: CollectionPagePro
 
   const dismissNotice = useCallback(() => setNotice(null), []);
 
+  // Threads: comment mode, the draft, the open thread, and their actions.
+  const showError = useCallback((message: string) => setNotice({ tone: 'error', message }), []);
+  const threadState = useThreads({ canvas: shown, channel, onError: showError });
+  const commentActions = useRef<FrameCommentActions | null>(null);
+  commentActions.current = threadState;
+  const { mode: commentMode, setMode: setCommentMode, draft, openId, byItem } = threadState;
+  const openItem = useMemo(() => {
+    const anchor = openId ? threadState.threads.find((thread) => thread.id === openId)?.anchor : undefined;
+    return anchor && anchor.type !== 'canvas' ? anchor.itemId : null;
+  }, [openId, threadState.threads]);
+  useCommentModeKeys(
+    typeof document === 'undefined' ? null : document,
+    () => setCommentMode((on) => !on),
+    () => setCommentMode(false),
+  );
+
   let body: React.ReactNode;
   if (items.length === 0) {
     body = (
@@ -631,6 +686,11 @@ export function CollectionPage({ canvas, channel, viewports }: CollectionPagePro
                 drop={drop === index ? 'before' : isLast && drop === items.length ? 'after' : undefined}
                 dragged={draggedItem === id}
                 actions={actions}
+                threads={byItem.get(id)}
+                commentMode={commentMode}
+                draft={draft?.anchor.itemId === id ? draft : null}
+                openThread={openItem === id ? openId : null}
+                commentActions={commentActions}
               />
             );
           })}
@@ -639,13 +699,20 @@ export function CollectionPage({ canvas, channel, viewports }: CollectionPagePro
   }
 
   return (
-    <Page ref={pageRef} data-colab-collection={canvas.id} data-colab-collection-view={view}>
+    <Page
+      ref={pageRef}
+      data-colab-collection={canvas.id}
+      data-colab-collection-view={view}
+      data-colab-comment-mode={commentMode ? '' : undefined}
+    >
       <CollectionToolbar
         name={shown.name}
         description={shown.description}
         count={items.length}
         view={view}
         onViewChange={changeView}
+        commentMode={commentMode}
+        onCommentModeChange={setCommentMode}
         viewportMenu={
           <ViewportMenu
             scope="canvas"

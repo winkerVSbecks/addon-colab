@@ -1,7 +1,7 @@
 /**
  * The bar at the top of the canvas page: the canvas name, its description (when it has one) and how
  * many stories it holds, the viewport menu (the viewport every story without its own renders at),
- * and the view switcher (Grid, Rows, Columns).
+ * the Comment button (comment mode; also `C`), and the view switcher (Grid, Rows, Columns).
  *
  * Built from Storybook's `ToggleButton`, as the manager's toolbar tools are. The switcher follows the
  * ARIA radio group pattern (exactly one view is on): a `radiogroup` of `radio`s with one tab stop,
@@ -11,7 +11,7 @@
 import React, { useRef } from 'react';
 
 import { ToggleButton } from 'storybook/internal/components';
-import { GridIcon, ListUnorderedIcon, SideBySideIcon } from '@storybook/icons';
+import { CommentAddIcon, GridIcon, ListUnorderedIcon, SideBySideIcon } from '@storybook/icons';
 import { styled } from 'storybook/theming/emotion';
 
 import type { CanvasView } from '../../canvas-file';
@@ -42,6 +42,9 @@ export interface CollectionToolbarProps {
   onViewChange: (view: CanvasView) => void;
   /** Shown before the view switcher (the canvas-wide viewport menu). */
   viewportMenu?: React.ReactNode;
+  /** Comment mode: shows the Comment button when `onCommentModeChange` is given. */
+  commentMode?: boolean;
+  onCommentModeChange?: (on: boolean) => void;
 }
 
 const Bar = styled.div(({ theme }) => ({
@@ -110,6 +113,8 @@ export function CollectionToolbar({
   view,
   onViewChange,
   viewportMenu,
+  commentMode = false,
+  onCommentModeChange,
 }: CollectionToolbarProps) {
   const groupRef = useRef<HTMLSpanElement>(null);
   const onKeyDown = (event: React.KeyboardEvent) => {
@@ -129,6 +134,21 @@ export function CollectionToolbar({
       )}
       <Count data-colab-collection-count="">{storyCount(count)}</Count>
       <Right>
+        {onCommentModeChange && (
+          <ToggleButton
+            variant="ghost"
+            padding="small"
+            pressed={commentMode}
+            ariaLabel={false}
+            aria-keyshortcuts="C"
+            tooltip={commentMode ? 'Leave comment mode (C or Esc)' : 'Comment on a story or an element in it (C)'}
+            data-colab-comment-mode-toggle=""
+            onClick={() => onCommentModeChange(!commentMode)}
+          >
+            <CommentAddIcon />
+            Comment
+          </ToggleButton>
+        )}
         {viewportMenu}
         <Group role="radiogroup" aria-label="View" ref={groupRef} onKeyDown={onKeyDown}>
           {VIEWS.map((option) => (
