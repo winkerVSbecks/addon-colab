@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest';
 import {
   PIN_SIZE,
   canScrollBy,
+  clipPinPoint,
+  intersectRects,
   elementPinPoint,
   frameScale,
   nearestScroll,
@@ -136,5 +138,31 @@ describe('canScrollBy (the wheel in comment mode)', () => {
     const doc = { ...list, overflowX: 'visible', overflowY: 'visible' };
     expect(canScrollBy(doc, 0, 40, true)).toBe(true);
     expect(canScrollBy({ ...doc, overflowY: 'hidden' }, 0, 40, true)).toBe(false);
+  });
+});
+
+describe('clipPinPoint (an element scrolled out of a box inside the story)', () => {
+  const list = { left: 10, top: 50, width: 300, height: 160 };
+
+  it('leaves a point inside the box as it is', () => {
+    expect(clipPinPoint({ x: 200, y: 100 }, list)).toEqual({ point: { x: 200, y: 100 }, hidden: false });
+    expect(clipPinPoint({ x: 310, y: 50 }, list)).toEqual({ point: { x: 310, y: 50 }, hidden: false });
+    expect(clipPinPoint({ x: 999, y: 999 }, null)).toEqual({ point: { x: 999, y: 999 }, hidden: false });
+  });
+
+  it('puts a point below or above the box on its edge, hidden', () => {
+    expect(clipPinPoint({ x: 200, y: 400 }, list)).toEqual({ point: { x: 200, y: 210 }, hidden: true });
+    expect(clipPinPoint({ x: 200, y: -30 }, list)).toEqual({ point: { x: 200, y: 50 }, hidden: true });
+    expect(clipPinPoint({ x: 400, y: 100 }, list)).toEqual({ point: { x: 310, y: 100 }, hidden: true });
+  });
+
+  it('nested boxes clip to their overlap', () => {
+    expect(intersectRects(list, { left: 0, top: 100, width: 200, height: 500 })).toEqual({
+      left: 10,
+      top: 100,
+      width: 190,
+      height: 110,
+    });
+    expect(intersectRects(list, { left: 500, top: 0, width: 10, height: 10 })).toMatchObject({ width: 0, height: 0 });
   });
 });

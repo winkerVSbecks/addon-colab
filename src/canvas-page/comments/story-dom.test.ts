@@ -1,7 +1,14 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { elementAtStoryPoint, storyDocument, storyFacts, storyRendered, wheelScroller } from './story-dom';
+import {
+  elementAtStoryPoint,
+  storyDocument,
+  storyFacts,
+  storyClipRect,
+  storyRendered,
+  wheelScroller,
+} from './story-dom';
 import { isTyping } from './use-threads';
 
 afterEach(() => {
@@ -145,5 +152,36 @@ describe('wheelScroller', () => {
     metrics(document.getElementById('list')!, { scrollHeight: 800, clientHeight: 160, scrollTop: 640 });
     expect(wheelScroller(document, row, 0, 40)).toBeNull();
     expect(wheelScroller(document, null, 0, 40)).toBeNull();
+  });
+});
+
+describe('storyClipRect', () => {
+  const rect = (element: Element, left: number, top: number, width: number, height: number) => {
+    element.getBoundingClientRect = () =>
+      ({
+        left,
+        top,
+        width,
+        height,
+        right: left + width,
+        bottom: top + height,
+        x: left,
+        y: top,
+        toJSON: () => ({}),
+      }) as DOMRect;
+    Object.defineProperty(element, 'clientWidth', { configurable: true, value: width });
+    Object.defineProperty(element, 'clientHeight', { configurable: true, value: height });
+  };
+
+  it('is the inside of the boxes that clip the element, nearest and outer overlapped', () => {
+    document.body.innerHTML = `<div id="storybook-root"><div id="outer" style="overflow-x: hidden; overflow-y: hidden"><ul id="list" style="overflow-y: auto"><li><button id="b">Reply</button></li></ul></div></div>`;
+    rect(document.getElementById('outer')!, 0, 0, 400, 180);
+    rect(document.getElementById('list')!, 10, 50, 300, 160);
+    expect(storyClipRect(document.getElementById('b')!)).toEqual({ left: 10, top: 50, width: 300, height: 130 });
+  });
+
+  it('is null when nothing inside the story clips the element', () => {
+    document.body.innerHTML = `<div id="storybook-root"><p><button id="b">Reply</button></p></div>`;
+    expect(storyClipRect(document.getElementById('b')!)).toBeNull();
   });
 });

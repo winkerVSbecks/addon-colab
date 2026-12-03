@@ -9,8 +9,8 @@
  * - one pin per open thread on this frame, at its element's top-right corner (or where the story
  *   was pressed), kept up to date as the story renders, scrolls, resizes, reloads or hot-reloads,
  *   and as the frame is scaled, resized or switched to another view. A pin whose element is gone is
- *   shown dashed in the corner (detached); one whose element is scrolled out of the frame sits at
- *   the nearest edge, dimmed;
+ *   shown dashed in the corner (detached); one whose element is scrolled out of the frame, or out
+ *   of a scrolling box inside the story, sits at the nearest edge of what hides it, dimmed;
  * - the composer for a new thread, in a Storybook popover on its pin. Pressing a thread's pin opens
  *   the thread in the sidebar (`ThreadSidebar`); the open thread's pin is marked, and when the
  *   sidebar asks for it (`reveal`) the frame scrolls its element and pin into view and flashes it.
@@ -39,12 +39,14 @@ import {
   type Point,
   type Rect,
   STACK_STEP,
+  clipPinPoint,
   elementPinPoint,
   pageToStory,
   pinBox,
   scrollIntoScroller,
   storyOffset,
   storyPinPoint,
+  storyRectToLayer,
 } from './frame-geometry';
 import {
   type FrameMeasure,
@@ -53,6 +55,8 @@ import {
   hitStory,
   loadStoryFacts,
   measureFrame,
+  scrollAncestors,
+  storyClipRect,
   storyDocument,
   storyFacts,
   storyRendered,
@@ -372,7 +376,8 @@ function useStoryKeys(iframe: HTMLIFrameElement | null, actions: FrameCommentsPr
 
 interface Placement {
   point: Point;
-  state: 'attached' | 'detached';
+  /** `hidden`: the element is scrolled out of a box inside the story; the point is on that box's edge. */
+  state: PinState;
   /** The element an element anchor resolved to. */
   element?: Element;
 }
@@ -393,7 +398,10 @@ function placeAnchor(anchor: Draft['anchor'], iframe: HTMLIFrameElement | null, 
   const rect = elementLayerRect(resolved.element, measure);
   // An element that takes no space (display: none) has nowhere to be: its thread is detached.
   if (rect.width === 0 && rect.height === 0) return { point: { x: 0, y: PIN_SIZE }, state: 'detached' };
-  return { point: elementPinPoint(rect), state: 'attached', element: resolved.element };
+  const storyClip = storyClipRect(resolved.element);
+  const clip = storyClip && storyRectToLayer(storyClip, measure.iframeRect, measure.layerRect, measure.scale);
+  const { point, hidden } = clipPinPoint(elementPinPoint(rect), clip);
+  return { point, state: hidden ? 'hidden' : 'attached', element: resolved.element };
 }
 
 function samePins(a: readonly ShownPin[], b: readonly ShownPin[]): boolean {
@@ -474,7 +482,12 @@ export const FrameComments = memo(function FrameComments({
         id,
         left: Math.min(box.left + shift, Math.max(0, size.width - PIN_SIZE)),
         top: box.top,
-        state: placement.state === 'detached' ? 'detached' : box.hidden ? 'hidden' : 'attached',
+        state:
+          placement.state === 'detached'
+            ? 'detached'
+            : placement.state === 'hidden' || box.hidden
+              ? 'hidden'
+              : 'attached',
       } satisfies ShownPin;
     });
     setPins((current) => (samePins(current, next) ? current : next));
@@ -598,8 +611,12 @@ export const FrameComments = memo(function FrameComments({
     const doc = storyDocument(iframe);
     if (pin.state === 'hidden' && thread?.anchor.type === 'element' && doc?.scrollingElement) {
       const resolved = resolveTarget(storyRoot(doc)!, thread.anchor.target);
-      if (resolved.kind !== 'detached')
-        scrollIntoScroller(doc.scrollingElement, resolved.element.getBoundingClientRect(), 16);
+      if (resolved.kind !== 'detached') {
+        // The boxes inside the story first (nearest out), then the story itself.
+        for (const box of [...scrollAncestors(resolved.element), doc.scrollingElement]) {
+          scrollIntoScroller(box, resolved.element.getBoundingClientRect(), 16);
+        }
+      }
     }
     const pinElement = layer.querySelector(`[data-colab-pin="${CSS.escape(openId)}"]`);
     const scroller = layer.closest('[data-colab-collection-scroller]');

@@ -7,7 +7,10 @@
 //   opens the composer for a whole-story thread, which is saved like one made with the pointer;
 // - wheel: in comment mode the wheel over a list that scrolls inside the story scrolls that list (on a
 //   frozen and on a live frame), so a message below its fold can be commented on; at the end of the
-//   list the wheel goes on to the page.
+//   list the wheel goes on to the page;
+// - a pin whose element is scrolled out of that list sits dimmed on the list's edge (not over the
+//   text under the list), attaches when the list brings it back, and jumping to its thread from the
+//   sidebar scrolls the list to it.
 // Run with `pnpm check:browser collection-comments-fixes`.
 import { CANVAS_URL, check, done, launch, readCanvas, waitForCollection } from './collection-lib.mjs';
 import {
@@ -64,6 +67,20 @@ await writeCommentCanvas({
       type: 'element',
       itemId: 'tall',
       target: bareTarget(TALL, 'Checks/Comment targets', './scripts/fixtures/CommentTargets.stories.tsx', 'li button'),
+    }),
+    thread('thread-inbox', {
+      type: 'element',
+      itemId: 'inbox',
+      target: {
+        storyId: INBOX,
+        title: 'Checks/Comment targets',
+        importPath: './scripts/fixtures/CommentTargets.stories.tsx',
+        selector: 'li:nth-of-type(15) > button',
+        html: '<button type="button">Reply to message 15</button>',
+        text: 'Reply to message 15',
+        role: 'button',
+        name: 'Reply to message 15',
+      },
     }),
     thread('thread-one-row', {
       type: 'element',
@@ -276,6 +293,52 @@ try {
   });
   await page.waitForTimeout(500);
   await wheelCheck('inbox-live', 'live');
+
+  // ---- A pin whose element is scrolled out of a box inside the story ------------------------------
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await showItem(page, 'inbox');
+  await setList('inbox', 0);
+  await waitForPinState(page, 'thread-inbox', 'hidden').catch(() => undefined);
+  const inboxList = await storyElement(page, 'inbox', { selector: '[data-testid="inbox-list"]' });
+  const footer = await storyElement(page, 'inbox', { selector: '#storybook-root p' });
+  const [hiddenPin] = await pins(page, 'thread-inbox');
+  check(
+    'its element below the list fold: the pin is hidden (dimmed) on the list’s bottom edge, not over the text below',
+    hiddenPin?.state === 'hidden' &&
+      Math.abs(hiddenPin.bottom - inboxList.element.bottom) <= 2 &&
+      hiddenPin.bottom <= footer.element.top,
+    { hiddenPin, list: inboxList.element, footer: footer.element },
+  );
+  // Messages are 40px tall: at 480 the list shows messages 13 to 16.
+  await setList('inbox', 480);
+  await waitForPinState(page, 'thread-inbox', 'attached').catch(() => undefined);
+  const shownAgain = await elementPinCheck(page, 'thread-inbox', 'inbox', {
+    selector: 'button',
+    text: 'Reply to message 15',
+  });
+  check('scrolled back into the list, the pin is on its element again', shownAgain.ok, shownAgain);
+  await setList('inbox', 10000);
+  await waitForPinState(page, 'thread-inbox', 'hidden').catch(() => undefined);
+  const [above] = await pins(page, 'thread-inbox');
+  check(
+    'scrolled past it, the pin is hidden on the list’s top edge',
+    above?.state === 'hidden' && Math.abs(above.bottom - inboxList.element.top) <= 2,
+    { above, list: inboxList.element },
+  );
+  await setList('inbox', 0);
+  await waitForPinState(page, 'thread-inbox', 'hidden').catch(() => undefined);
+  await preview.locator('[data-colab-thread-row="thread-inbox"]').click();
+  await waitForPinState(page, 'thread-inbox', 'attached').catch(() => undefined);
+  const jumped = await elementPinCheck(page, 'thread-inbox', 'inbox', {
+    selector: 'button',
+    text: 'Reply to message 15',
+  });
+  check(
+    'jumping to the thread from the sidebar scrolls the list to its element',
+    jumped.ok && (await listState('inbox')).list > 0,
+    jumped,
+  );
 
   check('no page errors', errors.length === 0, errors.list?.() ?? errors);
 } finally {
