@@ -4,8 +4,8 @@
  *   frozen (its iframe takes no pointer events) or live (it does): moving highlights the story
  *   element under the pointer, hit tested inside the iframe's own document (see `story-dom.ts`);
  *   pressing starts a thread on that element, or on the story as a whole where there is none
- *   (Alt: the exact element, not the button or link it is in). The wheel scrolls the story when it
- *   can scroll that way, else the page;
+ *   (Alt: the exact element, not the button or link it is in). The wheel scrolls the nearest box
+ *   under the pointer that can scroll that way (an inner list), else the story, else the page;
  * - one pin per open thread on this frame, at its element's top-right corner (or where the story
  *   was pressed), kept up to date as the story renders, scrolls, resizes, reloads or hot-reloads,
  *   and as the frame is scaled, resized or switched to another view. A pin whose element is gone is
@@ -40,6 +40,7 @@ import {
   type Rect,
   STACK_STEP,
   elementPinPoint,
+  pageToStory,
   pinBox,
   scrollIntoScroller,
   storyOffset,
@@ -47,6 +48,7 @@ import {
 } from './frame-geometry';
 import {
   type FrameMeasure,
+  elementAtStoryPoint,
   elementLayerRect,
   hitStory,
   loadStoryFacts,
@@ -55,6 +57,7 @@ import {
   storyFacts,
   storyRendered,
   storyRoot,
+  wheelScroller,
 } from './story-dom';
 import { AuthorIcon, Composer, Muted, authorLabel } from './thread-ui';
 import { type Draft, type ThreadState, isTyping } from './use-threads';
@@ -564,21 +567,20 @@ export const FrameComments = memo(function FrameComments({
     }
   };
 
-  // The wheel over the comment surface scrolls the story when it can scroll that way, else the page.
+  // The wheel over the comment surface scrolls what is under the pointer in the story: the nearest
+  // box that can scroll that way (an inner list), else the story itself, else (not handled) the page.
   useEffect(() => {
     if (!layer || !mode) return;
     const onWheel = (event: WheelEvent) => {
       const doc = storyDocument(iframe);
-      const scroller = doc?.scrollingElement;
-      if (!scroller || event.ctrlKey) return;
-      const { scrollTop, scrollLeft, scrollHeight, scrollWidth, clientHeight, clientWidth } = scroller;
-      const down = event.deltaY > 0 && scrollTop + clientHeight < scrollHeight - 1;
-      const up = event.deltaY < 0 && scrollTop > 0;
-      const right = event.deltaX > 0 && scrollLeft + clientWidth < scrollWidth - 1;
-      const left = event.deltaX < 0 && scrollLeft > 0;
-      if (!(down || up || right || left)) return;
+      if (!iframe || !doc || event.ctrlKey) return;
+      const measure = measureFrame(iframe, layer);
+      const scale = measure.scale || 1;
+      const point = pageToStory({ x: event.clientX, y: event.clientY }, measure.iframeRect, scale);
+      const hit = elementAtStoryPoint(doc, point);
+      const scroller = wheelScroller(doc, hit, event.deltaX, event.deltaY);
+      if (!scroller) return;
       event.preventDefault();
-      const scale = measureFrame(iframe!, layer).scale || 1;
       scroller.scrollBy({ left: event.deltaX / scale, top: event.deltaY / scale });
     };
     layer.addEventListener('wheel', onWheel, { passive: false });

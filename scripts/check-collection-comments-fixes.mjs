@@ -4,13 +4,26 @@
 //   the element's html, text, role and name in the file; with several matches the pin is detached
 //   and nothing is filled in;
 // - keyboard: in comment mode each story body is a tab stop ("Comment on <story>"); Enter or Space
-//   opens the composer for a whole-story thread, which is saved like one made with the pointer.
+//   opens the composer for a whole-story thread, which is saved like one made with the pointer;
+// - wheel: in comment mode the wheel over a list that scrolls inside the story scrolls that list (on a
+//   frozen and on a live frame), so a message below its fold can be commented on; at the end of the
+//   list the wheel goes on to the page.
 // Run with `pnpm check:browser collection-comments-fixes`.
 import { CANVAS_URL, check, done, launch, readCanvas, waitForCollection } from './collection-lib.mjs';
-import { waitForThreads } from './comments-lib.mjs';
-import { elementPinCheck, pins, showItem, waitForFramesReady, waitForPinState, writeCommentCanvas } from './comments-lib.mjs';
+import {
+  elementPinCheck,
+  hoverBox,
+  pins,
+  showItem,
+  storyElement,
+  waitForFramesReady,
+  waitForPinState,
+  waitForThreads,
+  writeCommentCanvas,
+} from './comments-lib.mjs';
 
 const TALL = 'checks-comment-targets--tall-list';
+const INBOX = 'checks-comment-targets--inner-scroll';
 const BUTTON = 'example-button--primary';
 
 /** What start_thread stores for `{ selector }` alone (src/server/mcp/tools.ts, resolveAnchor). */
@@ -35,6 +48,8 @@ const thread = (id, anchor) => ({
 const ITEMS = [
   { id: 'button', storyId: BUTTON },
   { id: 'tall', storyId: TALL },
+  { id: 'inbox', storyId: INBOX },
+  { id: 'inbox-live', storyId: INBOX },
 ];
 await writeCommentCanvas({
   items: ITEMS,
@@ -134,8 +149,16 @@ try {
   await page.waitForFunction(() =>
     document.querySelector('#storybook-preview-iframe')?.contentDocument?.querySelector('[data-colab-comment-surface]'),
   );
-  const surfaces = await preview.locator('[data-colab-comment-surface]').count();
-  check('in comment mode every loaded story body is a tab stop', surfaces === ITEMS.length, surfaces);
+  const surfaces = await page.evaluate(() => {
+    const doc = document.querySelector('#storybook-preview-iframe').contentDocument;
+    const ready = doc.querySelectorAll('[data-story-frame][data-story-frame-status="ready"]').length;
+    return { ready, surfaces: doc.querySelectorAll('[data-colab-comment-surface]').length };
+  });
+  check(
+    'in comment mode every loaded story body is a tab stop',
+    surfaces.ready >= 2 && surfaces.surfaces === surfaces.ready,
+    surfaces,
+  );
   let reached = null;
   for (let step = 0; step < 40 && !reached; step += 1) {
     await page.keyboard.press('Tab');
@@ -178,6 +201,81 @@ try {
   check('Space starts one too, on that story', /Tall List$/.test(spaceLabel ?? ''), spaceLabel);
   await preview.locator('[data-colab-cancel="thread"]').click();
   await preview.locator('[data-colab-draft]').waitFor({ state: 'detached', timeout: 5000 });
+
+  // ---- Wheel over a list that scrolls inside the story ---------------------------------------------
+  const listState = (itemId) =>
+    page.evaluate((itemId) => {
+      const doc = document.querySelector('#storybook-preview-iframe').contentDocument;
+      const story = doc.querySelector(`[data-colab-item="${itemId}"] iframe`).contentWindow;
+      return {
+        list: story.document.querySelector('[data-testid="inbox-list"]').scrollTop,
+        story: story.scrollY,
+        page: doc.querySelector('[data-colab-collection-scroller]').scrollTop,
+      };
+    }, itemId);
+  const setList = (itemId, top) =>
+    page.evaluate(
+      ([itemId, top]) => {
+        const doc = document.querySelector('#storybook-preview-iframe').contentDocument;
+        doc
+          .querySelector(`[data-colab-item="${itemId}"] iframe`)
+          .contentDocument.querySelector('[data-testid="inbox-list"]').scrollTop = top;
+      },
+      [itemId, top],
+    );
+
+  async function wheelCheck(itemId, kind) {
+    await showItem(page, itemId);
+    await setList(itemId, 0);
+    const list = await storyElement(page, itemId, { selector: '[data-testid="inbox-list"]' });
+    await page.mouse.move(list.element.x, list.element.y);
+    const before = await listState(itemId);
+    await page.mouse.wheel(0, 120);
+    await page.waitForTimeout(300);
+    await page.mouse.wheel(0, 120);
+    await page.waitForTimeout(300);
+    const after = await listState(itemId);
+    check(
+      `${kind} frame: the wheel over the list scrolls the list, not the page`,
+      after.list > before.list + 100 && after.page === before.page && after.story === before.story,
+      { before, after },
+    );
+    const target = await storyElement(page, itemId, { selector: 'button', text: 'Reply to message 9' });
+    const inView =
+      target?.element && target.element.top >= list.element.top && target.element.bottom <= list.element.bottom + 1;
+    check(`${kind} frame: a message that was below the list's fold is now in view`, !!inView, { target, list });
+    await page.mouse.move(target.element.x, target.element.y);
+    await page.waitForTimeout(250);
+    const hover = await hoverBox(page);
+    check(`${kind} frame: it is highlighted under the pointer`, /Reply to message 9/.test(hover?.label ?? ''), hover);
+    await page.mouse.click(target.element.x, target.element.y);
+    await composer.waitFor({ timeout: 5000 });
+    const label = await preview.locator('[data-colab-draft] > span').first().textContent();
+    check(`${kind} frame: and pressing it starts a thread on it`, /Reply to message 9/.test(label ?? ''), label);
+    await preview.locator('[data-colab-cancel="thread"]').click();
+    await preview.locator('[data-colab-draft]').waitFor({ state: 'detached', timeout: 5000 });
+  }
+
+  await wheelCheck('inbox', 'frozen');
+
+  // At the end of the list the wheel goes on to the page.
+  await setList('inbox', 10000);
+  const list = await storyElement(page, 'inbox', { selector: '[data-testid="inbox-list"]' });
+  await page.mouse.move(list.element.x, list.element.y);
+  const atEnd = await listState('inbox');
+  await page.mouse.wheel(0, 120);
+  await page.waitForTimeout(400);
+  const chained = await listState('inbox');
+  check('at the end of the list, the wheel scrolls the page', chained.page > atEnd.page, { atEnd, chained });
+
+  await preview.locator('[data-colab-item="inbox-live"] [data-story-frame-live-toggle]').click();
+  await page.waitForFunction(() => {
+    const doc = document.querySelector('#storybook-preview-iframe').contentDocument;
+    const frame = doc.querySelector('[data-colab-item="inbox-live"] [data-story-frame]');
+    return frame.hasAttribute('data-story-frame-live') && frame.getAttribute('data-story-frame-status') === 'ready';
+  });
+  await page.waitForTimeout(500);
+  await wheelCheck('inbox-live', 'live');
 
   check('no page errors', errors.length === 0, errors.list?.() ?? errors);
 } finally {

@@ -10,7 +10,17 @@
  */
 import type { TargetStory } from '../../board/element-target';
 import { pickTarget } from '../../board/element-target';
-import { type Point, type Rect, frameScale, pageToStory, storyRectToLayer } from './frame-geometry';
+import {
+  type Point,
+  type Rect,
+  type ScrollBox,
+  canScrollBy,
+  clipsContent,
+  frameScale,
+  intersectRects,
+  pageToStory,
+  storyRectToLayer,
+} from './frame-geometry';
 
 /** Where a story iframe and the layer over its body are on the page, and the iframe's drawn scale. */
 export interface FrameMeasure {
@@ -152,3 +162,83 @@ export async function loadStoryFacts(storyId: string): Promise<TargetStory | nul
   }
   return null;
 }
+
+function scrollBoxOf(element: Element, style: CSSStyleDeclaration): ScrollBox {
+  return {
+    scrollTop: element.scrollTop,
+    scrollLeft: element.scrollLeft,
+    scrollHeight: element.scrollHeight,
+    scrollWidth: element.scrollWidth,
+    clientHeight: element.clientHeight,
+    clientWidth: element.clientWidth,
+    overflowX: style.overflowX,
+    overflowY: style.overflowY,
+  };
+}
+
+/**
+ * What a wheel of (`dx`, `dy`) over `hit` should scroll inside the story: the nearest ancestor that
+ * can scroll that way (an inner list), else the story document, else null (the page's turn).
+ */
+export function wheelScroller(doc: Document, hit: Element | null, dx: number, dy: number): Element | null {
+  const win = doc.defaultView;
+  const scroller = doc.scrollingElement;
+  if (!win) return null;
+  for (
+    let element = hit;
+    element && element !== scroller && element !== doc.documentElement;
+    element = element.parentElement
+  ) {
+    if (element === doc.body) continue;
+    const style = win.getComputedStyle(element);
+    if (canScrollBy(scrollBoxOf(element, style), dx, dy)) return element;
+  }
+  if (!scroller) return null;
+  return canScrollBy(scrollBoxOf(scroller, win.getComputedStyle(scroller)), dx, dy, true) ? scroller : null;
+}
+
+/**
+ * The part of the story's viewport where `element` can be seen past the boxes inside the story that
+ * clip it (overflow other than visible), in story client pixels; null when no box clips it.
+ */
+export function storyClipRect(element: Element): Rect | null {
+  const doc = element.ownerDocument;
+  const win = doc.defaultView;
+  if (!win) return null;
+  let clip: Rect | null = null;
+  for (
+    let box = element.parentElement;
+    box && box !== doc.body && box !== doc.documentElement;
+    box = box.parentElement
+  ) {
+    const style = win.getComputedStyle(box);
+    if (!clipsContent(style.overflowX, style.overflowY)) continue;
+    const r = box.getBoundingClientRect();
+    const inner: Rect = {
+      left: r.left + box.clientLeft,
+      top: r.top + box.clientTop,
+      width: box.clientWidth,
+      height: box.clientHeight,
+    };
+    clip = clip ? intersectRects(clip, inner) : inner;
+  }
+  return clip;
+}
+
+/** The boxes inside the story that scroll `element` (nearest first), for bringing it into view. */
+export function scrollAncestors(element: Element): Element[] {
+  const doc = element.ownerDocument;
+  const win = doc.defaultView;
+  const list: Element[] = [];
+  if (!win) return list;
+  for (
+    let box = element.parentElement;
+    box && box !== doc.body && box !== doc.documentElement;
+    box = box.parentElement
+  ) {
+    const style = win.getComputedStyle(box);
+    if (SCROLLING.has(style.overflowY) || SCROLLING.has(style.overflowX)) list.push(box);
+  }
+  return list;
+}
+const SCROLLING = new Set(['auto', 'scroll', 'overlay']);

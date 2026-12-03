@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { elementAtStoryPoint, storyDocument, storyFacts, storyRendered } from './story-dom';
+import { elementAtStoryPoint, storyDocument, storyFacts, storyRendered, wheelScroller } from './story-dom';
 import { isTyping } from './use-threads';
 
 afterEach(() => {
@@ -105,5 +105,45 @@ describe('isTyping', () => {
     expect(isTyping(key(plain))).toBe(false);
     expect(isTyping(key(plain, { metaKey: true }))).toBe(true);
     expect(isTyping(key(plain, { ctrlKey: true }))).toBe(true);
+  });
+});
+
+describe('wheelScroller', () => {
+  /** happy-dom lays nothing out: give an element the scroll metrics a browser would. */
+  function metrics(element: Element, { scrollHeight, clientHeight, scrollTop = 0 }: Record<string, number>) {
+    Object.defineProperty(element, 'scrollHeight', { configurable: true, value: scrollHeight });
+    Object.defineProperty(element, 'clientHeight', { configurable: true, value: clientHeight });
+    element.scrollTop = scrollTop;
+    Object.defineProperty(element, 'scrollTop', { configurable: true, writable: true, value: scrollTop });
+  }
+
+  function story() {
+    document.body.innerHTML = `<div id="storybook-root"><h2>Inbox</h2><div id="list" style="overflow-y: auto; height: 160px"><div id="inner"><button id="row">Reply</button></div></div></div>`;
+    const list = document.getElementById('list')!;
+    const scroller = document.scrollingElement!;
+    metrics(list, { scrollHeight: 800, clientHeight: 160 });
+    metrics(scroller, { scrollHeight: 2000, clientHeight: 600 });
+    return { list, scroller, row: document.getElementById('row')!, heading: document.querySelector('h2')! };
+  }
+
+  it('picks the nearest box under the pointer that can scroll that way', () => {
+    const { list, row } = story();
+    expect(wheelScroller(document, row, 0, 40)).toBe(list);
+  });
+
+  it('then the story document, once the box is at its end or does not scroll that way', () => {
+    const { list, scroller, row, heading } = story();
+    expect(wheelScroller(document, row, 0, -40)).toBeNull();
+    metrics(list, { scrollHeight: 800, clientHeight: 160, scrollTop: 640 });
+    expect(wheelScroller(document, row, 0, 40)).toBe(scroller);
+    expect(wheelScroller(document, heading, 0, 40)).toBe(scroller);
+  });
+
+  it('else nothing: the page scrolls', () => {
+    const { scroller, row } = story();
+    metrics(scroller, { scrollHeight: 600, clientHeight: 600 });
+    metrics(document.getElementById('list')!, { scrollHeight: 800, clientHeight: 160, scrollTop: 640 });
+    expect(wheelScroller(document, row, 0, 40)).toBeNull();
+    expect(wheelScroller(document, null, 0, 40)).toBeNull();
   });
 });

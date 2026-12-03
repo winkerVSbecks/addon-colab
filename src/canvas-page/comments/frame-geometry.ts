@@ -148,3 +148,63 @@ export function scrollIntoScroller(scroller: Element, target: Rect, margin = 0):
   const dy = nearestScroll({ start: view.top, size: view.height }, { start: target.top, size: target.height }, margin);
   if (dx || dy) scroller.scrollBy({ left: dx, top: dy, behavior: 'instant' });
 }
+
+/** What decides whether a box can scroll: its scroll metrics and its computed overflow. */
+export interface ScrollBox {
+  scrollTop: number;
+  scrollLeft: number;
+  scrollHeight: number;
+  scrollWidth: number;
+  clientHeight: number;
+  clientWidth: number;
+  overflowX: string;
+  overflowY: string;
+}
+
+const SCROLLS = new Set(['auto', 'scroll', 'overlay']);
+
+/**
+ * Whether a wheel of (`dx`, `dy`) can move `box`: along an axis it scrolls on (overflow auto/scroll;
+ * any but hidden/clip for the document's scroller, `root`), it has room left in that direction.
+ */
+export function canScrollBy(box: ScrollBox, dx: number, dy: number, root = false): boolean {
+  const scrolls = (overflow: string) => (root ? overflow !== 'hidden' && overflow !== 'clip' : SCROLLS.has(overflow));
+  const vertical =
+    scrolls(box.overflowY) &&
+    ((dy > 0 && box.scrollTop + box.clientHeight < box.scrollHeight - 1) || (dy < 0 && box.scrollTop > 0));
+  const horizontal =
+    scrolls(box.overflowX) &&
+    ((dx > 0 && box.scrollLeft + box.clientWidth < box.scrollWidth - 1) || (dx < 0 && box.scrollLeft > 0));
+  return vertical || horizontal;
+}
+
+/** Whether a box with this computed overflow clips what is inside it (so can hide an element). */
+export function clipsContent(overflowX: string, overflowY: string): boolean {
+  return overflowX !== 'visible' || overflowY !== 'visible';
+}
+
+/** The overlap of two rects (zero-sized when they do not overlap). */
+export function intersectRects(a: Rect, b: Rect): Rect {
+  const left = Math.max(a.left, b.left);
+  const top = Math.max(a.top, b.top);
+  const right = Math.min(a.left + a.width, b.left + b.width);
+  const bottom = Math.min(a.top + a.height, b.top + b.height);
+  return { left, top, width: Math.max(0, right - left), height: Math.max(0, bottom - top) };
+}
+
+/**
+ * A pin point and the visible area of its element's scroll boxes: inside it, the point as it is;
+ * outside it (the element is scrolled away inside a box in the story), the nearest point on its
+ * edge, `hidden`.
+ */
+export function clipPinPoint(point: Point, clip: Rect | null): { point: Point; hidden: boolean } {
+  if (!clip) return { point, hidden: false };
+  const right = clip.left + clip.width;
+  const bottom = clip.top + clip.height;
+  const inside = point.x >= clip.left && point.x <= right && point.y >= clip.top && point.y <= bottom;
+  if (inside) return { point, hidden: false };
+  return {
+    point: { x: Math.min(Math.max(point.x, clip.left), right), y: Math.min(Math.max(point.y, clip.top), bottom) },
+    hidden: true,
+  };
+}

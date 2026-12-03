@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   PIN_SIZE,
+  canScrollBy,
   elementPinPoint,
   frameScale,
   nearestScroll,
@@ -101,5 +102,39 @@ describe('nearestScroll', () => {
   it('shows the start of a target larger than the view', () => {
     expect(nearestScroll(view, { start: 500, size: 400 })).toBe(400);
     expect(nearestScroll(view, { start: 0, size: 400 })).toBe(-100);
+  });
+});
+
+describe('canScrollBy (the wheel in comment mode)', () => {
+  const list = {
+    scrollTop: 0,
+    scrollLeft: 0,
+    scrollHeight: 800,
+    scrollWidth: 300,
+    clientHeight: 160,
+    clientWidth: 300,
+    overflowX: 'hidden',
+    overflowY: 'auto',
+  };
+
+  it('scrolls a box down while it has room, and up once it has scrolled', () => {
+    expect(canScrollBy(list, 0, 40)).toBe(true);
+    expect(canScrollBy(list, 0, -40)).toBe(false);
+    expect(canScrollBy({ ...list, scrollTop: 300 }, 0, -40)).toBe(true);
+    expect(canScrollBy({ ...list, scrollTop: 640 }, 0, 40)).toBe(false);
+    expect(canScrollBy({ ...list, scrollTop: 639.5 }, 0, 40)).toBe(false);
+  });
+
+  it('not along an axis its overflow does not scroll, nor a box that does not scroll at all', () => {
+    expect(canScrollBy({ ...list, scrollWidth: 900 }, 40, 0)).toBe(false);
+    expect(canScrollBy({ ...list, overflowX: 'scroll', scrollWidth: 900 }, 40, 0)).toBe(true);
+    expect(canScrollBy({ ...list, overflowY: 'visible' }, 0, 40)).toBe(false);
+    expect(canScrollBy({ ...list, overflowY: 'hidden' }, 0, 40)).toBe(false);
+  });
+
+  it('the document scroller scrolls with overflow visible, not hidden', () => {
+    const doc = { ...list, overflowX: 'visible', overflowY: 'visible' };
+    expect(canScrollBy(doc, 0, 40, true)).toBe(true);
+    expect(canScrollBy({ ...doc, overflowY: 'hidden' }, 0, 40, true)).toBe(false);
   });
 });
