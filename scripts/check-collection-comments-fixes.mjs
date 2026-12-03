@@ -14,7 +14,8 @@
 // - outside comment mode, a pin on a live story lets a press through to the story under it; in
 //   comment mode the same pin opens its thread;
 // - pressing another element while the new-thread composer has text keeps that text and brings the
-//   composer back, focused, with its pin flashing (it used to do nothing).
+//   composer back, focused, with its pin flashing (it used to do nothing);
+// - the new-thread composer and the sidebar's reply box are in the UI font, not monospace.
 // Run with `pnpm check:browser collection-comments-fixes`.
 import { CANVAS_URL, check, done, launch, readCanvas, waitForCollection } from './collection-lib.mjs';
 import {
@@ -443,7 +444,34 @@ try {
   await composer.waitFor({ timeout: 5000 });
   const afterCancel = await preview.locator('[data-colab-draft] > span').first().textContent();
   check('once it is cancelled, the press starts a thread on the other element', /Open item 1/.test(afterCancel ?? ''), afterCancel);
+  // ---- Fonts: the text boxes use the UI font ----------------------------------------------------------
+  const fonts = await page.evaluate(() => {
+    const doc = document.querySelector('#storybook-preview-iframe').contentDocument;
+    const font = (selector) => {
+      const element = doc.querySelector(selector);
+      return element ? doc.defaultView.getComputedStyle(element).fontFamily : null;
+    };
+    return {
+      composer: font('[data-colab-composer="thread"]'),
+      label: font('[data-colab-draft] > span'),
+    };
+  });
   await preview.locator('[data-colab-cancel="thread"]').click();
+  await preview.locator('[data-colab-thread-row="thread-unique"]').click();
+  await preview.locator('[data-colab-composer="reply"]').waitFor({ timeout: 5000 });
+  fonts.reply = await page.evaluate(() => {
+    const doc = document.querySelector('#storybook-preview-iframe').contentDocument;
+    return doc.defaultView.getComputedStyle(doc.querySelector('[data-colab-composer="reply"]')).fontFamily;
+  });
+  check(
+    'the composer and the reply box use the UI font, not monospace',
+    !!fonts.composer &&
+      fonts.composer === fonts.label &&
+      fonts.reply === fonts.label &&
+      !/mono/i.test(fonts.composer),
+    fonts,
+  );
+  await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
 
   check('no page errors', errors.length === 0, errors.list?.() ?? errors);
