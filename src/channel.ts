@@ -95,7 +95,7 @@ type ReplyInput = Pick<Reply, 'author' | 'body'>;
  */
 export interface CollectionOperations {
   list: { args: void; result: CollectionListing };
-  /** Version 1 files are returned upgraded; they are written as version 2 on their next change. */
+  /** Reads version 3 only: a file from an older version fails with `INVALID_FILE` and is never upgraded or rewritten. */
   get: { args: { id: string }; result: CollectionFile };
   /**
    * `id` defaults to a slug of `name`, with `-2`, `-3`… appended if taken. An explicit `id` that is

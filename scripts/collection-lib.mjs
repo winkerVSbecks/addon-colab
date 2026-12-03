@@ -1,5 +1,5 @@
 // Shared helpers for the collection page checks (scripts/check-collection-*.mjs): the collection page
-// as a grid or rows of story frames, on collection file version 2. Uses `collection.json` in $COLLECTION_DIR
+// in any of its views, on collection file version 3. Uses `collection.json` in $COLLECTION_DIR
 // (the throwaway folder scripts/run-browser-checks.mjs makes), never .storybook/collections.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -56,7 +56,7 @@ export const STORIES = [
   'example-button--large',
 ];
 
-/** Writes the test collection (version 2) and waits for the store's watcher to pick it up. */
+/** Writes the test collection (version 3) and waits for the store's watcher to pick it up. */
 export async function writeCollection({ storyIds = STORIES.slice(0, 4), view = 'grid', notes = {}, description } = {}) {
   mkdirSync(new URL('.', COLLECTION_FILE), { recursive: true });
   const collection = {
