@@ -17,6 +17,9 @@
 //   comment mode the same pin opens its thread;
 // - pressing another element while the new-thread composer has text keeps that text and brings the
 //   composer back, focused, with its pin flashing (it used to do nothing);
+// - while the new-thread composer is open, the thread sidebar stays usable (nothing is inert; its
+//   list takes the pointer, filters and rows work, the wheel scrolls it) and a draft with text is
+//   kept, with its pin, when the sidebar is used; pressing its pin brings the composer back;
 // - the new-thread composer and the sidebar's reply box are in the UI font, not monospace.
 // Run with `pnpm check:browser collection-comments-fixes`.
 import { CANVAS_ID, CANVAS_URL, SB, check, done, launch, readCanvas, waitForCollection } from './collection-lib.mjs';
@@ -531,6 +534,95 @@ try {
     /Open item 1/.test(afterCancel ?? ''),
     afterCancel,
   );
+  // ---- The sidebar while the composer is open ---------------------------------------------------------
+  await composer.fill('Keep me');
+  const sidebarState = () =>
+    page.evaluate(() => {
+      const doc = document.querySelector('#storybook-preview-iframe').contentDocument;
+      const list = doc.querySelector('[data-colab-thread-list]');
+      const r = list.getBoundingClientRect();
+      const hit = doc.elementFromPoint(r.left + r.width / 2, r.top + Math.min(20, r.height / 2));
+      const filter = (name) => doc.querySelector(`[data-colab-thread-filter="${name}"]`);
+      return {
+        inert: [...doc.querySelectorAll('[inert]')].map((element) => element.tagName),
+        hidden: !!doc.querySelector('[data-colab-thread-sidebar]')?.closest('[aria-hidden="true"]'),
+        listTakesPointer: !!hit && list.contains(hit),
+        allPressed:
+          filter('all')?.getAttribute('aria-pressed') === 'true' ||
+          filter('all')?.getAttribute('aria-checked') === 'true',
+        view: doc.querySelector('[data-colab-thread-sidebar]')?.getAttribute('data-colab-thread-sidebar-view'),
+        composer: doc.querySelector('[data-colab-composer="thread"]')?.value ?? null,
+        draftPin: !!doc.querySelector('[data-colab-draft-pin]'),
+      };
+    });
+  const whileOpen = await sidebarState();
+  check(
+    'with the composer open, nothing on the page is inert and the sidebar list takes the pointer',
+    whileOpen.composer === 'Keep me' && whileOpen.inert.length === 0 && !whileOpen.hidden && whileOpen.listTakesPointer,
+    whileOpen,
+  );
+  await preview.locator('[data-colab-thread-filter="all"]').click({ timeout: 3000 });
+  await page.waitForTimeout(200);
+  const filtered = await sidebarState();
+  check(
+    'a filter in the sidebar works with one click, and the draft with text is kept, with its pin',
+    filtered.allPressed && filtered.draftPin && readCanvas().threads.length === threadsBefore,
+    filtered,
+  );
+  // The wheel over the sidebar's list scrolls it (with room to scroll), not the page or the story.
+  const wheel = await page.evaluate(() => {
+    const doc = document.querySelector('#storybook-preview-iframe').contentDocument;
+    const list = doc.querySelector('[data-colab-thread-list]');
+    const r = list.getBoundingClientRect();
+    const outer = document.querySelector('#storybook-preview-iframe').getBoundingClientRect();
+    const zoom = outer.width / document.querySelector('#storybook-preview-iframe').offsetWidth;
+    // Room to scroll, whatever the number of threads: a spacer at the end of the list.
+    const spacer = doc.createElement('div');
+    spacer.setAttribute('data-check-spacer', '');
+    spacer.style.height = '2000px';
+    list.append(spacer);
+    list.scrollTop = 0;
+    return { x: outer.left + (r.left + r.width / 2) * zoom, y: outer.top + (r.top + r.height / 2) * zoom };
+  });
+  await page.mouse.move(wheel.x, wheel.y);
+  await page.mouse.wheel(0, 300);
+  await page.waitForTimeout(300);
+  const scrolled = await page.evaluate(() => {
+    const doc = document.querySelector('#storybook-preview-iframe').contentDocument;
+    const list = doc.querySelector('[data-colab-thread-list]');
+    const top = list.scrollTop;
+    doc.querySelector('[data-check-spacer]')?.remove();
+    list.scrollTop = 0;
+    return top;
+  });
+  check('the wheel over the sidebar list scrolls it while a draft is open', scrolled > 0, { scrolled });
+  await preview.locator('[data-colab-thread-row="thread-unique"]').click({ timeout: 3000 });
+  await page.waitForTimeout(300);
+  const opened = await sidebarState();
+  check(
+    'a row in the sidebar opens its thread with one click, and the draft is still there',
+    opened.view === 'conversation' && opened.draftPin && readCanvas().threads.length === threadsBefore,
+    opened,
+  );
+  await preview.locator('[data-colab-thread-back]').click();
+  await preview.locator('[data-colab-draft-pin]').click();
+  await composer.waitFor({ timeout: 5000 });
+  check(
+    'pressing the draft pin brings the composer back with the text',
+    (await composer.inputValue()) === 'Keep me',
+    await composer.inputValue(),
+  );
+  await composer.press('Escape');
+  await preview.locator('[data-colab-draft]').waitFor({ state: 'detached', timeout: 5000 });
+  const afterEscape = await sidebarState();
+  check(
+    'Escape closes the composer and keeps the draft with text (its pin stays)',
+    afterEscape.draftPin && afterEscape.composer === null,
+    afterEscape,
+  );
+  await preview.locator('[data-colab-draft-pin]').click();
+  await composer.waitFor({ timeout: 5000 });
+
   // ---- Fonts: the text boxes use the UI font ----------------------------------------------------------
   const fonts = await page.evaluate(() => {
     const doc = document.querySelector('#storybook-preview-iframe').contentDocument;

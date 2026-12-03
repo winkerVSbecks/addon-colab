@@ -1,0 +1,142 @@
+/**
+ * A popover that leaves the rest of the page usable: Storybook's `Popover` look, placed next to its
+ * anchor (to the right, else to the left, kept inside the window), in a portal so the frame's
+ * clipping doesn't cut it.
+ *
+ * Storybook's `PopoverProvider` is modal (react-aria): while it is open, everything else on the page
+ * is inert and a press outside only closes it. That blocked the thread sidebar while a new thread
+ * was being written. Here a press outside goes on to whatever it was meant for, and the owner is
+ * told (`onClose('outside', target)`) so it can decide what happens to its content. Escape closes
+ * it too (`onClose('escape')`) and gives focus back to the anchor.
+ */
+import React, { type ReactNode, useEffect, useLayoutEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
+
+import { Popover } from 'storybook/internal/components';
+import { styled } from 'storybook/theming/emotion';
+
+const GAP = 8;
+const MARGIN = 8;
+
+const Positioner = styled.div({
+  position: 'fixed',
+  left: 0,
+  top: 0,
+  // Above the page's own layers (pins, sidebar), like Storybook's popovers.
+  zIndex: 2147483000,
+  outline: 'none',
+  '&[data-hidden]': { visibility: 'hidden' },
+});
+
+export type CloseReason = 'escape' | 'outside';
+
+interface NonModalPopoverProps {
+  /** The element it is placed next to (and which a press on doesn't count as outside). */
+  anchor: HTMLElement;
+  /** Its accessible name, e.g. "New thread". */
+  ariaLabel: string;
+  /**
+   * The area the anchor can be seen in (the stories' scroller): while the anchor is scrolled out
+   * of it, the popover is hidden instead of floating over the rest of the page.
+   */
+  clip?: Element | null;
+  /** Escape was pressed in it, or a press landed outside it and its anchor (`target`). */
+  onClose: (reason: CloseReason, target?: Element) => void;
+  children?: ReactNode;
+}
+
+/** Where a box of `size` goes next to `anchor`, inside a `view`-sized window: right, else left. */
+export function popoverPosition(
+  anchor: { left: number; top: number; right: number },
+  size: { width: number; height: number },
+  view: { width: number; height: number },
+): { left: number; top: number } {
+  let left = anchor.right + GAP;
+  if (left + size.width > view.width - MARGIN) left = anchor.left - GAP - size.width;
+  left = Math.max(MARGIN, Math.min(left, view.width - MARGIN - size.width));
+  const top = Math.max(MARGIN, Math.min(anchor.top, view.height - MARGIN - size.height));
+  return { left, top };
+}
+
+export function NonModalPopover({ anchor, ariaLabel, clip, onClose, children }: NonModalPopoverProps) {
+  const box = useRef<HTMLDivElement>(null);
+  const latestClose = useRef(onClose);
+  latestClose.current = onClose;
+  const doc = anchor.ownerDocument;
+
+  // Follows the anchor as the page scrolls, resizes or re-renders.
+  useLayoutEffect(() => {
+    const element = box.current;
+    const win = doc.defaultView;
+    if (!element || !win) return;
+    let frame = 0;
+    const place = () => {
+      frame = 0;
+      const a = anchor.getBoundingClientRect();
+      const b = element.getBoundingClientRect();
+      const view = { width: doc.documentElement.clientWidth, height: doc.documentElement.clientHeight };
+      const { left, top } = popoverPosition(a, b, view);
+      element.style.transform = `translate(${Math.round(left)}px, ${Math.round(top)}px)`;
+      const area = clip?.getBoundingClientRect();
+      const x = a.left + a.width / 2;
+      const y = a.top + a.height / 2;
+      const outside =
+        !anchor.isConnected || (area && (x < area.left || x > area.right || y < area.top || y > area.bottom));
+      element.toggleAttribute('data-hidden', !!outside);
+    };
+    const schedule = () => {
+      if (!frame) frame = win.requestAnimationFrame(place);
+    };
+    place();
+    const observer = new ResizeObserver(schedule);
+    observer.observe(element);
+    observer.observe(anchor);
+    // On scroll, at once: it is never a frame behind its pin (and never hidden after its pin came
+    // back into view, which matters to whoever focuses something inside it right after scrolling).
+    const onScroll = () => {
+      if (frame) win.cancelAnimationFrame(frame);
+      place();
+    };
+    doc.addEventListener('scroll', onScroll, true);
+    win.addEventListener('resize', schedule);
+    return () => {
+      if (frame) win.cancelAnimationFrame(frame);
+      observer.disconnect();
+      doc.removeEventListener('scroll', onScroll, true);
+      win.removeEventListener('resize', schedule);
+    };
+  });
+
+  // A press outside: the press goes on to its target; the owner decides what closes.
+  useEffect(() => {
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target as Element | null;
+      if (!target || box.current?.contains(target) || anchor.contains(target)) return;
+      latestClose.current('outside', target);
+    };
+    doc.addEventListener('pointerdown', onPointerDown, true);
+    return () => doc.removeEventListener('pointerdown', onPointerDown, true);
+  }, [doc, anchor]);
+
+  return createPortal(
+    <Positioner
+      ref={box}
+      role="dialog"
+      aria-label={ariaLabel}
+      data-colab-popover=""
+      onKeyDown={(event) => {
+        if (event.key !== 'Escape' || event.defaultPrevented) return;
+        // Handled here: the page's Escape (leave comment mode) checks defaultPrevented.
+        event.preventDefault();
+        event.stopPropagation();
+        latestClose.current('escape');
+        anchor.focus({ preventScroll: true });
+      }}
+    >
+      <Popover hasChrome padding={0}>
+        {children}
+      </Popover>
+    </Positioner>,
+    doc.body,
+  );
+}

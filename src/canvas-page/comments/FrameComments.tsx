@@ -12,7 +12,8 @@
  *   shown dashed in the corner (detached); one whose element is scrolled out of the frame, or out
  *   of a scrolling box inside the story, sits at the nearest edge of what hides it, dimmed. On a
  *   live story outside comment mode, pins let presses through to the story under them;
- * - the composer for a new thread, in a Storybook popover on its pin. Pressing a thread's pin opens
+ * - the composer for a new thread, in a non-modal popover next to its pin (`NonModalPopover`), so the
+ *   sidebar and the rest of the page stay usable while it is open. Pressing a thread's pin opens
  *   the thread in the sidebar (`ThreadSidebar`); the open thread's pin is marked, and when the
  *   sidebar asks for it (`reveal`) the frame scrolls its element and pin into view and flashes it.
  * Pins appear once the story has rendered; an unloaded frame shows its count in its header
@@ -20,7 +21,6 @@
  */
 import React, { memo, useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react';
 
-import { PopoverProvider } from 'storybook/internal/components';
 import { CommentIcon, UserIcon } from '@storybook/icons';
 import { keyframes, styled } from 'storybook/theming/emotion';
 
@@ -58,6 +58,7 @@ import {
   visibleLayerRect,
   wheelScroller,
 } from './story-dom';
+import { type CloseReason, NonModalPopover } from './NonModalPopover';
 import { AuthorIcon, Composer, Muted, authorLabel } from './thread-ui';
 import { type Draft, type ThreadState, isTyping } from './use-threads';
 
@@ -521,28 +522,20 @@ export const FrameComments = memo(function FrameComments({
     if (draftAnchor) setComposerOpen(true);
   }, [draftAnchor]);
 
-  // The composer's popover is modal: a press outside it lands on its underlay and only closes it.
-  // Remember where the last press was, so a press on a story (meant for another element) can keep a
-  // composer with text open and nudge it instead.
-  const lastPress = useRef<{ x: number; y: number; time: number } | null>(null);
-  const hasDraft = !!draft;
-  useEffect(() => {
-    const win = layer?.ownerDocument.defaultView;
-    if (!hasDraft || !win) return;
-    const onPointerDown = (event: PointerEvent) => {
-      lastPress.current = { x: event.clientX, y: event.clientY, time: performance.now() };
-    };
-    win.addEventListener('pointerdown', onPointerDown, true);
-    return () => win.removeEventListener('pointerdown', onPointerDown, true);
-  }, [hasDraft, layer]);
-  const pressedOnStory = () => {
-    const press = lastPress.current;
-    if (!layer || !press || performance.now() - press.time > 1000) return false;
-    return [...layer.ownerDocument.querySelectorAll('[data-colab-comment-layer][data-mode]')].some((element) => {
-      const r = element.getBoundingClientRect();
-      return press.x >= r.left && press.x <= r.right && press.y >= r.top && press.y <= r.bottom;
-    });
-  };
+  // The composer is not modal: a press outside it reaches its target. On a story in comment mode,
+  // that layer handles it (a new draft, or a nudge when this one has text: see `startDraft`).
+  // Anywhere else (the sidebar, the toolbar), an empty draft is dropped and one with text is kept,
+  // with its pin, and its composer closes (press the pin to reopen it). Escape does the same.
+  const [draftPin, setDraftPin] = useState<HTMLButtonElement | null>(null);
+  const draftText = draft?.text ?? '';
+  const closeComposer = useCallback(
+    (reason: CloseReason, target?: Element) => {
+      if (reason === 'outside' && target?.closest('[data-colab-comment-layer][data-mode]')) return;
+      if (draftText.trim()) setComposerOpen(false);
+      else actions.current?.cancelDraft();
+    },
+    [draftText, actions],
+  );
 
   // A press elsewhere while the draft has text (see `startDraft`): its composer comes back with the
   // cursor at the end of the text, and its pin comes into view and flashes.
@@ -552,18 +545,22 @@ export const FrameComments = memo(function FrameComments({
     if (!nudges || !layer) return;
     setDraftFlash(nudges);
     let frame = 0;
-    // After the press is done: the popover closes itself on a press outside it, after this effect.
+    // After the press is done, so the press doesn't take the focus back.
     const reopen = setTimeout(() => {
       setComposerOpen(true);
       frame = requestAnimationFrame(() => {
         const pin = layer.querySelector('[data-colab-draft-pin]');
         const scroller = layer.closest('[data-colab-collection-scroller]');
         if (pin && scroller) scrollIntoScroller(scroller, pin.getBoundingClientRect(), 24);
-        const box = layer.ownerDocument.querySelector<HTMLTextAreaElement>('[data-colab-composer="thread"]');
-        if (box) {
-          box.focus();
-          box.setSelectionRange(box.value.length, box.value.length);
-        }
+        // The popover follows its pin on the next frame (and is hidden while the pin was out of
+        // view); a hidden text box can't take the focus, so focus it once it has caught up.
+        frame = requestAnimationFrame(() => {
+          const box = layer.ownerDocument.querySelector<HTMLTextAreaElement>('[data-colab-composer="thread"]');
+          if (box) {
+            box.focus();
+            box.setSelectionRange(box.value.length, box.value.length);
+          }
+        });
       });
     }, 50);
     const timer = setTimeout(() => setDraftFlash(0), 1300);
@@ -758,48 +755,48 @@ export const FrameComments = memo(function FrameComments({
         if (pin.id === DRAFT_PIN) {
           if (!draft) return null;
           return (
-            <PopoverProvider
-              key={pin.id}
-              ariaLabel="New thread"
-              placement="right-start"
-              padding={0}
-              visible={composerOpen}
-              onVisibleChange={(visible) => {
-                if (!visible && draft.text.trim() && pressedOnStory()) {
-                  actions.current?.nudgeDraft();
-                  return;
-                }
-                setComposerOpen(visible);
-                if (!visible && !draft.text.trim()) actions.current?.cancelDraft();
-              }}
-              popover={
-                <Card data-colab-draft="">
-                  <Muted title={draft.label}>{draft.label}</Muted>
-                  <Composer
-                    name="thread"
-                    placeholder="Add a comment…"
-                    submitLabel="Comment"
-                    initial={draft.text}
-                    autoFocus
-                    onTextChange={(text) => actions.current?.setDraftText(text)}
-                    onSubmit={(body) => actions.current?.submitDraft(body) ?? Promise.resolve(false)}
-                    onCancel={() => actions.current?.cancelDraft()}
-                  />
-                </Card>
-              }
-            >
+            <React.Fragment key={pin.id}>
               <PinButton
+                ref={setDraftPin}
                 type="button"
                 aria-label={`New thread on ${draft.label}`}
+                aria-haspopup="dialog"
+                aria-expanded={composerOpen}
                 data-colab-draft-pin=""
                 data-flash={draftFlash ? '' : undefined}
                 data-author="user"
                 data-state={pin.state}
                 style={style}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  setComposerOpen((open) => !open);
+                }}
               >
                 <UserIcon aria-hidden />
               </PinButton>
-            </PopoverProvider>
+              {composerOpen && draftPin && (
+                <NonModalPopover
+                  anchor={draftPin}
+                  ariaLabel="New thread"
+                  clip={layer?.closest('[data-colab-collection-scroller]')}
+                  onClose={closeComposer}
+                >
+                  <Card data-colab-draft="">
+                    <Muted title={draft.label}>{draft.label}</Muted>
+                    <Composer
+                      name="thread"
+                      placeholder="Add a comment…"
+                      submitLabel="Comment"
+                      initial={draft.text}
+                      autoFocus
+                      onTextChange={(text) => actions.current?.setDraftText(text)}
+                      onSubmit={(body) => actions.current?.submitDraft(body) ?? Promise.resolve(false)}
+                      onCancel={() => actions.current?.cancelDraft()}
+                    />
+                  </Card>
+                </NonModalPopover>
+              )}
+            </React.Fragment>
           );
         }
         const thread = threadById.get(pin.id);

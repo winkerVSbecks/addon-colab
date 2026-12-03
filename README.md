@@ -140,7 +140,7 @@ A thread is a conversation pinned to one of three places:
 
 1. Turn on comment mode: **Comment** in the canvas toolbar, or <kbd>C</kbd>. The stories stop taking clicks (live ones included) so a click picks what to comment on.
 2. Point at what you want to comment on. The highlight shows what a click would pick, with a label such as `button “Sign up”`. Interactive elements win over what is inside them: pointing at a button's icon picks the button. Hold <kbd>Alt</kbd>/<kbd>⌥</kbd> to pick the exact element under the pointer instead.
-3. Click. A box opens under a new pin. Write your comment and press **Comment** or <kbd>⌘</kbd>/<kbd>Ctrl</kbd>+<kbd>Enter</kbd>. <kbd>Esc</kbd> or **Cancel** closes it; text you typed is kept until you cancel.
+3. Click. A box opens under a new pin. Write your comment and press **Comment** or <kbd>⌘</kbd>/<kbd>Ctrl</kbd>+<kbd>Enter</kbd>. <kbd>Esc</kbd> or **Cancel** closes it; text you typed is kept until you cancel. The box doesn't block the page: you can scroll, filter and open threads in the sidebar while it is open, and text you typed is kept (click its pin to bring the box back).
 4. To comment on a whole story, click its empty area, or press <kbd>Tab</kbd> until the story is focused and press <kbd>Enter</kbd> or <kbd>Space</kbd>.
 
 Press <kbd>C</kbd> or <kbd>Esc</kbd> to leave comment mode. Outside comment mode, pins stay visible and clicking one opens its thread. On a live story, clicks go through the pins to the story, so it works as usual; open those threads from the sidebar, or from their pins in comment mode.
