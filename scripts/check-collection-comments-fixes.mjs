@@ -22,7 +22,16 @@
 //   kept, with its pin, when the sidebar is used; pressing its pin brings the composer back;
 // - the new-thread composer and the sidebar's reply box are in the UI font, not monospace.
 // Run with `pnpm check:browser collection-comments-fixes`.
-import { CANVAS_ID, CANVAS_URL, SB, check, done, launch, readCanvas, waitForCollection } from './collection-lib.mjs';
+import {
+  COLLECTION_ID,
+  COLLECTION_URL,
+  SB,
+  check,
+  done,
+  launch,
+  readCollection,
+  waitForCollection,
+} from './collection-lib.mjs';
 import {
   commentMode,
   elementPinCheck,
@@ -33,7 +42,7 @@ import {
   waitForFramesReady,
   waitForPinState,
   waitForThreads,
-  writeCommentCanvas,
+  writeCommentCollection,
 } from './comments-lib.mjs';
 
 const TALL = 'checks-comment-targets--tall-list';
@@ -65,7 +74,7 @@ const ITEMS = [
   { id: 'inbox', storyId: INBOX },
   { id: 'inbox-live', storyId: INBOX },
 ];
-await writeCommentCanvas({
+await writeCommentCollection({
   items: ITEMS,
   view: 'rows',
   threads: [
@@ -140,7 +149,7 @@ async function mcp(name, args) {
 }
 /** Each thread's `location.match` as list_threads reports it, by thread id. */
 async function agentMatches() {
-  const { threads } = await mcp('list_threads', { collectionId: CANVAS_ID });
+  const { threads } = await mcp('list_threads', { collectionId: COLLECTION_ID });
   return Object.fromEntries(threads.map((entry) => [entry.threadId, entry.location.match]));
 }
 async function waitForAgentMatch(id, state, timeout = 10000) {
@@ -153,7 +162,7 @@ async function waitForAgentMatch(id, state, timeout = 10000) {
   return matches;
 }
 
-const targetOf = (id) => readCanvas().threads.find((entry) => entry.id === id)?.anchor.target;
+const targetOf = (id) => readCollection().threads.find((entry) => entry.id === id)?.anchor.target;
 async function waitForFill(id, timeout = 10000) {
   const started = Date.now();
   while (Date.now() - started < timeout) {
@@ -172,7 +181,7 @@ try {
     unchecked,
   );
 
-  await page.goto(CANVAS_URL);
+  await page.goto(COLLECTION_URL);
   await waitForCollection(page, ITEMS.length);
   await waitForFramesReady(page);
 
@@ -231,7 +240,7 @@ try {
       reported['thread-one-row']?.state === 'matched',
     reported,
   );
-  const details = await mcp('get_collection', { collectionId: CANVAS_ID });
+  const details = await mcp('get_collection', { collectionId: COLLECTION_ID });
   const inDetails = details.threads.find((entry) => entry.threadId === 'thread-several')?.location.match;
   check('get_collection reports the same', inDetails?.state === 'ambiguous' && inDetails.matches === 30, inDetails);
   const { tools } = await (
@@ -295,7 +304,7 @@ try {
     /^Comment on .*Primary$/.test(reached?.label ?? '') && reached.visible,
     reached,
   );
-  const before = readCanvas().threads.length;
+  const before = readCollection().threads.length;
   await page.keyboard.press('Enter');
   const composer = preview.locator('[data-colab-composer="thread"]');
   await composer.waitFor({ timeout: 5000 });
@@ -308,7 +317,7 @@ try {
   check('Enter opens the composer with the cursor in it', focused === 'thread', focused);
   await page.keyboard.type('Whole story, from the keyboard');
   await page.keyboard.press('Meta+Enter');
-  const threads = await waitForThreads(before + 1).catch(() => readCanvas().threads);
+  const threads = await waitForThreads(before + 1).catch(() => readCollection().threads);
   const made = threads[threads.length - 1];
   check(
     'it saves a thread on the story as a whole',
@@ -495,7 +504,7 @@ try {
   await composer.waitFor({ timeout: 5000 });
   const firstLabel = await preview.locator('[data-colab-draft] > span').first().textContent();
   await composer.fill('Half a thought');
-  const threadsBefore = readCanvas().threads.length;
+  const threadsBefore = readCollection().threads.length;
   // Something else takes focus, then another story element is pressed.
   await page.evaluate(() => document.querySelector('#storybook-preview-iframe').contentDocument.activeElement?.blur());
   await showItem(page, 'tall');
@@ -519,7 +528,7 @@ try {
     nudged.label === firstLabel && nudged.text === 'Half a thought' && nudged.focused && nudged.flashing,
     { firstLabel, nudged },
   );
-  check('no thread was started or saved by that press', readCanvas().threads.length === threadsBefore);
+  check('no thread was started or saved by that press', readCollection().threads.length === threadsBefore);
   await preview.locator('[data-colab-cancel="thread"]').click();
   await preview.locator('[data-colab-draft]').waitFor({ state: 'detached', timeout: 5000 });
   // The nudge scrolled the draft's pin back into view: find the other element again.
@@ -566,7 +575,7 @@ try {
   const filtered = await sidebarState();
   check(
     'a filter in the sidebar works with one click, and the draft with text is kept, with its pin',
-    filtered.allPressed && filtered.draftPin && readCanvas().threads.length === threadsBefore,
+    filtered.allPressed && filtered.draftPin && readCollection().threads.length === threadsBefore,
     filtered,
   );
   // The wheel over the sidebar's list scrolls it (with room to scroll), not the page or the story.
@@ -601,7 +610,7 @@ try {
   const opened = await sidebarState();
   check(
     'a row in the sidebar opens its thread with one click, and the draft is still there',
-    opened.view === 'conversation' && opened.draftPin && readCanvas().threads.length === threadsBefore,
+    opened.view === 'conversation' && opened.draftPin && readCollection().threads.length === threadsBefore,
     opened,
   );
   await preview.locator('[data-colab-thread-back]').click();

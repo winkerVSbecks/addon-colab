@@ -10,7 +10,7 @@
 // Run with `pnpm check:browser collection-comments-reload`.
 import { readFileSync, writeFileSync } from 'node:fs';
 
-import { CANVAS_URL, check, done, launch, waitForCollection } from './collection-lib.mjs';
+import { COLLECTION_URL, check, done, launch, waitForCollection } from './collection-lib.mjs';
 import {
   elementPinCheck,
   pins,
@@ -18,7 +18,7 @@ import {
   storyElement,
   waitForFramesReady,
   waitForPinState,
-  writeCommentCanvas,
+  writeCommentCollection,
 } from './comments-lib.mjs';
 
 const FIXTURE = new URL('./fixtures/CommentTargets.stories.tsx', import.meta.url);
@@ -66,7 +66,7 @@ const ITEMS = [
   { id: 'button', storyId: 'example-button--primary' },
   ...FILLERS,
 ];
-await writeCommentCanvas({
+await writeCommentCollection({
   items: ITEMS,
   view: 'rows',
   threads: [
@@ -99,7 +99,7 @@ const buttonText = (itemId) =>
   }, itemId);
 
 try {
-  await page.goto(CANVAS_URL);
+  await page.goto(COLLECTION_URL);
   await waitForCollection(page, ITEMS.length);
   await waitForFramesReady(page);
   await preview.locator('[data-colab-item="live"] [data-story-frame-live-toggle]').click();

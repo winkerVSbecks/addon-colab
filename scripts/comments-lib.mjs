@@ -3,10 +3,10 @@
 // iframes' rects), and the steps a user takes (comment mode, hover, press, write, send).
 import { writeFileSync } from 'node:fs';
 
-import { COLLECTION_FILE, readCanvas } from './collection-lib.mjs';
+import { COLLECTION_FILE, readCollection } from './collection-lib.mjs';
 
 /** Writes the test collection with `items` ({ id, storyId, viewport? }), `view` and `threads`. */
-export async function writeCommentCanvas({ items, view = 'grid', threads = [] }) {
+export async function writeCommentCollection({ items, view = 'grid', threads = [] }) {
   writeFileSync(
     COLLECTION_FILE,
     JSON.stringify(
@@ -238,7 +238,7 @@ export const sameBox = (a, b, tolerance = 1.5) =>
 export async function waitForThreads(count, timeout = 10000) {
   const started = Date.now();
   for (;;) {
-    const threads = readCanvas().threads;
+    const threads = readCollection().threads;
     if (threads.length >= count) return threads;
     if (Date.now() - started > timeout) throw new Error(`Expected ${count} threads, the file has ${threads.length}`);
     await new Promise((done) => setTimeout(done, 100));
@@ -251,7 +251,7 @@ export async function waitForThreads(count, timeout = 10000) {
  */
 export async function startThread(page, point, body) {
   const preview = page.frameLocator('#storybook-preview-iframe');
-  const before = readCanvas().threads.length;
+  const before = readCollection().threads.length;
   await page.mouse.move(point.x, point.y);
   await page.waitForTimeout(120);
   await page.mouse.click(point.x, point.y);

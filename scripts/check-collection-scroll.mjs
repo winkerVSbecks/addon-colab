@@ -4,12 +4,12 @@
 // - scrolling with the mouse wheel stays smooth (frame times measured in the page while scrolling),
 //   in rows and in grid.
 // Run with `pnpm check:browser collection-scroll`.
-import { CANVAS_URL, STORIES, check, done, launch, waitForCollection, writeCanvas } from './collection-lib.mjs';
+import { COLLECTION_URL, STORIES, check, done, launch, waitForCollection, writeCollection } from './collection-lib.mjs';
 
 const COUNT = 30;
-await writeCanvas({ view: 'rows', storyIds: Array.from({ length: COUNT }, (_, i) => STORIES[i % STORIES.length]) });
+await writeCollection({ view: 'rows', storyIds: Array.from({ length: COUNT }, (_, i) => STORIES[i % STORIES.length]) });
 const { browser, page, errors } = await launch({ dpr: 1, width: 1440, height: 900 });
-await page.goto(CANVAS_URL);
+await page.goto(COLLECTION_URL);
 await waitForCollection(page, COUNT);
 await page.waitForTimeout(2500);
 

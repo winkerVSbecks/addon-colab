@@ -23,7 +23,7 @@ const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const PORT = Number(process.env.PORT ?? 6190);
 const SB = `http://127.0.0.1:${PORT}`;
 const WORK_DIR = process.env.CHECK_WORK_DIR ? resolve(process.env.CHECK_WORK_DIR) : join(ROOT, '.sb-checks');
-const CANVAS_DIR = join(WORK_DIR, 'collections');
+const COLLECTION_DIR = join(WORK_DIR, 'collections');
 const OUT = mkdtempSync(join(tmpdir(), 'colab-checks-'));
 const filters = process.argv.slice(2);
 /** A check still running after this long is killed (SIGKILL). */
@@ -59,16 +59,16 @@ await new Promise((resolve, reject) => {
 });
 
 rmSync(WORK_DIR, { recursive: true, force: true });
-mkdirSync(CANVAS_DIR, { recursive: true });
+mkdirSync(COLLECTION_DIR, { recursive: true });
 
-console.log(`Starting Storybook on ${SB} (collections in ${CANVAS_DIR})…`);
+console.log(`Starting Storybook on ${SB} (collections in ${COLLECTION_DIR})…`);
 const server = spawn(
   join(ROOT, 'node_modules/.bin/storybook'),
   ['dev', '-p', String(PORT), '--host', '127.0.0.1', '-c', 'scripts/check-storybook', '--ci', '--quiet'],
   {
     cwd: ROOT,
     detached: true,
-    env: { ...process.env, COLAB_CHECK_CANVAS_DIR: CANVAS_DIR },
+    env: { ...process.env, COLAB_CHECK_COLLECTION_DIR: COLLECTION_DIR },
     stdio: ['ignore', 'pipe', 'pipe'],
   },
 );
@@ -119,7 +119,7 @@ try {
     const code = await new Promise((resolve) => {
       const child = spawn(process.execPath, [join('scripts', name)], {
         cwd: ROOT,
-        env: { ...process.env, SB, CANVAS_DIR, OUT },
+        env: { ...process.env, SB, COLLECTION_DIR, OUT },
         stdio: 'inherit',
       });
       const timer = setTimeout(() => child.kill('SIGKILL'), CHECK_TIMEOUT);

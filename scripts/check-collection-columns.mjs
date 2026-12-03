@@ -8,7 +8,7 @@
 // - with 30 stories only columns near the visible area have a story iframe: far columns unload.
 // Run with `pnpm check:browser collection-columns`.
 import {
-  CANVAS_URL,
+  COLLECTION_URL,
   STORIES,
   boxInPage,
   check,
@@ -16,22 +16,22 @@ import {
   itemIds,
   launch,
   mouseDrag,
-  readCanvas,
+  readCollection,
   shownIds,
   sidebarGrab,
   waitForCollection,
   waitForIds,
-  writeCanvas,
+  writeCollection,
 } from './collection-lib.mjs';
 
 /** `COLUMN_WIDTH` in collection-layout.ts plus the frame body's 1px border on each side. */
 const COLUMN = 482;
 const GAP = 24;
 
-await writeCanvas({ view: 'grid' });
+await writeCollection({ view: 'grid' });
 // 640 high, so the Page story is taller than the page.
 const { browser, page, errors } = await launch({ dpr: 1, width: 1440, height: 640 });
-await page.goto(CANVAS_URL);
+await page.goto(COLLECTION_URL);
 await waitForCollection(page, 4);
 const preview = page.frameLocator('#storybook-preview-iframe');
 
@@ -98,7 +98,11 @@ let state = await layout();
 check('the view switcher reads Grid, Rows, Columns', state.switcher.join() === 'Grid,Rows,Columns', state.switcher);
 await preview.locator('[data-colab-view="columns"]').click();
 await page.waitForTimeout(800);
-check('switching to Columns saves view "columns" in the file', readCanvas().view === 'columns', readCanvas().view);
+check(
+  'switching to Columns saves view "columns" in the file',
+  readCollection().view === 'columns',
+  readCollection().view,
+);
 await page.waitForTimeout(2500);
 state = await layout();
 check('Columns is checked and shown', state.view === 'columns' && state.checked === 'columns', state.view);
@@ -265,7 +269,7 @@ await page.waitForTimeout(300);
 let ids = itemIds();
 const second = await boxInPage(page, `[data-colab-item="${ids[1]}"] [data-status]`);
 await mouseDrag(page, source, { x: second.x + 10, y: second.y + Math.min(40, second.height / 2) });
-let items = readCanvas().items;
+let items = readCollection().items;
 const added = items.find((item) => !ids.includes(item.id));
 check('a sidebar story dropped on a column is added', added?.storyId === 'example-button--small', items);
 check(
@@ -293,9 +297,12 @@ await browser.close();
 
 // 30 stories: far columns unload.
 const COUNT = 30;
-await writeCanvas({ view: 'columns', storyIds: Array.from({ length: COUNT }, (_, i) => STORIES[i % STORIES.length]) });
+await writeCollection({
+  view: 'columns',
+  storyIds: Array.from({ length: COUNT }, (_, i) => STORIES[i % STORIES.length]),
+});
 const long = await launch({ dpr: 1, width: 1440, height: 800 });
-await long.page.goto(CANVAS_URL);
+await long.page.goto(COLLECTION_URL);
 await waitForCollection(long.page, COUNT);
 await long.page.waitForTimeout(2500);
 
@@ -392,9 +399,9 @@ check('no page errors (30 columns)', long.errors.length === 0, long.errors);
 await long.browser.close();
 
 // Dark.
-await writeCanvas({ view: 'columns' });
+await writeCollection({ view: 'columns' });
 const dark = await launch({ dpr: 1, width: 1440, height: 800, colorScheme: 'dark' });
-await dark.page.goto(CANVAS_URL);
+await dark.page.goto(COLLECTION_URL);
 await waitForCollection(dark.page, 4);
 await dark.page.waitForTimeout(2000);
 await dark.page.screenshot({ path: `${process.env.OUT ?? '.'}/collection-columns-dark.png` });

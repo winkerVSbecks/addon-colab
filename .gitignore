@@ -9,5 +9,5 @@ chromatic-diagnostics.json
 .eslintcache
 .impeccable/
 
-# Temporary Storybook configs and canvases used by checks
+# Temporary Storybook configs and collections used by checks
 .sb-*/

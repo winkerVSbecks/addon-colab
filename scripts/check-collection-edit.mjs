@@ -5,7 +5,7 @@
 // - a moved frame's story does not reload (its iframe stays the same document).
 // Run with `pnpm check:browser collection-edit`.
 import {
-  CANVAS_URL,
+  COLLECTION_URL,
   boxInPage,
   check,
   done,
@@ -15,12 +15,12 @@ import {
   shownIds,
   waitForCollection,
   waitForIds,
-  writeCanvas,
+  writeCollection,
 } from './collection-lib.mjs';
 
-await writeCanvas({ view: 'grid' });
+await writeCollection({ view: 'grid' });
 const { browser, page, errors } = await launch({ dpr: 1, width: 1440, height: 900 });
-await page.goto(CANVAS_URL);
+await page.goto(COLLECTION_URL);
 await waitForCollection(page, 4);
 const preview = page.frameLocator('#storybook-preview-iframe');
 

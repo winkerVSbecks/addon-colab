@@ -18,8 +18,17 @@
 // Run with `pnpm check:browser collection-long-comments`.
 import { join } from 'node:path';
 
-import { CANVAS_ID, CANVAS_URL, SB, check, done, launch, readCanvas, waitForCollection } from './collection-lib.mjs';
-import { commentMode, switchView, waitForFramesReady, writeCommentCanvas } from './comments-lib.mjs';
+import {
+  COLLECTION_ID,
+  COLLECTION_URL,
+  SB,
+  check,
+  done,
+  launch,
+  readCollection,
+  waitForCollection,
+} from './collection-lib.mjs';
+import { commentMode, switchView, waitForFramesReady, writeCommentCollection } from './comments-lib.mjs';
 
 const OUT = process.env.OUT ?? '.';
 const at = (minute) => new Date(Date.UTC(2026, 11, 1, 9, minute)).toISOString();
@@ -59,7 +68,7 @@ const URL_THREAD = {
   replies: [{ id: 'reply-url', author: 'user', body: URL_TEXT, createdAt: at(3) }],
 };
 
-await writeCommentCanvas({ items: ITEMS, view: 'grid', threads: [USER_LONG, URL_THREAD] });
+await writeCommentCollection({ items: ITEMS, view: 'grid', threads: [USER_LONG, URL_THREAD] });
 
 /** Calls a tool on the addon's MCP endpoint, as a coding agent would; returns { isError, text }. */
 async function mcp(name, args) {
@@ -75,27 +84,27 @@ async function mcp(name, args) {
 
 // ---- The agent writes long messages ----------------------------------------------------------------
 const agentThread = await mcp('start_thread', {
-  collectionId: CANVAS_ID,
+  collectionId: COLLECTION_ID,
   body: LONG_TEXT,
   anchor: { type: 'story', itemId: 'item-c' },
 });
 check('the agent can start a thread with a ~5,000-character message', !agentThread.isError, agentThread.text);
 const AGENT_ID = JSON.parse(agentThread.text).threadId;
-const agentReply = await mcp('reply_to_thread', { collectionId: CANVAS_ID, threadId: AGENT_ID, body: LONG_TEXT });
+const agentReply = await mcp('reply_to_thread', { collectionId: COLLECTION_ID, threadId: AGENT_ID, body: LONG_TEXT });
 check('the agent can reply with a ~5,000-character message', !agentReply.isError, agentReply.text);
 {
-  const before = JSON.stringify(readCanvas());
+  const before = JSON.stringify(readCollection());
   const tooLong = 'x'.repeat(10_001);
   const refused = [
-    await mcp('start_thread', { collectionId: CANVAS_ID, body: tooLong, anchor: { type: 'collection' } }),
-    await mcp('reply_to_thread', { collectionId: CANVAS_ID, threadId: AGENT_ID, body: tooLong }),
+    await mcp('start_thread', { collectionId: COLLECTION_ID, body: tooLong, anchor: { type: 'collection' } }),
+    await mcp('reply_to_thread', { collectionId: COLLECTION_ID, threadId: AGENT_ID, body: tooLong }),
   ];
   check(
     'the agent tools refuse a 10,001-character message with an error that says the limit',
     refused.every((r) => r.isError && /at most 10,000 characters; this one has 10,001/.test(r.text)),
     refused,
   );
-  check('a refused message writes nothing', JSON.stringify(readCanvas()) === before);
+  check('a refused message writes nothing', JSON.stringify(readCollection()) === before);
 }
 
 /** Boxes in the preview document's pixels, and what the long-text checks need. */
@@ -357,7 +366,7 @@ async function checkView(page, preview, view, scheme) {
   await writeInto(composer, overLimit);
   await page.waitForTimeout(150);
   geo = await geometry(page);
-  const before = readCanvas().threads.length;
+  const before = readCollection().threads.length;
   await composer.press('ControlOrMeta+Enter');
   await preview.locator('[data-colab-submit="thread"]').click({ force: true });
   await page.waitForTimeout(400);
@@ -366,7 +375,7 @@ async function checkView(page, preview, view, scheme) {
     `${tag}: past 10,000 characters the composer says by how much, Comment is off, ⌘/Ctrl+Enter and a press on Comment send nothing, the text is kept`,
     geo.threadCount === '50 characters over the 10,000 limit' &&
       geo.submitDisabled === true &&
-      readCanvas().threads.length === before &&
+      readCollection().threads.length === before &&
       kept.length === overLimit.length,
     { count: geo.threadCount, disabled: geo.submitDisabled, kept: kept.length },
   );
@@ -405,8 +414,8 @@ for (const scheme of ['light', 'dark']) {
   const { browser, page, errors } = await launch({ dpr: 1, width: 1280, height: 760, colorScheme: scheme });
   const preview = page.frameLocator('#storybook-preview-iframe');
   try {
-    await writeCommentCanvas({ items: ITEMS, view: 'grid', threads: readCanvas().threads });
-    await page.goto(CANVAS_URL);
+    await writeCommentCollection({ items: ITEMS, view: 'grid', threads: readCollection().threads });
+    await page.goto(COLLECTION_URL);
     await waitForCollection(page, ITEMS.length);
     await waitForFramesReady(page);
     await preview.locator('[data-colab-thread-sidebar]').waitFor({ timeout: 5000 });
@@ -434,14 +443,14 @@ for (const scheme of ['light', 'dark']) {
     await page.keyboard.press('Escape');
     await page.waitForTimeout(1500);
     // A long message the user sends is saved whole, line breaks included.
-    const count = readCanvas().threads.find((t) => t.id === USER_LONG.id).replies.length;
+    const count = readCollection().threads.find((t) => t.id === USER_LONG.id).replies.length;
     const reply = preview.locator('[data-colab-composer="reply"]');
     await openThread(page, preview, USER_LONG.id);
     await writeInto(reply, LONG_TEXT);
     await preview.locator('[data-colab-submit="reply"]').click();
     let saved;
     for (let i = 0; i < 50 && !saved; i++) {
-      saved = readCanvas().threads.find((t) => t.id === USER_LONG.id).replies[count];
+      saved = readCollection().threads.find((t) => t.id === USER_LONG.id).replies[count];
       if (!saved) await page.waitForTimeout(100);
     }
     check(

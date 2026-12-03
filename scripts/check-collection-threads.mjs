@@ -21,8 +21,16 @@
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { CANVAS_URL, COLLECTION_FILE, check, done, launch, readCanvas, waitForCollection } from './collection-lib.mjs';
-import { elementPinCheck, pins, waitForFramesReady, writeCommentCanvas } from './comments-lib.mjs';
+import {
+  COLLECTION_URL,
+  COLLECTION_FILE,
+  check,
+  done,
+  launch,
+  readCollection,
+  waitForCollection,
+} from './collection-lib.mjs';
+import { elementPinCheck, pins, waitForFramesReady, writeCommentCollection } from './comments-lib.mjs';
 
 const OUT = process.env.OUT ?? '.';
 const at = (minute) => new Date(Date.UTC(2026, 11, 1, 9, minute)).toISOString();
@@ -102,14 +110,14 @@ const EXPECTED = {
   all: THREADS.length,
 };
 
-await writeCommentCanvas({ items: ITEMS, view: 'rows', threads: THREADS });
+await writeCommentCollection({ items: ITEMS, view: 'rows', threads: THREADS });
 
 /** Appends to the collection file as the agent tools would (the store's watcher picks it up). */
 function editFile(change) {
-  const canvas = readCanvas();
-  change(canvas);
-  canvas.updatedAt = new Date().toISOString();
-  writeFileSync(COLLECTION_FILE, JSON.stringify(canvas, null, 2) + '\n');
+  const collection = readCollection();
+  change(collection);
+  collection.updatedAt = new Date().toISOString();
+  writeFileSync(COLLECTION_FILE, JSON.stringify(collection, null, 2) + '\n');
 }
 
 /** Boxes on the manager page (Storybook zoom applied) of the sidebar's parts, and scroll states. */
@@ -226,7 +234,7 @@ const row = (id) => preview.locator(`[data-colab-thread-row="${id}"]`);
 const filter = (name) => preview.locator(`[data-colab-thread-filter="${name}"]`);
 
 try {
-  await page.goto(CANVAS_URL);
+  await page.goto(COLLECTION_URL);
   await waitForCollection(page, ITEMS.length);
   await waitForFramesReady(page);
 
@@ -434,7 +442,7 @@ try {
   await page.waitForTimeout(200);
   {
     const geo = await geometry(page);
-    const saved = readCanvas().threads.find((t) => t.id === LONG.id);
+    const saved = readCollection().threads.find((t) => t.id === LONG.id);
     check(
       'long thread: the reply is saved',
       saved.replies.at(-1)?.body === 'Message 41: fixed on every viewport now.' &&
@@ -454,8 +462,8 @@ try {
   // ---- An agent reply arrives -----------------------------------------------------------------------------
   {
     const started = Date.now();
-    editFile((canvas) =>
-      canvas.threads
+    editFile((collection) =>
+      collection.threads
         .find((t) => t.id === LONG.id)
         .replies.push({
           id: 'agent-live',
@@ -504,8 +512,8 @@ try {
   if ((await openThreadId(page)) !== null) await preview.locator('[data-colab-thread-back]').click();
   {
     const started = Date.now();
-    editFile((canvas) =>
-      canvas.threads.push({
+    editFile((collection) =>
+      collection.threads.push({
         id: 'agent-new',
         author: 'agent',
         body: 'New from the agent: should the large button use the same radius?',
@@ -533,7 +541,7 @@ try {
   await preview.locator('[data-colab-thread-status-toggle="reopen"]').waitFor({ timeout: 5000 });
   check(
     'Resolve saves the thread as resolved',
-    readCanvas().threads.find((t) => t.id === FAR.id).status === 'resolved',
+    readCollection().threads.find((t) => t.id === FAR.id).status === 'resolved',
   );
   await preview.locator('[data-colab-thread-back]').click();
   await waitForOpen(page, null);
@@ -544,7 +552,7 @@ try {
   await waitForOpen(page, FAR.id);
   await preview.locator('[data-colab-thread-status-toggle="reopen"]').click();
   await preview.locator('[data-colab-thread-status-toggle="resolve"]').waitFor({ timeout: 5000 });
-  check('Reopen saves the thread as open', readCanvas().threads.find((t) => t.id === FAR.id).status === 'open');
+  check('Reopen saves the thread as open', readCollection().threads.find((t) => t.id === FAR.id).status === 'open');
   await preview.locator('[data-colab-thread-back]').click();
   await filter('open').click();
 
@@ -632,7 +640,7 @@ try {
   const { browser, page, errors } = await launch({ dpr: 1, width: 1440, height: 900, colorScheme: 'dark' });
   const preview = page.frameLocator('#storybook-preview-iframe');
   try {
-    await page.goto(CANVAS_URL);
+    await page.goto(COLLECTION_URL);
     await waitForCollection(page, ITEMS.length);
     await waitForFramesReady(page);
     await preview.locator(`[data-colab-thread-row="${LONG.id}"]`).click();

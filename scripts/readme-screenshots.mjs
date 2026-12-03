@@ -34,7 +34,7 @@ const OUT = process.env.OUT ?? join(ROOT, 'assets/screenshots');
 const ONLY = process.env.ONLY?.split(',');
 const VIEWPORT = { width: 1440, height: 900 };
 const OUTPUT_WIDTH = 1600;
-const CANVAS_ID = 'design-review';
+const COLLECTION_ID = 'design-review';
 const HEADER = 'example-header--logged-out';
 const BUTTON = 'example-button--primary';
 const PAGE = 'example-page--logged-in';
@@ -48,14 +48,14 @@ if (!SB) {
   const PORT = Number(process.env.PORT ?? 6197);
   SB = `http://127.0.0.1:${PORT}`;
   const workDir = join(ROOT, '.sb-screenshots');
-  const canvasDir = join(workDir, 'collections');
+  const collectionDir = join(workDir, 'collections');
   await new Promise((resolve, reject) => {
     const probe = createServer();
     probe.once('error', () => reject(new Error(`Port ${PORT} is in use; set PORT to a free one`)));
     probe.listen(PORT, '127.0.0.1', () => probe.close(resolve));
   });
   rmSync(workDir, { recursive: true, force: true });
-  mkdirSync(canvasDir, { recursive: true });
+  mkdirSync(collectionDir, { recursive: true });
   console.log(`Starting Storybook on ${SB} (collections in .sb-screenshots/collections)…`);
   const server = spawn(
     join(ROOT, 'node_modules/.bin/storybook'),
@@ -63,7 +63,7 @@ if (!SB) {
     {
       cwd: ROOT,
       detached: true,
-      env: { ...process.env, COLAB_CHECK_CANVAS_DIR: canvasDir },
+      env: { ...process.env, COLAB_CHECK_COLLECTION_DIR: collectionDir },
       stdio: ['ignore', 'pipe', 'pipe'],
     },
   );
@@ -105,7 +105,7 @@ if (!SB) {
 // Helpers
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-const CANVAS_URL = `${SB}/?path=/story/colab-collection-${CANVAS_ID}--collection`;
+const COLLECTION_URL = `${SB}/?path=/story/colab-collection-${COLLECTION_ID}--collection`;
 
 async function launch(colorScheme) {
   const browser = await chromium.launch({ executablePath: CHROME, headless: true });
@@ -133,8 +133,8 @@ async function mcp(name, args) {
 }
 
 /** Opens the collection and waits until every story on it has rendered, then for fonts and paint. */
-async function openCanvas(page, count) {
-  await page.goto(CANVAS_URL);
+async function openCollection(page, count) {
+  await page.goto(COLLECTION_URL);
   await page.waitForFunction(
     (n) => {
       const doc = document.querySelector('#storybook-preview-iframe')?.contentDocument;
@@ -222,13 +222,13 @@ try {
   await page.waitForSelector('button[aria-label="Collections"]', { timeout: 60_000 });
 
   // 1. The agent builds the collection.
-  const { canvases } = await mcp('list_collections', {});
-  if (canvases.some((canvas) => canvas.collectionId === CANVAS_ID || canvas.id === CANVAS_ID)) {
-    throw new Error(`A collection "${CANVAS_ID}" already exists in this Storybook; use a fresh collection folder`);
+  const { collections } = await mcp('list_collections', {});
+  if (collections.some((collection) => collection.collectionId === COLLECTION_ID || collection.id === COLLECTION_ID)) {
+    throw new Error(`A collection "${COLLECTION_ID}" already exists in this Storybook; use a fresh collection folder`);
   }
   const created = await mcp('create_collection', {
     name: 'Design review',
-    id: CANVAS_ID,
+    id: COLLECTION_ID,
     description: 'Header and button polish before the 0.2 release.',
     view: 'rows',
     stories: [
@@ -238,7 +238,7 @@ try {
     ],
   });
   const itemOf = (storyId) => created.stories.find((story) => story.storyId === storyId).itemId;
-  await openCanvas(page, 3);
+  await openCollection(page, 3);
 
   // 2. The user comments on the Header's Sign up button.
   await preview.locator('[data-colab-comment-mode-toggle]').click();
@@ -259,23 +259,23 @@ try {
   await page.keyboard.press('Escape');
 
   // 3. The agent answers, and asks a question of its own on the Button story.
-  const { threads } = await mcp('list_threads', { collectionId: CANVAS_ID, waitingOn: 'agent' });
+  const { threads } = await mcp('list_threads', { collectionId: COLLECTION_ID, waitingOn: 'agent' });
   const userThread = threads[0];
   await mcp('reply_to_thread', {
-    collectionId: CANVAS_ID,
+    collectionId: COLLECTION_ID,
     threadId: userThread.threadId,
     body: 'Header.tsx renders Sign up as the primary Button, so its colour comes from .storybook-button--primary in button.css. I added a brand variant to Button and used it in Header.tsx; the other primary buttons keep their blue.',
   });
   await mcp('start_thread', {
-    collectionId: CANVAS_ID,
+    collectionId: COLLECTION_ID,
     body: 'There is no disabled story for Button yet. Shall I add one?',
     anchor: { type: 'story', itemId: itemOf(BUTTON) },
   });
   await preview.locator('[data-colab-pin]').nth(1).waitFor();
 
   // 4. The hero: the Grid view with the thread list.
-  await mcp('update_collection', { collectionId: CANVAS_ID, view: 'grid' });
-  await openCanvas(page, 3);
+  await mcp('update_collection', { collectionId: COLLECTION_ID, view: 'grid' });
+  await openCollection(page, 3);
   await moveMouseAway(page);
   await wait(1500);
   await shot(page, 'hero');
@@ -289,9 +289,9 @@ try {
   await page.keyboard.press('Escape');
 
   // 6. Columns, with the Page story at a phone viewport.
-  await mcp('set_story_viewport', { collectionId: CANVAS_ID, itemId: itemOf(PAGE), viewport: 'mobile1' });
-  await mcp('update_collection', { collectionId: CANVAS_ID, view: 'columns' });
-  await openCanvas(page, 3);
+  await mcp('set_story_viewport', { collectionId: COLLECTION_ID, itemId: itemOf(PAGE), viewport: 'mobile1' });
+  await mcp('update_collection', { collectionId: COLLECTION_ID, view: 'columns' });
+  await openCollection(page, 3);
   // Without the sidebar, so all three columns fit.
   await preview.locator('[data-colab-threads-toggle]').click();
   await preview.locator('[data-colab-thread-sidebar]').waitFor({ state: 'detached' });
@@ -307,9 +307,9 @@ try {
   await browser.close();
 
   // 8. The hero in the dark theme.
-  await mcp('update_collection', { collectionId: CANVAS_ID, view: 'grid' });
+  await mcp('update_collection', { collectionId: COLLECTION_ID, view: 'grid' });
   ({ browser, page, preview } = await launch('dark'));
-  await openCanvas(page, 3);
+  await openCollection(page, 3);
   await moveMouseAway(page);
   await wait(3000);
   await shot(page, 'hero-dark');

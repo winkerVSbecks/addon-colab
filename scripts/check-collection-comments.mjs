@@ -23,7 +23,7 @@
 // Run with `pnpm check:browser collection-comments`.
 import { join } from 'node:path';
 
-import { CANVAS_URL, check, done, launch, readCanvas, waitForCollection } from './collection-lib.mjs';
+import { COLLECTION_URL, check, done, launch, readCollection, waitForCollection } from './collection-lib.mjs';
 import {
   commentMode,
   elementPinCheck,
@@ -39,7 +39,7 @@ import {
   switchView,
   waitForFramesReady,
   waitForPinState,
-  writeCommentCanvas,
+  writeCommentCollection,
 } from './comments-lib.mjs';
 
 const OUT = process.env.OUT ?? '.';
@@ -56,7 +56,7 @@ const RIGHT_EDGE = { selector: 'button', text: 'Right edge' };
 const LOG_OUT = { selector: 'button', text: 'Log out' };
 const rowDelete = (row) => ({ selector: `li:has(> span) button`, text: 'Delete', row });
 
-await writeCommentCanvas({ items: ITEMS, view: 'grid' });
+await writeCommentCollection({ items: ITEMS, view: 'grid' });
 const { browser, page, errors } = await launch({ dpr: 1, width: 1440, height: 900 });
 const preview = page.frameLocator('#storybook-preview-iframe');
 
@@ -100,7 +100,7 @@ async function allPinsInPlace(label, threads) {
 }
 
 try {
-  await page.goto(CANVAS_URL);
+  await page.goto(COLLECTION_URL);
   await waitForCollection(page, ITEMS.length);
   await waitForFramesReady(page);
 
@@ -370,7 +370,7 @@ try {
   await card.locator('[data-colab-composer="reply"]').fill('A reply from the pin');
   await card.locator('[data-colab-submit="reply"]').click();
   await card.locator('[data-colab-reply]').waitFor({ timeout: 5000 });
-  const saved = readCanvas().threads.find((thread) => thread.id === t1.thread.id);
+  const saved = readCollection().threads.find((thread) => thread.id === t1.thread.id);
   check(
     'a reply is saved and shown',
     saved?.replies?.[0]?.body === 'A reply from the pin' && saved.replies[0].author === 'user',
@@ -514,7 +514,7 @@ try {
   const { browser, page, errors } = await launch({ dpr: 1, width: 1440, height: 900, colorScheme: 'dark' });
   const preview = page.frameLocator('#storybook-preview-iframe');
   try {
-    await page.goto(CANVAS_URL);
+    await page.goto(COLLECTION_URL);
     await waitForCollection(page, ITEMS.length);
     await waitForFramesReady(page);
     await preview.locator('[data-colab-comment-mode-toggle]').click();

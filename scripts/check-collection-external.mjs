@@ -8,23 +8,23 @@
 import { writeFileSync } from 'node:fs';
 
 import {
-  CANVAS_URL,
+  COLLECTION_URL,
   COLLECTION_FILE,
   check,
   done,
   itemIds,
   launch,
-  readCanvas,
+  readCollection,
   waitForCollection,
   waitForIds,
-  writeCanvas,
+  writeCollection,
 } from './collection-lib.mjs';
 
 const LIMIT = 2000;
 
-await writeCanvas({ view: 'grid' });
+await writeCollection({ view: 'grid' });
 const { browser, context, page, errors } = await launch({ dpr: 1, width: 1440, height: 900 });
-await page.goto(CANVAS_URL);
+await page.goto(COLLECTION_URL);
 await waitForCollection(page, 4);
 // Marks the page, to tell later whether it reloaded.
 const markPage = () =>
@@ -72,7 +72,7 @@ await markFrames();
 
 // Another tab in the same collection.
 const other = await context.newPage();
-await other.goto(CANVAS_URL);
+await other.goto(COLLECTION_URL);
 await waitForCollection(other, 4);
 const otherPreview = other.frameLocator('#storybook-preview-iframe');
 
@@ -150,16 +150,16 @@ check(`the view switched in another tab follows within ${LIMIT}ms`, took !== nul
 await other.close();
 
 // Edited on disk: a story added at the start, and two swapped.
-const canvas = readCanvas();
-canvas.items = [
+const collection = readCollection();
+collection.items = [
   { id: 'item-disk', storyId: 'example-button--large' },
-  canvas.items[1],
-  canvas.items[0],
-  ...canvas.items.slice(2),
+  collection.items[1],
+  collection.items[0],
+  ...collection.items.slice(2),
 ];
-const expected = canvas.items.map((item) => item.id);
+const expected = collection.items.map((item) => item.id);
 started = Date.now();
-writeFileSync(COLLECTION_FILE, JSON.stringify(canvas, null, 2) + '\n');
+writeFileSync(COLLECTION_FILE, JSON.stringify(collection, null, 2) + '\n');
 took = await waitForIds(page, expected, LIMIT).then(
   () => Date.now() - started,
   () => null,

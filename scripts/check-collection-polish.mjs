@@ -10,7 +10,7 @@
 // - the comment-mode highlight of an element that a box inside the story clips stops at that box;
 // - hover labels keep a space between separate boxes: link “Plans Pricing”, not “PlansPricing”.
 // Run with `pnpm check:browser collection-polish`.
-import { CANVAS_URL, check, done, launch, readCanvas, waitForCollection } from './collection-lib.mjs';
+import { COLLECTION_URL, check, done, launch, readCollection, waitForCollection } from './collection-lib.mjs';
 import {
   PIN,
   hoverBox,
@@ -19,13 +19,13 @@ import {
   storyElement,
   waitForFramesReady,
   waitForPinState,
-  writeCommentCanvas,
+  writeCommentCollection,
 } from './comments-lib.mjs';
 
 const LABELS = 'checks-comment-targets--labels';
 const ROTATED = 'checks-viewports--own-mobile-rotated';
 
-await writeCommentCanvas({
+await writeCommentCollection({
   view: 'rows',
   items: [
     { id: 'labels', storyId: LABELS },
@@ -77,7 +77,7 @@ const overlap = (a, b) =>
   a.left < b.right - 0.5 && a.right > b.left + 0.5 && a.top < b.bottom - 0.5 && a.bottom > b.top + 0.5;
 
 try {
-  await page.goto(CANVAS_URL);
+  await page.goto(COLLECTION_URL);
   await waitForCollection(page, 2);
   await waitForFramesReady(page);
 
@@ -93,7 +93,7 @@ try {
   );
   check('it has one tab stop', JSON.stringify(await tabStops()) === '["default"]', await tabStops());
   await page.keyboard.press('ArrowDown');
-  const afterDown = { focused: await focused(), stops: await tabStops(), viewport: readCanvas().viewport ?? null };
+  const afterDown = { focused: await focused(), stops: await tabStops(), viewport: readCollection().viewport ?? null };
   check(
     'ArrowDown moves focus and the tab stop to the next option without choosing it',
     afterDown.focused === 'mobile1' && JSON.stringify(afterDown.stops) === '["mobile1"]' && afterDown.viewport === null,
@@ -110,7 +110,7 @@ try {
   await page.keyboard.press('Enter');
   await preview.locator('[data-colab-viewport-panel]').waitFor({ state: 'detached' });
   await page.waitForTimeout(600);
-  check('Enter chooses the focused option', readCanvas().viewport?.name === 'tablet', readCanvas().viewport);
+  check('Enter chooses the focused option', readCollection().viewport?.name === 'tablet', readCollection().viewport);
   await trigger.click();
   await preview.locator('[data-colab-viewport-panel]').waitFor();
   await page.waitForTimeout(150);
@@ -119,7 +119,7 @@ try {
   await page.keyboard.press('Enter');
   await preview.locator('[data-colab-viewport-panel]').waitFor({ state: 'detached' });
   await page.waitForTimeout(600);
-  check('Home, Enter goes back to Auto', readCanvas().viewport === undefined, readCanvas().viewport);
+  check('Home, Enter goes back to Auto', readCollection().viewport === undefined, readCollection().viewport);
   await waitForFramesReady(page);
 
   // ---- Custom width message --------------------------------------------------------------------
@@ -140,7 +140,7 @@ try {
     Object.values(messages).every((message) => message === 'Enter a whole number from 40 to 4000.'),
     messages,
   );
-  check('nothing invalid was saved', readCanvas().viewport === undefined, readCanvas().viewport);
+  check('nothing invalid was saved', readCollection().viewport === undefined, readCollection().viewport);
   await page.keyboard.press('Escape');
   await preview.locator('[data-colab-viewport-panel]').waitFor({ state: 'detached' });
 

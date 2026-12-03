@@ -6,7 +6,7 @@
 // - a collection cannot be added to a collection.
 // Run with `pnpm check:browser collection-add`.
 import {
-  CANVAS_URL,
+  COLLECTION_URL,
   SB,
   boxInPage,
   check,
@@ -14,16 +14,16 @@ import {
   itemIds,
   launch,
   mouseDrag,
-  readCanvas,
+  readCollection,
   sidebarGrab,
   waitForCollection,
   waitForIds,
-  writeCanvas,
+  writeCollection,
 } from './collection-lib.mjs';
 
-await writeCanvas({ view: 'grid' });
+await writeCollection({ view: 'grid' });
 const { browser, page, errors } = await launch({ dpr: 1, width: 1440, height: 900 });
-await page.goto(CANVAS_URL);
+await page.goto(COLLECTION_URL);
 await waitForCollection(page, 4);
 
 const row = (id) => page.locator(`[role="row"][data-item-id="${id}"]`);
@@ -42,7 +42,7 @@ async function dropStory(storyId, component, index, view) {
 // Grid: drop onto the left part of the second card → inserted before it (index 1).
 let before = itemIds();
 await dropStory('example-button--small', 'example-button', 1, 'grid');
-let after = readCanvas().items;
+let after = readCollection().items;
 let added = after.find((item) => !before.includes(item.id));
 check('grid: a sidebar story dropped on the page is added', added?.storyId === 'example-button--small', after);
 check(
@@ -72,7 +72,7 @@ await page.waitForTimeout(1500);
 before = itemIds();
 const third = before[2];
 await dropStory('example-header--logged-out', 'example-header', Number(third.replace('item-', '')), 'rows');
-after = readCanvas().items;
+after = readCollection().items;
 added = after.find((item) => !before.includes(item.id));
 check('rows: a sidebar story dropped on the page is added', added?.storyId === 'example-header--logged-out', after);
 check(
@@ -86,7 +86,7 @@ check(
   'a collection row in the sidebar is not draggable',
   (await row('colab-collection-collection--collection').getAttribute('draggable')) !== 'true',
 );
-const count = readCanvas().items.length;
+const count = readCollection().items.length;
 await page.evaluate(() => {
   const doc = document.querySelector('#storybook-preview-iframe').contentDocument;
   const target = doc.querySelector('[data-colab-collection-scroller]');
@@ -105,7 +105,7 @@ const notice = await page.evaluate(
 );
 check(
   'dropping a collection shows a message and adds nothing',
-  notice.includes("can't be added") && readCanvas().items.length === count,
+  notice.includes("can't be added") && readCollection().items.length === count,
   notice,
 );
 
@@ -119,7 +119,7 @@ await page.goto(`${SB}/?path=/story/example-page--logged-in`);
 await page.getByRole('switch', { name: 'Add to collection' }).click();
 await page.getByRole('button', { name: /^Collection/ }).click();
 await page.waitForTimeout(800);
-after = readCanvas().items;
+after = readCollection().items;
 added = after.find((item) => !before.includes(item.id));
 check('Add to collection adds the open story', added?.storyId === 'example-page--logged-in', after);
 check(

@@ -13,7 +13,15 @@
 // Run with `pnpm check:browser collection-viewports`.
 import { join } from 'node:path';
 
-import { CANVAS_URL, check, done, launch, readCanvas, waitForCollection, writeCanvas } from './collection-lib.mjs';
+import {
+  COLLECTION_URL,
+  check,
+  done,
+  launch,
+  readCollection,
+  waitForCollection,
+  writeCollection,
+} from './collection-lib.mjs';
 
 const OUT = process.env.OUT ?? '.';
 const OWN = 'checks-viewports--own-mobile';
@@ -21,9 +29,9 @@ const MQ = 'checks-viewports--media-query';
 const BUTTON = 'example-button--primary';
 /** A frame body has a 1px border on each side. */
 
-await writeCanvas({ storyIds: [OWN, MQ, BUTTON], view: 'columns' });
+await writeCollection({ storyIds: [OWN, MQ, BUTTON], view: 'columns' });
 const { browser, page, errors } = await launch({ dpr: 1, width: 1440, height: 900 });
-await page.goto(CANVAS_URL);
+await page.goto(COLLECTION_URL);
 await waitForCollection(page, 3);
 const preview = page.frameLocator('#storybook-preview-iframe');
 
@@ -130,10 +138,10 @@ const waitForFile = (test, what) =>
   (async () => {
     const until = Date.now() + 5000;
     while (Date.now() < until) {
-      if (test(readCanvas())) return true;
+      if (test(readCollection())) return true;
       await page.waitForTimeout(50);
     }
-    console.log(`  (file never matched: ${what})`, JSON.stringify(readCanvas().viewport), readCanvas().items);
+    console.log(`  (file never matched: ${what})`, JSON.stringify(readCollection().viewport), readCollection().items);
     return false;
   })();
 
@@ -309,7 +317,7 @@ check('no page errors', errors.length === 0, errors.list?.() ?? errors);
 await browser.close();
 
 const dark = await launch({ dpr: 2, width: 1440, height: 900, colorScheme: 'dark' });
-await dark.page.goto(CANVAS_URL);
+await dark.page.goto(COLLECTION_URL);
 await waitForCollection(dark.page, 3);
 const darkPreview = dark.page.frameLocator('#storybook-preview-iframe');
 await darkPreview.locator('[data-colab-viewport-menu="collection"]').click();

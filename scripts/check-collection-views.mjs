@@ -11,21 +11,21 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 
 import {
-  CANVAS_URL,
+  COLLECTION_URL,
   COLLECTION_FILE,
   check,
   done,
   launch,
-  readCanvas,
+  readCollection,
   waitForCollection,
-  writeCanvas,
+  writeCollection,
 } from './collection-lib.mjs';
 
 const NOTE = 'Avatar spacing looks off next to the new logo, and the menu wraps too early at tablet widths.';
 const DESCRIPTION = 'Header and page states to review before the navigation change ships.';
-await writeCanvas({ view: 'grid', notes: { 1: NOTE }, description: DESCRIPTION });
+await writeCollection({ view: 'grid', notes: { 1: NOTE }, description: DESCRIPTION });
 const { browser, page, errors } = await launch({ dpr: 1, width: 1440, height: 900 });
-await page.goto(CANVAS_URL);
+await page.goto(COLLECTION_URL);
 await waitForCollection(page, 4);
 
 const inPage = (fn, arg) =>
@@ -117,7 +117,7 @@ await page.screenshot({ path: `${process.env.OUT ?? '.'}/collection-grid.png` })
 // Rows: saved to the file, full width, stacked.
 await page.frameLocator('#storybook-preview-iframe').locator('[data-colab-view="rows"]').click();
 await page.waitForTimeout(800);
-check('switching to Rows saves view "rows" in the file', readCanvas().view === 'rows', readCanvas().view);
+check('switching to Rows saves view "rows" in the file', readCollection().view === 'rows', readCollection().view);
 await page.waitForTimeout(1500);
 state = await layout();
 check('Rows is checked and shown', state.view === 'rows' && state.checked === 'rows', state.view);
@@ -160,7 +160,7 @@ check('after a reload the page opens in Rows', state.view === 'rows' && state.ch
 // Back to Grid.
 await page.frameLocator('#storybook-preview-iframe').locator('[data-colab-view="grid"]').click();
 await waitForCollection(page, 4);
-check('switching back to Grid saves view "grid"', readCanvas().view === 'grid', readCanvas().view);
+check('switching back to Grid saves view "grid"', readCollection().view === 'grid', readCollection().view);
 check(
   'the view switcher offers Grid, Rows and Columns only',
   (await inPage((doc) => [...doc.querySelectorAll('[data-colab-view]')].map((el) => el.textContent).join())) ===
@@ -175,8 +175,8 @@ await page.waitForTimeout(800);
 const focused = () => inPage((doc) => doc.activeElement?.getAttribute('data-colab-view') ?? null);
 check(
   'ArrowRight on Grid selects Rows, saves it and moves focus to it',
-  readCanvas().view === 'rows' && (await focused()) === 'rows',
-  { view: readCanvas().view, focused: await focused() },
+  readCollection().view === 'rows' && (await focused()) === 'rows',
+  { view: readCollection().view, focused: await focused() },
 );
 await page.keyboard.press('ArrowLeft');
 await page.waitForTimeout(400);
@@ -184,8 +184,8 @@ await page.keyboard.press('ArrowLeft');
 await page.waitForTimeout(800);
 check(
   'ArrowLeft twice from Rows wraps round to Columns',
-  readCanvas().view === 'columns' && (await focused()) === 'columns',
-  { view: readCanvas().view, focused: await focused() },
+  readCollection().view === 'columns' && (await focused()) === 'columns',
+  { view: readCollection().view, focused: await focused() },
 );
 await preview.locator('[data-colab-view="grid"]').click();
 await waitForCollection(page, 4);
@@ -194,12 +194,12 @@ await waitForCollection(page, 4);
 // "collection", placements, strokes and a thread at a spot). It does not open: the page names the file,
 // says it was written by an older version, and the file is left as it is.
 {
-  const canvas = readCanvas();
+  const collection = readCollection();
   const legacy = {
-    ...canvas,
+    ...collection,
     schemaVersion: 2,
     view: 'collection',
-    items: canvas.items.map((item, i) => ({ ...item, placement: { x: i * 500, y: 0, width: 480 } })),
+    items: collection.items.map((item, i) => ({ ...item, placement: { x: i * 500, y: 0, width: 480 } })),
     threads: [
       {
         id: 'thread-spot',
@@ -244,13 +244,13 @@ await waitForCollection(page, 4);
     shown,
   );
   check('… and showing it did not rewrite the file', readFileSync(COLLECTION_FILE, 'utf8') === text);
-  await writeCanvas({ view: 'grid', notes: { 1: NOTE }, description: DESCRIPTION });
+  await writeCollection({ view: 'grid', notes: { 1: NOTE }, description: DESCRIPTION });
   await page.reload();
   await waitForCollection(page, 4);
 }
 
 // Empty collection.
-await writeCanvas({ storyIds: [] });
+await writeCollection({ storyIds: [] });
 await page.reload();
 await page.waitForFunction(
   () =>
@@ -272,9 +272,9 @@ check('no page errors', errors.length === 0, errors);
 await browser.close();
 
 // Dark: the page follows the manager's theme.
-await writeCanvas({ view: 'grid' });
+await writeCollection({ view: 'grid' });
 const dark = await launch({ dpr: 1, width: 1440, height: 900, colorScheme: 'dark' });
-await dark.page.goto(CANVAS_URL);
+await dark.page.goto(COLLECTION_URL);
 await waitForCollection(dark.page, 4);
 await dark.page.waitForTimeout(2000);
 await dark.page.screenshot({ path: `${process.env.OUT ?? '.'}/collection-grid-dark.png` });

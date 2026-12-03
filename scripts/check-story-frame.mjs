@@ -4,7 +4,7 @@
 // - a frozen frame (freeze=finished) has its animations paused; Live reloads it without freeze;
 // - clicking a frame's title opens that story in Storybook.
 // Uses the story "Addon/Story frame › Many". Run with `pnpm check:browser story-frame`, or:
-//   SB=http://127.0.0.1:6006 CANVAS_DIR=$TMPDIR/x node scripts/check-story-frame.mjs
+//   SB=http://127.0.0.1:6006 COLLECTION_DIR=$TMPDIR/x node scripts/check-story-frame.mjs
 import { SB, check, done, launch } from './check-lib.mjs';
 
 const MANY = 'addon-story-frame--many';
