@@ -89,7 +89,7 @@ const NOTES = Array.from({ length: 24 }, (_, index) => ({
   author: index % 2 === 0 ? 'agent' : 'user',
   body: `Canvas note ${index}: ${index % 2 === 0 ? 'I grouped these stories; anything missing?' : 'Add the error states too.'}`,
   status: 'open',
-  anchor: { type: 'canvas' },
+  anchor: { type: 'collection' },
   createdAt: at(10 + index),
   replies: [],
 }));

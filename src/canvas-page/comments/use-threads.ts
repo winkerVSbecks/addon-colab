@@ -17,7 +17,7 @@ import { type ChannelLike, requestCanvas } from '../../channel';
 
 /** A thread being written: what it is about. Its text is kept here so a closed composer keeps it. */
 export interface Draft {
-  anchor: Exclude<Anchor, { type: 'canvas' }>;
+  anchor: Exclude<Anchor, { type: 'collection' }>;
   /** What it is about, in a few words: `button “Delete” in Rows › Keyed`. */
   label: string;
   /** Typed so far. */
@@ -74,7 +74,7 @@ export function useThreads({ canvas, channel, onError }: UseThreadsOptions) {
   const byItem = useMemo(() => {
     const map = new Map<string, Thread[]>();
     for (const thread of threads) {
-      if (thread.anchor.type === 'canvas') continue;
+      if (thread.anchor.type === 'collection') continue;
       const list = map.get(thread.anchor.itemId);
       if (list) list.push(thread);
       else map.set(thread.anchor.itemId, [thread]);

@@ -1,0 +1,82 @@
+{
+  "schemaVersion": 2,
+  "id": "design-review",
+  "name": "Design review",
+  "description": "Header and button polish before the 0.2 release.",
+  "view": "grid",
+  "createdAt": "2026-11-25T15:00:00.000Z",
+  "updatedAt": "2026-11-25T15:30:00.000Z",
+  "items": [
+    {
+      "id": "item-header01",
+      "storyId": "example-header--logged-out",
+      "note": "Check the Log in button weight."
+    },
+    {
+      "id": "item-button01",
+      "storyId": "example-button--primary"
+    },
+    {
+      "id": "item-page01",
+      "storyId": "example-page--logged-in"
+    }
+  ],
+  "threads": [
+    {
+      "id": "thread-login01",
+      "author": "user",
+      "body": "Make the Log in button secondary.",
+      "status": "open",
+      "anchor": {
+        "type": "element",
+        "itemId": "item-header01",
+        "target": {
+          "storyId": "example-header--logged-out",
+          "title": "Example/Header",
+          "importPath": "./src/stories/Header.stories.ts",
+          "selector": "header > div > div:nth-of-type(2) > button:nth-of-type(1)",
+          "html": "<button type=\"button\" class=\"storybook-button storybook-button--small storybook-button--secondary\">Log in</button>",
+          "text": "Log in",
+          "role": "button",
+          "name": "Log in"
+        }
+      },
+      "createdAt": "2026-11-25T15:10:00.000Z",
+      "replies": [
+        {
+          "id": "reply-agent01",
+          "author": "agent",
+          "body": "Done: Header now passes primary={false} to the Log in button.",
+          "createdAt": "2026-11-25T15:20:00.000Z"
+        }
+      ]
+    },
+    {
+      "id": "thread-space01",
+      "author": "agent",
+      "body": "Should the button sit closer to the header?",
+      "status": "resolved",
+      "anchor": {
+        "type": "canvas"
+      },
+      "createdAt": "2026-11-25T15:25:00.000Z",
+      "resolvedAt": "2026-11-25T15:30:00.000Z",
+      "replies": []
+    },
+    {
+      "id": "thread-button01",
+      "author": "agent",
+      "body": "This story has no disabled state yet. Add one?",
+      "status": "open",
+      "anchor": {
+        "type": "story",
+        "itemId": "item-button01",
+        "storyId": "example-button--primary",
+        "x": 24,
+        "y": 12
+      },
+      "createdAt": "2026-11-25T15:28:00.000Z",
+      "replies": []
+    }
+  ]
+}

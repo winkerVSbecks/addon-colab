@@ -87,7 +87,7 @@ export function threadGroups(
   };
   for (const thread of threads) {
     const { anchor } = thread;
-    if (anchor.type === 'canvas') add('canvas', thread);
+    if (anchor.type === 'collection') add('canvas', thread);
     else if (itemIds.has(anchor.itemId)) add(`item:${anchor.itemId}`, thread);
     else add('removed', thread);
   }

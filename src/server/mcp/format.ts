@@ -102,7 +102,7 @@ export type ThreadLocation =
       offset?: { x: number; y: number };
     }
   /** About the canvas as a whole, not one story. */
-  | { type: 'canvas' };
+  | { type: 'collection' };
 
 export interface ThreadSummary {
   canvasId: string;
@@ -198,8 +198,8 @@ export function describeAnchor(
         ...(anchor.x !== undefined && anchor.y !== undefined ? { offset: { x: anchor.x, y: anchor.y } } : {}),
       };
     }
-    case 'canvas':
-      return { type: 'canvas' };
+    case 'collection':
+      return { type: 'collection' };
   }
 }
 

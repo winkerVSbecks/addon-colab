@@ -60,7 +60,7 @@ export const STORIES = [
 export async function writeCanvas({ storyIds = STORIES.slice(0, 4), view = 'grid', notes = {}, description } = {}) {
   mkdirSync(new URL('.', COLLECTION_FILE), { recursive: true });
   const canvas = {
-    schemaVersion: 2,
+    schemaVersion: 3,
     id: CANVAS_ID,
     name: 'Collection',
     ...(description ? { description } : {}),

@@ -325,7 +325,7 @@ function threadAbout(
   storyName: (storyId: string) => string = defaultStoryName,
 ): string {
   const { anchor } = thread;
-  if (anchor.type === 'canvas') return 'The whole canvas';
+  if (anchor.type === 'collection') return 'The whole canvas';
   const storyId = anchor.type === 'element' ? anchor.target.storyId : anchor.storyId;
   const name = storyName(storyId);
   const removed = items.some((item) => item.id === anchor.itemId) ? '' : ' (no longer on the canvas)';

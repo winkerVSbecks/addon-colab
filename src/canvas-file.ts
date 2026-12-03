@@ -1,24 +1,22 @@
 /**
- * The canvas file format: one JSON file per canvas in `.storybook/canvases/<id>.json`.
+ * The collection file format: one JSON file per collection in `.storybook/collections/<id>.json`.
  *
- * This module is the contract shared by the canvas page (preview), the storage server (preset),
+ * This module is the contract shared by the collection page (preview), the storage server (preset),
  * and the MCP tools the coding agent uses. Every reader and writer goes through
  * `validateCanvasFile` / `parseCanvasFile` and `serializeCanvasFile`.
  *
- * Version 2 (this version). A canvas is an ordered collection of stories (`items`), shown as a
- * grid, as full-size rows or as full-size columns side by side (`view`), with discussion `threads`.
- * List order is the order in every view. Story anchor offsets are CSS pixels from the story's
- * top-left corner.
+ * Version 3 (this version, the only one read). A collection is an ordered list of stories
+ * (`items`), shown as a grid, as full-size rows or as full-size columns side by side (`view`), with
+ * discussion `threads`. List order is the order in every view. Story anchor offsets are CSS pixels
+ * from the story's top-left corner.
  *
- * Older files are read without error and are only rewritten by their next real change:
- * - version 1 files (0.1.0: `frames`, `comments`) are upgraded on read by `upgradeCanvasFileV1`;
- * - version 2 files saved while the addon had a free canvas view (`view: "canvas"`, item
- *   `placement`, `strokes`, threads anchored to a `position`) are read by `dropRetiredFields`.
- * Positions and drawings are dropped; a thread at a spot becomes a thread on the canvas as a whole.
+ * Files written by older versions of the addon (versions 1 and 2, when a collection was called a
+ * canvas) are not read or upgraded: they are reported as invalid with an error that says so, and
+ * are never rewritten. See the 0.2.0 entry in the CHANGELOG.
  */
 import { z } from 'zod';
 
-export const CANVAS_SCHEMA_VERSION = 2;
+export const CANVAS_SCHEMA_VERSION = 3;
 
 /** Canvas ids double as file names, so they are lowercase slugs: `design-review`, `sprint-12`. */
 export const CANVAS_ID_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -149,8 +147,8 @@ const storyAnchorSchema = z
     }
   });
 
-/** A thread about the canvas as a whole, not one story (also what a thread at a spot on the 0.1.0 board became). */
-const canvasAnchorSchema = z.object({ type: z.literal('canvas') });
+/** A thread about the collection as a whole, not one story. */
+const canvasAnchorSchema = z.object({ type: z.literal('collection') });
 
 export const anchorSchema = z.discriminatedUnion('type', [elementAnchorSchema, storyAnchorSchema, canvasAnchorSchema]);
 
@@ -228,133 +226,58 @@ export type Thread = z.infer<typeof threadSchema>;
 export type CanvasFile = z.infer<typeof canvasFileSchema>;
 
 // ---------------------------------------------------------------------------------------------
-// Version 1 (0.1.0), read only. Kept to upgrade old files; nothing writes version 1.
-// ---------------------------------------------------------------------------------------------
-
-/** A 0.1.0 frame. Its position and size (`x`, `y`, `width`, `height`) are not read: they are dropped. */
-const v1FrameSchema = z.object({ id, storyId: z.string().min(1) });
-/** A 0.1.0 comment at a spot on the board; it becomes a thread on the canvas as a whole. */
-const positionAnchorSchema = z.object({ type: z.literal('position'), x: z.number(), y: z.number() });
-
-const v1AnchorSchema = z.discriminatedUnion('type', [
-  z.object({ type: z.literal('element'), frameId: id, target: elementTargetSchema }),
-  z.object({
-    type: z.literal('frame'),
-    frameId: id,
-    storyId: z.string().min(1),
-    x: z.number().nonnegative().optional(),
-    y: z.number().nonnegative().optional(),
-  }),
-  positionAnchorSchema,
-]);
-
-/** The 0.1.0 file. Its comments are checked by the version 2 rules after the upgrade. */
-const canvasFileV1Schema = z.object({
-  schemaVersion: z.literal(1),
-  id: z.string(),
-  name: z.string(),
-  createdAt: z.string(),
-  updatedAt: z.string(),
-  /** Stacking order in 0.1.0 (last on top). */
-  frames: z.array(v1FrameSchema),
-  comments: z.array(
-    z.looseObject({
-      anchor: v1AnchorSchema,
-    }),
-  ),
-  strokes: z.array(z.unknown()),
-});
-
-type CanvasFileV1 = z.infer<typeof canvasFileV1Schema>;
-
-/**
- * Turns a version 1 file into version 2 (unvalidated; pass the result to `validateCanvasFile`).
- * Frames become story items in their existing order (the 0.1.0 stacking order), keeping their ids;
- * their positions and sizes are dropped. Comments become threads with `frameId` renamed to `itemId`,
- * frame anchors becoming story anchors and spot (`position`) anchors becoming canvas anchors.
- * Strokes are dropped. The view is the default (grid).
- */
-function upgradeCanvasFileV1(v1: CanvasFileV1): Record<string, unknown> {
-  return {
-    schemaVersion: CANVAS_SCHEMA_VERSION,
-    id: v1.id,
-    name: v1.name,
-    createdAt: v1.createdAt,
-    updatedAt: v1.updatedAt,
-    items: v1.frames.map(({ id: itemId, storyId }) => ({ id: itemId, storyId })),
-    threads: v1.comments.map((comment) => {
-      const { anchor } = comment;
-      if (anchor.type === 'position') return { ...comment, anchor: { type: 'canvas' } };
-      const { frameId, type, ...rest } = anchor;
-      return { ...comment, anchor: { type: type === 'frame' ? 'story' : type, itemId: frameId, ...rest } };
-    }),
-  };
-}
-
-/**
- * Reads a version 2 file saved while the addon had a free canvas view (unvalidated; returns the input
- * itself when there is nothing to drop). View `canvas` becomes the default view (grid); a thread
- * anchored to a `position` becomes a thread on the canvas as a whole, keeping its messages and
- * status. Item `placement` and `strokes` need nothing here: validation leaves out keys the format
- * does not have.
- */
-function dropRetiredFields(value: Record<string, unknown>): Record<string, unknown> {
-  const retiredView = value.view === 'canvas';
-  const threads = Array.isArray(value.threads) ? value.threads : undefined;
-  const atSpot = (thread: unknown) => isRecord(thread) && isRecord(thread.anchor) && thread.anchor.type === 'position';
-  if (!retiredView && !threads?.some(atSpot)) return value;
-  const next: Record<string, unknown> = { ...value };
-  if (retiredView) delete next.view;
-  if (threads) {
-    next.threads = threads.map((thread) =>
-      atSpot(thread) ? { ...(thread as Record<string, unknown>), anchor: { type: 'canvas' } } : thread,
-    );
-  }
-  return next;
-}
-
-// ---------------------------------------------------------------------------------------------
 // Reading and writing
 // ---------------------------------------------------------------------------------------------
 
-type CanvasValidationResult =
-  | {
-      ok: true;
-      canvas: CanvasFile;
-      /** Set when the input was an older version and `canvas` is its upgrade. */
-      upgradedFrom?: 1;
-    }
-  | { ok: false; errors: string[] };
+type CanvasValidationResult = { ok: true; canvas: CanvasFile } | { ok: false; errors: string[] };
+
+/** Where to read about files from older versions; part of the error such a file gets. */
+const OLDER_FILE_HELP =
+  'storybook-addon-colab no longer opens it. Recreate it; see "Breaking" under 0.2.0 in the CHANGELOG';
 
 /**
- * Validates an already-parsed value, upgrading a version 1 file. On success, `canvas` is a clean
- * version 2 copy: unknown keys are dropped, defaults filled in and keys follow the schema order.
+ * Validates an already-parsed value. On success, `canvas` is a clean copy: unknown keys are
+ * dropped, defaults filled in and keys follow the schema order. A file from an older version of the
+ * addon (an older `schemaVersion`, or an old name inside) gets one error that says so.
  */
 export function validateCanvasFile(value: unknown): CanvasValidationResult {
-  if (isRecord(value) && value.schemaVersion === 1) {
-    const v1 = canvasFileV1Schema.safeParse(value);
-    if (!v1.success) return { ok: false, errors: formatIssues(v1.error.issues, 'version 1 file: ') };
-    const result = validateCanvasFile(upgradeCanvasFileV1(v1.data));
-    return result.ok
-      ? { ...result, upgradedFrom: 1 }
-      : { ok: false, errors: result.errors.map((error) => `version 1 file, after upgrade: ${error}`) };
-  }
+  const older = olderFileError(value);
+  if (older) return { ok: false, errors: [older] };
   if (isRecord(value) && 'schemaVersion' in value && value.schemaVersion !== CANVAS_SCHEMA_VERSION) {
     return {
       ok: false,
       errors: [
-        `schemaVersion: unsupported version ${JSON.stringify(value.schemaVersion)}; this addon reads versions 1 and ${CANVAS_SCHEMA_VERSION}`,
+        `schemaVersion: unsupported version ${JSON.stringify(value.schemaVersion)}; this addon reads version ${CANVAS_SCHEMA_VERSION} only`,
       ],
     };
   }
-  const result = canvasFileSchema.safeParse(isRecord(value) ? dropRetiredFields(value) : value);
+  const result = canvasFileSchema.safeParse(value);
   if (result.success) {
     return { ok: true, canvas: result.data };
   }
   return { ok: false, errors: formatIssues(result.error.issues) };
 }
 
-/** Parses and validates the text of a canvas file (version 1 files are upgraded). */
+/**
+ * The error for a file written by an older version of the addon, or undefined. Older means an
+ * earlier `schemaVersion` (1: 0.1.0; 2: pre-releases of 0.2.0), or a thread anchored to the old
+ * `canvas` type, now `collection`.
+ */
+function olderFileError(value: unknown): string | undefined {
+  if (!isRecord(value)) return undefined;
+  const version = value.schemaVersion;
+  if (typeof version === 'number' && Number.isInteger(version) && version >= 1 && version < CANVAS_SCHEMA_VERSION) {
+    return `schemaVersion: this file was written by an older version of the addon (file version ${version}; this version reads ${CANVAS_SCHEMA_VERSION}), and ${OLDER_FILE_HELP}`;
+  }
+  if (version !== CANVAS_SCHEMA_VERSION || !Array.isArray(value.threads)) return undefined;
+  const index = value.threads.findIndex(
+    (thread) => isRecord(thread) && isRecord(thread.anchor) && thread.anchor.type === 'canvas',
+  );
+  if (index === -1) return undefined;
+  return `threads[${index}].anchor.type: "canvas" is a name from an older version of the addon (now "collection"), and ${OLDER_FILE_HELP}`;
+}
+
+/** Parses and validates the text of a collection file. */
 export function parseCanvasFile(text: string): CanvasValidationResult {
   let value: unknown;
   try {
@@ -366,7 +289,7 @@ export function parseCanvasFile(text: string): CanvasValidationResult {
 }
 
 /**
- * Serializes a canvas for writing to disk as version 2: validated, keys in schema order, two-space
+ * Serializes a collection for writing to disk: validated, keys in schema order, two-space
  * indent, one line per scalar field, so diffs stay readable. Ends with a newline. Throws if the
  * canvas is invalid.
  */
@@ -593,7 +516,7 @@ export function fillThreadTarget(thread: Thread, facts: TargetIdentityFacts): Th
 
 /** The story item a thread's anchor refers to, if it is still on the canvas. */
 export function anchoredItem(canvas: CanvasFile, anchor: Anchor): StoryItem | undefined {
-  return anchor.type === 'canvas' ? undefined : canvas.items.find((item) => item.id === anchor.itemId);
+  return anchor.type === 'collection' ? undefined : canvas.items.find((item) => item.id === anchor.itemId);
 }
 
 export function isCanvasId(value: string): boolean {

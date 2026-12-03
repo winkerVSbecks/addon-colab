@@ -98,7 +98,7 @@ describe('canvases', () => {
     expect(canvas).toMatchObject({ id: 'sprint-12-review', name: 'Sprint 12 review!', createdAt: T0.toISOString() });
     const text = await readCanvasText('sprint-12-review');
     expect(text).toBe(serializeCanvasFile(canvas));
-    expect(text).toContain('\n  "schemaVersion": 2,\n');
+    expect(text).toContain('\n  "schemaVersion": 3,\n');
     expect(canvas.view).toBe('grid');
   });
 
@@ -144,7 +144,7 @@ describe('canvases', () => {
     await store.addItems({ canvasId: alpha.id, items: [{ storyId: 'a--b' }] });
     const { thread } = await store.addThread({
       canvasId: alpha.id,
-      thread: { author: 'user', body: 'one', anchor: { type: 'canvas' } },
+      thread: { author: 'user', body: 'one', anchor: { type: 'collection' } },
     });
     await store.addThread({ canvasId: alpha.id, thread: { author: 'user', body: 'two', anchor: elementAnchor } });
     await store.resolveThread({ canvasId: alpha.id, threadId: thread.id });
@@ -569,9 +569,9 @@ describe('threads', () => {
     expect(story.thread.anchor).toEqual({ type: 'story', itemId: 'item-1', storyId: 's--a', x: 4, y: 5 });
     const whole = await store.addThread({
       canvasId: 'board',
-      thread: { author: 'user', body: 'Whole canvas', anchor: { type: 'canvas' } },
+      thread: { author: 'user', body: 'Whole canvas', anchor: { type: 'collection' } },
     });
-    expect(whole.thread.anchor).toEqual({ type: 'canvas' });
+    expect(whole.thread.anchor).toEqual({ type: 'collection' });
     await expectStoreError(
       store.addThread({
         canvasId: 'board',
@@ -687,122 +687,58 @@ describe('invalid files', () => {
 
   it('reports a file with another schemaVersion', async () => {
     const canvas = await store.create({ name: 'Old' });
-    await writeFile(fileOf('old'), JSON.stringify({ ...canvas, schemaVersion: 3 }));
+    await writeFile(fileOf('old'), JSON.stringify({ ...canvas, schemaVersion: 4 }));
     const error = await expectStoreError(store.get({ id: 'old' }), 'INVALID_FILE');
-    expect(error.errors[0]).toMatch(/unsupported version 3/);
+    expect(error.errors[0]).toMatch(/unsupported version 4/);
     expect((await store.list()).invalid.map((i) => i.id)).toEqual(['old']);
   });
 });
 
-describe('version 1 files', () => {
-  const v1Text = readFileSync(new URL('../__fixtures__/v1/example-canvas.json', import.meta.url), 'utf8');
-  const exampleV1 = (name: string) => readFileSync(new URL(`../__fixtures__/v1/${name}.json`, import.meta.url), 'utf8');
+/** Files written by older versions of the addon (0.1.0 and 0.2.0 pre-releases): never opened, never written. */
+describe('files from older versions of the addon', () => {
+  const olderText = (name: string) => readFileSync(new URL(`../__fixtures__/older/${name}`, import.meta.url), 'utf8');
+  const OLDER = ['v1-0.1.0.json', 'v2-0.2.0-pre.json', 'v2-with-canvas-view.json'];
+  const OLDER_ERROR = /^schemaVersion: this file was written by an older version of the addon .*CHANGELOG$/;
 
-  it('lists and reads a version 1 file as version 2 without rewriting it', async () => {
-    await writeFile(fileOf('design-review'), v1Text);
+  it.each(OLDER)('lists %s as invalid with an error naming the file, next to the good ones', async (name) => {
+    await store.create({ name: 'Good' });
+    await writeFile(fileOf('design-review'), olderText(name));
     const { canvases, invalid } = await store.list();
-    expect(invalid).toEqual([]);
-    expect(canvases).toEqual([
-      expect.objectContaining({
-        id: 'design-review',
-        view: 'grid',
-        itemCount: 2,
-        threadCount: 3,
-        openThreadCount: 2,
+    expect(canvases.map((c) => c.id)).toEqual(['good']);
+    expect(invalid).toEqual([
+      { id: 'design-review', file: 'design-review.json', errors: [expect.stringMatching(OLDER_ERROR)] },
+    ]);
+  });
+
+  it.each(OLDER)('does not open %s, and refuses every change without touching it', async (name) => {
+    const text = olderText(name);
+    await writeFile(fileOf('design-review'), text);
+    const error = await expectStoreError(store.get({ id: 'design-review' }), 'INVALID_FILE');
+    expect(error.message).toMatch(/design-review\.json/);
+    expect(error.errors).toEqual([expect.stringMatching(OLDER_ERROR)]);
+    await expectStoreError(store.rename({ id: 'design-review', name: 'Renamed' }), 'INVALID_FILE');
+    await expectStoreError(store.setView({ id: 'design-review', view: 'rows' }), 'INVALID_FILE');
+    await expectStoreError(store.addItems({ canvasId: 'design-review', items: [{ storyId: 's' }] }), 'INVALID_FILE');
+    await expectStoreError(
+      store.addThread({
+        canvasId: 'design-review',
+        thread: { author: 'user', body: 'x', anchor: { type: 'collection' } },
       }),
-    ]);
-    const canvas = await store.get({ id: 'design-review' });
-    expect(canvas.schemaVersion).toBe(2);
-    expect(canvas.items.map((item) => item.id)).toEqual(['frame-header01', 'frame-button01']);
-    expect(await readCanvasText('design-review')).toBe(v1Text);
+      'INVALID_FILE',
+    );
+    expect(await readCanvasText('design-review')).toBe(text);
   });
 
-  it('writes a version 1 file back as version 2 on the next change, keeping everything', async () => {
-    await writeFile(fileOf('design-review'), v1Text);
-    const before = await store.get({ id: 'design-review' });
-    tick();
-    const { canvas } = await store.addReply({
-      canvasId: 'design-review',
-      threadId: 'comment-login01',
-      reply: { author: 'agent', body: 'Following up' },
-    });
-    const text = await readCanvasText('design-review');
-    expect(JSON.parse(text).schemaVersion).toBe(2);
-    expect(text).toBe(serializeCanvasFile(canvas));
-    expect(canvas.items).toEqual(before.items);
-    expect(canvas.threads[0]!.replies.map((r) => r.body)).toEqual([
-      'Done: Header now passes primary={false} to the Log in button.',
-      'Following up',
-    ]);
-    expect(canvas.threads.slice(1)).toEqual(before.threads.slice(1));
+  it('does not take an older file over when a new collection gets the same name', async () => {
+    const text = olderText('v2-0.2.0-pre.json');
+    await writeFile(fileOf('design-review'), text);
+    const created = await store.create({ name: 'Design review' });
+    expect(created.id).not.toBe('design-review');
+    expect(await readCanvasText('design-review')).toBe(text);
   });
-
-  it.each(['component-review', 'testing'])(
-    'upgrades the 0.1.0 example canvas "%s" on its next change',
-    async (name) => {
-      const text = exampleV1(name);
-      await writeFile(fileOf(name), text);
-      const before = await store.get({ id: name });
-      await store.setView({ id: name, view: 'rows' });
-      const after = await store.get({ id: name });
-      expect({ ...after, view: before.view, updatedAt: before.updatedAt }).toEqual(before);
-      expect(JSON.parse(await readCanvasText(name))).toMatchObject({ schemaVersion: 2, view: 'rows' });
-    },
-  );
 });
 
-/** Files written before the canvas view was removed: 0.1.0 files and version 2 files from this branch. */
-describe('files with positions and drawings', () => {
-  const v1Text = readFileSync(new URL('../__fixtures__/v1/example-canvas.json', import.meta.url), 'utf8');
-  const v2Text = readFileSync(new URL('../__fixtures__/v2-canvas-view.json', import.meta.url), 'utf8');
-  const RETIRED = ['"placement"', '"strokes"', '"position"', '"view": "canvas"', '"frames"', '"comments"'];
-
-  it.each([
-    ['0.1.0', v1Text, 'comments', 'frames'],
-    ['version 2 with the canvas view', v2Text, 'threads', 'items'],
-  ] as const)(
-    'a %s file opens in Grid, is not rewritten, and drops them on its next change',
-    async (_, text, threadKey, itemKey) => {
-      expect(text).toContain('"strokes"');
-      expect(text).toContain('"position"');
-      const old = JSON.parse(text);
-      await writeFile(fileOf('design-review'), text);
-
-      // Opening: Grid, positions and drawings gone, the file untouched.
-      const opened = await store.get({ id: 'design-review' });
-      expect(opened.view).toBe('grid');
-      expect((await store.list()).canvases[0]).toMatchObject({ id: 'design-review', view: 'grid', threadCount: 3 });
-      expect(await readCanvasText('design-review')).toBe(text);
-
-      // A rename writes it without them, keeping every story and thread.
-      tick();
-      const canvas = await store.rename({ id: 'design-review', name: 'Design review, renamed' });
-      const written = await readCanvasText('design-review');
-      expect(written).toBe(serializeCanvasFile(canvas));
-      for (const field of RETIRED) expect(written).not.toContain(field);
-      const saved = JSON.parse(written);
-      expect(saved.view).toBe('grid');
-      expect(saved.items.map((item: { id: string; storyId: string }) => [item.id, item.storyId])).toEqual(
-        old[itemKey].map((item: { id: string; storyId: string }) => [item.id, item.storyId]),
-      );
-      type OldThread = {
-        id: string;
-        body: string;
-        status: string;
-        resolvedAt?: string;
-        replies: unknown[];
-        anchor: { type: string };
-      };
-      const oldThreads: OldThread[] = old[threadKey];
-      expect(saved.threads.map((t: OldThread) => [t.id, t.body, t.status, t.resolvedAt, t.replies])).toEqual(
-        oldThreads.map((t) => [t.id, t.body, t.status, t.resolvedAt, t.replies]),
-      );
-      const spot = oldThreads.findIndex((t) => t.anchor.type === 'position');
-      expect(spot).toBeGreaterThan(-1);
-      expect(saved.threads[spot].anchor).toEqual({ type: 'canvas' });
-    },
-  );
-
+describe('retired fields', () => {
   it('cannot set the canvas view or a placement any more, and names what is valid', async () => {
     await store.create({ name: 'Board' });
     const error = await expectStoreError(store.setView({ id: 'board', view: 'canvas' as never }), 'INVALID_INPUT');

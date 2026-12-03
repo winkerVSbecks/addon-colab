@@ -39,7 +39,7 @@ describe('describeAnchor', () => {
   });
 
   it('describes a thread about the canvas as a whole', () => {
-    expect(describeAnchor({ type: 'canvas' }, canvas, () => undefined)).toEqual({ type: 'canvas' });
+    expect(describeAnchor({ type: 'collection' }, canvas, () => undefined)).toEqual({ type: 'collection' });
   });
 });
 
@@ -71,7 +71,7 @@ describe('who spoke last', () => {
     author: 'agent' as const,
     body: 'Should the empty state show an illustration?',
     status: 'open' as const,
-    anchor: { type: 'canvas' as const },
+    anchor: { type: 'collection' as const },
     createdAt: '2026-11-25T10:00:00.000Z',
     replies: [],
   };

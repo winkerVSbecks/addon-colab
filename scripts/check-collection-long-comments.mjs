@@ -87,7 +87,7 @@ check('the agent can reply with a ~5,000-character message', !agentReply.isError
   const before = JSON.stringify(readCanvas());
   const tooLong = 'x'.repeat(10_001);
   const refused = [
-    await mcp('start_thread', { canvasId: CANVAS_ID, body: tooLong, anchor: { type: 'canvas' } }),
+    await mcp('start_thread', { canvasId: CANVAS_ID, body: tooLong, anchor: { type: 'collection' } }),
     await mcp('reply_to_thread', { canvasId: CANVAS_ID, threadId: AGENT_ID, body: tooLong }),
   ];
   check(

@@ -45,7 +45,7 @@ function thread(
 const onA: Anchor = { type: 'story', itemId: 'a', storyId: 'button--primary' };
 const onB: Anchor = { type: 'story', itemId: 'b', storyId: 'header--logged-in' };
 const onGone: Anchor = { type: 'story', itemId: 'gone', storyId: 'page--x' };
-const onCanvas: Anchor = { type: 'canvas' };
+const onCanvas: Anchor = { type: 'collection' };
 
 const threads = [
   thread('b1', onB),

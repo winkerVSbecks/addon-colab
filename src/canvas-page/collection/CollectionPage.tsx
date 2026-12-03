@@ -712,7 +712,8 @@ export function CollectionPage({ canvas, channel, viewports }: CollectionPagePro
   };
   const { mode: commentMode, setMode: setCommentMode, draft, openId, byItem, reveal, revealed } = threadState;
   const openAnchor = openId ? threadState.threads.find((thread) => thread.id === openId)?.anchor : undefined;
-  const openItem = openAnchor && openAnchor.type !== 'canvas' && byId.has(openAnchor.itemId) ? openAnchor.itemId : null;
+  const openItem =
+    openAnchor && openAnchor.type !== 'collection' && byId.has(openAnchor.itemId) ? openAnchor.itemId : null;
 
   // Jumping to a thread: its story scrolls into view (and so loads); its frame then brings the pin
   // into view (`FrameComments`). A thread without a story on the page has nothing to show.

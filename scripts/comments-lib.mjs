@@ -11,7 +11,7 @@ export async function writeCommentCanvas({ items, view = 'grid', threads = [] })
     COLLECTION_FILE,
     JSON.stringify(
       {
-        schemaVersion: 2,
+        schemaVersion: 3,
         id: 'collection',
         name: 'Collection',
         view,

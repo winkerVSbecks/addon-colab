@@ -17,7 +17,7 @@ export interface Point {
 }
 
 /** An anchor that can have a pin: on a story or an element in it. */
-type PinnedAnchor = Exclude<Anchor, { type: 'canvas' }>;
+type PinnedAnchor = Exclude<Anchor, { type: 'collection' }>;
 
 interface PinFrame {
   id: string;
@@ -38,7 +38,7 @@ type PinPlacement =
 
 /** The frame an anchor belongs to, if any. */
 export function anchorFrameId(anchor: Anchor): string | undefined {
-  return anchor.type === 'canvas' ? undefined : anchor.itemId;
+  return anchor.type === 'collection' ? undefined : anchor.itemId;
 }
 
 /** The story an anchor is about, if any (it survives the frame's removal). */
@@ -112,7 +112,7 @@ export function describeTarget(target: Pick<ElementTarget, 'html' | 'role' | 'na
 
 /** What a comment is about, in a few words, for the list and the thread header. */
 export function describeAnchor(anchor: Anchor, storyName: (storyId: string) => string): string {
-  if (anchor.type === 'canvas') return 'On the canvas';
+  if (anchor.type === 'collection') return 'On the canvas';
   if (anchor.type === 'story') return storyName(anchor.storyId);
   return `${describeTarget(anchor.target)} in ${storyName(anchor.target.storyId)}`;
 }

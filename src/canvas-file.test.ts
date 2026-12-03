@@ -33,17 +33,19 @@ import {
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
 const fixtureText = read('./__fixtures__/example-canvas.json');
 const fixture = (): CanvasFile => JSON.parse(fixtureText);
-const v1Text = read('./__fixtures__/v1/example-canvas.json');
-const v1 = () => JSON.parse(v1Text);
-/** The same canvas as saved on this branch while it had a free canvas view: positions, drawings, a spot thread. */
-const canvasViewText = read('./__fixtures__/v2-canvas-view.json');
-/** What a file written before the canvas view was removed can hold that the format no longer has. */
-const RETIRED = ['"placement"', '"strokes"', '"position"', '"view": "canvas"'];
+/** Files written by older versions of the addon, which this version does not open. */
+const OLDER_FILES = [
+  ['version 1 (0.1.0)', 'v1-0.1.0.json', 1],
+  ['version 2 (0.2.0 pre-release)', 'v2-0.2.0-pre.json', 2],
+  ['version 2 with the free canvas view', 'v2-with-canvas-view.json', 2],
+] as const;
+const olderText = (file: string) => read(`./__fixtures__/older/${file}`);
 
-/** The two example canvases committed in `.storybook/canvases/`, as 0.1.0 wrote them. */
-const V1_EXAMPLES = ['component-review', 'testing'] as const;
-/** The same canvases as they are in the repository now (either version). */
-const COMMITTED_EXAMPLES = V1_EXAMPLES.map((name) => ({ name, text: read(`../.storybook/canvases/${name}.json`) }));
+/** The two example collections committed in `.storybook/collections/`. */
+const COMMITTED_EXAMPLES = ['component-review', 'testing'].map((name) => ({
+  name,
+  text: read(`../.storybook/collections/${name}.json`),
+}));
 
 function without<T extends object>(value: T, key: keyof T): Partial<T> {
   const copy: Partial<T> = { ...value };
@@ -68,7 +70,6 @@ describe('validateCanvasFile: valid files', () => {
     const result = parseCanvasFile(fixtureText);
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    expect(result.upgradedFrom).toBeUndefined();
     const canvas = result.canvas;
     expect(canvas.schemaVersion).toBe(CANVAS_SCHEMA_VERSION);
     expect(canvas.view).toBe('grid');
@@ -77,7 +78,7 @@ describe('validateCanvasFile: valid files', () => {
     expect(canvas.items[0]?.note).toBe('Check the Log in button weight.');
     const [elementThread, canvasThread, storyThread] = canvas.threads;
     expect(elementThread?.anchor).toMatchObject({ type: 'element', itemId: 'item-header01' });
-    expect(canvasThread?.anchor).toEqual({ type: 'canvas' });
+    expect(canvasThread?.anchor).toEqual({ type: 'collection' });
     expect(storyThread?.anchor).toEqual({
       type: 'story',
       itemId: 'item-button01',
@@ -170,9 +171,9 @@ describe('validateCanvasFile: invalid files', () => {
     const withoutVersion: Partial<CanvasFile> = fixture();
     delete withoutVersion.schemaVersion;
     expect(expectErrors(withoutVersion)[0]).toMatch(/^schemaVersion:/);
-    for (const version of [0, 3, '2']) {
+    for (const version of [0, 4, '3', 2.5]) {
       expect(expectErrors({ ...fixture(), schemaVersion: version })).toEqual([
-        `schemaVersion: unsupported version ${JSON.stringify(version)}; this addon reads versions 1 and 2`,
+        `schemaVersion: unsupported version ${JSON.stringify(version)}; this addon reads version 3 only`,
       ]);
     }
   });
@@ -301,129 +302,51 @@ describe('validateCanvasFile: invalid files', () => {
   });
 });
 
-describe('version 2 files saved with the free canvas view', () => {
-  it('reads one in Grid: no view "canvas", no positions or drawings, the spot thread on the canvas as a whole', () => {
-    const old = JSON.parse(canvasViewText);
-    const result = parseCanvasFile(canvasViewText);
-    if (!result.ok) throw new Error(result.errors.join('\n'));
-    expect(result.upgradedFrom).toBeUndefined();
-    const canvas = result.canvas;
-    expect(canvas.view).toBe('grid');
-    expect('strokes' in canvas).toBe(false);
-    expect(canvas.items.map((item) => item.id)).toEqual(old.items.map((item: { id: string }) => item.id));
-    expect(canvas.items.some((item) => 'placement' in item)).toBe(false);
-    expect(canvas.items[0]?.note).toBe(old.items[0].note);
-    expect(canvas.threads.map((thread) => thread.anchor)).toEqual([
-      old.threads[0].anchor,
-      { type: 'canvas' },
-      old.threads[2].anchor,
+describe('files from older versions of the addon', () => {
+  const OLDER_ERROR =
+    /written by an older version of the addon .*no longer opens it\. Recreate it; see "Breaking" under 0\.2\.0 in the CHANGELOG$/;
+
+  it.each(OLDER_FILES)('a %s file is not opened, with one error that says why', (_, file, version) => {
+    const result = parseCanvasFile(olderText(file));
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.errors).toHaveLength(1);
+    expect(result.errors[0]).toMatch(/^schemaVersion: /);
+    expect(result.errors[0]).toMatch(OLDER_ERROR);
+    expect(result.errors[0]).toContain(`file version ${version}; this version reads 3`);
+  });
+
+  it('says so even when the older file would not have been valid then either', () => {
+    expect(expectErrors({ schemaVersion: 1 })).toEqual([expect.stringMatching(OLDER_ERROR)]);
+    expect(expectErrors({ schemaVersion: 2, id: 'Not A Slug' })).toEqual([expect.stringMatching(OLDER_ERROR)]);
+  });
+
+  it('rejects a current file with a thread anchored to the old "canvas" type, naming the thread', () => {
+    const canvas = fixture() as unknown as { threads: { anchor: unknown }[] };
+    canvas.threads[1]!.anchor = { type: 'canvas' };
+    expect(expectErrors(canvas)).toEqual([
+      'threads[1].anchor.type: "canvas" is a name from an older version of the addon (now "collection"), and storybook-addon-colab no longer opens it. Recreate it; see "Breaking" under 0.2.0 in the CHANGELOG',
     ]);
-    // Everything but the anchor (messages, replies, status, timestamps) is kept.
-    canvas.threads.forEach((thread, i) => expect(without(thread, 'anchor')).toEqual(without(old.threads[i], 'anchor')));
   });
 
-  it('is the current example once written: same stories, threads and replies, nothing retired', () => {
-    const result = parseCanvasFile(canvasViewText);
-    if (!result.ok) throw new Error(result.errors.join('\n'));
-    const written = serializeCanvasFile(result.canvas);
-    expect(written).toBe(fixtureText);
-    for (const field of RETIRED) expect(written).not.toContain(field);
-  });
-
-  it('turns any old spot thread into a thread on the canvas as a whole', () => {
-    const old = JSON.parse(canvasViewText);
-    old.threads[1].anchor = { type: 'position' };
-    expect(expectCanvas(old).threads[1]?.anchor).toEqual({ type: 'canvas' });
+  it('does not read old fields: a version 3 file with frames, placements or a spot thread is just invalid or loses them', () => {
+    const canvas = fixture() as unknown as { threads: { anchor: unknown }[] };
+    canvas.threads[1]!.anchor = { type: 'position', x: 1, y: 2 };
+    expect(expectErrors(canvas)).toEqual([expect.stringMatching(/^threads\[1\]\.anchor\.type:/)]);
+    expect(expectErrors({ ...without(fixture(), 'items'), frames: [] })).toEqual([expect.stringMatching(/^items:/)]);
   });
 });
 
-describe('version 1 files', () => {
-  it('upgrades the 0.1.0 example: frames become items in order, comments become threads, positions and strokes go', () => {
-    const result = parseCanvasFile(v1Text);
-    if (!result.ok) throw new Error(result.errors.join('\n'));
-    expect(result.upgradedFrom).toBe(1);
-    const canvas = result.canvas;
-    const old = v1();
-    expect(canvas).toMatchObject({
-      schemaVersion: 2,
-      id: old.id,
-      name: old.name,
-      view: 'grid',
-      createdAt: old.createdAt,
-      updatedAt: old.updatedAt,
-    });
-    expect(canvas.description).toBeUndefined();
-    expect(canvas.items).toEqual([
-      { id: 'frame-header01', storyId: 'example-header--logged-out' },
-      { id: 'frame-button01', storyId: 'example-button--primary' },
-    ]);
-    expect(canvas.threads.map((thread) => thread.anchor)).toEqual([
-      { type: 'element', itemId: 'frame-header01', target: old.comments[0].anchor.target },
-      { type: 'canvas' },
-      { type: 'story', itemId: 'frame-button01', storyId: 'example-button--primary', x: 24, y: 12 },
-    ]);
-    // Everything but the anchor is the 0.1.0 comment, unchanged.
-    canvas.threads.forEach((thread, i) => {
-      expect(without(thread, 'anchor')).toEqual(without(old.comments[i], 'anchor'));
-    });
-    expect('strokes' in canvas).toBe(false);
-  });
-
-  it('writes an upgraded file back as version 2, and that file reads the same', () => {
-    const result = parseCanvasFile(v1Text);
-    if (!result.ok) throw new Error(result.errors.join('\n'));
-    const written = serializeCanvasFile(result.canvas);
-    expect(JSON.parse(written).schemaVersion).toBe(2);
-    expect(written).not.toContain('"frames"');
-    expect(written).not.toContain('"comments"');
-    expect(written).not.toContain('"strokes"');
-    expect(written).not.toContain('"placement"');
-    expect(written).not.toContain('"position"');
-    const reread = parseCanvasFile(written);
-    expect(reread).toEqual({ ok: true, canvas: result.canvas });
-    expect(serializeCanvasFile(result.canvas)).toBe(written);
-  });
-
-  it.each(V1_EXAMPLES)('upgrades the 0.1.0 example canvas "%s" without loss', (name) => {
-    const text = read(`./__fixtures__/v1/${name}.json`);
-    const old = JSON.parse(text);
-    const result = parseCanvasFile(text);
-    if (!result.ok) throw new Error(result.errors.join('\n'));
-    expect(result.upgradedFrom).toBe(1);
-    expect(result.canvas.items.map((item) => [item.id, item.storyId])).toEqual(
-      old.frames.map((frame: { id: string; storyId: string }) => [frame.id, frame.storyId]),
-    );
-    expect(result.canvas.view).toBe('grid');
-    expect(result.canvas.threads.map((thread) => [thread.id, thread.status, thread.replies.length])).toEqual(
-      old.comments.map((c: { id: string; status: string; replies: unknown[] }) => [c.id, c.status, c.replies.length]),
-    );
-    const written = serializeCanvasFile(result.canvas);
-    expect(parseCanvasFile(written)).toEqual({ ok: true, canvas: result.canvas });
-  });
-
-  it('reports an invalid version 1 file as invalid, naming the version', () => {
-    const old = v1();
-    old.frames[0].storyId = '';
-    expect(expectErrors(old)).toEqual([expect.stringMatching(/^version 1 file: frames\[0\]\.storyId:/)]);
-    const broken = v1();
-    broken.comments[1].status = 'done';
-    expect(expectErrors(broken)).toEqual([
-      expect.stringMatching(/^version 1 file, after upgrade: threads\[1\]\.status:/),
-    ]);
-  });
-});
-
-describe('the example canvases committed in .storybook/canvases', () => {
-  it.each(COMMITTED_EXAMPLES)('"$name" reads without errors and round-trips', ({ text }) => {
-    const result = parseCanvasFile(text);
-    if (!result.ok) throw new Error(result.errors.join('\n'));
-    const written = serializeCanvasFile(result.canvas);
-    expect(parseCanvasFile(written)).toEqual({ ok: true, canvas: result.canvas });
-    // A file written while the canvas view existed is cleaned up when it is next written; any other is kept as is.
-    const retired = RETIRED.filter((field) => text.includes(field));
-    if (!result.upgradedFrom && retired.length === 0) expect(written).toBe(text);
-    for (const field of RETIRED) expect(written).not.toContain(field);
-  });
+describe('the example collections committed in .storybook/collections', () => {
+  it.each(COMMITTED_EXAMPLES)(
+    '"$name" is a current file that reads without errors and is written back unchanged',
+    ({ text }) => {
+      const result = parseCanvasFile(text);
+      if (!result.ok) throw new Error(result.errors.join('\n'));
+      expect(result.canvas.schemaVersion).toBe(CANVAS_SCHEMA_VERSION);
+      expect(serializeCanvasFile(result.canvas)).toBe(text);
+    },
+  );
 });
 
 describe('serializeCanvasFile', () => {
@@ -576,7 +499,7 @@ describe('helpers', () => {
   it('createCanvasFile sets version, grid view, timestamps and empty collections', () => {
     const now = new Date('2026-11-25T12:00:00.000Z');
     expect(createCanvasFile({ id: 'sprint-12', name: 'Sprint 12', now })).toEqual({
-      schemaVersion: 2,
+      schemaVersion: 3,
       id: 'sprint-12',
       name: 'Sprint 12',
       view: 'grid',

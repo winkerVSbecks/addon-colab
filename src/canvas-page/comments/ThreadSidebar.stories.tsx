@@ -59,7 +59,7 @@ const logIn: Anchor = {
 };
 
 const populated: Thread[] = [
-  thread('t-canvas', { type: 'canvas' }, 'agent', 'I grouped the checkout stories here. Anything missing?', 180),
+  thread('t-canvas', { type: 'collection' }, 'agent', 'I grouped the checkout stories here. Anything missing?', 180),
   thread(
     't-button',
     { type: 'story', itemId: 'item-button', storyId: 'example-button--primary' },

@@ -65,13 +65,18 @@ describe('canvas indexer', () => {
     expect(storybookId(entry!)).toBe(canvasStoryId('design-review'));
   });
 
-  it('lists a 0.1.0 (version 1) canvas file as a valid entry, not a broken one', async () => {
-    const v1 = await readFile(new URL('../__fixtures__/v1/example-canvas.json', import.meta.url), 'utf8');
-    const file = await write('design-review.json', v1);
-    const [entry] = await index(file);
-    expect(entry).toMatchObject({ title: 'Canvases', name: 'Design review' });
-    expect(entry!.tags).not.toContain(INVALID_CANVAS_TAG);
-  });
+  it.each(['v1-0.1.0.json', 'v2-0.2.0-pre.json', 'v2-with-canvas-view.json'])(
+    'lists a file from an older version of the addon (%s) as a broken entry, keeping its URL',
+    async (fixture) => {
+      const text = await readFile(new URL(`../__fixtures__/older/${fixture}`, import.meta.url), 'utf8');
+      const file = await write('design-review.json', text);
+      const [entry] = await index(file);
+      expect(entry).toMatchObject({ title: 'Canvases', name: 'design-review.json (invalid)' });
+      expect(entry!.tags).toContain(INVALID_CANVAS_TAG);
+      expect(storybookId(entry!)).toBe(canvasStoryId('design-review'));
+      expect(await readFile(file, 'utf8')).toBe(text);
+    },
+  );
 
   it.each([
     ['malformed JSON', 'broken.json', '{ "schemaVersion": 1, '],

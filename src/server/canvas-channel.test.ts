@@ -108,7 +108,7 @@ describe('change broadcasts', () => {
     await requestCanvas(channel, 'create', { name: 'Board' }); // the browser
     await store.addThread({
       canvasId: 'board',
-      thread: { author: 'agent', body: 'From MCP', anchor: { type: 'canvas' } },
+      thread: { author: 'agent', body: 'From MCP', anchor: { type: 'collection' } },
     }); // the agent, in process
     expect(events.map((e) => [e.type, e.source])).toEqual([
       ['changed', 'store'],

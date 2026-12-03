@@ -13,7 +13,7 @@ import type { ThreadSummary } from './format';
 import { type ColabMcpServerOptions, type StoryIndex, createColabMcpServer } from './tools';
 
 const FIXTURE = join(__dirname, '../../__fixtures__/example-canvas.json');
-const FIXTURE_V1 = join(__dirname, '../../__fixtures__/v1/example-canvas.json');
+const OLDER_FILE = join(__dirname, '../../__fixtures__/older/v2-0.2.0-pre.json');
 const BASE_URL = 'http://localhost:6006';
 const CANVAS_URL = `${BASE_URL}/?path=/story/colab-canvas-design-review--canvas`;
 
@@ -327,7 +327,7 @@ describe('create_canvas', () => {
     expect(result.stories[0]).not.toHaveProperty('note');
 
     const onDisk = await readCanvas('button-states');
-    expect(onDisk).toMatchObject({ schemaVersion: 2, view: 'rows' });
+    expect(onDisk).toMatchObject({ schemaVersion: 3, view: 'rows' });
     expect(onDisk.items.map((item) => item.id)).toEqual(result.stories.map((s: { itemId: string }) => s.itemId));
     expect(events.every((event) => event.source === 'store' && event.id === 'button-states')).toBe(true);
   });
@@ -699,7 +699,7 @@ describe('list_threads', () => {
         },
       ],
     });
-    expect(threads[1]!.location).toEqual({ type: 'canvas' });
+    expect(threads[1]!.location).toEqual({ type: 'collection' });
     expect(threads[2]!.location).toEqual({
       type: 'story',
       itemId: 'item-button01',
@@ -739,7 +739,7 @@ describe('list_threads', () => {
     await store.create({ name: 'Other' });
     await store.addThread({
       canvasId: 'other',
-      thread: { author: 'user', body: 'Newest.', anchor: { type: 'canvas' } },
+      thread: { author: 'user', body: 'Newest.', anchor: { type: 'collection' } },
     });
     const result = await callJson('list_threads');
     expect(result.count).toBe(5);
@@ -841,9 +841,9 @@ describe('start_thread', () => {
     const whole = await callJson('start_thread', {
       canvasId: 'design-review',
       body: 'Anything missing?',
-      anchor: { type: 'canvas' },
+      anchor: { type: 'collection' },
     });
-    expect(whole.location).toEqual({ type: 'canvas' });
+    expect(whole.location).toEqual({ type: 'collection' });
   });
 
   it('tells the agent to check the match and re-anchor with a more specific selector', async () => {
@@ -882,9 +882,9 @@ describe('start_thread', () => {
     const whole = await callJson('start_thread', {
       canvasId: 'design-review',
       body: 'Is a disabled state missing from this collection?',
-      anchor: { type: 'canvas' },
+      anchor: { type: 'collection' },
     });
-    expect(whole.location).toEqual({ type: 'canvas' });
+    expect(whole.location).toEqual({ type: 'collection' });
     const same = await callJson('start_thread', {
       canvasId: 'design-review',
       body: 'Same button, another point.',
@@ -931,7 +931,7 @@ describe('start_thread', () => {
       anchor: { type: 'position', x: 1000, y: 1000 },
     });
     expect(isError).toBe(true);
-    expect(text).toMatch(/['"]element['"].*['"]story['"].*['"]canvas['"].*['"]sameAs['"]/);
+    expect(text).toMatch(/['"]element['"].*['"]story['"].*['"]collection['"].*['"]sameAs['"]/);
     expect(await fileText()).toBe(before);
   });
 
@@ -939,7 +939,7 @@ describe('start_thread', () => {
     const empty = await call('start_thread', {
       canvasId: 'design-review',
       body: '   ',
-      anchor: { type: 'canvas' },
+      anchor: { type: 'collection' },
     });
     expect(empty.isError).toBe(true);
     expect(
@@ -949,7 +949,7 @@ describe('start_thread', () => {
       canvasId: 'design-review',
       body: 'x',
       author: 'user',
-      anchor: { type: 'canvas' },
+      anchor: { type: 'collection' },
     });
     // Extra keys are ignored; the agent can never write as the user.
     expect(JSON.parse(author.text).author).toBe('agent');
@@ -988,7 +988,7 @@ describe('reply, resolve and reopen', () => {
     const before = await fileText();
     const tooLong = 'a'.repeat(10_001);
     const attempts = [
-      call('start_thread', { canvasId: 'design-review', body: tooLong, anchor: { type: 'canvas' } }),
+      call('start_thread', { canvasId: 'design-review', body: tooLong, anchor: { type: 'collection' } }),
       call('reply_to_thread', { canvasId: 'design-review', threadId: 'thread-button01', body: tooLong }),
     ];
     for (const { isError, text } of await Promise.all(attempts)) {
@@ -1013,55 +1013,41 @@ describe('reply, resolve and reopen', () => {
   });
 });
 
-describe('version 1 files', () => {
+describe('files from older versions of the addon', () => {
   beforeEach(async () => {
-    await copyFile(FIXTURE_V1, join(dir, 'design-review.json'));
+    await copyFile(OLDER_FILE, join(dir, 'design-review.json'));
   });
 
-  it('reads frames as stories in Grid and comments as threads, without rewriting the file', async () => {
+  it('are not opened: reading names the file and says it is from an older version', async () => {
     const before = await fileText();
-    const result = await callJson('get_canvas', { canvasId: 'design-review' });
-    expect(result.view).toBe('grid');
-    expect(result.stories.map((s: { itemId: string }) => s.itemId)).toEqual(['frame-header01', 'frame-button01']);
-    expect(result.stories[0]).not.toHaveProperty('placement');
-    expect(result.threads.map((t: ThreadSummary) => t.threadId)).toEqual([
-      'comment-login01',
-      'comment-space01',
-      'comment-button01',
-    ]);
-    expect(result.threads[2].location).toMatchObject({ type: 'story', itemId: 'frame-button01', onCanvas: true });
-    const { threads } = await callJson('list_threads', { waitingOn: 'user' });
-    expect(threads.map((t: ThreadSummary) => t.threadId)).toEqual(['comment-login01', 'comment-button01']);
+    const { isError, text } = await call('get_canvas', { canvasId: 'design-review' });
+    expect(isError).toBe(true);
+    expect(text).toMatch(/^INVALID_FILE: .*design-review\.json/);
+    expect(text).toMatch(/written by an older version of the addon .*CHANGELOG/);
     expect(await fileText()).toBe(before);
   });
 
-  it('writes version 2 on the first change, keeping frame ids as item ids', async () => {
-    await callJson('add_stories', {
-      canvasId: 'design-review',
-      stories: [{ storyId: 'example-page--logged-in', note: 'New in 0.2.' }],
-    });
-    const raw = JSON.parse(await fileText());
-    expect(raw.schemaVersion).toBe(2);
-    expect(raw.items.map((item: { id: string }) => item.id).slice(0, 2)).toEqual(['frame-header01', 'frame-button01']);
-    expect(raw.items[2]).toMatchObject({ storyId: 'example-page--logged-in', note: 'New in 0.2.' });
-
-    const reply = await callJson('start_thread', {
-      canvasId: 'design-review',
-      body: 'Is the header spacing final?',
-      anchor: { type: 'story', itemId: 'frame-header01' },
-    });
-    expect(reply.location).toMatchObject({ type: 'story', itemId: 'frame-header01' });
-    expect((await readCanvas('design-review')).threads.at(-1)?.anchor).toEqual({
-      type: 'story',
-      itemId: 'frame-header01',
-      storyId: 'example-header--logged-out',
-    });
+  it('are never written: every change is refused and the file stays as it was', async () => {
+    const before = await fileText();
+    const changes: [string, Record<string, unknown>][] = [
+      ['add_stories', { stories: [{ storyId: 'example-page--logged-in' }] }],
+      ['update_canvas', { name: 'Renamed' }],
+      ['start_thread', { body: 'Hello', anchor: { type: 'collection' } }],
+      ['reply_to_thread', { threadId: 'thread-button01', body: 'Done.' }],
+      ['resolve_thread', { threadId: 'thread-button01' }],
+    ];
+    for (const [name, args] of changes) {
+      const { isError, text } = await call(name, { canvasId: 'design-review', ...args });
+      expect(isError, name).toBe(true);
+      expect(text, name).toMatch(/^INVALID_FILE: /);
+    }
+    expect(await fileText()).toBe(before);
   });
 
-  it('replies in and resolves a 0.1.0 comment', async () => {
-    await callJson('reply_to_thread', { canvasId: 'design-review', threadId: 'comment-button01', body: 'Done.' });
-    const resolved = await callJson('resolve_thread', { canvasId: 'design-review', threadId: 'comment-button01' });
-    expect(resolved).toMatchObject({ status: 'resolved', lastAuthor: 'agent' });
-    expect(JSON.parse(await fileText()).schemaVersion).toBe(2);
+  it('do not break listing: other tools still work and the list leaves the file out', async () => {
+    const { isError } = await call('list_canvases', {});
+    expect(isError).toBe(false);
+    const { threads } = await callJson('list_threads', {});
+    expect(threads).toEqual([]);
   });
 });

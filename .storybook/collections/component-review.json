@@ -1,52 +1,27 @@
 {
-  "schemaVersion": 2,
+  "schemaVersion": 3,
   "id": "component-review",
   "name": "Component review",
-  "view": "canvas",
+  "view": "grid",
   "createdAt": "2026-11-25T16:57:31.476Z",
   "updatedAt": "2026-11-25T21:14:12.973Z",
   "items": [
     {
       "id": "frame-a1c25d46ff54",
-      "storyId": "example-button--primary",
-      "placement": {
-        "x": -483,
-        "y": 102,
-        "width": 480,
-        "height": 68
-      }
+      "storyId": "example-button--primary"
     },
     {
       "id": "frame-60a9e17b15a9",
-      "storyId": "example-header--logged-in",
-      "placement": {
-        "x": -486,
-        "y": -39,
-        "width": 960,
-        "height": 63
-      }
+      "storyId": "example-header--logged-in"
     },
     {
       "id": "frame-881b9fbb9d4e",
-      "storyId": "example-page--logged-out",
-      "placement": {
-        "x": -482,
-        "y": 245,
-        "width": 930,
-        "height": 623
-      }
+      "storyId": "example-page--logged-out"
     },
     {
       "id": "frame-604e8c416200",
-      "storyId": "example-page--logged-in",
-      "placement": {
-        "x": 735,
-        "y": 76,
-        "width": 960,
-        "height": 623
-      }
+      "storyId": "example-page--logged-in"
     }
   ],
-  "threads": [],
-  "strokes": []
+  "threads": []
 }

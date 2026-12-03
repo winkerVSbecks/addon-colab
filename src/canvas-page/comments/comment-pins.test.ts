@@ -90,8 +90,8 @@ describe('anchors and descriptions', () => {
     expect(anchorFrameId(elementAnchor)).toBe('frame_hdr');
     expect(anchorStoryId(elementAnchor)).toBe('example-header--logged-out');
     expect(anchorStoryId({ type: 'story', itemId: 'f', storyId: 's' })).toBe('s');
-    expect(anchorFrameId({ type: 'canvas' })).toBeUndefined();
-    expect(anchorStoryId({ type: 'canvas' })).toBeUndefined();
+    expect(anchorFrameId({ type: 'collection' })).toBeUndefined();
+    expect(anchorStoryId({ type: 'collection' })).toBeUndefined();
   });
 
   it('describes targets and anchors in a few words', () => {
@@ -102,7 +102,7 @@ describe('anchors and descriptions', () => {
     const name = () => 'Header';
     expect(describeAnchor(elementAnchor, name)).toBe('button “Log in” in Header');
     expect(describeAnchor({ type: 'story', itemId: 'f', storyId: 's' }, name)).toBe('Header');
-    expect(describeAnchor({ type: 'canvas' }, name)).toBe('On the canvas');
+    expect(describeAnchor({ type: 'collection' }, name)).toBe('On the canvas');
   });
 });
 
@@ -112,7 +112,7 @@ describe('sortComments', () => {
     author: 'user',
     body: id,
     status,
-    anchor: { type: 'canvas' },
+    anchor: { type: 'collection' },
     createdAt,
     ...(status === 'resolved' ? { resolvedAt: createdAt } : {}),
     replies: [],

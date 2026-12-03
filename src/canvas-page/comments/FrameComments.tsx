@@ -446,7 +446,7 @@ export const FrameComments = memo(function FrameComments({
   const ready = status.kind === 'ready' && !!iframe;
 
   const shown = (threads ?? []).filter(
-    (thread) => thread.anchor.type !== 'canvas' && (thread.status === 'open' || thread.id === openId),
+    (thread) => thread.anchor.type !== 'collection' && (thread.status === 'open' || thread.id === openId),
   );
   // Only frames with pins follow their story's changes (an animated live story changes every frame).
   useStoryChanges(shown.length > 0 || draft ? iframe : null, layer, changed);
@@ -459,7 +459,7 @@ export const FrameComments = memo(function FrameComments({
     const placed: { id: string; placement: Placement }[] = [];
     if (ready) {
       for (const thread of shown) {
-        if (thread.anchor.type === 'canvas') continue;
+        if (thread.anchor.type === 'collection') continue;
         const placement = placeAnchor(thread.anchor, iframe, layer);
         if (!placement) continue;
         placed.push({ id: thread.id, placement });

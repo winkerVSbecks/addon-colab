@@ -1,8 +1,8 @@
 // The collection page's views (src/canvas-page/collection):
 // - Grid: stories laid out at a desktop width (1280) and scaled down into equal cards that wrap;
 // - Rows: one story per row at the page's full width and the story's own size, stacked;
-// - there is no Canvas view: a file saved with view "canvas", positions and drawings (0.1.0, or this
-//   branch before the canvas view was removed) opens in Grid with its stories, and is not rewritten;
+// - a file from an older version of the addon (version 2: view "canvas", positions, drawings) does
+//   not open: the page names the file and says it is from an older version, and it is not rewritten;
 // - the toolbar shows the canvas description; the view switcher is a radio group whose arrow keys
 //   select the next or previous view;
 // - the chosen view is saved in the canvas file and is there after a reload;
@@ -190,12 +190,14 @@ check(
 await preview.locator('[data-colab-view="grid"]').click();
 await waitForCollection(page, 4);
 
-// A file saved while the canvas view existed: view "canvas", placements, strokes and a thread at a
-// spot. It opens in Grid with its stories in order, without an error, and the file is left as it is.
+// A file from an older version of the addon (version 2, saved while the canvas view existed: view
+// "canvas", placements, strokes and a thread at a spot). It does not open: the page names the file,
+// says it was written by an older version, and the file is left as it is.
 {
   const canvas = readCanvas();
   const legacy = {
     ...canvas,
+    schemaVersion: 2,
     view: 'canvas',
     items: canvas.items.map((item, i) => ({ ...item, placement: { x: i * 500, y: 0, width: 480 } })),
     threads: [
@@ -209,27 +211,39 @@ await waitForCollection(page, 4);
         replies: [],
       },
     ],
-    strokes: [{ id: 'stroke-1', color: '#ff4785', width: 3, points: [[0, 0], [100, 100]] }],
+    strokes: [
+      {
+        id: 'stroke-1',
+        color: '#ff4785',
+        width: 3,
+        points: [
+          [0, 0],
+          [100, 100],
+        ],
+      },
+    ],
   };
   const text = JSON.stringify(legacy, null, 2) + '\n';
   writeFileSync(COLLECTION_FILE, text);
   await page.waitForTimeout(600);
   await page.reload();
-  await waitForCollection(page, 4);
-  const legacyState = await layout();
-  check(
-    'a file saved with view "canvas" opens in Grid, with its stories in order',
-    legacyState.view === 'grid' &&
-      legacyState.checked === 'grid' &&
-      legacyState.items.map((item) => item.id).join() === canvas.items.map((item) => item.id).join(),
-    legacyState,
+  await page.waitForFunction(
+    () =>
+      document
+        .querySelector('#storybook-preview-iframe')
+        ?.contentDocument?.querySelector('[data-colab-canvas-state="invalid"]'),
+    null,
+    { timeout: 20000 },
   );
+  const shown = await inPage((doc) => doc.querySelector('[data-colab-canvas-state]')?.textContent ?? '');
   check(
-    '… and the page shows it as a valid canvas, not an error',
-    (await inPage((doc) => doc.querySelector('[data-colab-canvas-state]')?.getAttribute('data-colab-canvas-state'))) ===
-      'ready',
+    'a file from an older version does not open: the page names the file and says it is from an older version',
+    shown.includes(String(COLLECTION_FILE).split('/').pop()) &&
+      /written by an older version/.test(shown) &&
+      /CHANGELOG/.test(shown),
+    shown,
   );
-  check('… and opening it did not rewrite the file', readFileSync(COLLECTION_FILE, 'utf8') === text);
+  check('… and showing it did not rewrite the file', readFileSync(COLLECTION_FILE, 'utf8') === text);
   await writeCanvas({ view: 'grid', notes: { 1: NOTE }, description: DESCRIPTION });
   await page.reload();
   await waitForCollection(page, 4);

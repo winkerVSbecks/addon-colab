@@ -144,7 +144,7 @@ const storyAnchorInput = z
   })
   .describe('Pin to a whole story (a question or remark about the story, not one element).');
 const canvasAnchorInput = z
-  .object({ type: z.literal('canvas') })
+  .object({ type: z.literal('collection') })
   .describe('About the canvas as a whole, not one story (e.g. what the collection is missing).');
 const sameAsAnchorInput = z
   .object({ type: z.literal('sameAs'), threadId: threadIdInput.describe('An existing thread on this canvas.') })
@@ -399,7 +399,7 @@ export function createColabMcpServer({
     ({ canvasId: id, itemId }) =>
       run(async () => {
         const { canvas, item } = await store.removeItem({ canvasId: id, itemId });
-        const threads = canvas.threads.filter((t) => t.anchor.type !== 'canvas' && t.anchor.itemId === itemId);
+        const threads = canvas.threads.filter((t) => t.anchor.type !== 'collection' && t.anchor.itemId === itemId);
         return {
           ...(await overview(canvas)),
           removed: { itemId: item.id, storyId: item.storyId },
@@ -725,8 +725,8 @@ function resolveAnchor(input: AnchorInput, canvas: CanvasFile, lookup: StoryLook
         ...(input.x !== undefined && input.y !== undefined ? { x: input.x, y: input.y } : {}),
       };
     }
-    case 'canvas':
-      return { type: 'canvas' };
+    case 'collection':
+      return { type: 'collection' };
     case 'sameAs': {
       const existing = canvas.threads.find((thread) => thread.id === input.threadId);
       if (!existing) {
