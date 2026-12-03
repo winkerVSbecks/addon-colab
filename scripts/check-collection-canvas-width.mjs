@@ -1,16 +1,22 @@
-// Stories on the Canvas view are the same as in the other views, and the width handle:
+// Stories on the Canvas view are the same as in the other views, and the width handle sets a
+// TEMPORARY width (this browser tab only; never saved):
 // - the same story at the same viewport has the same frame URL, the same iframe size and the same
 //   rendered layout in Rows and in Canvas (at 100% zoom);
 // - dragging a story's width handle at 50% zoom changes its width by twice the drag, live (the story
-//   re-lays out; its iframe is not reloaded while dragging), shows the width beside the handle, does
-//   not move the story or pan, and saves a custom per-story viewport width once, on release;
-// - near a viewport's width it snaps (8 screen px at any zoom), names the viewport, and saves that
-//   viewport by name: the frame's viewport menu shows it selected; Alt turns snapping off;
+//   re-lays out; its iframe is not reloaded), shows the width beside the handle, does not move the
+//   story or pan; on release the story keeps the width, its title bar marks it, and NOTHING is
+//   written: the collection file is byte-identical and the page sends no write over the channel;
+// - near a viewport's width it snaps (8 screen px at any zoom) and names the viewport; Alt turns
+//   snapping off; Escape cancels a drag; still nothing written;
 // - the handle is a focusable slider: arrow keys step 10px (50 with Shift), Page Up/Down jump to the
-//   next viewport; saved once the keys stop;
-// - "Default" in the viewport menu removes the width again.
+//   next viewport; nothing written;
+// - the temporary width is Canvas-only (Rows shows the saved size), is kept across view switches and a
+//   reload of the tab (like pan and zoom), and another tab does not have it;
+// - the marker's reset button and the toolbar's "Reset temporary widths" put stories back; choosing a
+//   viewport in a story's menu saves it and clears that story's temporary width; choosing one in the
+//   toolbar menu clears every story's.
 // Run with `pnpm check:browser collection-canvas-width`.
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 
 import {
   boxInPage,
@@ -133,6 +139,53 @@ async function handleBox(page) {
 
 const itemOf = (id) => readCollection().items.find((item) => item.id === id);
 const settle = (page, ms = 300) => page.waitForTimeout(ms);
+const fileText = () => readFileSync(COLLECTION_FILE, 'utf8');
+
+/**
+ * Records the operation of every collection request the preview sends over the channel
+ * (`window.__colabOps`). Installed once per preview window; call again after a reload.
+ */
+const spyRequests = (page) =>
+  page.evaluate(() => {
+    const preview = document.querySelector('#storybook-preview-iframe').contentWindow;
+    if (preview.__colabOps) return;
+    preview.__colabOps = [];
+    const channel = preview.__STORYBOOK_ADDONS_CHANNEL__;
+    const emit = channel.emit.bind(channel);
+    channel.emit = (event, ...args) => {
+      if (event === 'addon-colab/collection-request') {
+        try {
+          preview.__colabOps.push(JSON.parse(args[0].payload).op);
+        } catch {
+          preview.__colabOps.push('?');
+        }
+      }
+      return emit(event, ...args);
+    };
+  });
+/** Requests that change the collection, sent since the spy was installed (reads and reports are not). */
+const writesSent = (page) =>
+  page.evaluate(() =>
+    document
+      .querySelector('#storybook-preview-iframe')
+      .contentWindow.__colabOps.filter((op) => !['list', 'get'].includes(op) && !op.startsWith('report')),
+  );
+/** The story's temporary-width marker in its title bar: its width, or null. */
+const marker = (page, itemId) =>
+  inPage(
+    page,
+    (doc, itemId) =>
+      doc
+        .querySelector(`[data-colab-item="${itemId}"] [data-colab-temporary-width]`)
+        ?.getAttribute('data-colab-temporary-width') ?? null,
+    itemId,
+  );
+/** Checks that nothing was written: the same file text, and no write request on the channel. */
+async function nothingWritten(page, name, since) {
+  const writes = await writesSent(page);
+  check(`${name}: the collection file is unchanged`, fileText() === since);
+  check(`${name}: no write over the channel`, writes.length === 0, writes);
+}
 
 // Header (responsive) at Large mobile (414) on its own; Button with no viewport.
 await writeCanvas(
@@ -179,6 +232,11 @@ check(
 const button = await frameFacts(page, 'item-b');
 check('a story with no viewport is 480 wide on the canvas, as in Columns', button.width === 480, button.width);
 
+// From here on, nothing the width handle does may write.
+await spyRequests(page);
+await settle(page, 500);
+let saved = fileText();
+
 // --- Drag the width at 50% ------------------------------------------------------------------------------
 for (let i = 0; i < 3; i += 1) {
   await preview.locator('[data-colab-zoom="out"]').click();
@@ -210,11 +268,9 @@ check('mid-drag the slider says the width', mid.handle.now === 580 && mid.handle
 await page.mouse.up();
 await settle(page, 800);
 let after = await frameFacts(page, 'item-b');
-check(
-  'release saves a custom per-story width, once',
-  JSON.stringify(itemOf('item-b').viewport) === '{"width":580}',
-  itemOf('item-b'),
-);
+check('after release the story keeps the width', after.width === 580 && after.mark === 'kept', after.width);
+check('after release the title bar marks the temporary width', (await marker(page, 'item-b')) === '580');
+await nothingWritten(page, 'drag and release', saved);
 check(
   'the drag did not move the story',
   after.position === startB.position && Math.abs(after.left - startB.left) < 1 && Math.abs(after.top - startB.top) < 1,
@@ -225,7 +281,7 @@ check(
   (await inPage(page, (doc) => doc.querySelector('[data-colab-canvas]').firstElementChild.style.transform)) ===
     transformBefore,
 );
-check('the frame header viewport menu shows the new width', after.menu === '580px', after.menu);
+check('the frame header viewport menu still shows no saved viewport', after.menu === null, after.menu);
 
 // --- Snap to a viewport --------------------------------------------------------------------------------
 await preview.locator('[data-colab-zoom="reset"]').click();
@@ -245,18 +301,20 @@ check('the label names the viewport while snapped', mid.label === '414 pxLarge m
 await page.mouse.up();
 await settle(page, 1000);
 check(
-  'release at a snapped width saves that viewport by name',
-  JSON.stringify(itemOf('item-b').viewport) === '{"name":"mobile2"}',
-  itemOf('item-b'),
+  "released while snapped, the story is at that viewport's width",
+  (await frameFacts(page, 'item-b')).width === 414,
 );
-await preview.locator('[data-colab-item="item-b"] [data-colab-viewport-menu="item"]').click();
-await settle(page);
+check('the marker shows the snapped width', (await marker(page, 'item-b')) === '414');
 check(
-  'the viewport menu shows that viewport selected',
-  (await preview.locator('[data-colab-viewport-option="mobile2"]').getAttribute('aria-checked')) === 'true',
+  'the marker names the viewport for screen readers',
+  /Large mobile/.test(
+    await preview
+      .locator('[data-colab-item="item-b"] [data-colab-temporary-width] [role="img"]')
+      .getAttribute('aria-label'),
+  ),
 );
-await page.keyboard.press('Escape');
-await settle(page);
+await nothingWritten(page, 'a snapped drag', saved);
+check('the story has no saved viewport', !('viewport' in itemOf('item-b')), itemOf('item-b'));
 
 // Alt: no snapping.
 await waitReady(page, 'item-b');
@@ -273,11 +331,8 @@ check('with Alt held the width does not snap', mid.width === 417 && mid.label ==
 await page.mouse.up();
 await page.keyboard.up('Alt');
 await settle(page, 800);
-check(
-  'released with Alt, a custom width is saved',
-  JSON.stringify(itemOf('item-b').viewport) === '{"width":417}',
-  itemOf('item-b'),
-);
+check('released with Alt, the story keeps the free width', (await marker(page, 'item-b')) === '417');
+await nothingWritten(page, 'an Alt drag', saved);
 
 // At 200% the snap distance is still 8 screen px: 3 px of width (6 screen px) snaps, 5 px (10) does not.
 for (let i = 0; i < 4; i += 1) {
@@ -301,11 +356,13 @@ await page.mouse.up();
 await settle(page, 600);
 check('at 200%, 10 screen px away does not snap', far.width === 419, far.width);
 check('at 200%, 4 screen px away snaps', close.width === 414, close.width);
+const cancelled = await frameFacts(page, 'item-b');
 check(
-  'Escape cancels a drag: nothing saved',
-  JSON.stringify(itemOf('item-b').viewport) === '{"width":417}',
-  itemOf('item-b'),
+  'Escape cancels a drag: back at the width before it',
+  cancelled.width === 417 && (await marker(page, 'item-b')) === '417',
+  cancelled.width,
 );
+await nothingWritten(page, 'a cancelled drag', saved);
 
 // --- Keyboard -----------------------------------------------------------------------------------------------
 await preview.locator('[data-colab-zoom="reset"]').click();
@@ -318,44 +375,133 @@ await settle(page, 100);
 let facts = await frameFacts(page, 'item-b');
 check(
   'arrow keys step the width by 10 px, shown at once',
-  facts.handle.now === 437 && facts.width === 437,
+  facts.handle.now === 437 && facts.width === 437 && (await marker(page, 'item-b')) === '437',
   facts.handle,
 );
-await settle(page, 1000);
-check('saved once the keys stop', JSON.stringify(itemOf('item-b').viewport) === '{"width":437}', itemOf('item-b'));
 await page.keyboard.press('Shift+ArrowLeft');
-await settle(page, 1000);
-check('Shift+arrow steps 50 px', JSON.stringify(itemOf('item-b').viewport) === '{"width":387}', itemOf('item-b'));
+await settle(page, 100);
+check('Shift+arrow steps 50 px', (await frameFacts(page, 'item-b')).width === 387);
 await page.keyboard.press('PageUp');
 await settle(page, 100);
 facts = await frameFacts(page, 'item-b');
 check(
   'Page Up jumps to the next larger viewport, named',
-  facts.handle.text === '414 pixels, Large mobile',
+  facts.handle.text === '414 pixels, Large mobile' && facts.width === 414,
   facts.handle,
 );
 await page.keyboard.press('PageUp');
-await settle(page, 1000);
-check('… and saves it by name', JSON.stringify(itemOf('item-b').viewport) === '{"name":"tablet"}', itemOf('item-b'));
+await settle(page, 100);
+check('… and the next', (await frameFacts(page, 'item-b')).width === 834);
 await page.keyboard.press('PageDown');
 await settle(page, 1000);
-check(
-  'Page Down jumps to the next smaller viewport',
-  JSON.stringify(itemOf('item-b').viewport) === '{"name":"mobile2"}',
-  itemOf('item-b'),
-);
+check('Page Down jumps to the next smaller viewport', (await frameFacts(page, 'item-b')).width === 414);
 check('the handle keeps focus', await slider.evaluate((el) => el === el.ownerDocument.activeElement));
+await nothingWritten(page, 'width keys', saved);
 
-// The width set on the canvas is the story's viewport in every view.
+// --- Other views, reload, other tab ----------------------------------------------------------------------
+// The temporary width is Canvas-only: Rows shows the saved (default) size.
 await chooseView(preview, 'rows');
 await waitReady(page, 'item-b');
 await settle(page, 500);
-check('the width set on the canvas shows in Rows too', (await frameFacts(page, 'item-b')).width === 414);
+const rowsWidth = (await frameFacts(page, 'item-b')).width;
+check('Rows shows the story at its saved size, not the temporary width', rowsWidth > 600, rowsWidth);
+check('Rows shows no marker', (await marker(page, 'item-b')) === null);
 await chooseView(preview, 'canvas');
 await page.waitForFunction(() =>
   document.querySelector('#storybook-preview-iframe').contentDocument.querySelector('[data-colab-canvas]'),
 );
+await waitReady(page, 'item-b');
 await settle(page, 500);
+check(
+  'back on the Canvas the temporary width is kept',
+  (await frameFacts(page, 'item-b')).width === 414 && (await marker(page, 'item-b')) === '414',
+);
+await page.reload();
+await waitForCollection(page, 2);
+await waitReady(page, 'item-b');
+await settle(page, 800);
+check(
+  'a reload of the tab keeps it, like pan and zoom',
+  (await frameFacts(page, 'item-b')).width === 414 && (await marker(page, 'item-b')) === '414',
+);
+const otherTab = await page.context().newPage();
+await otherTab.goto(COLLECTION_URL);
+await waitForCollection(otherTab, 2);
+await waitReady(otherTab, 'item-b');
+await settle(otherTab, 800);
+check(
+  'another tab does not have it',
+  (await frameFacts(otherTab, 'item-b')).width === 480 && (await marker(otherTab, 'item-b')) === null,
+);
+await otherTab.close();
+await spyRequests(page);
+saved = fileText();
+
+// --- Reset ------------------------------------------------------------------------------------------------
+await preview.locator('[data-colab-item="item-b"] [data-colab-temporary-width-reset]').click();
+await settle(page, 300);
+check(
+  "the marker's reset button puts the story back at its saved width",
+  (await frameFacts(page, 'item-b')).width === 480 && (await marker(page, 'item-b')) === null,
+);
+// Two stories at temporary widths, reset from the toolbar's viewport menu.
+await slider.focus();
+await page.keyboard.press('ArrowRight');
+await preview.locator('[data-colab-item="item-h"] [data-colab-width-handle]').focus();
+await page.keyboard.press('PageUp');
+await settle(page, 300);
+check(
+  'two stories at temporary widths',
+  (await marker(page, 'item-b')) === '490' && (await marker(page, 'item-h')) === '834',
+);
+await preview.locator('[data-colab-viewport-menu="collection"]').click();
+const temporaryLine = await preview.locator('[data-colab-viewport-temporary]').textContent();
+check('the toolbar menu says how many', temporaryLine.startsWith('2 stories have a temporary width'), temporaryLine);
+await preview.locator('[data-colab-viewport-reset-temporary]').click();
+await settle(page, 300);
+check(
+  '"Reset temporary widths" resets every story',
+  (await marker(page, 'item-b')) === null &&
+    (await marker(page, 'item-h')) === null &&
+    (await frameFacts(page, 'item-h')).width === 414,
+);
+await nothingWritten(page, 'resetting', saved);
+
+// --- A menu choice saves, and clears the temporary width ----------------------------------------------------
+await slider.focus();
+await page.keyboard.press('ArrowRight');
+await settle(page, 300);
+await preview.locator('[data-colab-item="item-b"] [data-colab-viewport-menu="item"]').click();
+await preview.locator('[data-colab-viewport-option="mobile1"]').click();
+await settle(page, 1000);
+check(
+  "a story's viewport menu saves its choice",
+  JSON.stringify(itemOf('item-b').viewport) === '{"name":"mobile1"}',
+  itemOf('item-b'),
+);
+await waitReady(page, 'item-b');
+check(
+  "… and clears that story's temporary width",
+  (await marker(page, 'item-b')) === null && (await frameFacts(page, 'item-b')).width === 320,
+);
+await slider.focus();
+await page.keyboard.press('PageUp');
+await preview.locator('[data-colab-item="item-h"] [data-colab-width-handle]').focus();
+await page.keyboard.press('PageUp');
+await settle(page, 300);
+await preview.locator('[data-colab-viewport-menu="collection"]').click();
+await preview.locator('[data-colab-viewport-panel] [data-colab-viewport-option="tablet"]').click();
+await settle(page, 1000);
+check('the toolbar menu saves its choice', JSON.stringify(readCollection().viewport) === '{"name":"tablet"}');
+check(
+  "… and clears every story's temporary width",
+  (await marker(page, 'item-b')) === null && (await marker(page, 'item-h')) === null,
+);
+await waitReady(page, 'item-b');
+check(
+  'stories are at their saved viewports again',
+  (await frameFacts(page, 'item-b')).width === 320 && (await frameFacts(page, 'item-h')).width === 414,
+);
 await handleBox(page);
 
 // --- Default in the menu removes it ------------------------------------------------------------------------
@@ -368,7 +514,11 @@ check(
   itemOf('item-b'),
 );
 await waitReady(page, 'item-b');
-check('and the story is back at the canvas default width', (await frameFacts(page, 'item-b')).width === 480);
+check(
+  'and the story is back at the collection-wide viewport',
+  (await frameFacts(page, 'item-b')).width === 834,
+  (await frameFacts(page, 'item-b')).width,
+);
 check('no page errors', errors.length === 0, errors);
 await browser.close();
 done();

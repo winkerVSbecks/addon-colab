@@ -401,7 +401,7 @@ async function shoot() {
   await shot(page, 'columns');
 
   // The Canvas view, with only the Page story at a phone viewport: stories placed by the agent, then the Button's width handle dragged until it
-  // snaps to Large mobile (414 px). Released, and the width put back, after the shot.
+  // snaps to Large mobile (414 px). Released after the shot: the width handle saves nothing.
   await mcp('update_collection', { collectionId: COLLECTION_ID, viewport: null });
   await mcp('set_story_viewport', { collectionId: COLLECTION_ID, itemId: itemOf(PAGE), viewport: 'mobile1' });
   await mcp('set_story_positions', {
@@ -440,7 +440,6 @@ async function shoot() {
   await shot(page, 'canvas');
   await page.mouse.up();
   await wait(800);
-  await mcp('set_story_viewport', { collectionId: COLLECTION_ID, itemId: itemOf(BUTTON), viewport: null });
 
   // The Collections menu, opened on the Button story: Storybook's menus are slightly see-through, and
   // the story's empty background keeps the menu easy to read.

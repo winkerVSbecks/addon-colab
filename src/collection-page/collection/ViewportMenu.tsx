@@ -11,7 +11,8 @@
  *
  * In the toolbar the menu also says which stories the setting skips (`others`): those with their own
  * viewport in this collection, with "Apply to all stories" to clear those in one write, and those
- * that set one in their story file, which keep it.
+ * that set one in their story file, which keep it. It also offers "Reset temporary widths" while
+ * stories have a temporary width from the Canvas view's width handle (`temporary`).
  */
 import React, { useEffect, useId, useRef, useState } from 'react';
 
@@ -54,13 +55,22 @@ interface ViewportMenuProps {
   scope: 'collection' | 'item';
   /** The collection menu only: the stories the setting does not reach. */
   others?: ViewportOthers;
+  /** The collection menu only: stories at a temporary width (Canvas view, this tab only). */
+  temporary?: TemporaryWidthsSummary;
+}
+
+/** The stories at a temporary width, set with the Canvas view's width handle. */
+export interface TemporaryWidthsSummary {
+  count: number;
+  /** Puts every story back at its saved viewport. */
+  onReset: () => void;
 }
 
 /** The stories a collection-wide viewport skips. */
 export interface ViewportOthers {
   /** Stories in the collection. */
   total: number;
-  /** Stories with their own viewport in this collection (frame header menu, canvas width handle). */
+  /** Stories with their own viewport in this collection (frame header menu, or an agent). */
   kept: number;
   /** Stories without one here that set a viewport in their story file. */
   fromStoryFile: number;
@@ -70,6 +80,11 @@ export interface ViewportOthers {
 
 function storiesText(count: number): string {
   return count === 1 ? '1 story' : `${count} stories`;
+}
+
+/** What the toolbar menu says about stories at a temporary width. */
+export function temporaryText(count: number): string {
+  return `${storiesText(count)} ${count === 1 ? 'has a temporary width' : 'have a temporary width'} on the canvas, in this tab only. Choosing a viewport here resets ${count === 1 ? 'it' : 'them'}.`;
 }
 
 /** What the toolbar menu says about the stories it skips (`ViewportOthers`), as plain text. */
@@ -146,6 +161,7 @@ export function ViewportPanel({
   defaultHint,
   onHide,
   others,
+  temporary,
 }: Omit<ViewportMenuProps, 'label' | 'type' | 'ariaLabel' | 'scope'> & { onHide: () => void }) {
   const inputId = useId();
   const [width, setWidth] = useState(value && 'width' in value ? String(value.width) : '');
@@ -271,6 +287,27 @@ export function ViewportPanel({
               </>
             )}
             {others.fromStoryFile > 0 && <p data-colab-viewport-story-own="">{othersText(others).fromStoryFile}</p>}
+          </Others>
+        </>
+      )}
+      {temporary && temporary.count > 0 && (
+        <>
+          <Divider />
+          <Others>
+            <p data-colab-viewport-temporary="">{temporaryText(temporary.count)}</p>
+            <Button
+              variant="outline"
+              size="small"
+              ariaLabel={false}
+              tooltip="Puts every story back at its saved viewport"
+              data-colab-viewport-reset-temporary=""
+              onClick={() => {
+                temporary.onReset();
+                onHide();
+              }}
+            >
+              Reset temporary widths
+            </Button>
           </Others>
         </>
       )}

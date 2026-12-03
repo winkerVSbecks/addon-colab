@@ -3,6 +3,7 @@ import React from 'react';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, userEvent, waitFor, within } from 'storybook/test';
 
+import { COLLECTION_REQUEST, decodeCollectionMessage } from '../channel';
 import { type CollectionFile, type CollectionView as View, createCollectionFile } from '../collection-file';
 import { withLightAndDark } from '../stories-support';
 import { CollectionRouteView } from './CollectionRouteView';
@@ -36,6 +37,20 @@ function collectionWith(view: View): CollectionFile {
 
 /** No collection server in a story: changes show at once, then report that they could not be saved. */
 const offline = { emit() {}, on() {}, off() {} };
+
+/** Like `offline`, and records the operation of every request the page sends. */
+const requests: string[] = [];
+const recording = {
+  emit(event: string, request?: { payload?: string }) {
+    if (event !== COLLECTION_REQUEST || !request?.payload) return;
+    const body = decodeCollectionMessage<{ op?: string }>(request.payload);
+    requests.push(body?.op ?? '?');
+  },
+  on() {},
+  off() {},
+};
+/** Requests that change the collection: everything but reads and the page's reports. */
+const writes = () => requests.filter((op) => !['list', 'get'].includes(op) && !op.startsWith('report'));
 
 const meta = {
   title: 'Addon/Collection page',
@@ -148,11 +163,18 @@ export const Canvas: Story = {
 
 /**
  * Canvas with stories placed by hand, one of them at a phone width. The title bar's grip moves a
- * story with the arrow keys (Shift for larger steps); the handle on its right edge sets its width.
+ * story with the arrow keys (Shift for larger steps); the handle on its right edge tries it at another
+ * width, in this tab only: nothing is saved, the title bar marks the temporary width, and its button
+ * (or "Reset temporary widths" in the toolbar's viewport menu) puts the story back.
  */
 export const CanvasPlaced: Story = {
   name: 'Canvas, placed',
+  beforeEach: () => {
+    sessionStorage.removeItem('addon-colab/canvas-widths/checkout-review');
+    requests.length = 0;
+  },
   args: {
+    renderCollection: (collection) => <CollectionPage collection={collection} channel={recording} />,
     state: {
       kind: 'ready',
       collection: {
@@ -185,13 +207,37 @@ export const CanvasPlaced: Story = {
     await waitFor(() => expect(item('item_0').dataset.colabPosition).toBe('10,50'));
     await expect(grip.ownerDocument.activeElement).toBe(grip);
 
-    // The width handle shows the story's viewport, and Page Up goes to the next larger one.
+    // The width handle shows the story's viewport, and Page Up goes to the next larger one: a
+    // temporary width, marked in the title bar, and nothing saved.
     const handle = item('item_1').querySelector<HTMLElement>('[data-colab-width-handle]')!;
     await expect(handle).toHaveAttribute('role', 'slider');
     await expect(handle.getAttribute('aria-valuetext')).toContain('414 pixels');
+    await expect(item('item_1').querySelector('[data-colab-temporary-width]')).toBeNull();
+    const before = writes().length;
     handle.focus();
     await userEvent.keyboard('{PageUp}');
     await waitFor(() => expect(handle.getAttribute('aria-valuetext')).toContain('834 pixels'));
+    const marker = () => item('item_1').querySelector<HTMLElement>('[data-colab-temporary-width]');
+    await waitFor(() => expect(marker()).toHaveAttribute('data-colab-temporary-width', '834'));
+    await expect(marker()!.textContent).toBe('834 px');
+    await expect(writes().length).toBe(before);
+
+    // The marker's button resets it to the saved viewport.
+    await userEvent.click(within(marker()!).getByRole('button', { name: /Reset .* to its saved viewport/ }));
+    await waitFor(() => expect(marker()).toBeNull());
+    await expect(handle.getAttribute('aria-valuetext')).toContain('414 pixels');
+
+    // "Reset temporary widths" in the toolbar's viewport menu resets every story.
+    handle.focus();
+    await userEvent.keyboard('{ArrowRight}');
+    await waitFor(() => expect(marker()).toHaveAttribute('data-colab-temporary-width', '424'));
+    await userEvent.click(canvasElement.querySelector<HTMLElement>('[data-colab-viewport-menu="collection"]')!);
+    const body = within(canvasElement.ownerDocument.body);
+    await expect(await body.findByText(/1 story has a temporary width on the canvas/)).toBeVisible();
+    await userEvent.click(body.getByRole('button', { name: 'Reset temporary widths' }));
+    await waitFor(() => expect(marker()).toBeNull());
+    await expect(handle.getAttribute('aria-valuetext')).toContain('414 pixels');
+    await expect(writes().length).toBe(before);
   },
 };
 

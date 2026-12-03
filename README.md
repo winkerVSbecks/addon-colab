@@ -138,8 +138,10 @@ The folder is created when the dev server starts. You don't need to add it to `s
 
 By default each view uses its own size: Grid lays every story out at 1280 × 800 and scales it into a card, Rows uses the page's width, and Columns uses 480 pixels. You can render stories at a viewport instead:
 
-- **Every story:** the viewport menu in the collection toolbar (**Auto** = each view's default). It skips stories that have their own choice in this collection (set in a story's header, or with its width handle in the Canvas view): the menu says how many, and **Apply to all stories** clears those choices in one go. Stories that set a viewport in their story file keep it; the menu names them too.
-- **One story:** the viewport menu in its header (**Default** = what it would get without this choice; the menu says what that is).
+- **Every story:** the viewport menu in the collection toolbar (**Auto** = each view's default). It skips stories that have their own choice in this collection (set in a story's header, or by an agent): the menu says how many, and **Apply to all stories** clears those choices in one go. Stories that set a viewport in their story file keep it; the menu names them too. Choosing in this menu also resets any temporary widths (see the Canvas view), and **Reset temporary widths** there resets them without choosing.
+- **One story:** the viewport menu in its header (**Default** = what it would get without this choice; the menu says what that is). Choosing here also resets that story's temporary width.
+
+The menus are how a viewport is saved in the collection file, for everyone who opens it. The Canvas view's width handle only tries a width in your browser tab.
 
 Both menus list your project's Storybook viewports (the toolbar's list: `parameters.viewport.options`, or Storybook's defaults when you haven't set any) and take a **custom width** from 40 to 4000 pixels. Viewports without a pixel width, such as `100%`, aren't offered.
 
@@ -150,10 +152,11 @@ Both menus list your project's Storybook viewports (the toolbar's list: `paramet
 
 Which viewport a story renders at, first match wins:
 
-1. The viewport chosen for that story in the collection.
-2. The story's own viewport, when it sets one (`globals: { viewport: { value: 'mobile1' } }` on the story or its meta, or the project's `initialGlobals`). A rotated viewport reads, for example, "Small mobile (rotated)".
-3. The collection-wide viewport.
-4. The view's default size.
+1. In the Canvas view only: a temporary width from the story's width handle (in your browser tab only, never saved).
+2. The viewport chosen for that story in the collection.
+3. The story's own viewport, when it sets one (`globals: { viewport: { value: 'mobile1' } }` on the story or its meta, or the project's `initialGlobals`). A rotated viewport reads, for example, "Small mobile (rotated)".
+4. The collection-wide viewport.
+5. The view's default size.
 
 A choice that names a viewport no longer in your project's list is skipped, and the next rule applies.
 
@@ -167,16 +170,17 @@ The story is loaded with Storybook's `viewport` global set to the chosen viewpor
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/winkerVSbecks/addon-colab/main/assets/screenshots/canvas-dark.png">
-  <img src="https://raw.githubusercontent.com/winkerVSbecks/addon-colab/main/assets/screenshots/canvas.png" alt="The collection in the Canvas view: the Header and Button stories on the left and the Page story at the Small mobile viewport on the right, placed freely, with the canvas zoom controls in the collection toolbar. The Button story's width handle is being dragged and has snapped to 414 px, Large mobile." width="800">
+  <img src="https://raw.githubusercontent.com/winkerVSbecks/addon-colab/main/assets/screenshots/canvas.png" alt="The collection in the Canvas view: the Header and Button stories on the left and the Page story at the Small mobile viewport on the right, placed freely, with the zoom panel in the canvas's bottom-right corner. The Button story's width handle is being dragged and has snapped to 414 px, Large mobile." width="800">
 </picture>
 
 - **Pan** by dragging the empty background, with the wheel or a trackpad, or by holding <kbd>Space</kbd> (or the middle mouse button) and dragging anywhere, stories included. With the canvas focused, the arrow keys pan too.
 - **Zoom** with a pinch, <kbd>⌘</kbd>/<kbd>Ctrl</kbd>+wheel (around the pointer), or the zoom panel in the canvas's bottom-right corner: zoom out, the zoom level (click for 100%), zoom in, and zoom to fit every story. <kbd>Tab</kbd> reaches the panel after the last story. Keys, with the canvas focused: <kbd>+</kbd> and <kbd>-</kbd>, <kbd>0</kbd> for 100%, <kbd>Shift</kbd>+<kbd>1</kbd> to fit. Zoom only scales the picture: each story keeps rendering at its own width.
 - **Move a story** by dragging its title bar, or focus its grip and press the arrow keys (10 pixels; 50 with <kbd>Shift</kbd>). The new position is read out. Drop a story from Storybook's sidebar where you want it on the canvas.
-- **Set a story's width** with the handle on its right edge. Drag it, or focus it and press <kbd>←</kbd>/<kbd>→</kbd> (10 pixels; 50 with <kbd>Shift</kbd>) or <kbd>Page Up</kbd>/<kbd>Page Down</kbd> for the next larger or smaller viewport. The width shows while you drag, and so does the viewport's name when the width snaps to one of your viewports (within 8 screen pixels, at any zoom); hold <kbd>Alt</kbd>/<kbd>⌥</kbd> to drag without snapping. The width is saved once, when you let go, as the story's viewport: the viewport you snapped to, or a custom width. It is the same setting as the story's viewport menu. The story doesn't move while you resize it.
+- **Try a story at another width** with the handle on its right edge. Drag it, or focus it and press <kbd>←</kbd>/<kbd>→</kbd> (10 pixels; 50 with <kbd>Shift</kbd>) or <kbd>Page Up</kbd>/<kbd>Page Down</kbd> for the next larger or smaller viewport. The story really re-lays out at that width (it isn't scaled). The width shows while you drag, and so does the viewport's name when the width snaps to one of your viewports (within 8 screen pixels, at any zoom); hold <kbd>Alt</kbd>/<kbd>⌥</kbd> to drag without snapping, and press <kbd>Esc</kbd> to cancel the drag. The story doesn't move while you resize it.
+  The width is **temporary**: it is only in your browser tab and is never saved, so other people, other tabs and agents don't see it. While a story has one, its title bar shows the width with a reset button that puts it back at its saved viewport; **Reset temporary widths** in the toolbar's viewport menu resets every story. It lasts while the tab is open, across view switches and reloads, like the pan and zoom. It applies in the Canvas view only: Grid, Rows and Columns show each story at its saved viewport. To keep a width, choose it in the story's viewport menu (or the toolbar's): that saves it and clears the temporary width.
 - <kbd>Tab</kbd> goes through the stories in reading order (top to bottom, then left to right), and the canvas pans to whatever gets focus.
 - **Comments** work as in the other views. Pins stay on their elements at any pan and zoom. Opening a thread from the sidebar pans its story into view, and in comment mode the wheel scrolls a scrollable box inside a story before it pans the canvas.
-- **What is saved.** Positions are saved in the collection file when you move a story, and kept when you switch views (the other views ignore them). Opening the canvas, panning and zooming write nothing. The pan and zoom are remembered for the browser tab; the first time, the canvas zooms to fit, never past 100%.
+- **What is saved.** Positions are saved in the collection file when you move a story, and kept when you switch views (the other views ignore them). Opening the canvas, panning, zooming and the width handle write nothing. The pan, zoom and temporary widths are remembered for the browser tab; the first time, the canvas zooms to fit, never past 100%.
 
 ## Comments and threads
 
@@ -225,7 +229,7 @@ On a collection page:
 | <kbd>J</kbd> / <kbd>K</kbd>                                              | the collection page, not while typing           | Next / previous open thread                                                          |
 | <kbd>↑</kbd> / <kbd>↓</kbd>                                              | the sidebar's list                              | Move between threads                                                                 |
 | Arrow keys                                                               | a story's grip                                  | Move the story earlier or later (Canvas: move it; <kbd>Shift</kbd> for larger steps) |
-| Arrow keys, <kbd>Page Up</kbd> / <kbd>Page Down</kbd>                    | a story's width handle (Canvas)                 | Change the width; jump to the next or previous viewport                              |
+| Arrow keys, <kbd>Page Up</kbd> / <kbd>Page Down</kbd>                    | a story's width handle (Canvas)                 | Try another width; jump to the next or previous viewport (not saved)                 |
 | <kbd>+</kbd> / <kbd>-</kbd>, <kbd>0</kbd>, <kbd>Shift</kbd>+<kbd>1</kbd> | the focused canvas                              | Zoom in or out, 100%, zoom to fit                                                    |
 | Arrow keys                                                               | the focused canvas                              | Pan                                                                                  |
 | Hold <kbd>Space</kbd> and drag                                           | the canvas                                      | Pan, over stories too                                                                |

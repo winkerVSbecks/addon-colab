@@ -8,7 +8,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ViewportChoice } from '../../collection-file';
 import { StorybookThemeProvider } from '../../ui-theme';
 import { DEFAULT_VIEWPORT_OPTIONS } from '../../viewports';
-import { type ViewportOthers, ViewportPanel, othersText } from './ViewportMenu';
+import {
+  type TemporaryWidthsSummary,
+  type ViewportOthers,
+  ViewportPanel,
+  othersText,
+  temporaryText,
+} from './ViewportMenu';
 
 const LightTheme = ({ children }: { children?: ReactNode }) =>
   createElement(StorybookThemeProvider as ComponentType<{ theme: 'light' }>, { theme: 'light' }, children);
@@ -27,7 +33,7 @@ afterEach(() => {
   host.remove();
 });
 
-function renderPanel(value?: ViewportChoice, others?: ViewportOthers) {
+function renderPanel(value?: ViewportChoice, others?: ViewportOthers, temporary?: TemporaryWidthsSummary) {
   const onChange = vi.fn();
   const onHide = vi.fn();
   act(() =>
@@ -43,6 +49,7 @@ function renderPanel(value?: ViewportChoice, others?: ViewportOthers) {
           defaultLabel: 'Auto',
           defaultHint: "Each view's own size",
           others,
+          temporary,
         }),
       ),
     ),
@@ -160,6 +167,34 @@ describe('ViewportPanel', () => {
       '1 story sets a viewport in its story file and keeps it.',
     );
     expect(host.querySelector('[data-colab-viewport-apply-all]')).toBeNull();
+  });
+});
+
+describe('temporary widths in the toolbar menu', () => {
+  it('offers nothing when no story has a temporary width', () => {
+    renderPanel(undefined, undefined, { count: 0, onReset: vi.fn() });
+    expect(host.querySelector('[data-colab-viewport-temporary]')).toBeNull();
+    expect(host.querySelector('[data-colab-viewport-reset-temporary]')).toBeNull();
+  });
+
+  it('says how many stories have one and resets them all', () => {
+    const onReset = vi.fn();
+    const { onHide, onChange } = renderPanel(undefined, undefined, { count: 2, onReset });
+    expect(host.querySelector('[data-colab-viewport-temporary]')?.textContent).toBe(
+      '2 stories have a temporary width on the canvas, in this tab only. Choosing a viewport here resets them.',
+    );
+    const button = host.querySelector<HTMLButtonElement>('[data-colab-viewport-reset-temporary]')!;
+    expect(button.textContent).toBe('Reset temporary widths');
+    act(() => button.click());
+    expect(onReset).toHaveBeenCalledTimes(1);
+    expect(onChange).not.toHaveBeenCalled();
+    expect(onHide).toHaveBeenCalled();
+  });
+
+  it('reads well for one', () => {
+    expect(temporaryText(1)).toBe(
+      '1 story has a temporary width on the canvas, in this tab only. Choosing a viewport here resets it.',
+    );
   });
 });
 

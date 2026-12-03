@@ -11,9 +11,13 @@
  *   positions are only written once the layout is first edited (a story moved or dropped), all in
  *   the same write, so nothing jumps. Nothing is written by opening, panning or zooming. A story is
  *   moved by dragging its title bar (or its grip), or with the arrow keys on its grip (Shift: larger
- *   steps); its width handle sets its per-story viewport (`../canvas/WidthHandle`).
+ *   steps). Its width handle tries it at another width (`../canvas/WidthHandle`): a temporary width
+ *   in this browser tab only (`../canvas/temporary-widths`), never saved, marked in its title bar with
+ *   a reset button. Choosing a viewport in a menu is how a width is saved, and clears the temporary
+ *   width (the toolbar menu: every story's).
  *
- * Viewports (`src/viewports.ts`): a story renders at, in order, its per-story viewport (frame
+ * Viewports (`src/viewports.ts`): a story renders at, in order, its temporary width (Canvas only),
+ * its per-story viewport (frame
  * header menu), its own Storybook viewport, the collection-wide one (toolbar menu), else the view's
  * default size above. In Grid that is the size the story is laid out at before it is scaled into its
  * card (with the viewport's height); in Rows the frame's width, centred when narrower than the page;
@@ -69,7 +73,9 @@ import {
 import { type ChannelLike, emitCanvasView, requestCollection } from '../../channel';
 import { type CanvasHandle, CanvasSurface } from '../canvas/CanvasSurface';
 import { CanvasZoomControls } from '../canvas/CanvasZoomControls';
+import { TemporaryWidth } from '../canvas/TemporaryWidth';
 import { WidthHandle } from '../canvas/WidthHandle';
+import { useTemporaryWidths } from '../canvas/temporary-widths';
 import {
   type Point,
   type Size,
@@ -354,6 +360,8 @@ interface ItemActions {
   zoom: () => number;
   /** Canvas: a width drag in progress. */
   setResizing: (on: boolean) => void;
+  /** Canvas: sets (null: resets) a story's temporary width, in this tab only. */
+  setTemporaryWidth: (itemId: string, width: number | null) => void;
 }
 
 /** How one item's frame is sized and what its header's viewport menu says. */
@@ -384,6 +392,8 @@ interface CollectionItemProps {
   moving?: boolean;
   view: CollectionView;
   frame: ItemViewport;
+  /** Canvas: the story's temporary width, ahead of every saved viewport. */
+  temporaryWidth?: number;
   /** Grid: the card's body box the story is fitted into. */
   fit?: { width: number; height: number };
   options: readonly ViewportOption[];
@@ -418,6 +428,7 @@ const CollectionItem = memo(function CollectionItem({
   moving = false,
   view,
   frame,
+  temporaryWidth,
   fit,
   options,
   notes,
@@ -440,6 +451,7 @@ const CollectionItem = memo(function CollectionItem({
   const ref = useRef<HTMLDivElement>(null);
   // Canvas: the width the width handle is showing while it is dragged or stepped.
   const [previewWidth, setPreviewWidth] = useState<number | null>(null);
+  const width = canvas ? (temporaryWidth ?? frame.width) : frame.width;
   useLayoutEffect(() => {
     const element = ref.current;
     if (!canvas || !element) return;
@@ -474,7 +486,7 @@ const CollectionItem = memo(function CollectionItem({
     >
       <StoryFrame
         storyId={item.storyId}
-        width={previewWidth ?? frame.width}
+        width={previewWidth ?? width}
         height={grid ? frame.height : undefined}
         fit={grid ? fit : undefined}
         viewport={frame.global}
@@ -498,6 +510,14 @@ const CollectionItem = memo(function CollectionItem({
         headerActions={
           <>
             <ThreadCount count={openCount} />
+            {canvas && temporaryWidth !== undefined && (
+              <TemporaryWidth
+                width={temporaryWidth}
+                options={options}
+                title={title}
+                onReset={() => actions.current?.setTemporaryWidth(item.id, null)}
+              />
+            )}
             <ViewportMenu
               scope="item"
               options={options}
@@ -561,12 +581,13 @@ const CollectionItem = memo(function CollectionItem({
       />
       {canvas && (
         <WidthHandle
-          width={frame.width}
+          width={width}
           options={options}
           title={title}
           zoom={() => actions.current?.zoom() ?? 1}
           onPreview={setPreviewWidth}
-          onCommit={(choice) => actions.current?.setViewport(item.id, choice)}
+          // Back at its saved width, the story has no temporary width.
+          onCommit={(next) => actions.current?.setTemporaryWidth(item.id, next === frame.width ? null : next)}
           onDragging={(on) => actions.current?.setResizing(on)}
         />
       )}
@@ -605,6 +626,8 @@ export function CollectionPage({ collection, channel, viewports }: CollectionPag
   const options = useMemo(() => (viewportMap ? viewportOptions(viewportMap) : DEFAULT_VIEWPORT_OPTIONS), [viewportMap]);
   const storyIds = useMemo(() => items.map((item) => item.storyId), [items]);
   const own = useStoryViewports(storyIds, viewports?.initialGlobal);
+  // Canvas: widths tried with the width handle, in this tab only.
+  const temporary = useTemporaryWidths(collection.id, ids);
   // The agent tools check viewport names against the list this page reports.
   useEffect(() => {
     requestCollection(channel, 'reportViewportOptions', { options: [...options] }).catch(() => undefined);
@@ -692,7 +715,7 @@ export function CollectionPage({ collection, channel, viewports }: CollectionPag
   useEffect(() => () => cancelAnimationFrame(sizeFrame.current ?? 0), []);
   const sizeOf = (item: StoryItem): Size =>
     sizes.get(item.id) ?? {
-      width: (frames.get(item.id)?.width ?? COLUMN_WIDTH) + FRAME_BORDER,
+      width: (temporary.widths.get(item.id) ?? frames.get(item.id)?.width ?? COLUMN_WIDTH) + FRAME_BORDER,
       height: ESTIMATED_HEIGHT,
     };
   const settledOf = (item: StoryItem): Position | undefined => pendingPositions.current.get(item.id) ?? item.position;
@@ -734,6 +757,8 @@ export function CollectionPage({ collection, channel, viewports }: CollectionPag
   }, []);
 
   const changeViewport = (choice: ViewportChoice | null, applyToAll = false) => {
+    // A menu choice always visibly takes effect: no story stays at a temporary width.
+    temporary.clear();
     apply((current) => {
       const next = setCollectionViewport(current, choice);
       return applyToAll ? clearStoryItemViewports(next) : next;
@@ -834,6 +859,7 @@ export function CollectionPage({ collection, channel, viewports }: CollectionPag
     },
     setLive: (itemId, next) => setLive((current) => ({ ...current, [itemId]: next })),
     setViewport: (itemId, choice) => {
+      temporary.set(itemId, null);
       apply((current) => setStoryItemViewport(current, itemId, choice));
       requestCollection(channel, 'setItemViewport', { collectionId: collection.id, itemId, viewport: choice }).catch(
         (error) => fail("Couldn't change the story's viewport", error),
@@ -924,6 +950,7 @@ export function CollectionPage({ collection, channel, viewports }: CollectionPag
     },
     zoom: () => canvasRef.current?.zoom() ?? 1,
     setResizing,
+    setTemporaryWidth: temporary.set,
   };
 
   // Drops: stories from the sidebar (a copy) and frames being reordered (a move), anywhere on the page.
@@ -1085,6 +1112,7 @@ export function CollectionPage({ collection, channel, viewports }: CollectionPag
         moving={canvas && drag?.itemId === id}
         view={view}
         frame={frames.get(id)!}
+        temporaryWidth={canvas ? temporary.widths.get(id) : undefined}
         fit={view === 'grid' ? gridFit : undefined}
         options={options}
         notes={hasNotes}
@@ -1160,6 +1188,7 @@ export function CollectionPage({ collection, channel, viewports }: CollectionPag
               fromStoryFile: items.filter((item) => !item.viewport && own.get(item.storyId)).length,
               onApplyToAll: () => changeViewport(shown.viewport ?? null, true),
             }}
+            temporary={{ count: temporary.widths.size, onReset: temporary.clear }}
           />
         }
       />

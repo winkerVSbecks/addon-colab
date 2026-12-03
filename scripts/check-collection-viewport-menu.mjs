@@ -2,8 +2,8 @@
 // - in every view (Grid, Rows, Columns, Canvas) the menu opens; a named viewport, a custom width and
 //   Default are saved in the file, and every story without a viewport of its own renders at once at
 //   the chosen width (its iframe's width);
-// - when stories keep their own viewport (a per-story choice from the frame header or the canvas
-//   width handle), the menu says how many, and the collection setting skips them; "Apply to all
+// - when stories keep their own viewport (a per-story choice from the frame header or an agent's
+//   set_story_viewport), the menu says how many, and the collection setting skips them; "Apply to all
 //   stories" clears those choices in one write, and every story then renders at the collection's
 //   viewport;
 // - a story that sets a viewport in its story file is named in the menu as keeping it, and does.
@@ -196,13 +196,20 @@ check(
   (await own.count()) === 1 && /1 story/.test(await own.innerText()),
   (await own.count()) ? await own.innerText() : null,
 );
-check('… and offers no "Apply to all stories" for it', (await preview.locator('[data-colab-viewport-apply-all]').count()) === 0);
+check(
+  '… and offers no "Apply to all stories" for it',
+  (await preview.locator('[data-colab-viewport-apply-all]').count()) === 0,
+);
 await page.screenshot({ path: `${OUT}/collection-viewport-menu.png` });
 await page.keyboard.press('Escape');
 await choose('tablet');
 await page.waitForTimeout(800);
 w = await widths();
-check('the story with its own viewport keeps it (320); the other takes the collection one (834)', w['item-0'] === 320 && w['item-1'] === 834, w);
+check(
+  'the story with its own viewport keeps it (320); the other takes the collection one (834)',
+  w['item-0'] === 320 && w['item-1'] === 834,
+  w,
+);
 
 check('no page errors', errors.length === 0, errors.list?.() ?? errors);
 await browser.close();
