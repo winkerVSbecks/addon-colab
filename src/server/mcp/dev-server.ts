@@ -11,7 +11,9 @@ import type { Options } from 'storybook/internal/types';
 
 import packageJson from '../../../package.json' with { type: 'json' };
 import { getCanvasStore } from '../canvas-store';
+import { canvasStoryId } from '../../canvas-entry';
 import { storiesFromIndex } from './format';
+import { waitForIndexEntry } from './index-wait';
 import { COLAB_MCP_ENDPOINT, createMcpRequestHandler } from './http';
 import type { StoryIndex } from './tools';
 
@@ -36,9 +38,16 @@ export async function registerColabMcp(app: DevServerApp, options: Options, { di
   };
   const store = getCanvasStore({ dir });
 
-  const stories = async (): Promise<StoryIndex> => {
+  const index = async () => {
     const generator = (await options.presets.apply<unknown>('storyIndexGenerator')) as StoryIndexGeneratorLike;
-    return storiesFromIndex((await generator.getIndex()).entries);
+    return (await generator.getIndex()).entries;
+  };
+  const stories = async (): Promise<StoryIndex> => storiesFromIndex(await index());
+  // Storybook picks a new canvas file up through its file watcher; wait until the index has it.
+  const waitForCanvas = async (canvasId: string) => {
+    const listed = await waitForIndexEntry(async () => Object.keys(await index()), canvasStoryId(canvasId));
+    if (!listed) console.warn(`[addon-colab] MCP: canvas "${canvasId}" is not in Storybook's index yet`);
+    return listed;
   };
 
   app.all(
@@ -46,6 +55,7 @@ export async function registerColabMcp(app: DevServerApp, options: Options, { di
     createMcpRequestHandler({
       store,
       stories,
+      waitForCanvas,
       version: packageJson.version,
       isAllowedOriginHost: (host) => isValidHost(host, hostOptions),
     }),

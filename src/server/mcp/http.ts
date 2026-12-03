@@ -26,6 +26,8 @@ export const MAX_BODY_BYTES = 1024 * 1024;
 export interface McpHandlerOptions {
   store: CanvasStore;
   stories?: StoryIndexSource;
+  /** See `ColabMcpServerOptions.waitForCanvas`. */
+  waitForCanvas?: (canvasId: string) => Promise<unknown>;
   version?: string;
   /**
    * Whether a browser Origin (its `host[:port]`) may call the endpoint. Storybook's `isValidHost`

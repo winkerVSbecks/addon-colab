@@ -4,7 +4,7 @@ import { join } from 'node:path';
 
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { type CanvasFile, parseCanvasFile } from '../../canvas-file';
 import type { CanvasChangeEvent } from '../../channel';
@@ -302,6 +302,29 @@ describe('find_stories', () => {
 });
 
 describe('create_canvas', () => {
+  it('returns only once Storybook lists the new canvas, so its link opens it', async () => {
+    const waited: string[] = [];
+    let release!: () => void;
+    const listed = new Promise<void>((resolve) => (release = resolve));
+    const waiting = await connect({
+      waitForCanvas: async (canvasId) => {
+        waited.push(canvasId);
+        await listed;
+      },
+    });
+    let done = false;
+    const result = callOn(waiting, 'create_canvas', { name: 'Waits', stories: ['example-button--primary'] }).then(
+      (r) => ((done = true), r),
+    );
+    await vi.waitFor(() => expect(waited).toEqual(['waits']));
+    // The file is written (with its stories) before the wait starts.
+    expect((await readCanvas('waits')).items).toHaveLength(1);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(done).toBe(false);
+    release();
+    expect(JSON.parse((await result).text)).toMatchObject({ canvasId: 'waits', stories: [expect.anything()] });
+  });
+
   it('creates a canvas from stories with notes, in order, and returns its link', async () => {
     const events: CanvasChangeEvent[] = [];
     store.subscribe((event) => events.push(event));

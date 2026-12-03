@@ -50,6 +50,12 @@ export interface ColabMcpServerOptions {
   stories?: StoryIndexSource;
   /** Origin of the Storybook the agent reached, e.g. `http://localhost:6006`, for canvas links. */
   baseUrl?: string;
+  /**
+   * Resolves once Storybook's index lists the canvas (or a short timeout passes), so the link
+   * `create_canvas` returns opens the new canvas straight away. Without it, `create_canvas` returns
+   * as soon as the file is written.
+   */
+  waitForCanvas?: (canvasId: string) => Promise<unknown>;
   version?: string;
 }
 
@@ -144,7 +150,13 @@ interface IndexSnapshot {
 }
 
 /** Creates an MCP server with every canvas tool registered. One server per HTTP request (stateless). */
-export function createColabMcpServer({ store, stories, baseUrl, version = '0.0.0' }: ColabMcpServerOptions): McpServer {
+export function createColabMcpServer({
+  store,
+  stories,
+  baseUrl,
+  waitForCanvas,
+  version = '0.0.0',
+}: ColabMcpServerOptions): McpServer {
   const server = new McpServer({ name: MCP_SERVER_NAME, version }, { instructions: INSTRUCTIONS });
 
   const readIndex = async (): Promise<IndexSnapshot> => {
@@ -296,6 +308,7 @@ export function createColabMcpServer({ store, stories, baseUrl, version = '0.0.0
         const items = checkStories(input, index);
         let canvas = await store.create({ name, description, view, id });
         if (items.length) canvas = (await store.addItems({ canvasId: canvas.id, items })).canvas;
+        await waitForCanvas?.(canvas.id);
         return overview(canvas, index);
       }),
   );
