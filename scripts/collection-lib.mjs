@@ -1,0 +1,156 @@
+// Shared helpers for the collection page checks (scripts/check-collection-*.mjs): the canvas page
+// as a grid or rows of story frames, on canvas file version 2. Uses `collection.json` in $CANVAS_DIR
+// (the throwaway folder scripts/run-browser-checks.mjs makes), never .storybook/canvases.
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+export { CHROME, SB, check, done, previewFrame } from './board-lib.mjs';
+import { SB, launch as launchBrowser } from './board-lib.mjs';
+
+/**
+ * Storybook 11.0.0-rc.0's dev server answers 404 for `/vite-inject-mocker-entry.js` on every preview
+ * load (plain stories too), and each story frame is a preview. Those 404s are not the page's errors.
+ */
+const KNOWN_404 = /\/vite-inject-mocker-entry\.js$/;
+
+/** `launch` from board-lib, with `errors` holding page errors minus the dev server's known 404s. */
+export async function launch(options) {
+  const session = await launchBrowser(options);
+  const other404s = [];
+  session.context.on('response', (response) => {
+    if (response.status() === 404 && !KNOWN_404.test(response.url())) other404s.push(response.url());
+  });
+  const raw = session.errors;
+  const errors = {
+    get length() {
+      return this.list().length;
+    },
+    list: () =>
+      raw
+        .filter((message) => !(/Failed to load resource.*404/.test(message) && other404s.length === 0))
+        .concat(other404s.map((url) => `404 ${url}`)),
+    toJSON() {
+      return this.list();
+    },
+  };
+  return { ...session, errors };
+}
+
+const CANVAS_DIR = process.env.CANVAS_DIR;
+if (!CANVAS_DIR) throw new Error('Set CANVAS_DIR, or run the checks with `pnpm check:browser`');
+if (resolve(CANVAS_DIR) === fileURLToPath(new URL('../.storybook/canvases', import.meta.url))) {
+  throw new Error('The browser checks rewrite canvas files; never point CANVAS_DIR at .storybook/canvases');
+}
+
+export const CANVAS_ID = 'collection';
+export const CANVAS_URL = `${SB}/?path=/story/colab-canvas-${CANVAS_ID}--canvas`;
+export const COLLECTION_FILE = pathToFileURL(resolve(CANVAS_DIR, `${CANVAS_ID}.json`));
+
+export const STORIES = [
+  'example-button--primary',
+  'example-header--logged-in',
+  'example-page--logged-out',
+  'example-button--secondary',
+  'example-header--logged-out',
+  'example-button--large',
+];
+
+/** Writes the test canvas (version 2) and waits for the store's watcher to pick it up. */
+export async function writeCanvas({ storyIds = STORIES.slice(0, 4), view = 'grid' } = {}) {
+  mkdirSync(new URL('.', COLLECTION_FILE), { recursive: true });
+  const canvas = {
+    schemaVersion: 2,
+    id: CANVAS_ID,
+    name: 'Collection',
+    view,
+    createdAt: '2026-12-01T10:00:00.000Z',
+    updatedAt: '2026-12-01T10:00:00.000Z',
+    items: storyIds.map((storyId, index) => ({ id: `item-${index}`, storyId })),
+    threads: [],
+    strokes: [],
+  };
+  writeFileSync(COLLECTION_FILE, JSON.stringify(canvas, null, 2) + '\n');
+  await new Promise((done) => setTimeout(done, 600));
+  return canvas;
+}
+
+export const readCanvas = () => JSON.parse(readFileSync(COLLECTION_FILE, 'utf8'));
+export const itemIds = () => readCanvas().items.map((item) => item.id);
+
+/** The canvas page's document (inside the manager's preview iframe). */
+export const pageDoc = `document.querySelector('#storybook-preview-iframe')?.contentDocument`;
+
+/** Item ids in the order the page shows them (CSS `order`, not DOM order). */
+export async function shownIds(page) {
+  return page.evaluate(() => {
+    const doc = document.querySelector('#storybook-preview-iframe')?.contentDocument;
+    return [...(doc?.querySelectorAll('[data-colab-item]') ?? [])]
+      .map((el) => ({ id: el.getAttribute('data-colab-item'), order: Number(el.style.order) }))
+      .sort((a, b) => a.order - b.order)
+      .map((entry) => entry.id);
+  });
+}
+
+/** Waits until the page shows exactly these item ids, in this order; returns how long it took (ms). */
+export async function waitForIds(page, ids, timeout = 20000) {
+  const started = Date.now();
+  await page.waitForFunction(
+    (expected) => {
+      const doc = document.querySelector('#storybook-preview-iframe')?.contentDocument;
+      const shown = [...(doc?.querySelectorAll('[data-colab-item]') ?? [])]
+        .map((el) => ({ id: el.getAttribute('data-colab-item'), order: Number(el.style.order) }))
+        .sort((a, b) => a.order - b.order)
+        .map((entry) => entry.id);
+      return JSON.stringify(shown) === JSON.stringify(expected);
+    },
+    ids,
+    { timeout, polling: 50 },
+  );
+  return Date.now() - started;
+}
+
+/** Waits for the collection page with `count` items, and the first frame's story rendered. */
+export async function waitForCollection(page, count) {
+  await page.waitForFunction(
+    (n) => {
+      const doc = document.querySelector('#storybook-preview-iframe')?.contentDocument;
+      if (!doc?.querySelector('[data-colab-collection]')) return false;
+      const frames = [...doc.querySelectorAll('[data-colab-item] [data-story-frame]')];
+      if (frames.length !== n) return false;
+      return n === 0 || frames.some((frame) => frame.getAttribute('data-story-frame-status') === 'ready');
+    },
+    count,
+    { timeout: 30000 },
+  );
+  await page.waitForTimeout(300);
+}
+
+/** Page coordinates (manager window) of a box inside the preview iframe, from its client rect there. */
+export async function boxInPage(page, selector) {
+  const iframe = await (await page.$('#storybook-preview-iframe')).boundingBox();
+  const rect = await page.evaluate(
+    ({ selector }) => {
+      const doc = document.querySelector('#storybook-preview-iframe')?.contentDocument;
+      const el = doc?.querySelector(selector);
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      return { x: r.left, y: r.top, width: r.width, height: r.height };
+    },
+    { selector },
+  );
+  return rect && { x: iframe.x + rect.x, y: iframe.y + rect.y, width: rect.width, height: rect.height };
+}
+
+/** A native drag with the mouse from `from` to `to` (page coordinates). */
+export async function mouseDrag(page, from, to) {
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(from.x + 12, from.y + 4, { steps: 3 });
+  await page.mouse.move(to.x, to.y, { steps: 14 });
+  await page.waitForTimeout(150);
+  await page.mouse.move(to.x + 1, to.y, { steps: 1 });
+  await page.waitForTimeout(100);
+  await page.mouse.up();
+  await page.waitForTimeout(600);
+}

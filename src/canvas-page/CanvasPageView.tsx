@@ -7,14 +7,12 @@
  */
 import React, { type ReactNode } from 'react';
 
-import { EmptyTabContent, Link, Loader } from 'storybook/internal/components';
+import { EmptyTabContent, Loader } from 'storybook/internal/components';
 import { styled } from 'storybook/theming/emotion';
 
 import { type CanvasFile, isCanvasId } from '../canvas-file';
-import { REQUIRED_BROWSER } from './support';
 
 export type CanvasPageState =
-  | { kind: 'unsupported' }
   | { kind: 'loading' }
   | { kind: 'ready'; canvas: CanvasFile }
   /** No such canvas file (never existed, or deleted while open). */
@@ -26,8 +24,8 @@ export type CanvasPageState =
 
 export interface CanvasPageViewProps {
   state: CanvasPageState;
-  /** Renders the board for a loaded canvas; see `CanvasBoard`. */
-  renderBoard: (canvas: CanvasFile) => ReactNode;
+  /** Renders a loaded canvas; see `CollectionPage`. */
+  renderCanvas: (canvas: CanvasFile) => ReactNode;
 }
 
 const Page = styled.div(({ theme }) => ({
@@ -38,14 +36,6 @@ const Page = styled.div(({ theme }) => ({
   color: theme.color.defaultText,
   fontFamily: theme.typography.fonts.base,
 }));
-
-/** Lays a message over the board without catching pointer events, so drops still reach the board. */
-const Overlay = styled.div({
-  position: 'absolute',
-  inset: 0,
-  pointerEvents: 'none',
-  '& > div': { background: 'transparent' },
-});
 
 const Errors = styled.ul(({ theme }) => ({
   margin: '4px 0 0',
@@ -70,28 +60,8 @@ function fileName(fileId: string) {
   return <Code>{`${fileId}.json`}</Code>;
 }
 
-export function CanvasPageView({ state, renderBoard }: CanvasPageViewProps) {
+export function CanvasPageView({ state, renderCanvas }: CanvasPageViewProps) {
   switch (state.kind) {
-    case 'unsupported':
-      return (
-        <Page data-colab-canvas-state="unsupported">
-          <EmptyTabContent
-            title={`Canvases need ${REQUIRED_BROWSER}`}
-            description={`This canvas draws live stories with HTML-in-Canvas, which this browser does not support. Open Storybook in ${REQUIRED_BROWSER} to view and edit it. The canvas file is not changed.`}
-            footer={
-              <Link
-                href="https://github.com/WICG/html-in-canvas"
-                target="_blank"
-                rel="noreferrer"
-                withArrow
-                cancel={false}
-              >
-                About HTML-in-Canvas
-              </Link>
-            }
-          />
-        </Page>
-      );
     case 'loading':
       return (
         <Page data-colab-canvas-state="loading">
@@ -99,19 +69,7 @@ export function CanvasPageView({ state, renderBoard }: CanvasPageViewProps) {
         </Page>
       );
     case 'ready':
-      return (
-        <Page data-colab-canvas-state="ready">
-          {renderBoard(state.canvas)}
-          {state.canvas.items.length === 0 && (
-            <Overlay data-colab-canvas-empty="">
-              <EmptyTabContent
-                title={`${state.canvas.name} is empty`}
-                description="Drag stories from the sidebar onto the canvas. Each one renders live: move and resize it, or press C and click any element in it to leave a comment."
-              />
-            </Overlay>
-          )}
-        </Page>
-      );
+      return <Page data-colab-canvas-state="ready">{renderCanvas(state.canvas)}</Page>;
     case 'missing':
       return (
         <Page data-colab-canvas-state="missing">

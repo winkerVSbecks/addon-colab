@@ -1,0 +1,161 @@
+// The collection page's views (src/canvas-page/collection):
+// - Grid: stories laid out at a desktop width (1280) and scaled down into equal cards that wrap;
+// - Rows: one story per row at the page's full width and the story's own size, stacked;
+// - Canvas: a "coming next" message, the stories kept in the file;
+// - the chosen view is saved in the canvas file and is there after a reload;
+// - an empty canvas explains how to add stories; no Chrome-version gate.
+// Run with `pnpm check:browser collection-views`.
+import { CANVAS_URL, check, done, launch, readCanvas, waitForCollection, writeCanvas } from './collection-lib.mjs';
+
+await writeCanvas({ view: 'grid' });
+const { browser, page, errors } = await launch({ dpr: 1, width: 1440, height: 900 });
+await page.goto(CANVAS_URL);
+await waitForCollection(page, 4);
+
+const inPage = (fn, arg) =>
+  page.evaluate(
+    ([source, value]) => {
+      const doc = document.querySelector('#storybook-preview-iframe').contentDocument;
+      return new Function('doc', 'arg', `return (${source})(doc, arg)`)(doc, value);
+    },
+    [fn.toString(), arg],
+  );
+
+const layout = () =>
+  inPage((doc) => {
+    const scroller = doc.querySelector('[data-colab-collection-scroller]');
+    const style = getComputedStyle(scroller);
+    const content = scroller.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+    return {
+      view: doc.querySelector('[data-colab-collection]').getAttribute('data-colab-collection-view'),
+      checked: doc.querySelector('[data-colab-view][aria-checked="true"]')?.getAttribute('data-colab-view'),
+      content,
+      items: [...doc.querySelectorAll('[data-colab-item]')].map((item) => {
+        const frame = item.querySelector('[data-story-frame]');
+        const body = frame.querySelector('[data-status]');
+        const stage = body.firstElementChild;
+        const r = frame.getBoundingClientRect();
+        return {
+          id: item.getAttribute('data-colab-item'),
+          left: Math.round(r.left),
+          top: Math.round(r.top),
+          width: Math.round(r.width),
+          bodyHeight: Math.round(body.getBoundingClientRect().height),
+          stageWidth: stage.offsetWidth,
+          transform: stage.style.transform,
+        };
+      }),
+    };
+  });
+
+// Grid.
+let state = await layout();
+check("opens in the file's view (grid), with Grid checked", state.view === 'grid' && state.checked === 'grid', state);
+check('no "Chrome 157" gate on the page', !(await inPage((doc) => doc.body.textContent.includes('Chrome 157'))));
+const widths = new Set(state.items.map((item) => item.width));
+const heights = new Set(state.items.map((item) => item.bodyHeight));
+check('grid cards are equal (same width and body height)', widths.size === 1 && heights.size === 1, state.items);
+const tops = new Set(state.items.map((item) => item.top));
+check(
+  'grid cards wrap into rows of several cards',
+  tops.size < state.items.length && state.items.length > 1,
+  state.items,
+);
+check(
+  'grid stories are laid out at 1280px and scaled down to the card',
+  state.items.every((item) => item.stageWidth === 1280 && /^scale\(0\.\d+\)$/.test(item.transform)),
+  state.items.map((item) => [item.stageWidth, item.transform]),
+);
+check(
+  '… the card body keeps the 1280×800 shape',
+  state.items.every((item) => Math.abs(item.bodyHeight / (item.width - 2) - 800 / 1280) < 0.01),
+  state.items.map((item) => [item.width, item.bodyHeight]),
+);
+
+await page.waitForTimeout(1500);
+await page.screenshot({ path: `${process.env.OUT ?? '.'}/collection-grid.png` });
+
+// Rows: saved to the file, full width, stacked.
+await page.frameLocator('#storybook-preview-iframe').locator('[data-colab-view="rows"]').click();
+await page.waitForTimeout(800);
+check('switching to Rows saves view "rows" in the file', readCanvas().view === 'rows', readCanvas().view);
+await page.waitForTimeout(1500);
+state = await layout();
+check('Rows is checked and shown', state.view === 'rows' && state.checked === 'rows', state.view);
+check(
+  'each row is the full width of the page',
+  state.items.every((item) => Math.abs(item.width - state.content) <= 1),
+  { content: state.content, widths: state.items.map((item) => item.width) },
+);
+check(
+  'rows are stacked one per row',
+  state.items.every((item, index) => index === 0 || item.top > state.items[index - 1].top) &&
+    new Set(state.items.map((item) => item.left)).size === 1,
+  state.items.map((item) => [item.left, item.top]),
+);
+check(
+  'rows show stories at full size (no scaling)',
+  state.items.every((item) => !item.transform && item.stageWidth === item.width - 2),
+  state.items,
+);
+const button = state.items.find((item) => item.id === 'item-0');
+const pageStory = state.items.find((item) => item.id === 'item-2');
+check(
+  'row height follows the story (a button is shorter than a page)',
+  button.bodyHeight < 200 && pageStory.bodyHeight > button.bodyHeight * 2,
+  { button: button.bodyHeight, page: pageStory.bodyHeight },
+);
+
+await page.screenshot({ path: `${process.env.OUT ?? '.'}/collection-rows.png` });
+
+// The view is still Rows after a reload.
+await page.reload();
+await waitForCollection(page, 4);
+state = await layout();
+check('after a reload the page opens in Rows', state.view === 'rows' && state.checked === 'rows', state.view);
+
+// Canvas: coming next; the stories stay in the file.
+await page.frameLocator('#storybook-preview-iframe').locator('[data-colab-view="canvas"]').click();
+await page.waitForTimeout(800);
+check('switching to Canvas saves view "canvas"', readCanvas().view === 'canvas', readCanvas().view);
+const message = await inPage((doc) => doc.querySelector('[data-colab-collection-message="canvas"]')?.textContent ?? '');
+check('Canvas shows "coming next"', message.includes('coming next'), message);
+check('… and keeps the stories in the file', readCanvas().items.length === 4, readCanvas().items.length);
+
+// Back to Grid.
+await page.frameLocator('#storybook-preview-iframe').locator('[data-colab-view="grid"]').click();
+await waitForCollection(page, 4);
+check('switching back to Grid saves view "grid"', readCanvas().view === 'grid', readCanvas().view);
+
+// Empty canvas.
+await writeCanvas({ storyIds: [] });
+await page.reload();
+await page.waitForFunction(
+  () =>
+    !!document
+      .querySelector('#storybook-preview-iframe')
+      ?.contentDocument?.querySelector('[data-colab-collection-message="empty"]'),
+  null,
+  { timeout: 20000 },
+);
+const empty = await inPage((doc) => doc.querySelector('[data-colab-collection-message="empty"]').textContent);
+check(
+  'an empty canvas explains how to add stories, and mentions the agent',
+  /Drag stories from the sidebar/.test(empty) && /Add to canvas/.test(empty) && /agent/.test(empty),
+  empty,
+);
+await page.screenshot({ path: `${process.env.OUT ?? '.'}/collection-empty.png` });
+
+check('no page errors', errors.length === 0, errors);
+await browser.close();
+
+// Dark: the page follows the manager's theme.
+await writeCanvas({ view: 'grid' });
+const dark = await launch({ dpr: 1, width: 1440, height: 900, colorScheme: 'dark' });
+await dark.page.goto(CANVAS_URL);
+await waitForCollection(dark.page, 4);
+await dark.page.waitForTimeout(2000);
+await dark.page.screenshot({ path: `${process.env.OUT ?? '.'}/collection-grid-dark.png` });
+check('no page errors (dark)', dark.errors.length === 0, dark.errors);
+await dark.browser.close();
+done();

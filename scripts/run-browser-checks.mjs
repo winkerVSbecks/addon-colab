@@ -1,4 +1,4 @@
-// Runs the board browser checks (scripts/check-board-*.mjs) against a throwaway Storybook.
+// Runs the browser checks (scripts/check-board-*.mjs and scripts/check-collection-*.mjs) against a throwaway Storybook.
 //
 //   pnpm check:browser                 # every check
 //   pnpm check:browser draw comments   # only checks whose file name contains one of the words
@@ -43,7 +43,7 @@ function restoreFixtures() {
 restoreFixtures();
 
 const checks = readdirSync(join(ROOT, 'scripts'))
-  .filter((name) => /^check-board-.*\.mjs$/.test(name))
+  .filter((name) => /^check-(board|collection)-.*\.mjs$/.test(name))
   .filter((name) => filters.length === 0 || filters.some((word) => name.includes(word)))
   .sort();
 if (checks.length === 0) {

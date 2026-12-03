@@ -12,15 +12,11 @@ import { canvasPageStateFromError, initialCanvasPageState } from './page-state';
 
 describe('canvas page state', () => {
   it('asks the server for a canvas id', () => {
-    expect(initialCanvasPageState('design-review', true)).toBeNull();
-  });
-
-  it('shows the unsupported state without asking', () => {
-    expect(initialCanvasPageState('design-review', false)).toEqual({ kind: 'unsupported' });
+    expect(initialCanvasPageState('design-review')).toBeNull();
   });
 
   it('shows a file whose name is not a canvas id as invalid, not deleted', () => {
-    expect(initialCanvasPageState('My Board!', true)).toMatchObject({
+    expect(initialCanvasPageState('My Board!')).toMatchObject({
       kind: 'invalid',
       fileId: 'My Board!',
       errors: [expect.stringContaining('is not a canvas id')],

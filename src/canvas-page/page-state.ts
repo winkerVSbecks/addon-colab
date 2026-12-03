@@ -19,8 +19,7 @@ export function badFileNameErrors(fileId: string): string[] {
  * The state to show before the server answers, or `null` when the page has to ask. A bad file name
  * goes straight to the invalid state.
  */
-export function initialCanvasPageState(fileId: string, supported: boolean): CanvasPageState | null {
-  if (!supported) return { kind: 'unsupported' };
+export function initialCanvasPageState(fileId: string): CanvasPageState | null {
   if (!isCanvasId(fileId)) return { kind: 'invalid', fileId, errors: badFileNameErrors(fileId) };
   return null;
 }

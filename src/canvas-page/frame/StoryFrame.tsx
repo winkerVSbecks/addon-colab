@@ -70,6 +70,12 @@ function lookupStory(storyId: string): IndexEntry | undefined {
   return entry && typeof entry.title === 'string' && typeof entry.name === 'string' ? entry : undefined;
 }
 
+/** The titles a frame shows for a story: from `story` or the preview's index, else made from the id. */
+export function storyFrameTitles(storyId: string, story?: { title: string; name: string }) {
+  const entry = story ?? lookupStory(storyId);
+  return entry ? storyTitle(entry) : storyTitleFromId(storyId);
+}
+
 const SCROLL_STYLE_ID = 'colab-story-frame-scroll';
 
 export function StoryFrame({
@@ -200,8 +206,7 @@ export function StoryFrame({
 
   const retry = useCallback(() => setBoot((value) => value + 1), []);
 
-  const entry = story ?? lookupStory(storyId);
-  const titles = entry ? storyTitle(entry) : storyTitleFromId(storyId);
+  const titles = storyFrameTitles(storyId, story);
   const settledHeight = status.kind === 'missing' || status.kind === 'error' ? undefined : measured;
   const bodyHeight = Math.max(MIN_BODY_HEIGHT, height ?? settledHeight ?? PLACEHOLDER_HEIGHT);
 

@@ -1,17 +1,16 @@
 /**
  * The canvas page in the preview iframe: loads one canvas over the canvas channel, follows its
- * changes live, and shows the board or a message. Rendered by the preview decorator for canvas
+ * changes live, and shows its stories (`CollectionPage`) or a message. Works in any browser. Rendered by the preview decorator for canvas
  * entries (`parameters.colabCanvas`).
  */
 import React, { useEffect, useState } from 'react';
 
 import { type ChannelLike, onCanvasChanged, requestCanvas } from '../channel';
 import { type ThemeChoice, StorybookThemeProvider, chooseCanvasTheme } from '../ui-theme';
-import { CanvasBoard } from './CanvasBoard';
 import { type CanvasPageState, CanvasPageView } from './CanvasPageView';
+import { CollectionPage } from './collection/CollectionPage';
 import { useManagerTheme } from './manager-theme';
 import { canvasPageStateFromError, initialCanvasPageState } from './page-state';
-import { supportsHtmlInCanvas } from './support';
 
 export interface CanvasPageProps {
   /** The canvas file id (file name without `.json`). */
@@ -21,18 +20,14 @@ export interface CanvasPageProps {
   theme?: ThemeChoice;
   /** Used until the manager says which theme it uses (`parameters.docs.theme`). */
   fallback?: ThemeChoice;
-  /** For tests and stories; defaults to feature detection. */
-  supported?: boolean;
 }
 
-export function useCanvasPageState(fileId: string, channel: ChannelLike, supported: boolean): CanvasPageState {
-  const [state, setState] = useState<CanvasPageState>(
-    () => initialCanvasPageState(fileId, supported) ?? { kind: 'loading' },
-  );
+export function useCanvasPageState(fileId: string, channel: ChannelLike): CanvasPageState {
+  const [state, setState] = useState<CanvasPageState>(() => initialCanvasPageState(fileId) ?? { kind: 'loading' });
 
   useEffect(() => {
-    // Unsupported browsers and bad file names need no answer from the server.
-    const initial = initialCanvasPageState(fileId, supported);
+    // Bad file names need no answer from the server.
+    const initial = initialCanvasPageState(fileId);
     if (initial) {
       setState(initial);
       return;
@@ -56,17 +51,17 @@ export function useCanvasPageState(fileId: string, channel: ChannelLike, support
       active = false;
       unsubscribe();
     };
-  }, [fileId, channel, supported]);
+  }, [fileId, channel]);
 
   return state;
 }
 
-export function CanvasPage({ fileId, channel, theme, fallback, supported = supportsHtmlInCanvas() }: CanvasPageProps) {
-  const state = useCanvasPageState(fileId, channel, supported);
+export function CanvasPage({ fileId, channel, theme, fallback }: CanvasPageProps) {
+  const state = useCanvasPageState(fileId, channel);
   const manager = useManagerTheme(channel);
   return (
     <StorybookThemeProvider theme={chooseCanvasTheme({ theme, manager, fallback })}>
-      <CanvasPageView state={state} renderBoard={(canvas) => <CanvasBoard canvas={canvas} channel={channel} />} />
+      <CanvasPageView state={state} renderCanvas={(canvas) => <CollectionPage canvas={canvas} channel={channel} />} />
     </StorybookThemeProvider>
   );
 }

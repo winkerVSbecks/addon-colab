@@ -3,16 +3,39 @@ import React from 'react';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, within } from 'storybook/test';
 
-import { createCanvasFile } from '../canvas-file';
+import { type CanvasFile, type CanvasView as View, createCanvasFile } from '../canvas-file';
 import { withLightAndDark } from '../stories-support';
-import { CanvasBoard } from './CanvasBoard';
 import { CanvasPageView } from './CanvasPageView';
+import { CollectionPage } from './collection/CollectionPage';
 
 const emptyCanvas = createCanvasFile({
   id: 'checkout-review',
   name: 'Checkout review',
   now: new Date('2026-11-25T09:00:00Z'),
 });
+
+const STORIES = [
+  'example-button--primary',
+  'example-header--logged-in',
+  'example-page--logged-out',
+  'example-button--secondary',
+  'example-header--logged-out',
+];
+
+function canvasWith(view: View): CanvasFile {
+  return {
+    ...emptyCanvas,
+    view,
+    items: STORIES.map((storyId, index) => ({
+      id: `item_${index}`,
+      storyId,
+      ...(index === 1 ? { note: 'Avatar spacing looks off next to the new logo.' } : {}),
+    })),
+  };
+}
+
+/** No canvas server in a story: changes show at once, then report that they could not be saved. */
+const offline = { emit() {}, on() {}, off() {} };
 
 const meta = {
   title: 'Addon/Canvas page',
@@ -21,33 +44,39 @@ const meta = {
   parameters: { layout: 'fullscreen', paneHeight: 360 },
   args: {
     state: { kind: 'ready', canvas: emptyCanvas },
-    renderBoard: (canvas) => <CanvasBoard canvas={canvas} channel={{ emit() {}, on() {}, off() {} }} />,
+    renderCanvas: (canvas) => <CollectionPage canvas={canvas} channel={offline} />,
   },
 } satisfies Meta<typeof CanvasPageView>;
 
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/**
- * A new canvas: the board mount point with the empty-state message over it.
- *
- * Not snapshotted in Chromatic: the board needs HTML-in-Canvas (Chrome 157+), which the capture browser may
- * lack, and without it this story throws instead of rendering. `UnsupportedBrowser` covers the fallback.
- */
+/** A new canvas: the toolbar, and how to add stories. */
 export const Empty: Story = {
-  parameters: { chromatic: { disableSnapshot: true } },
   play: async ({ canvasElement }) => {
     const page = within(canvasElement);
-    await expect(page.getAllByText('Checkout review is empty')).toHaveLength(2);
-    await expect(canvasElement.querySelectorAll('[data-colab-board="checkout-review"]')).toHaveLength(2);
+    await expect(page.getAllByText('Checkout review has no stories yet')).toHaveLength(2);
+    await expect(page.getAllByRole('radio', { name: 'Grid' })[0]).toHaveAttribute('aria-checked', 'true');
   },
 };
 
-/** Shown instead of the board when the browser lacks HTML-in-Canvas (anything but Chrome 157+). */
-export const UnsupportedBrowser: Story = {
-  args: { state: { kind: 'unsupported' } },
+/** Grid: each story laid out at a desktop width and scaled down into equal cards. */
+export const Grid: Story = {
+  args: { state: { kind: 'ready', canvas: canvasWith('grid') } },
+  parameters: { paneHeight: 560 },
+};
+
+/** Rows: one story per row at full width and full size. */
+export const Rows: Story = {
+  args: { state: { kind: 'ready', canvas: canvasWith('rows') } },
+  parameters: { paneHeight: 560 },
+};
+
+/** The canvas view is not built yet; the stories stay in the file. */
+export const CanvasView: Story = {
+  args: { state: { kind: 'ready', canvas: canvasWith('canvas') } },
   play: async ({ canvasElement }) => {
-    await expect(within(canvasElement).getAllByText('Canvases need Chrome 157 or later')).toHaveLength(2);
+    await expect(within(canvasElement).getAllByText('The canvas view is coming next')).toHaveLength(2);
   },
 };
 
