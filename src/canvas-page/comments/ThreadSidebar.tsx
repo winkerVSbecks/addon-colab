@@ -38,6 +38,7 @@ import {
   repliesLabel,
   threadGroups,
   waitingOnUser,
+  spokenExcerpt,
 } from './thread-list';
 import { AuthorIcon, AuthorName, Composer, Muted, agentText, authorLabel } from './thread-ui';
 
@@ -390,7 +391,7 @@ function ThreadRowButton({
         data-colab-thread-row={thread.id}
         data-status={thread.status}
         data-waiting={waiting ? '' : undefined}
-        aria-label={`${authorLabel(thread.author)}: ${thread.body}. ${about}. ${replies ? repliesLabel(replies) : 'No replies'}${waiting ? ', waiting on you' : ''}${thread.status === 'resolved' ? ', resolved' : ''}`}
+        aria-label={`${authorLabel(thread.author)}: ${spokenExcerpt(thread.body)}. ${about}. ${replies ? repliesLabel(replies) : 'No replies'}${waiting ? ', waiting on you' : ''}${thread.status === 'resolved' ? ', resolved' : ''}`}
         onClick={() => onJump(thread.id)}
       >
         <RowTop>
@@ -403,7 +404,7 @@ function ThreadRowButton({
           {thread.status === 'resolved' && <Badge status="positive">Resolved</Badge>}
           {waiting && <Badge status="neutral">Agent replied</Badge>}
         </RowTop>
-        <Excerpt>{thread.body}</Excerpt>
+        <Excerpt data-colab-thread-excerpt="">{thread.body}</Excerpt>
         <RowTop>
           <Muted title={about}>{about}</Muted>
           <Spacer />

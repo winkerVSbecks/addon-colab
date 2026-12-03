@@ -9,6 +9,7 @@ import {
   stepThread,
   threadGroups,
   waitingOnUser,
+  spokenExcerpt,
 } from './thread-list';
 
 const items: StoryItem[] = [
@@ -123,5 +124,24 @@ describe('next and previous open thread', () => {
     expect(stepThread(order, null, 1)).toBe('canvas1');
     expect(stepThread(order, 'a-resolved', -1)).toBe('gone1');
     expect(stepThread([], null, 1)).toBeNull();
+  });
+});
+
+describe('spokenExcerpt', () => {
+  it('keeps a short message, with its whitespace collapsed', () => {
+    expect(spokenExcerpt('  Make it\n\nsecondary.  ')).toBe('Make it secondary.');
+  });
+
+  it('cuts a long message at a word, about 150 characters in', () => {
+    const long = 'The checkout summary reads well on desktop. '.repeat(120);
+    const spoken = spokenExcerpt(long);
+    expect(spoken.length).toBeLessThanOrEqual(151);
+    expect(spoken.length).toBeGreaterThan(100);
+    expect(spoken).toMatch(/[a-z.]…$/);
+    expect(long.startsWith(spoken.slice(0, -1))).toBe(true);
+  });
+
+  it('cuts a long unbroken string at 150 characters', () => {
+    expect(spokenExcerpt(`https://example.com/${'a'.repeat(500)}`)).toHaveLength(151);
   });
 });

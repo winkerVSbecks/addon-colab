@@ -135,3 +135,19 @@ export function openCountLabel(count: number): string {
 export function repliesLabel(count: number): string {
   return count === 1 ? '1 reply' : `${count} replies`;
 }
+
+/** Characters of a message kept in a list row's accessible name. */
+const SPOKEN_EXCERPT = 150;
+
+/**
+ * The start of a message for a list row's accessible name: whitespace (line breaks too) collapsed
+ * and cut at a word near `SPOKEN_EXCERPT` characters, with "…". A screen reader announces the row
+ * on every arrow key; the whole message is read in the conversation.
+ */
+export function spokenExcerpt(body: string): string {
+  const text = body.replace(/\s+/g, ' ').trim();
+  if (text.length <= SPOKEN_EXCERPT) return text;
+  const cut = text.slice(0, SPOKEN_EXCERPT);
+  const space = cut.lastIndexOf(' ');
+  return `${space > SPOKEN_EXCERPT * 0.6 ? cut.slice(0, space) : cut}…`;
+}
