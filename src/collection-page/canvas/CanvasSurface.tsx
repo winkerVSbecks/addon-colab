@@ -15,7 +15,10 @@
  *   a focused control) pans instead: `scrollIntoScroller` sends a `PAN_EVENT` to an element marked
  *   `data-colab-pan`, and a browser scroll of the area (focus) is turned into a pan.
  * - Tab moves through the stories in reading order (top to bottom, left to right), not the order
- *   their elements were added in.
+ *   their elements were added in, then to the floating controls (`controls`, the zoom panel).
+ * - The floating controls sit over the area, outside the part that pans and zooms. Presses and the
+ *   wheel on them never pan, and focusing them never pans. They fade out while a story's width label
+ *   (shown while its width is set) would be under them.
  */
 import React, {
   forwardRef,
@@ -86,8 +89,13 @@ interface CanvasSurfaceProps {
   /** Drop target highlight. */
   dropActive: boolean;
   onZoomChange: (zoom: number) => void;
+  /** Floating controls (the zoom panel), fixed over the area. Must carry `data-colab-canvas-controls`. */
+  controls?: React.ReactNode;
   children: React.ReactNode;
 }
+
+/** The floating controls' marker: nothing on them pans the canvas. */
+const CONTROLS = '[data-colab-canvas-controls]';
 
 const Root = styled.div(({ theme }) => ({
   position: 'relative',
@@ -109,6 +117,7 @@ const Root = styled.div(({ theme }) => ({
   // a story is moved or resized, or anything is dragged or panned, live stories let it through too.
   '& [data-story-frame]:not([data-story-frame-live]) iframe': { pointerEvents: 'none' },
   '&[data-interacting] iframe, &[data-panning] iframe, &[data-space] iframe': { pointerEvents: 'none' },
+  [`& ${CONTROLS}[data-colab-covered]`]: { opacity: 0, pointerEvents: 'none' },
 }));
 
 const Surface = styled.div({
@@ -152,7 +161,7 @@ function gridStyle(view: Viewport): { backgroundSize: string; backgroundPosition
 }
 
 export const CanvasSurface = forwardRef<CanvasHandle, CanvasSurfaceProps>(function CanvasSurface(
-  { collectionId, label, bounds, readingOrder, interacting, dropActive, onZoomChange, children },
+  { collectionId, label, bounds, readingOrder, interacting, dropActive, onZoomChange, controls, children },
   ref,
 ) {
   const rootRef = useRef<HTMLDivElement>(null);
@@ -258,6 +267,32 @@ export const CanvasSurface = forwardRef<CanvasHandle, CanvasSurfaceProps>(functi
     [zoomAround, fit, reveal],
   );
 
+  // While a story's width is set (drag or keys) its width label shows; the floating controls fade
+  // out whenever it would be under them. Checked every frame while a label is on the canvas.
+  useEffect(() => {
+    const root = rootRef.current;
+    if (!root) return;
+    let frame = 0;
+    const check = () => {
+      frame = 0;
+      const controls = root.querySelector(CONTROLS);
+      const label = root.querySelector('[data-colab-width-label]');
+      const a = controls?.getBoundingClientRect();
+      const b = label?.getBoundingClientRect();
+      const covered = !!a && !!b && a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+      controls?.toggleAttribute('data-colab-covered', covered);
+      if (label) frame = requestAnimationFrame(check);
+    };
+    const observer = new MutationObserver(() => {
+      if (!frame) check();
+    });
+    observer.observe(root, { childList: true, subtree: true });
+    return () => {
+      observer.disconnect();
+      cancelAnimationFrame(frame);
+    };
+  }, []);
+
   // Wheel: pan, or zoom around the pointer with Ctrl/⌘ (and a trackpad pinch). Not passive, so the
   // preview never scrolls. A wheel a story's comment layer already used (inner scroll) is left alone.
   useEffect(() => {
@@ -266,6 +301,7 @@ export const CanvasSurface = forwardRef<CanvasHandle, CanvasSurfaceProps>(functi
     const onWheel = (event: WheelEvent) => {
       if (event.defaultPrevented) return;
       event.preventDefault();
+      if ((event.target as Element | null)?.closest?.(CONTROLS)) return;
       const box = root.getBoundingClientRect();
       const dx = wheelDeltaToPixels(event.deltaX, event.deltaMode, root.clientWidth);
       const dy = wheelDeltaToPixels(event.deltaY, event.deltaMode, root.clientHeight);
@@ -338,6 +374,7 @@ export const CanvasSurface = forwardRef<CanvasHandle, CanvasSurfaceProps>(functi
   // Pan by dragging: the background with the main button, or anywhere with the middle button or Space.
   const onPointerDownCapture = (event: React.PointerEvent<HTMLDivElement>) => {
     const target = event.target as Element;
+    if (target.closest(CONTROLS)) return;
     const onBackground = target === rootRef.current || target === surfaceRef.current;
     const anywhere = event.button === 1 || (event.button === 0 && spaceRef.current);
     if (!anywhere && !(onBackground && event.button === 0)) return;
@@ -417,9 +454,19 @@ export const CanvasSurface = forwardRef<CanvasHandle, CanvasSurfaceProps>(functi
       }
       return false;
     };
+    const controlsList = () => {
+      const element = root.querySelector(CONTROLS);
+      return element ? tabbables(element) : [];
+    };
     if (active === root) {
       if (back) return;
       if (focusItem(0, 1)) event.preventDefault();
+      return;
+    }
+    // Shift+Tab from the first floating control: the last story in reading order.
+    if (back && active.closest(CONTROLS) && controlsList()[0] === active) {
+      event.preventDefault();
+      if (!focusItem(order.length - 1, -1)) root.focus();
       return;
     }
     const item = active.closest('[data-colab-item]');
@@ -435,7 +482,12 @@ export const CanvasSurface = forwardRef<CanvasHandle, CanvasSurfaceProps>(functi
       root.focus();
       return;
     }
-    // After the last story: whatever comes after the canvas on the page.
+    // After the last story: the floating controls, then whatever comes after the canvas on the page.
+    const first = controlsList()[0];
+    if (first) {
+      first.focus();
+      return;
+    }
     const after = tabbables(document.body).find(
       (element) =>
         !root.contains(element) && !!(root.compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING),
@@ -453,7 +505,10 @@ export const CanvasSurface = forwardRef<CanvasHandle, CanvasSurfaceProps>(functi
       if (event.key === 'Tab' && event.shiftKey) shiftTabAt.current = performance.now();
     };
     const onPointerDown = (event: PointerEvent) => {
-      if (rootRef.current?.contains(event.target as Node)) pressedAt.current = performance.now();
+      const target = event.target as Element;
+      // A press on the floating controls focuses nothing on the canvas: what is focused next (by a
+      // key or a script) is still brought into view.
+      if (rootRef.current?.contains(target) && !target.closest?.(CONTROLS)) pressedAt.current = performance.now();
     };
     document.addEventListener('keydown', onKeyDown, true);
     document.addEventListener('pointerdown', onPointerDown, true);
@@ -467,7 +522,7 @@ export const CanvasSurface = forwardRef<CanvasHandle, CanvasSurfaceProps>(functi
     const from = event.relatedTarget as Node | null;
     const target = event.target as HTMLElement;
     const byShiftTab = performance.now() - shiftTabAt.current < 300;
-    if (root && from && byShiftTab && !root.contains(from) && target !== root) {
+    if (root && from && byShiftTab && !root.contains(from) && target !== root && !target.closest(CONTROLS)) {
       const fromAfter = !!(root.compareDocumentPosition(from) & Node.DOCUMENT_POSITION_FOLLOWING);
       const order = latest.current.readingOrder();
       if (fromAfter && order.length) {
@@ -485,7 +540,9 @@ export const CanvasSurface = forwardRef<CanvasHandle, CanvasSurfaceProps>(functi
     // panning; focus from a press is left where it is.
     if (performance.now() - pressedAt.current < 500) return;
     const focused = document.activeElement;
-    if (focused && focused !== root && root?.contains(focused)) reveal(focused.getBoundingClientRect());
+    if (focused && focused !== root && root?.contains(focused) && !focused.closest(CONTROLS)) {
+      reveal(focused.getBoundingClientRect());
+    }
   };
 
   return (
@@ -513,6 +570,7 @@ export const CanvasSurface = forwardRef<CanvasHandle, CanvasSurfaceProps>(functi
       <Surface ref={surfaceRef} data-view="canvas" style={{ transform: transformOf(view) }}>
         {children}
       </Surface>
+      {controls}
     </Root>
   );
 });

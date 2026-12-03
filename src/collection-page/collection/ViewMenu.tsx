@@ -8,7 +8,8 @@
  * the arrow keys and Home/End move between views, Enter or Space chooses one and closes the menu, and
  * Escape closes it with focus back on the button. Enter, Space or ArrowDown on the button opens it.
  * In a narrow toolbar the button shows only its icon; its accessible name and tooltip keep the view's
- * name.
+ * name. The button is as wide as the longest view name (`ViewName`), so changing the view never moves
+ * it or anything else in the toolbar.
  */
 import React, { useEffect, useRef, useState } from 'react';
 
@@ -34,6 +35,20 @@ export const VIEW_LABELS: Record<CollectionView, string> = {
   columns: 'Columns',
   canvas: 'Canvas',
 };
+
+/** The longest view name: the name box on the button is always this wide. */
+const LONGEST_VIEW_LABEL = Object.values(VIEW_LABELS).reduce((a, b) => (b.length > a.length ? b : a));
+
+/**
+ * The current view's name, in a box as wide as the longest one: a hidden copy of that name (a
+ * pseudo-element, so not part of the button's text) shares the box's one grid cell.
+ */
+const ViewName = styled.span({
+  display: 'inline-grid',
+  textAlign: 'left',
+  '& > *, &::after': { gridArea: '1 / 1' },
+  '&::after': { content: JSON.stringify(LONGEST_VIEW_LABEL), visibility: 'hidden' },
+});
 
 const VIEW_HINTS: Record<CollectionView, string> = {
   grid: 'Equal cards',
@@ -149,7 +164,11 @@ export function ViewMenu({
         }}
       >
         <ViewIcon view={view} />
-        <Label>{VIEW_LABELS[view]}</Label>
+        <Label>
+          <ViewName>
+            <span>{VIEW_LABELS[view]}</span>
+          </ViewName>
+        </Label>
         <Chevron />
       </MenuTrigger>
     </PopoverProvider>

@@ -1,8 +1,14 @@
 /**
- * The canvas view's zoom, in the collection toolbar: zoom out, the zoom level (press for 100%), zoom
- * in, and zoom to fit. While a collection is in the canvas view this is its only zoom: the manager
- * hides Storybook's own zoom buttons and puts Storybook's zoom back to 100% (`src/manager/layout.ts`),
- * since that zoom would scale the whole page, toolbar and sidebar included.
+ * The canvas view's zoom: zoom out, the zoom level (press for 100%), zoom in, and zoom to fit, in a
+ * small panel floating in the canvas's bottom-right corner (`CanvasSurface` places it outside the
+ * part that pans and zooms, so it stays put and at its own size). It is not in the collection toolbar,
+ * so that bar has the same controls in the same places in every view. While a collection is in the
+ * canvas view this is its only zoom: the manager hides Storybook's own zoom buttons and puts
+ * Storybook's zoom back to 100% (`src/manager/layout.ts`), since that zoom would scale the whole page,
+ * toolbar and sidebar included.
+ *
+ * Presses and the wheel on the panel never pan the canvas or start a comment (`CanvasSurface` and the
+ * comment layer leave `[data-colab-canvas-controls]` alone). In Tab order it comes after the stories.
  */
 import React from 'react';
 
@@ -20,14 +26,33 @@ interface CanvasZoomControlsProps {
   onFit: () => void;
 }
 
-const Group = styled.span({ display: 'inline-flex', alignItems: 'center', gap: 2 });
+/** Where the panel sits: this far in from the canvas's bottom and right edges (px). */
+export const ZOOM_PANEL_INSET = 8;
 
-const Level = styled(Button)({ minWidth: 52, justifyContent: 'center', fontVariantNumeric: 'tabular-nums' });
+const Panel = styled.div(({ theme }) => ({
+  position: 'absolute',
+  right: ZOOM_PANEL_INSET,
+  bottom: ZOOM_PANEL_INSET,
+  zIndex: 2,
+  display: 'flex',
+  alignItems: 'center',
+  gap: 2,
+  padding: 2,
+  borderRadius: theme.appBorderRadius + 2,
+  border: `1px solid ${theme.appBorderColor}`,
+  background: theme.barBg,
+  boxShadow: theme.base === 'dark' ? '0 2px 8px rgba(0, 0, 0, 0.5)' : '0 2px 8px rgba(0, 0, 0, 0.1)',
+  cursor: 'default',
+  transition: 'opacity 120ms',
+}));
+
+// A fixed width, so the panel does not change size between 10% and 400%.
+const Level = styled(Button)({ width: 56, justifyContent: 'center', fontVariantNumeric: 'tabular-nums' });
 
 export function CanvasZoomControls({ zoom, onZoomIn, onZoomOut, onReset, onFit }: CanvasZoomControlsProps) {
   const percent = `${Math.round(zoom * 100)}%`;
   return (
-    <Group role="group" aria-label="Canvas zoom" data-colab-canvas-zoom="">
+    <Panel role="group" aria-label="Canvas zoom" data-colab-canvas-zoom="" data-colab-canvas-controls="">
       <Button
         variant="ghost"
         padding="small"
@@ -73,6 +98,6 @@ export function CanvasZoomControls({ zoom, onZoomIn, onZoomOut, onReset, onFit }
       >
         <ExpandIcon />
       </Button>
-    </Group>
+    </Panel>
   );
 }

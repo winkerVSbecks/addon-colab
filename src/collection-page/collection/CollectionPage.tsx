@@ -1139,17 +1139,6 @@ export function CollectionPage({ collection, channel, viewports }: CollectionPag
         openThreads={threadState.threads.filter((thread) => thread.status === 'open').length}
         threadsShown={sidebarOpen}
         onThreadsShownChange={setSidebarOpen}
-        zoomControls={
-          onCanvas ? (
-            <CanvasZoomControls
-              zoom={zoom}
-              onZoomIn={() => canvasRef.current?.zoomIn()}
-              onZoomOut={() => canvasRef.current?.zoomOut()}
-              onReset={() => canvasRef.current?.resetZoom()}
-              onFit={() => canvasRef.current?.fit()}
-            />
-          ) : undefined
-        }
         viewportMenu={
           <ViewportMenu
             scope="collection"
@@ -1175,6 +1164,15 @@ export function CollectionPage({ collection, channel, viewports }: CollectionPag
             interacting={!!drag || resizing || dragging}
             dropActive={drop !== null}
             onZoomChange={setZoom}
+            controls={
+              <CanvasZoomControls
+                zoom={zoom}
+                onZoomIn={() => canvasRef.current?.zoomIn()}
+                onZoomOut={() => canvasRef.current?.zoomOut()}
+                onReset={() => canvasRef.current?.resetZoom()}
+                onFit={() => canvasRef.current?.fit()}
+              />
+            }
           >
             {domOrder.map(renderItem)}
           </CanvasSurface>

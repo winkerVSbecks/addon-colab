@@ -127,7 +127,13 @@ export const Canvas: Story = {
     const root = canvasElement.querySelector<HTMLElement>('[data-colab-canvas]')!;
     const page = within(root.closest('[data-colab-collection-view]') as HTMLElement);
     await expect(page.getByRole('button', { name: 'View: Canvas' })).toBeVisible();
-    await expect(page.getByRole('group', { name: 'Canvas zoom' })).toBeVisible();
+    // The zoom floats on the canvas (bottom-right), outside the part that pans and zooms; the
+    // toolbar has the same controls as in every other view.
+    const zoom = page.getByRole('group', { name: 'Canvas zoom' });
+    await expect(zoom).toBeVisible();
+    await expect(root.contains(zoom)).toBe(true);
+    await expect(zoom.closest('[data-view="canvas"]')).toBeNull();
+    await expect(zoom.closest('[data-colab-collection-toolbar]')).toBeNull();
     const items = [...root.querySelectorAll<HTMLElement>('[data-colab-item]')];
     await expect(items).toHaveLength(STORIES.length);
     // Every story has a place, and no two overlap.

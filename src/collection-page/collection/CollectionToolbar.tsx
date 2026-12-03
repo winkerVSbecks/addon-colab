@@ -1,10 +1,11 @@
 /**
  * The bar at the top of the collection page: the collection name, its description (when it has one) and how
  * many stories it holds; then, on the right, the view controls: the view menu (Grid, Rows, Columns,
- * Canvas; see `ViewMenu`), the viewport menu (the viewport every story without its own renders at) and
- * the canvas view's zoom controls (in that view only); a divider (Storybook's toolbar `Separator`); and
- * the discussion controls: the Comment button (comment mode; also `C`) and the Threads button, which
- * shows or hides the thread sidebar and counts open threads.
+ * Canvas; see `ViewMenu`) and the viewport menu (the viewport every story without its own renders at);
+ * a divider (Storybook's toolbar `Separator`); and the discussion controls: the Comment button (comment mode; also `C`) and the Threads button, which
+ * shows or hides the thread sidebar and counts open threads. The bar is the same in every view, and
+ * nothing in it moves when the view or the canvas zoom changes (the canvas's zoom floats on the canvas,
+ * `CanvasZoomControls`).
  *
  * Built from Storybook's `ToggleButton`, as the manager's toolbar tools are. It is not inside
  * Storybook's `Toolbar`: react-aria's toolbar would take the arrow keys the menus use.
@@ -27,8 +28,6 @@ interface CollectionToolbarProps {
   onViewChange: (view: CollectionView) => void;
   /** Shown after the view menu (the collection-wide viewport menu). */
   viewportMenu?: React.ReactNode;
-  /** Shown after the viewport menu (the canvas view's zoom controls). */
-  zoomControls?: React.ReactNode;
   /** Comment mode: shows the Comment button when `onCommentModeChange` is given. */
   commentMode?: boolean;
   onCommentModeChange?: (on: boolean) => void;
@@ -66,6 +65,12 @@ const visuallyHidden = {
  * A toolbar button's text, shown while the bar has room for it. In a narrow bar it is hidden but still
  * read out, so the button keeps its name and its tooltip says it: the view's name goes first, then
  * Comment's and Threads'.
+ *
+ * The widths: in full the right-hand controls take 360px (the view menu is as wide as "Columns" in
+ * every view), 303px without the view's name and 189px with icons only. With padding, gaps and the
+ * story count, these points leave a name with no description about 60–80px before each step (a
+ * description shares that room), and nothing overflows down
+ * to 300px. They are the same in every view since the canvas zoom moved onto the canvas.
  */
 const Label = styled.span<{ collapse: 'first' | 'later' }>(({ collapse }) => ({
   [`@container (max-width: ${collapse === 'first' ? 520 : 440}px)`]: visuallyHidden,
@@ -131,7 +136,6 @@ export function CollectionToolbar({
   view,
   onViewChange,
   viewportMenu,
-  zoomControls,
   commentMode = false,
   onCommentModeChange,
   threadsShown = false,
@@ -150,7 +154,6 @@ export function CollectionToolbar({
       <Right>
         <ViewMenu view={view} onChange={onViewChange} label={ViewLabel} />
         {viewportMenu}
-        {zoomControls}
         {(onCommentModeChange || onThreadsShownChange) && <Separator data-colab-toolbar-divider="" />}
         {onCommentModeChange && (
           <ToggleButton
