@@ -1,7 +1,7 @@
 import React from 'react';
 
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { expect, within } from 'storybook/test';
+import { expect, userEvent, waitFor, within } from 'storybook/test';
 
 import { type CollectionFile, type CollectionView as View, createCollectionFile } from '../collection-file';
 import { withLightAndDark } from '../stories-support';
@@ -76,6 +76,79 @@ export const Rows: Story = {
 export const Columns: Story = {
   args: { state: { kind: 'ready', collection: collectionWith('columns') } },
   parameters: { paneHeight: 560 },
+};
+
+/**
+ * Canvas: stories at full size on a surface that pans and zooms. Stories without a position are laid
+ * out in rows from the top-left; nothing is written until a story is moved.
+ */
+export const Canvas: Story = {
+  args: { state: { kind: 'ready', collection: collectionWith('canvas') } },
+  parameters: { paneHeight: 560 },
+  play: async ({ canvasElement }) => {
+    const root = canvasElement.querySelector<HTMLElement>('[data-colab-canvas]')!;
+    const page = within(root.closest('[data-colab-collection-view]') as HTMLElement);
+    await expect(page.getByRole('radio', { name: 'Canvas' })).toHaveAttribute('aria-checked', 'true');
+    await expect(page.getByRole('group', { name: 'Canvas zoom' })).toBeVisible();
+    const items = [...root.querySelectorAll<HTMLElement>('[data-colab-item]')];
+    await expect(items).toHaveLength(STORIES.length);
+    // Every story has a place, and no two overlap.
+    await waitFor(() => expect(items.every((item) => item.dataset.colabPosition)).toBe(true));
+    const boxes = items.map((item) => item.getBoundingClientRect());
+    const overlap = boxes.some((a, i) =>
+      boxes.some((b, j) => i < j && a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom),
+    );
+    await expect(overlap).toBe(false);
+  },
+};
+
+/**
+ * Canvas with stories placed by hand, one of them at a phone width. The title bar's grip moves a
+ * story with the arrow keys (Shift for larger steps); the handle on its right edge sets its width.
+ */
+export const CanvasPlaced: Story = {
+  name: 'Canvas, placed',
+  args: {
+    state: {
+      kind: 'ready',
+      collection: {
+        ...collectionWith('canvas'),
+        items: [
+          { id: 'item_0', storyId: 'example-button--primary', position: { x: 0, y: 0 } },
+          {
+            id: 'item_1',
+            storyId: 'example-header--logged-in',
+            position: { x: 0, y: 200 },
+            viewport: { name: 'mobile2' },
+          },
+          { id: 'item_2', storyId: 'example-button--secondary', position: { x: 560, y: 0 } },
+        ],
+      },
+    },
+  },
+  parameters: { paneHeight: 560 },
+  play: async ({ canvasElement }) => {
+    const root = canvasElement.querySelector<HTMLElement>('[data-colab-canvas]')!;
+    const item = (id: string) => root.querySelector<HTMLElement>(`[data-colab-item="${id}"]`)!;
+    await expect(item('item_0').dataset.colabPosition).toBe('0,0');
+    await expect(item('item_2').dataset.colabPosition).toBe('560,0');
+
+    // Arrow keys on the grip move the story, and say where it is.
+    const grip = item('item_0').querySelector<HTMLElement>('[data-colab-item-grip]')!;
+    grip.focus();
+    await userEvent.keyboard('{ArrowRight}');
+    await userEvent.keyboard('{Shift>}{ArrowDown}{/Shift}');
+    await waitFor(() => expect(item('item_0').dataset.colabPosition).toBe('10,50'));
+    await expect(grip.ownerDocument.activeElement).toBe(grip);
+
+    // The width handle shows the story's viewport, and Page Up goes to the next larger one.
+    const handle = item('item_1').querySelector<HTMLElement>('[data-colab-width-handle]')!;
+    await expect(handle).toHaveAttribute('role', 'slider');
+    await expect(handle.getAttribute('aria-valuetext')).toContain('414 pixels');
+    handle.focus();
+    await userEvent.keyboard('{PageUp}');
+    await waitFor(() => expect(handle.getAttribute('aria-valuetext')).toContain('834 pixels'));
+  },
 };
 
 export const Loading: Story = { args: { state: { kind: 'loading' } } };

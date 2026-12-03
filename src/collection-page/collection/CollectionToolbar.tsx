@@ -76,6 +76,25 @@ const Bar = styled.div(({ theme }) => ({
   boxSizing: 'border-box',
   borderBottom: `1px solid ${theme.appBorderColor}`,
   background: theme.barBg,
+  // Button labels give way to their icons when the bar gets narrow (`Label`).
+  containerType: 'inline-size',
+}));
+
+const visuallyHidden = {
+  position: 'absolute',
+  width: 1,
+  height: 1,
+  overflow: 'hidden',
+  clipPath: 'inset(50%)',
+  whiteSpace: 'nowrap',
+} as const;
+
+/**
+ * A toolbar button's text. In a narrow bar it is hidden but still read out, so the button keeps its
+ * name and its tooltip says it: the views' labels go first, then Comment's and Threads'.
+ */
+const Label = styled.span<{ collapse: 'first' | 'later' }>(({ collapse }) => ({
+  [`@container (max-width: ${collapse === 'first' ? 960 : 720}px)`]: visuallyHidden,
 }));
 
 const Title = styled.h1(({ theme }) => ({
@@ -183,7 +202,7 @@ export function CollectionToolbar({
             onClick={() => onCommentModeChange(!commentMode)}
           >
             <CommentAddIcon />
-            Comment
+            <Label collapse="later">Comment</Label>
           </ToggleButton>
         )}
         {zoomControls}
@@ -203,7 +222,7 @@ export function CollectionToolbar({
               onClick={() => option !== view && onViewChange(option)}
             >
               {VIEW_ICONS[option]}
-              {VIEW_LABELS[option]}
+              <Label collapse="first">{VIEW_LABELS[option]}</Label>
             </ToggleButton>
           ))}
         </Group>
@@ -219,7 +238,7 @@ export function CollectionToolbar({
             onClick={() => onThreadsShownChange(!threadsShown)}
           >
             <CommentsIcon />
-            Threads
+            <Label collapse="later">Threads</Label>
             {openThreads > 0 && <Tally aria-hidden>{openThreads}</Tally>}
           </ToggleButton>
         )}
