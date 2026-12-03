@@ -257,6 +257,19 @@ const ReplyBox = styled.div(({ theme }) => ({
   '& textarea': { width: '100%', boxSizing: 'border-box', fontFamily: 'inherit' },
 }));
 
+/** Space kept above a long latest message when it is shown from its start. */
+const LATEST_MESSAGE_MARGIN = 10;
+
+/**
+ * Where the messages pane scrolls to show the latest message: the bottom, unless that message is
+ * taller than the pane; then its top, so it reads from the start.
+ */
+export function latestMessageScroll(pane: HTMLElement, last: HTMLElement): number {
+  const bottom = pane.scrollHeight - pane.clientHeight;
+  const top = last.getBoundingClientRect().top - pane.getBoundingClientRect().top + pane.scrollTop;
+  return Math.max(0, Math.min(bottom, top - LATEST_MESSAGE_MARGIN));
+}
+
 /** Storybook's toolbar zoom of the page this runs in: the preview iframe's drawn over its layout width. */
 function useFrameZoom(): number {
   const [zoom, setZoom] = useState(1);
@@ -445,10 +458,13 @@ function Conversation({
     ...thread.replies,
   ];
   const count = messages.length;
-  // Opening a thread shows its latest message; a new message scrolls into view.
+  // Opening a thread shows its latest message; a new message scrolls into view. A message taller
+  // than the pane is shown from its start (author and time), not its last lines.
   useLayoutEffect(() => {
     const pane = messagesRef.current;
-    if (pane) pane.scrollTop = pane.scrollHeight;
+    if (!pane) return;
+    const last = pane.querySelector<HTMLElement>('[data-colab-message]:last-child');
+    pane.scrollTop = last ? latestMessageScroll(pane, last) : pane.scrollHeight;
   }, [thread.id, count]);
   const resolved = thread.status === 'resolved';
   return (
