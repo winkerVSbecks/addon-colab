@@ -17,6 +17,14 @@ import { styled } from 'storybook/theming/emotion';
 
 import { MAX_VIEWPORT_WIDTH, MIN_VIEWPORT_WIDTH, type ViewportChoice } from '../../collection-file';
 import { type ViewportOption, viewportSize } from '../../viewports';
+import {
+  MenuHint as Hint,
+  MenuName as Name,
+  MenuOption as Option,
+  MenuPanel as Panel,
+  MenuTrigger as Trigger,
+  menuIndexForKey,
+} from './menu-parts';
 
 interface ViewportMenuProps {
   /** The project's viewports. */
@@ -42,53 +50,6 @@ interface ViewportMenuProps {
   scope: 'collection' | 'item';
 }
 
-const Trigger = styled(Button)({
-  maxWidth: 180,
-  '& > span': { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
-});
-
-const Panel = styled.div(({ theme }) => ({
-  display: 'flex',
-  flexDirection: 'column',
-  minWidth: 240,
-  maxWidth: 320,
-  padding: 4,
-  fontFamily: theme.typography.fonts.base,
-  fontSize: theme.typography.size.s2,
-  color: theme.color.defaultText,
-}));
-
-const Option = styled.button(({ theme }) => ({
-  display: 'grid',
-  gridTemplateColumns: '16px 14px 1fr auto',
-  alignItems: 'center',
-  gap: 8,
-  width: '100%',
-  minHeight: 32,
-  padding: '4px 8px',
-  border: 0,
-  borderRadius: theme.appBorderRadius,
-  background: 'transparent',
-  color: 'inherit',
-  font: 'inherit',
-  textAlign: 'left',
-  cursor: 'pointer',
-  '&:hover': { background: theme.background.hoverable },
-  '&:focus-visible': { outline: `2px solid ${theme.color.secondary}`, outlineOffset: -2 },
-  '&[aria-checked="true"]': { color: theme.color.secondary, fontWeight: theme.typography.weight.bold },
-  '& svg': { display: 'block' },
-}));
-
-const Hint = styled.span(({ theme }) => ({
-  color: theme.textMutedColor,
-  fontSize: theme.typography.size.s1,
-  fontVariantNumeric: 'tabular-nums',
-  fontWeight: theme.typography.weight.regular,
-  whiteSpace: 'nowrap',
-}));
-
-const Name = styled.span({ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' });
-
 const Divider = styled.hr(({ theme }) => ({
   width: '100%',
   margin: '4px 0',
@@ -112,14 +73,6 @@ const ErrorText = styled.p(({ theme }) => ({
   color: theme.color.negativeText,
   fontSize: theme.typography.size.s1,
 }));
-
-/** The index an arrow, Home or End key moves to from `index` in a list of `count`, wrapping; null for any other key. */
-function menuIndexForKey(index: number, count: number, key: string): number | null {
-  if (key === 'Home') return 0;
-  if (key === 'End') return count - 1;
-  const step = { ArrowUp: -1, ArrowLeft: -1, ArrowDown: 1, ArrowRight: 1 }[key];
-  return step ? (index + step + count) % count : null;
-}
 
 /** The icon for a Storybook viewport type. */
 function ViewportIcon({ type }: { type?: string }) {

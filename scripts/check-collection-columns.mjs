@@ -8,10 +8,10 @@
 // - with 30 stories only columns near the visible area have a story iframe: far columns unload.
 // Run with `pnpm check:browser collection-columns`.
 import {
-  COLLECTION_URL,
-  STORIES,
   boxInPage,
   check,
+  chooseView,
+  COLLECTION_URL,
   done,
   itemIds,
   launch,
@@ -19,6 +19,7 @@ import {
   readCollection,
   shownIds,
   sidebarGrab,
+  STORIES,
   waitForCollection,
   waitForIds,
   writeCollection,
@@ -50,8 +51,8 @@ const layout = () =>
     const view = scroller.getBoundingClientRect();
     return {
       view: doc.querySelector('[data-colab-collection]').getAttribute('data-colab-collection-view'),
-      checked: doc.querySelector('[data-colab-view][aria-checked="true"]')?.getAttribute('data-colab-view'),
-      switcher: [...doc.querySelectorAll('[data-colab-view]')].map((el) => el.textContent),
+      checked: doc.querySelector('[data-colab-view-menu]')?.getAttribute('data-colab-view-current'),
+      switcher: doc.querySelector('[data-colab-view-menu]')?.getAttribute('aria-label'),
       scroller: {
         left: scroller.scrollLeft,
         top: scroller.scrollTop,
@@ -95,12 +96,8 @@ const scrollTo = (left, top = 0) =>
 
 // Switch to Columns.
 let state = await layout();
-check(
-  'the view switcher reads Grid, Rows, Columns, Canvas',
-  state.switcher.join() === 'Grid,Rows,Columns,Canvas',
-  state.switcher,
-);
-await preview.locator('[data-colab-view="columns"]').click();
+check('the view menu button reads Grid before the switch', state.switcher === 'View: Grid', state.switcher);
+await chooseView(preview, 'columns');
 await page.waitForTimeout(800);
 check(
   'switching to Columns saves view "columns" in the file',

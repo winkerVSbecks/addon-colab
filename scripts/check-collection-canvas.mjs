@@ -1,5 +1,5 @@
 // The collection page's Canvas view (src/collection-page/canvas):
-// - the switcher offers Grid, Rows, Columns, Canvas; Canvas is saved in the file and kept on reload;
+// - the view menu offers Canvas; Canvas is saved in the file and kept on reload;
 //   Storybook's own zoom buttons are hidden while it shows (it has its own zoom) and back elsewhere;
 // - opening, panning and zooming write nothing; stories without a position are laid out without
 //   overlapping;
@@ -16,16 +16,17 @@
 // - light and dark screenshots.
 // Run with `pnpm check:browser collection-canvas`.
 import {
-  COLLECTION_FILE,
-  COLLECTION_URL,
-  STORIES,
   boxInPage,
   check,
+  chooseView,
+  COLLECTION_FILE,
+  COLLECTION_URL,
   done,
   launch,
   mouseDrag,
   readCollection,
   sidebarGrab,
+  STORIES,
   waitForCollection,
 } from './collection-lib.mjs';
 import { writeFileSync } from 'node:fs';
@@ -82,8 +83,8 @@ const state = (page) =>
     });
     return {
       view: doc.querySelector('[data-colab-collection]')?.getAttribute('data-colab-collection-view'),
-      switcher: [...doc.querySelectorAll('[data-colab-view]')].map((el) => el.textContent),
-      checked: doc.querySelector('[data-colab-view][aria-checked="true"]')?.getAttribute('data-colab-view'),
+      switcher: doc.querySelector('[data-colab-view-menu]')?.getAttribute('aria-label'),
+      checked: doc.querySelector('[data-colab-view-menu]')?.getAttribute('data-colab-view-current'),
       zoom: Number(doc.querySelector('[data-colab-zoom-level]')?.getAttribute('data-colab-zoom-level')),
       transform: surface?.style.transform,
       area: canvas && canvas.getBoundingClientRect().toJSON(),
@@ -114,13 +115,13 @@ const preview = page.frameLocator('#storybook-preview-iframe');
 
 // --- Switching to Canvas -----------------------------------------------------------------------
 check("Storybook's zoom buttons are shown in Grid", (await storybookZoomShown(page)) > 0);
-await preview.locator('[data-colab-view="canvas"]').click();
+await chooseView(preview, 'canvas');
 await page.waitForFunction(() =>
   document.querySelector('#storybook-preview-iframe').contentDocument.querySelector('[data-colab-canvas]'),
 );
 await page.waitForTimeout(1500);
 let s = await state(page);
-check('the switcher offers Grid, Rows, Columns, Canvas', s.switcher.join() === 'Grid,Rows,Columns,Canvas', s.switcher);
+check('the view menu button reads Canvas', s.switcher === 'View: Canvas', s.switcher);
 check('Canvas is selected and the page shows the canvas', s.view === 'canvas' && s.checked === 'canvas', s);
 check('the file says view "canvas"', readCollection().view === 'canvas');
 check("Storybook's zoom buttons are hidden on the canvas", (await storybookZoomShown(page)) === 0);
@@ -408,10 +409,10 @@ check(
   JSON.stringify(s.items.map((i) => i.position)) === JSON.stringify(kept1.items.map((i) => i.position)),
 );
 const positionsBefore = JSON.stringify(readCollection().items.map((i) => i.position));
-await preview.locator('[data-colab-view="rows"]').click();
+await chooseView(preview, 'rows');
 await page.waitForTimeout(800);
 check("Storybook's zoom buttons come back in Rows", (await storybookZoomShown(page)) > 0);
-await preview.locator('[data-colab-view="canvas"]').click();
+await chooseView(preview, 'canvas');
 await page.waitForTimeout(800);
 check(
   'positions survive switching to Rows and back',

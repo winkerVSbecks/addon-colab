@@ -8,9 +8,10 @@
 import { writeFileSync } from 'node:fs';
 
 import {
-  COLLECTION_URL,
-  COLLECTION_FILE,
   check,
+  chooseView,
+  COLLECTION_FILE,
+  COLLECTION_URL,
   done,
   itemIds,
   launch,
@@ -131,7 +132,7 @@ check(
 
 // The view switched in the other tab.
 started = Date.now();
-await otherPreview.locator('[data-colab-view="rows"]').click();
+await chooseView(otherPreview, 'rows');
 took = await page
   .waitForFunction(
     () =>

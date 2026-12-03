@@ -51,12 +51,50 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** A new collection: the toolbar, and how to add stories. */
+/**
+ * A new collection: the toolbar, and how to add stories. The play function opens the view menu from
+ * the keyboard: the current view is checked and focused, the arrow keys move, and Escape closes the
+ * menu with focus back on its button.
+ */
 export const Empty: Story = {
   play: async ({ canvasElement }) => {
     const page = within(canvasElement);
     await expect(page.getAllByText('Checkout review has no stories yet')).toHaveLength(2);
-    await expect(page.getAllByRole('radio', { name: 'Grid' })[0]).toHaveAttribute('aria-checked', 'true');
+    const button = page.getAllByRole('button', { name: 'View: Grid' })[0]!;
+    // Left to right (and in Tab order): view controls, a divider, then Comment and Threads.
+    const bar = button.closest<HTMLElement>('[data-colab-collection-toolbar]')!;
+    const order = [
+      ...bar.querySelectorAll(
+        '[data-colab-view-menu], [data-colab-viewport-menu], [data-colab-toolbar-divider], [data-colab-comment-mode-toggle], [data-colab-threads-toggle]',
+      ),
+    ].map((el) => [...el.attributes].find((attr) => attr.name.startsWith('data-colab-'))!.name);
+    await expect(order).toEqual([
+      'data-colab-view-menu',
+      'data-colab-viewport-menu',
+      'data-colab-toolbar-divider',
+      'data-colab-comment-mode-toggle',
+      'data-colab-threads-toggle',
+    ]);
+    button.focus();
+    await userEvent.keyboard('{ArrowDown}');
+    const body = within(canvasElement.ownerDocument.body);
+    const menu = await body.findByRole('menu', { name: 'Views' });
+    const items = within(menu).getAllByRole('menuitemradio');
+    await expect(items.map((item) => item.textContent)).toEqual([
+      expect.stringContaining('Grid'),
+      expect.stringContaining('Rows'),
+      expect.stringContaining('Columns'),
+      expect.stringContaining('Canvas'),
+    ]);
+    await expect(items[0]).toHaveAttribute('aria-checked', 'true');
+    await waitFor(() => expect(items[0]).toHaveFocus());
+    await userEvent.keyboard('{ArrowDown}');
+    await expect(items[1]).toHaveFocus();
+    await userEvent.keyboard('{End}');
+    await expect(items[3]).toHaveFocus();
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(body.queryByRole('menu', { name: 'Views' })).toBeNull());
+    await waitFor(() => expect(button).toHaveFocus());
   },
 };
 
@@ -88,7 +126,7 @@ export const Canvas: Story = {
   play: async ({ canvasElement }) => {
     const root = canvasElement.querySelector<HTMLElement>('[data-colab-canvas]')!;
     const page = within(root.closest('[data-colab-collection-view]') as HTMLElement);
-    await expect(page.getByRole('radio', { name: 'Canvas' })).toHaveAttribute('aria-checked', 'true');
+    await expect(page.getByRole('button', { name: 'View: Canvas' })).toBeVisible();
     await expect(page.getByRole('group', { name: 'Canvas zoom' })).toBeVisible();
     const items = [...root.querySelectorAll<HTMLElement>('[data-colab-item]')];
     await expect(items).toHaveLength(STORIES.length);

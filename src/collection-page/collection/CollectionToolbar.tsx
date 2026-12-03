@@ -1,49 +1,22 @@
 /**
  * The bar at the top of the collection page: the collection name, its description (when it has one) and how
- * many stories it holds, the viewport menu (the viewport every story without its own renders at),
- * the Comment button (comment mode; also `C`), the canvas view's zoom controls (in that view only), the
- * view switcher (Grid, Rows, Columns, Canvas), and the Threads button, which shows or hides the thread
- * sidebar and counts open threads.
+ * many stories it holds; then, on the right, the view controls: the view menu (Grid, Rows, Columns,
+ * Canvas; see `ViewMenu`), the viewport menu (the viewport every story without its own renders at) and
+ * the canvas view's zoom controls (in that view only); a divider (Storybook's toolbar `Separator`); and
+ * the discussion controls: the Comment button (comment mode; also `C`) and the Threads button, which
+ * shows or hides the thread sidebar and counts open threads.
  *
- * Built from Storybook's `ToggleButton`, as the manager's toolbar tools are. The switcher follows the
- * ARIA radio group pattern (exactly one view is on): a `radiogroup` of `radio`s with one tab stop,
- * where the arrow keys select the previous or next view (wrapping) and move focus to it. It is not
- * inside Storybook's `Toolbar`: react-aria's toolbar takes the arrow keys to only move focus.
+ * Built from Storybook's `ToggleButton`, as the manager's toolbar tools are. It is not inside
+ * Storybook's `Toolbar`: react-aria's toolbar would take the arrow keys the menus use.
  */
-import React, { useRef } from 'react';
+import React from 'react';
 
-import { ToggleButton } from 'storybook/internal/components';
-import {
-  CommentAddIcon,
-  CommentsIcon,
-  CategoryIcon,
-  GridIcon,
-  ListUnorderedIcon,
-  SideBySideIcon,
-} from '@storybook/icons';
+import { Separator, ToggleButton } from 'storybook/internal/components';
+import { CommentAddIcon, CommentsIcon } from '@storybook/icons';
 import { styled } from 'storybook/theming/emotion';
 
 import type { CollectionView } from '../../collection-file';
-
-const VIEW_LABELS: Record<CollectionView, string> = {
-  grid: 'Grid',
-  rows: 'Rows',
-  columns: 'Columns',
-  canvas: 'Canvas',
-};
-const VIEW_HINTS: Record<CollectionView, string> = {
-  grid: 'Grid: every story as an equal card',
-  rows: 'Rows: one story per row, full size',
-  columns: 'Columns: stories side by side, full size',
-  canvas: 'Canvas: place stories anywhere, full size; pan and zoom',
-};
-const VIEW_ICONS: Record<CollectionView, React.ReactNode> = {
-  grid: <GridIcon />,
-  rows: <ListUnorderedIcon />,
-  columns: <SideBySideIcon />,
-  canvas: <CategoryIcon />,
-};
-const VIEWS: readonly CollectionView[] = ['grid', 'rows', 'columns', 'canvas'];
+import { ViewMenu } from './ViewMenu';
 
 interface CollectionToolbarProps {
   name: string;
@@ -52,9 +25,9 @@ interface CollectionToolbarProps {
   count: number;
   view: CollectionView;
   onViewChange: (view: CollectionView) => void;
-  /** Shown before the view switcher (the collection-wide viewport menu). */
+  /** Shown after the view menu (the collection-wide viewport menu). */
   viewportMenu?: React.ReactNode;
-  /** Shown before the viewport menu (the canvas view's zoom controls). */
+  /** Shown after the viewport menu (the canvas view's zoom controls). */
   zoomControls?: React.ReactNode;
   /** Comment mode: shows the Comment button when `onCommentModeChange` is given. */
   commentMode?: boolean;
@@ -90,12 +63,15 @@ const visuallyHidden = {
 } as const;
 
 /**
- * A toolbar button's text. In a narrow bar it is hidden but still read out, so the button keeps its
- * name and its tooltip says it: the views' labels go first, then Comment's and Threads'.
+ * A toolbar button's text, shown while the bar has room for it. In a narrow bar it is hidden but still
+ * read out, so the button keeps its name and its tooltip says it: the view's name goes first, then
+ * Comment's and Threads'.
  */
 const Label = styled.span<{ collapse: 'first' | 'later' }>(({ collapse }) => ({
-  [`@container (max-width: ${collapse === 'first' ? 960 : 720}px)`]: visuallyHidden,
+  [`@container (max-width: ${collapse === 'first' ? 520 : 440}px)`]: visuallyHidden,
 }));
+
+const ViewLabel = ({ children }: { children: React.ReactNode }) => <Label collapse="first">{children}</Label>;
 
 const Title = styled.h1(({ theme }) => ({
   margin: 0,
@@ -144,18 +120,8 @@ const Tally = styled.span(({ theme }) => ({
   background: theme.color.secondary,
 }));
 
-const Group = styled.span({ display: 'inline-flex', alignItems: 'center', gap: 2 });
-
 function storyCount(count: number): string {
   return count === 1 ? '1 story' : `${count} stories`;
-}
-
-/** The view an arrow key selects from `view`, or `null` for any other key. Wraps at either end. */
-export function viewForKey(view: CollectionView, key: string): CollectionView | null {
-  const step = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[key];
-  if (!step) return null;
-  const index = VIEWS.indexOf(view);
-  return VIEWS[(index + step + VIEWS.length) % VIEWS.length]!;
 }
 
 export function CollectionToolbar({
@@ -172,14 +138,6 @@ export function CollectionToolbar({
   onThreadsShownChange,
   openThreads = 0,
 }: CollectionToolbarProps) {
-  const groupRef = useRef<HTMLSpanElement>(null);
-  const onKeyDown = (event: React.KeyboardEvent) => {
-    const next = viewForKey(view, event.key);
-    if (!next) return;
-    event.preventDefault();
-    onViewChange(next);
-    groupRef.current?.querySelector<HTMLElement>(`[data-colab-view="${next}"]`)?.focus();
-  };
   return (
     <Bar data-colab-collection-toolbar="">
       <Title title={name}>{name}</Title>
@@ -190,6 +148,10 @@ export function CollectionToolbar({
       )}
       <Count data-colab-collection-count="">{storyCount(count)}</Count>
       <Right>
+        <ViewMenu view={view} onChange={onViewChange} label={ViewLabel} />
+        {viewportMenu}
+        {zoomControls}
+        {(onCommentModeChange || onThreadsShownChange) && <Separator data-colab-toolbar-divider="" />}
         {onCommentModeChange && (
           <ToggleButton
             variant="ghost"
@@ -205,27 +167,6 @@ export function CollectionToolbar({
             <Label collapse="later">Comment</Label>
           </ToggleButton>
         )}
-        {zoomControls}
-        {viewportMenu}
-        <Group role="radiogroup" aria-label="View" ref={groupRef} onKeyDown={onKeyDown}>
-          {VIEWS.map((option) => (
-            <ToggleButton
-              key={option}
-              role="radio"
-              variant="ghost"
-              padding="small"
-              pressed={option === view}
-              tabIndex={option === view ? 0 : -1}
-              ariaLabel={false}
-              tooltip={VIEW_HINTS[option]}
-              data-colab-view={option}
-              onClick={() => option !== view && onViewChange(option)}
-            >
-              {VIEW_ICONS[option]}
-              <Label collapse="first">{VIEW_LABELS[option]}</Label>
-            </ToggleButton>
-          ))}
-        </Group>
         {onThreadsShownChange && (
           <ToggleButton
             variant="ghost"

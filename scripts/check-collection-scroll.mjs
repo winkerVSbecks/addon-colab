@@ -4,7 +4,16 @@
 // - scrolling with the mouse wheel stays smooth (frame times measured in the page while scrolling),
 //   in rows and in grid.
 // Run with `pnpm check:browser collection-scroll`.
-import { COLLECTION_URL, STORIES, check, done, launch, waitForCollection, writeCollection } from './collection-lib.mjs';
+import {
+  check,
+  chooseView,
+  COLLECTION_URL,
+  done,
+  launch,
+  STORIES,
+  waitForCollection,
+  writeCollection,
+} from './collection-lib.mjs';
 
 const COUNT = 30;
 await writeCollection({ view: 'rows', storyIds: Array.from({ length: COUNT }, (_, i) => STORIES[i % STORIES.length]) });
@@ -140,7 +149,7 @@ await page.waitForFunction(
 check('scrolling back to the top loads the first frame again', true);
 
 // Grid: wheel through 30 cards.
-await page.frameLocator('#storybook-preview-iframe').locator('[data-colab-view="grid"]').click();
+await chooseView(page.frameLocator('#storybook-preview-iframe'), 'grid');
 await page.waitForTimeout(2500);
 const grid = await wheelThrough(200, 60);
 

@@ -14,8 +14,9 @@
 import { join } from 'node:path';
 
 import {
-  COLLECTION_URL,
   check,
+  chooseView,
+  COLLECTION_URL,
   done,
   launch,
   readCollection,
@@ -104,7 +105,7 @@ const mark = () =>
   });
 
 const switchView = async (view) => {
-  await preview.locator(`[data-colab-view="${view}"]`).click();
+  await chooseView(preview, view);
   await page.waitForFunction(
     (v) =>
       document

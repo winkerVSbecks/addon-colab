@@ -197,3 +197,19 @@ export async function mouseDrag(page, from, to) {
   await page.mouse.up();
   await page.waitForTimeout(600);
 }
+
+/**
+ * Chooses a view in the collection toolbar's view menu, as a person would: opens the menu, clicks the
+ * view, and waits for the menu to close. `preview` is the preview iframe's frame locator.
+ */
+export async function chooseView(preview, view) {
+  const panel = preview.locator('[data-colab-view-panel]');
+  // A press can land while another popover (Storybook's zoom menu, say) is still closing, and only
+  // close that one: press again if the menu has not opened.
+  for (let attempt = 0; attempt < 3 && !(await panel.isVisible()); attempt++) {
+    await preview.locator('[data-colab-view-menu]').click();
+    await panel.waitFor({ timeout: 2000 }).catch(() => {});
+  }
+  await preview.locator(`[data-colab-view-panel] [data-colab-view="${view}"]`).click();
+  await preview.locator('[data-colab-view-panel]').waitFor({ state: 'detached' });
+}

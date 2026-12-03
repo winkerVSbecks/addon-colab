@@ -3,7 +3,7 @@
 // iframes' rects), and the steps a user takes (comment mode, hover, press, write, send).
 import { writeFileSync } from 'node:fs';
 
-import { COLLECTION_FILE, readCollection } from './collection-lib.mjs';
+import { chooseView, COLLECTION_FILE, readCollection } from './collection-lib.mjs';
 
 /** Writes the test collection with `items` ({ id, storyId, viewport? }), `view` and `threads`. */
 export async function writeCommentCollection({ items, view = 'grid', threads = [] }) {
@@ -269,7 +269,7 @@ export async function startThread(page, point, body) {
 /** Switches the view with the toolbar's switcher and waits for the frames to settle. */
 export async function switchView(page, view) {
   const preview = page.frameLocator('#storybook-preview-iframe');
-  await preview.locator(`[data-colab-view="${view}"]`).click();
+  await chooseView(preview, view);
   await page.waitForFunction(
     (view) =>
       document

@@ -6,15 +6,16 @@
 // - a collection cannot be added to a collection.
 // Run with `pnpm check:browser collection-add`.
 import {
-  COLLECTION_URL,
-  SB,
   boxInPage,
   check,
+  chooseView,
+  COLLECTION_URL,
   done,
   itemIds,
   launch,
   mouseDrag,
   readCollection,
+  SB,
   sidebarGrab,
   waitForCollection,
   waitForIds,
@@ -67,7 +68,7 @@ let shown = await page.evaluate(
 check('… and its frame shows on the page', shown === 'example-button--small', shown);
 
 // Rows: drop onto the top part of the third row → inserted before it.
-await page.frameLocator('#storybook-preview-iframe').locator('[data-colab-view="rows"]').click();
+await chooseView(page.frameLocator('#storybook-preview-iframe'), 'rows');
 await page.waitForTimeout(1500);
 before = itemIds();
 const third = before[2];

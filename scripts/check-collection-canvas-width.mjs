@@ -13,10 +13,11 @@
 import { writeFileSync } from 'node:fs';
 
 import {
-  COLLECTION_FILE,
-  COLLECTION_URL,
   boxInPage,
   check,
+  chooseView,
+  COLLECTION_FILE,
+  COLLECTION_URL,
   done,
   launch,
   readCollection,
@@ -150,7 +151,7 @@ const preview = page.frameLocator('#storybook-preview-iframe');
 const inRows = await frameFacts(page, 'item-h');
 
 // --- Same story, same frame in Rows and in Canvas ------------------------------------------------------
-await preview.locator('[data-colab-view="canvas"]').click();
+await chooseView(preview, 'canvas');
 await page.waitForFunction(() =>
   document.querySelector('#storybook-preview-iframe').contentDocument.querySelector('[data-colab-canvas]'),
 );
@@ -346,11 +347,11 @@ check(
 check('the handle keeps focus', await slider.evaluate((el) => el === el.ownerDocument.activeElement));
 
 // The width set on the canvas is the story's viewport in every view.
-await preview.locator('[data-colab-view="rows"]').click();
+await chooseView(preview, 'rows');
 await waitReady(page, 'item-b');
 await settle(page, 500);
 check('the width set on the canvas shows in Rows too', (await frameFacts(page, 'item-b')).width === 414);
-await preview.locator('[data-colab-view="canvas"]').click();
+await chooseView(preview, 'canvas');
 await page.waitForFunction(() =>
   document.querySelector('#storybook-preview-iframe').contentDocument.querySelector('[data-colab-canvas]'),
 );

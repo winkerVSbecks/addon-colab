@@ -11,9 +11,10 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 
 import {
-  COLLECTION_URL,
-  COLLECTION_FILE,
   check,
+  chooseView,
+  COLLECTION_FILE,
+  COLLECTION_URL,
   done,
   launch,
   readCollection,
@@ -44,7 +45,7 @@ const layout = () =>
     const content = scroller.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
     return {
       view: doc.querySelector('[data-colab-collection]').getAttribute('data-colab-collection-view'),
-      checked: doc.querySelector('[data-colab-view][aria-checked="true"]')?.getAttribute('data-colab-view'),
+      checked: doc.querySelector('[data-colab-view-menu]')?.getAttribute('data-colab-view-current'),
       content,
       items: [...doc.querySelectorAll('[data-colab-item]')].map((item) => {
         const frame = item.querySelector('[data-story-frame]');
@@ -115,7 +116,7 @@ await page.waitForTimeout(1500);
 await page.screenshot({ path: `${process.env.OUT ?? '.'}/collection-grid.png` });
 
 // Rows: saved to the file, full width, stacked.
-await page.frameLocator('#storybook-preview-iframe').locator('[data-colab-view="rows"]').click();
+await chooseView(page.frameLocator('#storybook-preview-iframe'), 'rows');
 await page.waitForTimeout(800);
 check('switching to Rows saves view "rows" in the file', readCollection().view === 'rows', readCollection().view);
 await page.waitForTimeout(1500);
@@ -158,36 +159,89 @@ state = await layout();
 check('after a reload the page opens in Rows', state.view === 'rows' && state.checked === 'rows', state.view);
 
 // Back to Grid.
-await page.frameLocator('#storybook-preview-iframe').locator('[data-colab-view="grid"]').click();
+await chooseView(page.frameLocator('#storybook-preview-iframe'), 'grid');
 await waitForCollection(page, 4);
 check('switching back to Grid saves view "grid"', readCollection().view === 'grid', readCollection().view);
-check(
-  'the view switcher offers Grid, Rows, Columns and Canvas',
-  (await inPage((doc) => [...doc.querySelectorAll('[data-colab-view]')].map((el) => el.textContent).join())) ===
-    'Grid,Rows,Columns,Canvas',
-);
-
-// The view switcher's arrow keys select a view (ARIA radio group), wrapping at the ends.
+// The view menu, from the keyboard: ArrowDown opens it on the current view (checked), the arrow keys
+// and Home/End move, Enter chooses (saved) and closes it, Escape closes it with focus back on the button.
 const preview = page.frameLocator('#storybook-preview-iframe');
-await preview.locator('[data-colab-view="grid"]').focus();
-await page.keyboard.press('ArrowRight');
-await page.waitForTimeout(800);
-const focused = () => inPage((doc) => doc.activeElement?.getAttribute('data-colab-view') ?? null);
+const menuButton = preview.locator('[data-colab-view-menu]');
+const menuState = () =>
+  inPage((doc) => ({
+    open: !!doc.querySelector('[data-colab-view-panel]'),
+    items: [...doc.querySelectorAll('[data-colab-view-panel] [role="menuitemradio"]')].map((el) => ({
+      view: el.getAttribute('data-colab-view'),
+      checked: el.getAttribute('aria-checked'),
+    })),
+    focused:
+      doc.activeElement?.getAttribute('data-colab-view') ??
+      (doc.activeElement?.hasAttribute('data-colab-view-menu') ? 'button' : null),
+    button: doc.querySelector('[data-colab-view-menu]')?.getAttribute('aria-label'),
+  }));
 check(
-  'ArrowRight on Grid selects Rows, saves it and moves focus to it',
-  readCollection().view === 'rows' && (await focused()) === 'rows',
-  { view: readCollection().view, focused: await focused() },
+  'the view menu button names the current view',
+  (await menuState()).button === 'View: Grid',
+  (await menuState()).button,
 );
-await page.keyboard.press('ArrowLeft');
-await page.waitForTimeout(400);
-await page.keyboard.press('ArrowLeft');
-await page.waitForTimeout(800);
+await menuButton.focus();
+await page.keyboard.press('ArrowDown');
+await preview.locator('[data-colab-view-panel]').waitFor();
+await page.waitForTimeout(200);
+let menu = await menuState();
 check(
-  'ArrowLeft twice from Rows wraps round to Canvas',
-  readCollection().view === 'canvas' && (await focused()) === 'canvas',
-  { view: readCollection().view, focused: await focused() },
+  'ArrowDown on the view button opens a menu of Grid, Rows, Columns and Canvas',
+  menu.open && menu.items.map((item) => item.view).join() === 'grid,rows,columns,canvas',
+  menu,
 );
-await preview.locator('[data-colab-view="grid"]').click();
+check(
+  'the current view is checked and focused',
+  menu.items
+    .filter((item) => item.checked === 'true')
+    .map((item) => item.view)
+    .join() === 'grid' && menu.focused === 'grid',
+  menu,
+);
+await page.keyboard.press('ArrowDown');
+check('ArrowDown moves to Rows', (await menuState()).focused === 'rows', await menuState());
+await page.keyboard.press('ArrowUp');
+await page.keyboard.press('ArrowUp');
+check('ArrowUp wraps round to Canvas', (await menuState()).focused === 'canvas', await menuState());
+await page.keyboard.press('Home');
+check('Home moves to Grid', (await menuState()).focused === 'grid', await menuState());
+await page.keyboard.press('End');
+check('End moves to Canvas', (await menuState()).focused === 'canvas', await menuState());
+await page.keyboard.press('Escape');
+await preview.locator('[data-colab-view-panel]').waitFor({ state: 'detached' });
+await page.waitForTimeout(200);
+menu = await menuState();
+check(
+  'Escape closes the menu without a change and focus returns to the button',
+  !menu.open && menu.focused === 'button' && readCollection().view === 'grid',
+  { menu, view: readCollection().view },
+);
+await page.keyboard.press('Enter');
+await preview.locator('[data-colab-view-panel]').waitFor();
+await page.waitForTimeout(200);
+await page.keyboard.press('ArrowDown');
+await page.keyboard.press('Enter');
+await preview.locator('[data-colab-view-panel]').waitFor({ state: 'detached' });
+await page.waitForTimeout(800);
+menu = await menuState();
+check(
+  'Enter on the button opens the menu, and Enter on Rows chooses it, saves it and closes the menu',
+  !menu.open && readCollection().view === 'rows' && menu.button === 'View: Rows',
+  { menu, view: readCollection().view },
+);
+await page.keyboard.press(' ');
+await preview.locator('[data-colab-view-panel]').waitFor();
+await page.waitForTimeout(200);
+check(
+  'Space on the button opens the menu, on the current view',
+  (await menuState()).focused === 'rows',
+  await menuState(),
+);
+await page.keyboard.press('Escape');
+await chooseView(preview, 'grid');
 await waitForCollection(page, 4);
 
 // A file from an older version of the addon (version 2, from a 0.2.0 pre-release with the first canvas

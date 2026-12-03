@@ -5,9 +5,10 @@
 // - a moved frame's story does not reload (its iframe stays the same document).
 // Run with `pnpm check:browser collection-edit`.
 import {
-  COLLECTION_URL,
   boxInPage,
   check,
+  chooseView,
+  COLLECTION_URL,
   done,
   itemIds,
   launch,
@@ -105,7 +106,7 @@ check(
 );
 
 // Rows.
-await preview.locator('[data-colab-view="rows"]').click();
+await chooseView(preview, 'rows');
 await page.waitForTimeout(1500);
 await dragGrip('item-0', 'item-2', 'rows');
 check(
