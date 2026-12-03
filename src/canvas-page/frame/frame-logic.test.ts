@@ -23,6 +23,21 @@ function fakeTimers() {
 }
 
 describe('createLoadQueue', () => {
+  it('starts nothing while held, then catches up', () => {
+    const timers = fakeTimers();
+    const queue = createLoadQueue({ concurrency: 2, ...timers });
+    const started: number[] = [];
+    queue.hold(150);
+    queue.hold(150);
+    [0, 1, 2].forEach((i) => queue.enqueue(() => started.push(i)));
+    expect(started).toEqual([]);
+    expect(queue.stats()).toEqual({ active: 0, queued: 3 });
+    // Only the latest hold's timer is pending.
+    expect(timers.count()).toBe(1);
+    timers.fireAll();
+    expect(started).toEqual([0, 1]);
+  });
+
   it('starts at most `concurrency` tasks and starts the next when one is released', () => {
     const timers = fakeTimers();
     const queue = createLoadQueue({ concurrency: 2, ...timers });

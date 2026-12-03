@@ -25,6 +25,12 @@ export interface LoadHandle {
 export interface LoadQueue {
   /** Queues `start`; it runs (synchronously, if a slot is free) once the task gets a slot. */
   enqueue: (start: () => void) => LoadHandle;
+  /**
+   * Starts nothing new for the next `ms` (each call restarts the wait), then catches up. Called while
+   * the page scrolls: booting a story runs on the page's main thread (the frames are same-origin),
+   * so loads wait until scrolling pauses and the scroll stays smooth. Running loads are not touched.
+   */
+  hold: (ms: number) => void;
   /** Counts, for tests and debugging. */
   stats: () => { active: number; queued: number };
 }
@@ -46,6 +52,8 @@ export function createLoadQueue({
 }: LoadQueueOptions = {}): LoadQueue {
   let active = 0;
   const queue: Task[] = [];
+  /** Set while `hold` is in effect: the timer that ends it. */
+  let holdTimer: unknown;
 
   const startTask = (task: Task) => {
     task.state = 'started';
@@ -55,6 +63,7 @@ export function createLoadQueue({
   };
 
   const drain = () => {
+    if (holdTimer !== undefined) return;
     while (active < concurrency && queue.length > 0) startTask(queue.shift()!);
   };
 
@@ -83,6 +92,13 @@ export function createLoadQueue({
         },
         release: () => release(task),
       };
+    },
+    hold(ms) {
+      if (holdTimer !== undefined) clearTimer(holdTimer);
+      holdTimer = setTimer(() => {
+        holdTimer = undefined;
+        drain();
+      }, ms);
     },
     stats: () => ({ active, queued: queue.length }),
   };

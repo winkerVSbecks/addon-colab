@@ -31,6 +31,7 @@ import {
 import { type ChannelLike, requestCanvas } from '../../channel';
 import { BoardNotice, type BoardNoticeContent } from '../board/BoardNotice';
 import { StoryFrame, storyFrameTitles } from '../frame/StoryFrame';
+import { storyFrameQueue } from '../frame/load-queue';
 import { CollectionToolbar } from './CollectionToolbar';
 import {
   type Box,
@@ -44,6 +45,9 @@ import {
   moveTarget,
   stepTarget,
 } from './collection-layout';
+
+/** While the page scrolls, stories wait this long after the last scroll event before they boot. */
+export const SCROLL_SETTLE_MS = 150;
 
 /** The drag data type of a frame being reordered; the value is its item id. */
 export const ITEM_DRAG_TYPE = 'application/x-colab-item';
@@ -487,6 +491,7 @@ export function CollectionPage({ canvas, channel }: CollectionPageProps) {
         data-colab-collection-scroller=""
         data-drop-active={drop !== null && view !== 'canvas' ? '' : undefined}
         data-dragging={dragging ? '' : undefined}
+        onScroll={() => storyFrameQueue.hold(SCROLL_SETTLE_MS)}
       >
         {body}
       </Scroller>
