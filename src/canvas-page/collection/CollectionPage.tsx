@@ -336,6 +336,12 @@ interface CollectionItemProps {
   commentActions: { readonly current: FrameCommentActions | null };
 }
 
+/** Whether two frames have the same values (an `ItemViewport` holds only primitives). */
+function sameItemViewport(a: ItemViewport, b: ItemViewport): boolean {
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)]) as Set<keyof ItemViewport>;
+  return [...keys].every((key) => a[key] === b[key]);
+}
+
 const CollectionItem = memo(function CollectionItem({
   item,
   order,
@@ -477,10 +483,17 @@ export function CollectionPage({ canvas, channel, viewports }: CollectionPagePro
   const typeOf = (key: string | undefined) => options.find((option) => option.key === key)?.type;
   const canvasViewport = choiceViewport(shown.viewport, options);
   const canvasChoice = shown.viewport;
-  // One object per item, kept while nothing it depends on changes, so items only re-render when theirs does.
+  // One object per item, and the previous one while its values are the same, so a change to one item
+  // (or anything else frameFor reads) only re-renders the items whose frame actually changed.
+  const previousFrames = useRef(new Map<string, ItemViewport>());
   const frames = useMemo(() => {
     const next = new Map<string, ItemViewport>();
-    for (const item of items) next.set(item.id, frameFor(item, view));
+    for (const item of items) {
+      const frame = frameFor(item, view);
+      const previous = previousFrames.current.get(item.id);
+      next.set(item.id, previous && sameItemViewport(previous, frame) ? previous : frame);
+    }
+    previousFrames.current = next;
     return next;
     // frameFor reads exactly these.
   }, [items, own, canvasChoice, options, contentWidth, view]);

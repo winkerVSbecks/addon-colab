@@ -37,6 +37,13 @@ interface UseThreadsOptions {
 
 const describe = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
+/** Whether two lists hold the same threads, by identity or, for a store echo, by content. */
+function sameThreads(a: readonly Thread[], b: readonly Thread[]): boolean {
+  return (
+    a.length === b.length && a.every((thread, i) => thread === b[i] || JSON.stringify(thread) === JSON.stringify(b[i]))
+  );
+}
+
 export function useThreads({ canvas, channel, onError }: UseThreadsOptions) {
   const [mode, setMode] = useState(false);
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -58,7 +65,12 @@ export function useThreads({ canvas, channel, onError }: UseThreadsOptions) {
     if (pending.some((thread) => ids.has(thread.id))) setPending((list) => list.filter((t) => !ids.has(t.id)));
   }, [canvas.threads, pending]);
 
-  /** Threads by the item they are anchored to (element and story anchors), in file order. */
+  /**
+   * Threads by the item they are anchored to (element and story anchors), in file order. An item's
+   * previous array is kept while its threads are the same, so a change to one item's threads (or a
+   * store echo of the same file) doesn't re-render the others.
+   */
+  const previousByItem = useRef(new Map<string, Thread[]>());
   const byItem = useMemo(() => {
     const map = new Map<string, Thread[]>();
     for (const thread of threads) {
@@ -67,6 +79,11 @@ export function useThreads({ canvas, channel, onError }: UseThreadsOptions) {
       if (list) list.push(thread);
       else map.set(thread.anchor.itemId, [thread]);
     }
+    for (const [itemId, list] of map) {
+      const previous = previousByItem.current.get(itemId);
+      if (previous && sameThreads(previous, list)) map.set(itemId, previous);
+    }
+    previousByItem.current = map;
     return map;
   }, [threads]);
 

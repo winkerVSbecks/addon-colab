@@ -226,8 +226,55 @@ const NAME_FROM_CONTENT = new Set([
 ]);
 
 /** Text content with whitespace collapsed. */
-export function collapsedText(element: Element | null | undefined): string {
+function collapsedText(element: Element | null | undefined): string {
   return (element?.textContent ?? '').replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * Display values whose text runs on with its neighbours. Any other box, inline-block buttons and
+ * badges included, reads as a separate word.
+ */
+const INLINE_DISPLAY = /^(inline|contents|ruby)$/;
+
+/**
+ * An element's text as people read it, for labels only: like `collapsedText`, but with a space
+ * between the texts of separate boxes ("Log in Sign up", not "Log inSign up"). Targets keep
+ * `collapsedText`, which is what stored pins are matched by.
+ */
+export function readableText(element: Element | null | undefined): string {
+  if (!element) return '';
+  const view = element.ownerDocument.defaultView;
+  const parts: string[] = [];
+  const walk = (node: Node) => {
+    if (node.nodeType === 3) {
+      parts.push(node.textContent ?? '');
+      return;
+    }
+    if (node.nodeType !== 1) return;
+    const child = node as Element;
+    if (child.tagName === 'BR') {
+      parts.push(' ');
+      return;
+    }
+    const display = view?.getComputedStyle(child).display || 'inline';
+    if (display === 'none') return;
+    const breaks = !INLINE_DISPLAY.test(display);
+    if (breaks) parts.push(' ');
+    child.childNodes.forEach(walk);
+    if (breaks) parts.push(' ');
+  };
+  element.childNodes.forEach(walk);
+  return parts.join('').replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * Role, accessible name and text of an element for a label such as `button "Log in"`. A name that
+ * is just the element's text is read with `readableText`, so separate boxes keep a space between them.
+ */
+export function labelFacts(element: Element): { role?: string; name?: string; text: string } {
+  const text = readableText(element);
+  const name = accessibleName(element);
+  return { role: roleOf(element), name: name !== undefined && name === collapsedText(element) ? text : name, text };
 }
 
 function clip(value: string, max: number): string {

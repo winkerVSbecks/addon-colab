@@ -68,7 +68,11 @@ describe("a story's own viewport (Storybook's viewport global)", () => {
   });
 
   it('swaps width and height when rotated', () => {
-    expect(ownViewport({ value: 'phone', isRotated: true }, PROJECT)).toMatchObject({ width: 667, height: 375 });
+    expect(ownViewport({ value: 'phone', isRotated: true }, PROJECT)).toMatchObject({
+      label: 'Phone (rotated)',
+      width: 667,
+      height: 375,
+    });
   });
 
   it("falls back to the first option for an unknown name, as Storybook's toolbar does", () => {

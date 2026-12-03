@@ -123,6 +123,17 @@ export function elementLayerRect(element: Element, measure: FrameMeasure): Rect 
   return storyRectToLayer(rectOf(element), measure.iframeRect, measure.layerRect, measure.scale);
 }
 
+/**
+ * The part of an element's layer rect that can be seen: cut to the boxes inside the story that clip
+ * it (an inner scroll box) and to the layer, so a highlight never draws past what the story shows.
+ */
+export function visibleLayerRect(element: Element, measure: FrameMeasure, layer: HTMLElement): Rect {
+  let rect = elementLayerRect(element, measure);
+  const clip = storyClipRect(element);
+  if (clip) rect = intersectRects(rect, storyRectToLayer(clip, measure.iframeRect, measure.layerRect, measure.scale));
+  return intersectRects(rect, { left: 0, top: 0, width: layer.clientWidth, height: layer.clientHeight });
+}
+
 interface IndexEntry {
   title?: unknown;
   importPath?: unknown;

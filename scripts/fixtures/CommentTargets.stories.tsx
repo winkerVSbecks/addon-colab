@@ -4,7 +4,9 @@
 //   reload and attach again when it is put back. Keep the line `const HOT_LABEL = '…';` as it is;
 // - Wide: a button pushed to the right edge, so where it is depends on the width the story renders at;
 // - Inbox: a list that scrolls inside its own 160px box (20 messages), with text above and below, for
-//   the wheel and for pins whose element is scrolled out of that box.
+//   the wheel and for pins whose element is scrolled out of that box;
+// - Labels: a full-width link at the top made of two boxes ("Plans", "Pricing"), whose pin has no
+//   room above or to the right, and a block taller than the 40px box that clips it.
 import React from 'react';
 
 import type { Meta, StoryObj } from '@storybook/react-vite';
@@ -66,6 +68,36 @@ function Inbox() {
   );
 }
 
+function LabelTargets() {
+  return (
+    <div style={{ fontFamily: 'sans-serif', fontSize: 14 }}>
+      <a
+        href="#plans"
+        data-testid="plans"
+        style={{
+          display: 'flex',
+          gap: 12,
+          padding: 8,
+          background: '#eef3ff',
+          color: 'inherit',
+          textDecoration: 'none',
+        }}
+      >
+        <div>Plans</div>
+        <div>Pricing</div>
+      </a>
+      <div
+        data-testid="clip"
+        style={{ height: 40, overflow: 'hidden', marginTop: 24, width: 240, border: '1px solid #ccc' }}
+      >
+        <div data-testid="clipped" style={{ height: 120, background: '#ffeef0' }}>
+          Taller than its box
+        </div>
+      </div>
+    </div>
+  );
+}
+
 const meta = { title: 'Checks/Comment targets', component: Tall } satisfies Meta<typeof Tall>;
 export default meta;
 
@@ -75,3 +107,4 @@ export const TallList: Story = {};
 export const HotLabel: Story = { render: () => <Hot /> };
 export const RightEdge: Story = { render: () => <Wide /> };
 export const InnerScroll: Story = { render: () => <Inbox /> };
+export const Labels: Story = { render: () => <LabelTargets /> };

@@ -89,7 +89,7 @@ const SIZE_VALUE = /^([0-9]{1,4})([a-z]{0,4})-([0-9]{1,4})([a-z]{0,4})$/;
 export interface OwnViewport {
   /** The option's key when the global names one. */
   key?: string;
-  /** "Small mobile", or "390px" for a size. */
+  /** "Small mobile", "Small mobile (rotated)", or "390px" for a size. */
   label: string;
   width: number;
   height?: number;
@@ -133,7 +133,7 @@ export function ownViewport(
   if (rotated && option.height === undefined) return undefined;
   return {
     key: option.key,
-    label: option.name,
+    label: rotated ? `${option.name} (rotated)` : option.name,
     width: rotated ? option.height! : option.width,
     ...(option.height !== undefined ? { height: rotated ? option.width : option.height } : {}),
   };

@@ -9,8 +9,10 @@ import {
   identityFacts,
   isGeneratedClass,
   isGeneratedId,
+  labelFacts,
   pickTarget,
   queryUnique,
+  readableText,
   resolveTarget,
   roleOf,
   selectorFor,
@@ -896,5 +898,27 @@ describe('resolveTarget: a target with a selector only (an agent’s start_threa
     const root = story(HEADER);
     const facts = identityFacts(q(root, 'h1'), root);
     expect(facts).toEqual({ html: '<h1>Acme</h1>', text: 'Acme', role: 'heading', name: 'Acme' });
+  });
+});
+
+describe('readableText and labelFacts (labels only)', () => {
+  it('puts a space between separate boxes, not inside a run of inline text', () => {
+    const root = story('<div id="bar"><div>Acme</div><div><button>Log in</button><button>Sign up</button></div></div>');
+    expect(readableText(q(root, '#bar'))).toBe('Acme Log in Sign up');
+    const inline = story('<p id="p">Hello, <b>wor</b><i>ld</i><br>again</p>');
+    expect(readableText(q(inline, '#p'))).toBe('Hello, world again');
+  });
+
+  it('leaves out hidden boxes', () => {
+    const root = story('<div id="d"><span>Shown</span><div style="display: none">Hidden</div></div>');
+    expect(readableText(q(root, '#d'))).toBe('Shown');
+  });
+
+  it("reads a name taken from the element's text the same way; keeps any other name", () => {
+    const root = story(
+      '<a id="a" href="#"><div>Plans</div><div>Pricing</div></a><button id="b" aria-label="Close">x</button>',
+    );
+    expect(labelFacts(q(root, '#a'))).toMatchObject({ role: 'link', name: 'Plans Pricing', text: 'Plans Pricing' });
+    expect(labelFacts(q(root, '#b'))).toMatchObject({ role: 'button', name: 'Close', text: 'x' });
   });
 });

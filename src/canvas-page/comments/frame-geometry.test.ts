@@ -82,6 +82,32 @@ describe('pinBox', () => {
     expect(pinBox({ x: 100, y: -40 }, layer)).toMatchObject({ top: 0, hidden: true });
   });
 
+  it('moves a pin that the top edge pushes onto its element below the element', () => {
+    // A full-width header at the top: there is no room above it or to its right.
+    const header = { left: 0, top: 0, width: 300, height: 60 };
+    expect(pinBox({ x: 300, y: 0 }, layer, PIN_SIZE, header)).toEqual({
+      left: 300 - PIN_SIZE,
+      top: 60,
+      clamped: true,
+      hidden: false,
+    });
+    // A button in the top-right corner.
+    const button = { left: 250, top: 0, width: 50, height: 20 };
+    expect(pinBox({ x: 300, y: 0 }, layer, PIN_SIZE, button)).toMatchObject({ left: 300 - PIN_SIZE, top: 20 });
+  });
+
+  it('moves it to the left of the element when there is no room below', () => {
+    const tall = { left: 200, top: 0, width: 100, height: 200 };
+    expect(pinBox({ x: 300, y: 0 }, layer, PIN_SIZE, tall)).toMatchObject({ left: 200 - PIN_SIZE, top: 0 });
+  });
+
+  it('leaves a clamped pin that does not cover its element, and one with nowhere better, where it is', () => {
+    const topLeft = { left: 0, top: 0, width: 80, height: 20 };
+    expect(pinBox({ x: 80, y: 0 }, layer, PIN_SIZE, topLeft)).toMatchObject({ left: 80, top: 0 });
+    const everything = { left: 0, top: 0, width: 300, height: 200 };
+    expect(pinBox({ x: 300, y: 0 }, layer, PIN_SIZE, everything)).toMatchObject({ left: 300 - PIN_SIZE, top: 0 });
+  });
+
   it('copes with a layer smaller than a pin', () => {
     expect(pinBox({ x: 5, y: 5 }, { width: 10, height: 10 })).toMatchObject({ left: 0, top: 0 });
   });

@@ -3,7 +3,7 @@ import { act, createElement } from 'react';
 import { type Root, createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { createCanvasFile } from '../../canvas-file';
+import { type CanvasFile, type Thread, createCanvasFile } from '../../canvas-file';
 import type { ChannelLike } from '../../channel';
 import { type ThreadState, useThreads } from './use-threads';
 
@@ -11,7 +11,7 @@ import { type ThreadState, useThreads } from './use-threads';
 
 let root: Root;
 let state: ThreadState;
-const canvas = createCanvasFile({ id: 'c', name: 'C' });
+let canvas: CanvasFile = createCanvasFile({ id: 'c', name: 'C' });
 
 function Probe() {
   state = useThreads({ canvas, channel: {} as ChannelLike, onError: () => undefined });
@@ -45,5 +45,34 @@ describe('useThreads: a press elsewhere while a draft has text', () => {
     expect(state.draft).toMatchObject({ anchor: storyA, text: 'Half a thought', nudges: 1 });
     act(() => void state.startDraft(storyB, 'B'));
     expect(state.draft?.nudges).toBe(2);
+  });
+});
+
+describe('useThreads: byItem', () => {
+  const thread = (id: string, anchor: Thread['anchor']): Thread => ({
+    id,
+    author: 'user',
+    body: id,
+    status: 'open',
+    anchor,
+    createdAt: '2026-12-03T00:00:00.000Z',
+    replies: [],
+  });
+
+  it("keeps an item's array while its threads are the same, also when the store echoes the file", () => {
+    canvas = { ...createCanvasFile({ id: 'c', name: 'C' }), threads: [thread('t-a', storyA), thread('t-b', storyB)] };
+    act(() => root.render(createElement(Probe)));
+    const [a, b] = [state.byItem.get('a'), state.byItem.get('b')];
+    expect(a?.map((t) => t.id)).toEqual(['t-a']);
+
+    // The same file read again (new objects), with a reply on t-a only.
+    const echo = JSON.parse(JSON.stringify(canvas)) as CanvasFile;
+    echo.threads[0]!.replies.push({ id: 'r', author: 'agent', body: 'Done', createdAt: '2026-12-03T00:01:00.000Z' });
+    canvas = echo;
+    act(() => root.render(createElement(Probe)));
+    expect(state.byItem.get('b')).toBe(b);
+    expect(state.byItem.get('a')).not.toBe(a);
+    expect(state.byItem.get('a')?.[0]?.replies).toHaveLength(1);
+    canvas = createCanvasFile({ id: 'c', name: 'C' });
   });
 });

@@ -3,11 +3,13 @@
  * story's own viewport), one of the project's Storybook viewports, or a custom width in pixels.
  * Used in the page toolbar (every story) and in each frame's header (that story only).
  *
- * Built from Storybook's `PopoverProvider`, `Button` and `Form.Input`. The options are a radio group
- * (`role="radio"`, `aria-checked`); the trigger shows the active viewport's name or width when one is
- * chosen, and only an icon for the default.
+ * Built from Storybook's `PopoverProvider`, `Button` and `Form.Input`. The options follow the ARIA
+ * menu pattern with radio items (`role="menuitemradio"`, `aria-checked`): one tab stop (the checked
+ * option, focused when the menu opens), arrow keys and Home/End move between options, and Enter or
+ * Space chooses one. The trigger shows the active viewport's name or width when one is chosen, and
+ * only an icon for the default.
  */
-import React, { useId, useState } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 
 import { Button, Form, PopoverProvider } from 'storybook/internal/components';
 import { BrowserIcon, CheckIcon, GrowIcon, MobileIcon, RulerIcon, TabletIcon, WatchIcon } from '@storybook/icons';
@@ -111,6 +113,14 @@ const ErrorText = styled.p(({ theme }) => ({
   fontSize: theme.typography.size.s1,
 }));
 
+/** The index an arrow, Home or End key moves to from `index` in a list of `count`, wrapping; null for any other key. */
+function menuIndexForKey(index: number, count: number, key: string): number | null {
+  if (key === 'Home') return 0;
+  if (key === 'End') return count - 1;
+  const step = { ArrowUp: -1, ArrowLeft: -1, ArrowDown: 1, ArrowRight: 1 }[key];
+  return step ? (index + step + count) % count : null;
+}
+
 /** The icon for a Storybook viewport type. */
 function ViewportIcon({ type }: { type?: string }) {
   switch (type) {
@@ -129,7 +139,7 @@ function ViewportIcon({ type }: { type?: string }) {
   }
 }
 
-function ViewportPanel({
+export function ViewportPanel({
   options,
   value,
   onChange,
@@ -146,13 +156,36 @@ function ViewportPanel({
   };
   const checked = (key: string | null) =>
     key === null ? !value : !!value && 'name' in value && value.name === key ? true : false;
+  // The tab stop: the checked option, or the first one when the choice is a custom width.
+  const keys = [null, ...options.map((option) => option.key)];
+  const stop = Math.max(
+    0,
+    keys.findIndex((key) => checked(key)),
+  );
+  const menuRef = useRef<HTMLDivElement>(null);
+  const items = () => [...(menuRef.current?.querySelectorAll<HTMLElement>('[role="menuitemradio"]') ?? [])];
+  useEffect(() => {
+    // Only when the menu opens.
+    items()[stop]?.focus();
+  }, []);
+  const onKeyDown = (event: React.KeyboardEvent) => {
+    const list = items();
+    const index = list.indexOf(document.activeElement as HTMLElement);
+    if (index < 0) return;
+    const next = menuIndexForKey(index, list.length, event.key);
+    if (next === null) return;
+    event.preventDefault();
+    list.forEach((item, i) => (item.tabIndex = i === next ? 0 : -1));
+    list[next]!.focus();
+  };
 
   return (
     <Panel data-colab-viewport-panel="">
-      <div role="radiogroup" aria-label="Viewports">
+      <div role="menu" aria-label="Viewports" ref={menuRef} onKeyDown={onKeyDown}>
         <Option
           type="button"
-          role="radio"
+          role="menuitemradio"
+          tabIndex={stop === 0 ? 0 : -1}
           aria-checked={checked(null)}
           data-colab-viewport-option="default"
           onClick={() => choose(null)}
@@ -162,11 +195,12 @@ function ViewportPanel({
           <Name>{defaultLabel}</Name>
           <Hint>{defaultHint}</Hint>
         </Option>
-        {options.map((option) => (
+        {options.map((option, index) => (
           <Option
             key={option.key}
             type="button"
-            role="radio"
+            role="menuitemradio"
+            tabIndex={stop === index + 1 ? 0 : -1}
             aria-checked={checked(option.key)}
             data-colab-viewport-option={option.key}
             onClick={() => choose({ name: option.key })}
@@ -180,6 +214,7 @@ function ViewportPanel({
       </div>
       <Divider />
       <Custom
+        noValidate
         onSubmit={(event) => {
           event.preventDefault();
           const number = Number(width);

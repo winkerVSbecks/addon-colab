@@ -70,13 +70,40 @@ interface PinBox {
   hidden: boolean;
 }
 
-export function pinBox(point: Point, layer: { width: number; height: number }, size = PIN_SIZE): PinBox {
+export function pinBox(
+  point: Point,
+  layer: { width: number; height: number },
+  size = PIN_SIZE,
+  /**
+   * The pinned element's rect on the layer. When keeping the pin inside the layer would put it over
+   * its element (an element at the frame's top edge), the pin goes below the element's bottom-right
+   * corner instead, or to the left of its top-left corner, whichever fits first.
+   */
+  avoid?: Rect,
+): PinBox {
   const hidden = point.x < 0 || point.y < 0 || point.x > layer.width || point.y > layer.height;
   const wantedLeft = point.x;
   const wantedTop = point.y - size;
-  const left = Math.min(Math.max(0, wantedLeft), Math.max(0, layer.width - size));
-  const top = Math.min(Math.max(0, wantedTop), Math.max(0, layer.height - size));
-  return { left, top, clamped: left !== wantedLeft || top !== wantedTop, hidden };
+  const inside = (left: number, top: number) => ({
+    left: Math.min(Math.max(0, left), Math.max(0, layer.width - size)),
+    top: Math.min(Math.max(0, top), Math.max(0, layer.height - size)),
+  });
+  let { left, top } = inside(wantedLeft, wantedTop);
+  const clamped = left !== wantedLeft || top !== wantedTop;
+  const covers = (box: { left: number; top: number }) =>
+    !!avoid &&
+    box.left < avoid.left + avoid.width &&
+    box.left + size > avoid.left &&
+    box.top < avoid.top + avoid.height &&
+    box.top + size > avoid.top;
+  if (clamped && !hidden && avoid && covers({ left, top })) {
+    const alternative = [
+      inside(avoid.left + avoid.width - size, avoid.top + avoid.height),
+      inside(avoid.left - size, avoid.top),
+    ].find((box) => !covers(box));
+    if (alternative) ({ left, top } = alternative);
+  }
+  return { left, top, clamped, hidden };
 }
 
 /** An element's pin point on the layer: its top-right corner. */

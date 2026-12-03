@@ -25,7 +25,7 @@ import { CommentIcon, UserIcon } from '@storybook/icons';
 import { keyframes, styled } from 'storybook/theming/emotion';
 
 import { describeTarget, stackIndexes } from './comment-pins';
-import { accessibleName, collapsedText, describeElement, identityFacts, resolveTarget, roleOf } from './element-target';
+import { describeElement, identityFacts, labelFacts, resolveTarget } from './element-target';
 import { type Thread, isBareTarget } from '../../canvas-file';
 import type { FrameStatus } from '../frame/frame-status';
 import {
@@ -55,6 +55,7 @@ import {
   storyFacts,
   storyRendered,
   storyRoot,
+  visibleLayerRect,
   wheelScroller,
 } from './story-dom';
 import { AuthorIcon, Composer, Muted, authorLabel } from './thread-ui';
@@ -381,6 +382,8 @@ interface Placement {
   state: PinState;
   /** The element an element anchor resolved to. */
   element?: Element;
+  /** That element's rect on the layer, which its pin keeps clear of when it can. */
+  rect?: Rect;
 }
 
 /** Where an anchor's pin point is on the layer, or null while the story has not rendered. */
@@ -402,7 +405,7 @@ function placeAnchor(anchor: Draft['anchor'], iframe: HTMLIFrameElement | null, 
   const storyClip = storyClipRect(resolved.element);
   const clip = storyClip && storyRectToLayer(storyClip, measure.iframeRect, measure.layerRect, measure.scale);
   const { point, hidden } = clipPinPoint(elementPinPoint(rect), clip);
-  return { point, state: hidden ? 'hidden' : 'attached', element: resolved.element };
+  return { point, state: hidden ? 'hidden' : 'attached', element: resolved.element, rect };
 }
 
 function samePins(a: readonly ShownPin[], b: readonly ShownPin[]): boolean {
@@ -478,7 +481,7 @@ export const FrameComments = memo(function FrameComments({
     }
     const stacks = stackIndexes(placed.map(({ id, placement }) => ({ id, point: placement.point })));
     const next = placed.map(({ id, placement }) => {
-      const box = pinBox(placement.point, size);
+      const box = pinBox(placement.point, size, PIN_SIZE, placement.rect);
       const shift = (stacks.get(id) ?? 0) * STACK_STEP;
       return {
         id,
@@ -567,14 +570,9 @@ export const FrameComments = memo(function FrameComments({
       if (!hit) return null;
       const box: HoverBox = hit.element
         ? {
-            ...elementLayerRect(hit.element, hit.measure),
+            ...visibleLayerRect(hit.element, hit.measure, layer),
             kind: 'element',
-            label: describeTarget({
-              html: `<${hit.element.tagName.toLowerCase()}>`,
-              text: collapsedText(hit.element),
-              role: roleOf(hit.element),
-              name: accessibleName(hit.element),
-            }),
+            label: describeTarget({ html: `<${hit.element.tagName.toLowerCase()}>`, ...labelFacts(hit.element) }),
           }
         : { left: 0, top: 0, width: layer.clientWidth, height: layer.clientHeight, kind: 'story', label: storyName };
       return { hit, box };
@@ -627,7 +625,7 @@ export const FrameComments = memo(function FrameComments({
     const facts = storyFacts(storyId);
     const target = describeElement(hit.element, hit.root, facts ?? { storyId, title: storyId, importPath: 'unknown' });
     const anchor = { type: 'element' as const, itemId, target };
-    act.startDraft(anchor, `${describeTarget(target)} in ${storyName}`);
+    act.startDraft(anchor, `${describeTarget({ html: target.html, ...labelFacts(hit.element) })} in ${storyName}`);
     if (!facts) {
       void loadStoryFacts(storyId).then((loaded) => {
         if (loaded) actions.current?.updateDraftAnchor(anchor, { ...anchor, target: { ...target, ...loaded } });

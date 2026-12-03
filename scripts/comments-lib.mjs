@@ -118,14 +118,31 @@ const clamp = (value, min, max) => Math.min(Math.max(value, min), Math.max(min, 
 
 /**
  * Where a pin should be for a point on the page (its bottom-left corner on the point), kept inside
- * the frame body as the page draws it.
+ * the frame body as the page draws it. With `element` (its page box), a pin that keeping it inside
+ * would put over its element goes below the element's bottom-right corner, else to the left of its
+ * top-left corner, whichever does not cover it (else it stays).
  */
-export function expectedPin(point, body, zoom = 1) {
+export function expectedPin(point, body, zoom = 1, element) {
   const size = PIN * zoom;
-  return {
-    left: clamp(point.x, body.left, body.right - size),
-    top: clamp(point.y - size, body.top, body.bottom - size),
-  };
+  const inside = (left, top) => ({
+    left: clamp(left, body.left, body.right - size),
+    top: clamp(top, body.top, body.bottom - size),
+  });
+  const wanted = { left: point.x, top: point.y - size };
+  const box = inside(wanted.left, wanted.top);
+  const clamped = Math.abs(box.left - wanted.left) > 0.01 || Math.abs(box.top - wanted.top) > 0.01;
+  const pointInside = point.x >= body.left && point.x <= body.right && point.y >= body.top && point.y <= body.bottom;
+  const covers = (b) =>
+    !!element &&
+    b.left < element.right - 0.01 &&
+    b.left + size > element.left + 0.01 &&
+    b.top < element.bottom - 0.01 &&
+    b.top + size > element.top + 0.01;
+  if (!clamped || !pointInside || !covers(box)) return box;
+  return (
+    [inside(element.right - size, element.bottom), inside(element.left - size, element.top)].find((b) => !covers(b)) ??
+    box
+  );
 }
 
 /** Whether a pin is where `expectedPin` says, to within `tolerance` px. */
@@ -138,7 +155,7 @@ export async function elementPinCheck(page, threadId, itemId, find) {
   const [pin] = await pins(page, threadId);
   const geo = await storyElement(page, itemId, find);
   if (!pin || !geo?.element) return { ok: false, pin, geo };
-  const expected = expectedPin({ x: geo.element.right, y: geo.element.top }, geo.body, geo.frame.zoom);
+  const expected = expectedPin({ x: geo.element.right, y: geo.element.top }, geo.body, geo.frame.zoom, geo.element);
   return { ok: pin.state === 'attached' && pinAt(pin, expected), pin, expected, element: geo.element };
 }
 
