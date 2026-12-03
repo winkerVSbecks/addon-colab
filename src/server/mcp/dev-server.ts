@@ -11,20 +11,16 @@ import type { Options } from 'storybook/internal/types';
 
 import packageJson from '../../../package.json' with { type: 'json' };
 import { getCanvasStore } from '../canvas-store';
-import type { StoryInfo, StoryLookup } from './format';
+import { storiesFromIndex } from './format';
 import { COLAB_MCP_ENDPOINT, createMcpRequestHandler } from './http';
+import type { StoryIndex } from './tools';
 
 /** The part of Storybook's polka app this needs. */
 export interface DevServerApp {
   all(path: string, handler: (req: IncomingMessage, res: ServerResponse) => unknown): unknown;
 }
 
-interface IndexEntry {
-  type?: string;
-  title?: string;
-  name?: string;
-  importPath?: string;
-}
+import type { IndexEntry } from './format';
 
 interface StoryIndexGeneratorLike {
   getIndex(): Promise<{ entries: Record<string, IndexEntry> }>;
@@ -40,14 +36,9 @@ export async function registerColabMcp(app: DevServerApp, options: Options, { di
   };
   const store = getCanvasStore({ dir });
 
-  const stories = async (): Promise<StoryLookup> => {
+  const stories = async (): Promise<StoryIndex> => {
     const generator = (await options.presets.apply<unknown>('storyIndexGenerator')) as StoryIndexGeneratorLike;
-    const { entries } = await generator.getIndex();
-    return (storyId: string): StoryInfo | undefined => {
-      const entry = entries[storyId];
-      if (!entry?.title || !entry.importPath) return undefined;
-      return { title: entry.title, name: entry.name ?? storyId, importPath: entry.importPath };
-    };
+    return storiesFromIndex((await generator.getIndex()).entries);
   };
 
   app.all(

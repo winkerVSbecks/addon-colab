@@ -1,8 +1,9 @@
 /**
- * The MCP server a coding agent talks to: tools to read canvases and their comments, add comments,
- * reply, resolve and reopen. Every tool goes through the shared canvas store, so writes take the
- * store's per-canvas locks and reach the open canvas through its change events. Comments the agent
- * writes are always authored `agent`.
+ * The MCP server a coding agent talks to. With it the agent builds and edits canvases (collections
+ * of stories the user asked for, each with an optional note), starts discussions with the user and
+ * works through the user's threads: reply, resolve, reopen. Every tool goes through the shared
+ * canvas store, so writes take the store's per-canvas locks and reach the open canvas through its
+ * change events. Threads and replies the agent writes are always authored `agent`.
  */
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
@@ -12,66 +13,122 @@ import {
   type Anchor,
   CANVAS_ID_PATTERN,
   type CanvasFile,
-  threadStatusSchema,
   authorSchema,
+  canvasDescriptionSchema,
+  canvasNameSchema,
+  canvasViewSchema,
   elementTargetSchema,
-  positionAnchorSchema,
+  itemNoteSchema,
+  threadStatusSchema,
 } from '../../canvas-file';
+import { canvasStoryId } from '../../canvas-entry';
 import { CanvasStoreError, type CanvasStore } from '../canvas-store';
-import { type StoryLookup, summarizeCanvas, summarizeComment } from './format';
+import {
+  type FormatContext,
+  type StoryInfo,
+  type StoryLookup,
+  lastMessage,
+  summarizeCanvas,
+  summarizeOverview,
+  summarizeThread,
+} from './format';
 
 export const MCP_SERVER_NAME = 'storybook-addon-colab';
 
-/** Returns a story lookup for the current story index. Called once per tool call. */
-export type StoryLookupSource = () => Promise<StoryLookup>;
+/** The stories in Storybook's index (not docs entries or canvases), by story id. */
+export type StoryIndex = Readonly<Record<string, StoryInfo>>;
+
+/** Reads the current story index. Called at most once per tool call. */
+export type StoryIndexSource = () => Promise<StoryIndex>;
 
 export interface ColabMcpServerOptions {
   store: CanvasStore;
-  /** Adds title and story file to frames and frame comments. Without it those fields are omitted. */
-  stories?: StoryLookupSource;
+  /**
+   * The story index. Adds title and story file to results, and is how new stories are checked.
+   * Without it (or when it fails) those fields are left out and tools that add stories refuse.
+   */
+  stories?: StoryIndexSource;
+  /** Origin of the Storybook the agent reached, e.g. `http://localhost:6006`, for canvas links. */
+  baseUrl?: string;
   version?: string;
 }
 
-const INSTRUCTIONS = `This server reads and writes the comment canvases of a running Storybook (storybook-addon-colab).
-A canvas is a board of live story renders ("frames") where people pin comments to DOM elements, whole stories or free positions, and draw freehand strokes.
-Typical flow: list_canvases → list_canvas_comments (status "open") → find the code from each comment's location (storyFile, storyId, selector, html, text, role/name, context) → fix it → reply_to_canvas_comment to say what changed → resolve_canvas_comment when done.
-Coordinates are board pixels at zoom 1. Comments you add are marked as written by the agent and appear on the open canvas immediately.`;
+const INSTRUCTIONS = `This server builds and edits the story canvases of a running Storybook (storybook-addon-colab) and carries the discussion threads on them.
+A canvas is a named, ordered collection of stories, each with an optional note, shown as a grid, as full-size rows or on a free canvas (its "view"). People and agents discuss the stories in threads pinned to a DOM element, a whole story or (in the canvas view) a free position.
+
+Build a canvas when the user asks to see stories together ("put every Button state on a canvas", "show me the checkout flow"):
+1. find_stories to get story ids (search by component, story name or file); every id you add must be in Storybook's index.
+2. create_canvas with a name, an optional description, the stories in the order to show them, and a short note on any story that needs one (what to look at). Or add_stories to an existing canvas.
+3. Give the user the "url" from the result: that link opens the canvas in Storybook.
+Edit with add_stories, remove_story, set_story_note, reorder_stories and update_canvas (name, description, view).
+
+Ask the user something about a story or an element: start_thread anchored to the story ({ type: "story", itemId }) or an element ({ type: "element", itemId, target: { selector, ... } }). The user answers in the thread on the canvas.
+
+Work through feedback: list_threads with waitingOn "agent" (open threads whose last message is from the user) → find the code from each thread's location (storyFile, storyId, selector, html, text, role/name, context) → fix it → reply_to_thread to say what changed → resolve_thread when done. waitingOn "user" lists the threads where you are waiting for an answer.
+
+Item ids (itemId) identify a story on one canvas; the same story can be on several canvases. Canvas-view coordinates are pixels at zoom 1. What you write is marked as written by the agent and appears on an open canvas immediately.`;
 
 const canvasId = z
   .string()
   .regex(CANVAS_ID_PATTERN, 'must be a canvas id (lowercase slug) as returned by list_canvases')
-  .describe('Canvas id from list_canvases, e.g. "design-review".');
-const itemId = z.string().min(1).max(100);
+  .describe('Canvas id from list_canvases or create_canvas, e.g. "design-review".');
+const shortId = z.string().min(1).max(100);
+const itemIdInput = shortId.describe('Item id of a story on this canvas (stories[].itemId from get_canvas).');
+const threadIdInput = shortId.describe('Thread id from list_threads or get_canvas.');
 const body = z.string().trim().min(1).max(10_000);
+const MAX_STORIES_PER_CALL = 200;
+
+const storyInput = z.union([
+  z.string().min(1).max(500).describe('A story id.'),
+  z.object({
+    storyId: z.string().min(1).max(500).describe('Story id, e.g. "example-button--primary" (from find_stories).'),
+    note: itemNoteSchema
+      .optional()
+      .describe('Short note shown with the story, e.g. what to look at. Max 500 characters.'),
+  }),
+]);
+const storiesInput = z
+  .array(storyInput)
+  .max(MAX_STORIES_PER_CALL)
+  .describe('Stories in the order to show them: story ids, or { storyId, note } to add a note.');
+type StoryInput = z.infer<typeof storyInput>;
 
 const elementAnchorInput = z
   .object({
     type: z.literal('element'),
-    frameId: itemId.describe('A frame on this canvas that renders target.storyId.'),
-    target: elementTargetSchema.describe(
-      "The element, usually copied from an existing comment's location (storyId, title, importPath = storyFile, selector, html, text, role, name).",
-    ),
+    itemId: itemIdInput,
+    target: elementTargetSchema
+      .extend({
+        storyId: z.string().min(1).optional(),
+        title: z.string().min(1).optional(),
+        importPath: z.string().min(1).optional(),
+        html: z.string().max(2000).optional(),
+        text: z.string().max(2000).optional(),
+      })
+      .omit({ lookAlikes: true })
+      .describe(
+        "The element: a CSS selector relative to the story root that matches exactly it, plus what you know of its html, text, role and accessible name (they help the canvas find it again). Copy the whole location of an existing element thread to pin to the same element. storyId, title and importPath default to the item's story.",
+      ),
   })
-  .describe('Pin to one DOM element inside a story frame.');
-const frameAnchorInput = z
+  .describe('Pin to one DOM element inside a story.');
+const storyAnchorInput = z
   .object({
-    type: z.literal('frame'),
-    frameId: itemId.describe('A frame on this canvas (see get_canvas frames).'),
-    x: z.number().nonnegative().optional().describe("Offset from the frame's left edge; give with y."),
-    y: z.number().nonnegative().optional().describe("Offset from the frame's top edge; give with x."),
+    type: z.literal('story'),
+    itemId: itemIdInput,
+    x: z.number().nonnegative().optional().describe("Offset from the story's left edge; give with y."),
+    y: z.number().nonnegative().optional().describe("Offset from the story's top edge; give with x."),
   })
-  .describe('Pin to a whole story frame (a remark about the story, not one element).');
-const positionAnchorInput = positionAnchorSchema.describe('Pin to a free point on the board.');
+  .describe('Pin to a whole story (a question or remark about the story, not one element).');
+const positionAnchorInput = z
+  .object({ type: z.literal('position'), x: z.number(), y: z.number() })
+  .describe('Pin to a free point in the canvas view.');
 const sameAsAnchorInput = z
-  .object({
-    type: z.literal('sameAs'),
-    commentId: itemId.describe('An existing comment on this canvas.'),
-  })
-  .describe('Pin to the same place as an existing comment (same element, frame or position).');
+  .object({ type: z.literal('sameAs'), threadId: threadIdInput.describe('An existing thread on this canvas.') })
+  .describe('Pin to the same place as an existing thread (same element, story or position).');
 
 const anchorInput = z.discriminatedUnion('type', [
   elementAnchorInput,
-  frameAnchorInput,
+  storyAnchorInput,
   positionAnchorInput,
   sameAsAnchorInput,
 ]);
@@ -79,24 +136,51 @@ type AnchorInput = z.infer<typeof anchorInput>;
 
 class ToolInputError extends Error {}
 
+/** The story index for one tool call. `available` is false when there is none or it could not be read. */
+interface IndexSnapshot {
+  lookup: StoryLookup;
+  entries: StoryIndex;
+  available: boolean;
+}
+
 /** Creates an MCP server with every canvas tool registered. One server per HTTP request (stateless). */
-export function createColabMcpServer({ store, stories, version = '0.0.0' }: ColabMcpServerOptions): McpServer {
+export function createColabMcpServer({ store, stories, baseUrl, version = '0.0.0' }: ColabMcpServerOptions): McpServer {
   const server = new McpServer({ name: MCP_SERVER_NAME, version }, { instructions: INSTRUCTIONS });
-  const lookup = async (): Promise<StoryLookup> => {
-    if (!stories) return () => undefined;
+
+  const readIndex = async (): Promise<IndexSnapshot> => {
+    let entries: StoryIndex | undefined;
     try {
-      return await stories();
-    } catch {
-      return () => undefined;
+      entries = stories ? await stories() : undefined;
+    } catch (error) {
+      console.error('[addon-colab] MCP: could not read the story index', error);
     }
+    const known = entries ?? {};
+    return { lookup: (id) => (Object.hasOwn(known, id) ? known[id] : undefined), entries: known, available: !!entries };
   };
+  const canvasUrl = (id: string) => `${(baseUrl ?? '').replace(/\/+$/, '')}/?path=/story/${canvasStoryId(id)}`;
+  const contextFor = (index: IndexSnapshot, id: string): FormatContext => ({
+    lookup: index.lookup,
+    indexAvailable: index.available,
+    heights: store.renderedHeights(id),
+    canvasUrl,
+  });
+  const overview = async (canvas: CanvasFile, index?: IndexSnapshot) =>
+    summarizeOverview(canvas, contextFor(index ?? (await readIndex()), canvas.id));
+  const threadResult = async (thread: CanvasFile['threads'][number], canvas: CanvasFile) => ({
+    ...summarizeThread(thread, canvas, (await readIndex()).lookup, store.renderedHeights(canvas.id)),
+    url: canvasUrl(canvas.id),
+  });
+
+  // ---------------------------------------------------------------------------------------------
+  // Reading
+  // ---------------------------------------------------------------------------------------------
 
   server.registerTool(
     'list_canvases',
     {
       title: 'List canvases',
       description:
-        'Lists every canvas in this Storybook with its id, name, frame count and open/total comment counts. Files in the canvas directory that are not valid canvases are listed under "invalid" with the reasons.',
+        'Lists every canvas in this Storybook: id, name, view, link (url), story count and open/total thread counts. Files in the canvas directory that are not valid canvases are listed under "invalid" with the reasons.',
       inputSchema: {},
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
@@ -104,16 +188,17 @@ export function createColabMcpServer({ store, stories, version = '0.0.0' }: Cola
       run(async () => {
         const listing = await store.list();
         return {
-          // Still in 0.1.0 terms (frames, comments) until task V2-5 reworks the tools.
           canvases: listing.canvases.map(
-            ({ id, name, createdAt, updatedAt, itemCount, threadCount, openThreadCount }) => ({
+            ({ id, name, view, createdAt, updatedAt, itemCount, threadCount, openThreadCount }) => ({
               canvasId: id,
               name,
+              view,
+              url: canvasUrl(id),
               createdAt,
               updatedAt,
-              frameCount: itemCount,
-              commentCount: threadCount,
-              openCommentCount: openThreadCount,
+              storyCount: itemCount,
+              threadCount,
+              openThreadCount,
             }),
           ),
           ...(listing.invalid.length ? { invalid: listing.invalid } : {}),
@@ -126,7 +211,7 @@ export function createColabMcpServer({ store, stories, version = '0.0.0' }: Cola
     {
       title: 'Get a canvas',
       description:
-        'Returns one canvas: its story frames (story id, story file, position, size), every comment with its location and replies, and its freehand strokes summarised by bounds (the box around the points of each stroke; it leaves out the line width, so the drawn line reaches up to width/2 further) and by which story frames each one is within, crosses, surrounds or is near. Raw stroke points are left out unless includeStrokePoints is true.',
+        'Returns one canvas: name, description, view, link (url), its stories in order (item id, story id, title, story file, note, canvas-view placement), every thread with its location, replies and who spoke last, and its freehand strokes summarised by bounds and by which placed stories each one is within, crosses, surrounds or is near. Raw stroke points are left out unless includeStrokePoints is true.',
       inputSchema: {
         canvasId,
         includeStrokePoints: z
@@ -137,32 +222,237 @@ export function createColabMcpServer({ store, stories, version = '0.0.0' }: Cola
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
     ({ canvasId: id, includeStrokePoints }) =>
-      run(async () =>
-        summarizeCanvas(await store.get({ id }), await lookup(), {
-          includeStrokePoints,
-          heights: store.renderedHeights(id),
-        }),
-      ),
+      run(async () => {
+        const canvas = await store.get({ id });
+        return summarizeCanvas(canvas, contextFor(await readIndex(), id), { includeStrokePoints });
+      }),
   );
 
   server.registerTool(
-    'list_canvas_comments',
+    'find_stories',
     {
-      title: 'List comments',
+      title: 'Find stories',
       description:
-        'Lists comments, oldest first, on one canvas or on all canvases. Each comment includes its location: for an element, the story id, story file (importPath), CSS selector relative to the story root, HTML snippet, text, role/name and, for an element in a repeated row or list, context (the text of its row, which tells it apart from the same button in other rows), which is enough to find the code; for a frame, the story id and story file; for a position, the frames it lies in. Replies are included.',
+        "Searches Storybook's story index for stories to put on a canvas. Every word of the query must appear in the story id, component title, story name or story file (case-insensitive). Returns story ids with title, story name and story file, in index order.",
       inputSchema: {
-        canvasId: canvasId.optional().describe('Only this canvas. Omit for all canvases.'),
-        status: threadStatusSchema.optional().describe('"open" or "resolved". Omit for both.'),
-        author: authorSchema.optional().describe('"user" (a person) or "agent". Omit for both.'),
+        query: z
+          .string()
+          .max(200)
+          .describe('Words to match, e.g. "button", "header logged", "src/checkout". Empty lists every story.'),
+        limit: z.number().int().min(1).max(500).optional().describe('Most results to return. Default 50.'),
       },
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
-    ({ canvasId: id, status, author }) =>
+    ({ query, limit = 50 }) =>
+      run(async () => {
+        const index = await readIndex();
+        if (!index.available) throw indexUnavailable();
+        const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+        const matches = Object.entries(index.entries).filter(([id, story]) => {
+          const haystack = `${id} ${story.title} ${story.name} ${story.importPath}`.toLowerCase();
+          return words.every((word) => haystack.includes(word));
+        });
+        return {
+          count: matches.length,
+          ...(matches.length > limit ? { truncated: true } : {}),
+          stories: matches.slice(0, limit).map(([storyId, story]) => ({
+            storyId,
+            title: story.title,
+            storyName: story.name,
+            storyFile: story.importPath,
+          })),
+        };
+      }),
+  );
+
+  // ---------------------------------------------------------------------------------------------
+  // Building collections
+  // ---------------------------------------------------------------------------------------------
+
+  server.registerTool(
+    'create_canvas',
+    {
+      title: 'Create a canvas',
+      description:
+        'Creates a canvas from the stories the user asked for, in order, each with an optional note. Every story id must be in Storybook\'s index (find_stories); unknown ids are named and nothing is created. The id is made from the name (with "-2", "-3"… if taken) unless given. Returns the canvas with its link (url): give it to the user.',
+      inputSchema: {
+        name: canvasNameSchema.describe('Display name, e.g. "Checkout flow".'),
+        description: canvasDescriptionSchema
+          .optional()
+          .describe('What the canvas is for, shown at the top of the page. Max 2000 characters.'),
+        view: canvasViewSchema
+          .optional()
+          .describe(
+            '"grid" (default: a grid of stories), "rows" (one full-width story per row) or "canvas" (free layout).',
+          ),
+        id: canvasId.optional().describe('Canvas id (lowercase slug). Omit to derive it from the name.'),
+        stories: storiesInput.optional(),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    },
+    ({ name, description, view, id, stories: input = [] }) =>
+      run(async () => {
+        const index = await readIndex();
+        const items = checkStories(input, index);
+        let canvas = await store.create({ name, description, view, id });
+        if (items.length) canvas = (await store.addItems({ canvasId: canvas.id, items })).canvas;
+        return overview(canvas, index);
+      }),
+  );
+
+  server.registerTool(
+    'add_stories',
+    {
+      title: 'Add stories to a canvas',
+      description:
+        "Adds stories to a canvas, at the end or at index (0 = first), in the given order, each with an optional note. Every story id must be in Storybook's index; unknown ids are named and nothing is added. A story can be on a canvas more than once; stories already there are listed under alreadyOnCanvas. Returns the canvas with the new item ids under addedItemIds.",
+      inputSchema: {
+        canvasId,
+        stories: storiesInput.min(1),
+        index: z.number().int().min(0).optional().describe('Position to insert at. Omit to add at the end.'),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    },
+    ({ canvasId: id, stories: input, index: at }) =>
+      run(async () => {
+        const index = await readIndex();
+        const items = checkStories(input, index);
+        const existing = new Set((await store.get({ id })).items.map((item) => item.storyId));
+        const { canvas, items: added } = await store.addItems({ canvasId: id, items, index: at });
+        const already = [...new Set(items.map((item) => item.storyId).filter((storyId) => existing.has(storyId)))];
+        return {
+          ...(await overview(canvas, index)),
+          addedItemIds: added.map((item) => item.id),
+          ...(already.length ? { alreadyOnCanvas: already } : {}),
+        };
+      }),
+  );
+
+  server.registerTool(
+    'remove_story',
+    {
+      title: 'Remove a story from a canvas',
+      description:
+        'Removes one story (by item id) from a canvas. Threads about it are kept; their locations still name the story and say it is no longer on the canvas. Returns the canvas.',
+      inputSchema: { canvasId, itemId: itemIdInput },
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
+    },
+    ({ canvasId: id, itemId }) =>
+      run(async () => {
+        const { canvas, item } = await store.removeItem({ canvasId: id, itemId });
+        const threads = canvas.threads.filter((t) => t.anchor.type !== 'position' && t.anchor.itemId === itemId);
+        return {
+          ...(await overview(canvas)),
+          removed: { itemId: item.id, storyId: item.storyId },
+          ...(threads.length ? { threadsAboutRemovedStory: threads.map((t) => t.id) } : {}),
+        };
+      }),
+  );
+
+  server.registerTool(
+    'set_story_note',
+    {
+      title: "Set a story's note",
+      description:
+        'Sets the note shown with one story on a canvas (what to look at, why it is there), or removes it with null or an empty string. Max 500 characters. Returns the canvas.',
+      inputSchema: {
+        canvasId,
+        itemId: itemIdInput,
+        note: z.string().max(500).nullable().describe('The note, or null to remove it.'),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    },
+    ({ canvasId: id, itemId, note }) =>
+      run(async () => overview((await store.setItemNote({ canvasId: id, itemId, note })).canvas)),
+  );
+
+  server.registerTool(
+    'reorder_stories',
+    {
+      title: 'Reorder the stories on a canvas',
+      description:
+        'Puts the stories of a canvas in the order of itemIds. Stories not listed keep their order after the listed ones, so listing a few moves them to the front. Unknown item ids are named and nothing moves. Returns the canvas.',
+      inputSchema: {
+        canvasId,
+        itemIds: z.array(shortId).min(1).max(1000).describe('Item ids in the new order.'),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    },
+    ({ canvasId: id, itemIds }) =>
+      run(async () => {
+        const order = [...new Set(itemIds)];
+        let canvas = await store.get({ id });
+        const known = new Set(canvas.items.map((item) => item.id));
+        const unknown = order.filter((itemId) => !known.has(itemId));
+        if (unknown.length) {
+          throw new ToolInputError(
+            `no item ${unknown.map((u) => `"${u}"`).join(', ')} on canvas "${id}"; items: ${describeItems(canvas)}`,
+          );
+        }
+        // One move per listed item; each is a no-op when the item is already in place.
+        for (const [position, itemId] of order.entries()) {
+          canvas = (await store.moveItem({ canvasId: id, itemId, index: position })).canvas;
+        }
+        return overview(canvas);
+      }),
+  );
+
+  server.registerTool(
+    'update_canvas',
+    {
+      title: 'Rename, describe or change the view of a canvas',
+      description:
+        'Changes a canvas\'s name, description (null removes it) or view ("grid", "rows" or "canvas"). Give only what changes. Returns the canvas.',
+      inputSchema: {
+        canvasId,
+        name: canvasNameSchema.optional(),
+        description: z.string().max(2000).nullable().optional().describe('New description, or null to remove it.'),
+        view: canvasViewSchema.optional(),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    },
+    ({ canvasId: id, name, description, view }) =>
+      run(async () => {
+        if (name === undefined && description === undefined && view === undefined) {
+          throw new ToolInputError('give at least one of name, description or view');
+        }
+        let canvas = await store.get({ id });
+        if (name !== undefined) canvas = await store.rename({ id, name });
+        if (description !== undefined) canvas = await store.setDescription({ id, description });
+        if (view !== undefined) canvas = await store.setView({ id, view });
+        return overview(canvas);
+      }),
+  );
+
+  // ---------------------------------------------------------------------------------------------
+  // Threads
+  // ---------------------------------------------------------------------------------------------
+
+  server.registerTool(
+    'list_threads',
+    {
+      title: 'List threads',
+      description:
+        'Lists discussion threads, oldest first, on one canvas or on all canvases. Each thread says who started it, who spoke last (lastAuthor) and, when open, who is expected to answer (waitingOn: the other side). Its location says what it is about: for an element, the story id, story file (storyFile), CSS selector relative to the story root, HTML snippet, text, role/name and, for an element in a repeated row or list, context (the text of its row), which is enough to find the code; for a story, the story id and story file; for a position, the placed stories it lies in. Replies are included.',
+      inputSchema: {
+        canvasId: canvasId.optional().describe('Only this canvas. Omit for all canvases.'),
+        status: threadStatusSchema.optional().describe('"open" or "resolved". Omit for both.'),
+        author: authorSchema
+          .optional()
+          .describe('Who started the thread: "user" (a person) or "agent". Omit for both.'),
+        waitingOn: authorSchema
+          .optional()
+          .describe(
+            'Only open threads waiting on this side: "agent" = the user spoke last (your turn), "user" = you spoke last.',
+          ),
+      },
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    ({ canvasId: id, status, author, waitingOn }) =>
       run(async () => {
         const ids = id ? [id] : (await store.list()).canvases.map((canvas) => canvas.id);
-        const stories = await lookup();
-        const comments = [];
+        const { lookup } = await readIndex();
+        const threads = [];
         for (const canvasIdToRead of ids) {
           let canvas: CanvasFile;
           try {
@@ -172,26 +462,30 @@ export function createColabMcpServer({ store, stories, version = '0.0.0' }: Cola
             if (!id && error instanceof CanvasStoreError && error.code === 'NOT_FOUND') continue;
             throw error;
           }
-          for (const comment of canvas.threads) {
-            if (status && comment.status !== status) continue;
-            if (author && comment.author !== author) continue;
-            comments.push(summarizeComment(comment, canvas, stories, store.renderedHeights(canvas.id)));
+          for (const thread of canvas.threads) {
+            if (status && thread.status !== status) continue;
+            if (author && thread.author !== author) continue;
+            if (waitingOn && (thread.status !== 'open' || lastMessage(thread).author === waitingOn)) continue;
+            threads.push({
+              ...summarizeThread(thread, canvas, lookup, store.renderedHeights(canvas.id)),
+              url: canvasUrl(canvas.id),
+            });
           }
         }
-        comments.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
-        return { count: comments.length, comments };
+        threads.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+        return { count: threads.length, threads };
       }),
   );
 
   server.registerTool(
-    'add_canvas_comment',
+    'start_thread',
     {
-      title: 'Add a comment',
+      title: 'Start a thread',
       description:
-        'Adds an open comment, written by the agent, to a canvas; it appears on the open canvas immediately. Anchor it to an element (frameId + target, usually copied from another comment\'s location), a whole story frame (frameId, optional x/y offset), a board position (x, y), or the same place as an existing comment ({ type: "sameAs", commentId }). Returns the new comment.',
+        'Starts an open thread, written by the agent, on a canvas: a question for the user or a remark. It appears on the open canvas immediately and waits on the user. Anchor it to a whole story ({ type: "story", itemId, optional x/y offset }), an element inside a story ({ type: "element", itemId, target: { selector, html, text, role, name } }), a canvas-view position ({ type: "position", x, y }) or the same place as an existing thread ({ type: "sameAs", threadId }). Returns the thread and the canvas link (url).',
       inputSchema: {
         canvasId,
-        body: body.describe('The comment text.'),
+        body: body.describe('The message, e.g. a question for the user.'),
         anchor: anchorInput,
       },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
@@ -199,66 +493,62 @@ export function createColabMcpServer({ store, stories, version = '0.0.0' }: Cola
     ({ canvasId: id, body: text, anchor }) =>
       run(async () => {
         const canvas = await store.get({ id });
-        const { thread: comment, canvas: updated } = await store.addThread({
+        const { thread, canvas: updated } = await store.addThread({
           canvasId: id,
-          thread: { author: 'agent', body: text, anchor: resolveAnchor(anchor, canvas) },
+          thread: { author: 'agent', body: text, anchor: resolveAnchor(anchor, canvas, (await readIndex()).lookup) },
         });
-        return summarizeComment(comment, updated, await lookup(), store.renderedHeights(updated.id));
+        return threadResult(thread, updated);
       }),
   );
 
   server.registerTool(
-    'reply_to_canvas_comment',
+    'reply_to_thread',
     {
-      title: 'Reply to a comment',
+      title: 'Reply in a thread',
       description:
-        'Adds a reply, written by the agent, to a comment (for example to say what was changed). Does not change its status; use resolve_canvas_comment for that. Returns the comment with all replies.',
-      inputSchema: {
-        canvasId,
-        commentId: itemId.describe('Comment id from list_canvas_comments or get_canvas.'),
-        body: body.describe('The reply text.'),
-      },
+        'Adds a reply, written by the agent, to a thread (for example to answer the user or say what was changed). Does not change its status; use resolve_thread for that. Returns the thread with all replies.',
+      inputSchema: { canvasId, threadId: threadIdInput, body: body.describe('The reply text.') },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     },
-    ({ canvasId: id, commentId, body: text }) =>
+    ({ canvasId: id, threadId, body: text }) =>
       run(async () => {
-        const { thread: comment, canvas } = await store.addReply({
+        const { thread, canvas } = await store.addReply({
           canvasId: id,
-          threadId: commentId,
+          threadId,
           reply: { author: 'agent', body: text },
         });
-        return summarizeComment(comment, canvas, await lookup(), store.renderedHeights(canvas.id));
+        return threadResult(thread, canvas);
       }),
   );
 
   server.registerTool(
-    'resolve_canvas_comment',
+    'resolve_thread',
     {
-      title: 'Resolve a comment',
+      title: 'Resolve a thread',
       description:
-        'Marks a comment resolved (for example after fixing what it asked for). Resolving an already resolved comment changes nothing and keeps its original resolvedAt time. Returns the comment.',
-      inputSchema: { canvasId, commentId: itemId.describe('Comment id from list_canvas_comments or get_canvas.') },
+        'Marks a thread resolved (for example after fixing what it asked for). Resolving an already resolved thread changes nothing and keeps its original resolvedAt time. Returns the thread.',
+      inputSchema: { canvasId, threadId: threadIdInput },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
-    ({ canvasId: id, commentId }) =>
+    ({ canvasId: id, threadId }) =>
       run(async () => {
-        const { thread: comment, canvas } = await store.resolveThread({ canvasId: id, threadId: commentId });
-        return summarizeComment(comment, canvas, await lookup(), store.renderedHeights(canvas.id));
+        const { thread, canvas } = await store.resolveThread({ canvasId: id, threadId });
+        return threadResult(thread, canvas);
       }),
   );
 
   server.registerTool(
-    'reopen_canvas_comment',
+    'reopen_thread',
     {
-      title: 'Reopen a comment',
-      description: 'Marks a resolved comment open again. Returns the comment.',
-      inputSchema: { canvasId, commentId: itemId.describe('Comment id from list_canvas_comments or get_canvas.') },
+      title: 'Reopen a thread',
+      description: 'Marks a resolved thread open again. Returns the thread.',
+      inputSchema: { canvasId, threadId: threadIdInput },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
-    ({ canvasId: id, commentId }) =>
+    ({ canvasId: id, threadId }) =>
       run(async () => {
-        const { thread: comment, canvas } = await store.reopenThread({ canvasId: id, threadId: commentId });
-        return summarizeComment(comment, canvas, await lookup(), store.renderedHeights(canvas.id));
+        const { thread, canvas } = await store.reopenThread({ canvasId: id, threadId });
+        return threadResult(thread, canvas);
       }),
   );
 
@@ -269,50 +559,95 @@ export function createColabMcpServer({ store, stories, version = '0.0.0' }: Cola
   return server;
 }
 
+function indexUnavailable(): ToolInputError {
+  return new ToolInputError(
+    "Storybook's story index could not be read, so story ids cannot be checked; make sure Storybook has finished indexing and try again",
+  );
+}
+
+/**
+ * Turns story input into store items, checking every story id against the index. Unknown ids are
+ * named, with stories of the same component suggested, and nothing is written.
+ */
+function checkStories(input: readonly StoryInput[], index: IndexSnapshot): { storyId: string; note?: string }[] {
+  const items = input.map((entry) => (typeof entry === 'string' ? { storyId: entry } : entry));
+  if (items.length === 0) return [];
+  if (!index.available) throw indexUnavailable();
+  const unknown = [...new Set(items.map((item) => item.storyId).filter((storyId) => !index.lookup(storyId)))];
+  if (unknown.length) {
+    const hints = unknown.flatMap((storyId) => {
+      const component = storyId.split('--')[0]!;
+      const similar = Object.keys(index.entries)
+        .filter((id) => id.startsWith(`${component}--`))
+        .slice(0, 5);
+      return similar.length ? [`stories of "${component}": ${similar.join(', ')}`] : [];
+    });
+    throw new ToolInputError(
+      `not in Storybook's index: ${unknown.map((id) => `"${id}"`).join(', ')}. Nothing was changed. Find story ids with find_stories.${hints.length ? ` Known ${hints.join('; ')}.` : ''}`,
+    );
+  }
+  return items.map(({ storyId, note }) => (note ? { storyId, note } : { storyId }));
+}
+
 /** Turns the agent's anchor input into a stored anchor, checking it against the canvas. */
-function resolveAnchor(input: AnchorInput, canvas: CanvasFile): Anchor {
+function resolveAnchor(input: AnchorInput, canvas: CanvasFile, lookup: StoryLookup): Anchor {
   switch (input.type) {
     case 'element': {
-      const frame = findFrame(canvas, input.frameId);
-      if (frame.storyId !== input.target.storyId) {
+      const item = findItem(canvas, input.itemId);
+      const { storyId = item.storyId, title, importPath, html = '', text = '', ...rest } = input.target;
+      if (storyId !== item.storyId) {
         throw new ToolInputError(
-          `anchor.target.storyId "${input.target.storyId}" does not match frame "${frame.id}", which renders "${frame.storyId}"`,
+          `anchor.target.storyId "${storyId}" does not match item "${item.id}", which shows "${item.storyId}"`,
         );
       }
-      return { type: 'element', itemId: input.frameId, target: input.target };
+      const story = lookup(storyId);
+      const fullTitle = title ?? story?.title;
+      const fullPath = importPath ?? story?.importPath;
+      if (!fullTitle || !fullPath) {
+        throw new ToolInputError(
+          `story "${storyId}" is not in Storybook's index; give anchor.target.title and anchor.target.importPath`,
+        );
+      }
+      return {
+        type: 'element',
+        itemId: item.id,
+        target: { storyId, title: fullTitle, importPath: fullPath, html, text, ...rest },
+      };
     }
-    case 'frame': {
-      const frame = findFrame(canvas, input.frameId);
+    case 'story': {
+      const item = findItem(canvas, input.itemId);
       if ((input.x === undefined) !== (input.y === undefined)) {
         throw new ToolInputError('anchor.x and anchor.y must be given together');
       }
       return {
         type: 'story',
-        itemId: frame.id,
-        storyId: frame.storyId,
+        itemId: item.id,
+        storyId: item.storyId,
         ...(input.x !== undefined && input.y !== undefined ? { x: input.x, y: input.y } : {}),
       };
     }
     case 'position':
       return { type: 'position', x: input.x, y: input.y };
     case 'sameAs': {
-      const existing = canvas.threads.find((comment) => comment.id === input.commentId);
+      const existing = canvas.threads.find((thread) => thread.id === input.threadId);
       if (!existing) {
-        throw new ToolInputError(`no comment "${input.commentId}" on canvas "${canvas.id}"`);
+        throw new ToolInputError(`no thread "${input.threadId}" on canvas "${canvas.id}"`);
       }
       return existing.anchor;
     }
   }
 }
 
-/** A story item by id. The tools still call items frames until task V2-5 reworks them. */
-function findFrame(canvas: CanvasFile, frameId: string) {
-  const frame = canvas.items.find((candidate) => candidate.id === frameId);
-  if (!frame) {
-    const known = canvas.items.map((f) => `${f.id} (${f.storyId})`).join(', ') || 'none';
-    throw new ToolInputError(`no frame "${frameId}" on canvas "${canvas.id}"; frames: ${known}`);
+function describeItems(canvas: CanvasFile): string {
+  return canvas.items.map((item) => `${item.id} (${item.storyId})`).join(', ') || 'none';
+}
+
+function findItem(canvas: CanvasFile, itemId: string) {
+  const item = canvas.items.find((candidate) => candidate.id === itemId);
+  if (!item) {
+    throw new ToolInputError(`no item "${itemId}" on canvas "${canvas.id}"; items: ${describeItems(canvas)}`);
   }
-  return frame;
+  return item;
 }
 
 /** Runs a tool body; returns its value as compact JSON, or a readable error the agent can act on. */

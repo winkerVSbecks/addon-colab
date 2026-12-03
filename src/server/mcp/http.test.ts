@@ -1,5 +1,5 @@
 import { copyFile, mkdtemp, rm } from 'node:fs/promises';
-import { createServer, type Server } from 'node:http';
+import { createServer, type IncomingMessage, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -9,7 +9,7 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { type CanvasStore, createCanvasStore } from '../canvas-store';
-import { COLAB_MCP_ENDPOINT, createMcpRequestHandler, MAX_BODY_BYTES, originAllowed } from './http';
+import { COLAB_MCP_ENDPOINT, createMcpRequestHandler, MAX_BODY_BYTES, originAllowed, requestOrigin } from './http';
 
 const FIXTURE = join(__dirname, '../../__fixtures__/v1/example-canvas.json');
 const LOOPBACK = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/;
@@ -62,13 +62,16 @@ describe('MCP over HTTP', () => {
     const client = new Client({ name: 'http-test', version: '0' });
     await client.connect(new StreamableHTTPClientTransport(new URL(url)));
     const { tools } = await client.listTools();
-    expect(tools).toHaveLength(7);
+    expect(tools).toHaveLength(14);
 
     const listed = await client.callTool({ name: 'list_canvases', arguments: {} });
-    expect((listed.content as { text: string }[])[0]!.text).toContain('"canvasId":"design-review"');
+    const { canvases } = JSON.parse((listed.content as { text: string }[])[0]!.text);
+    expect(canvases[0].canvasId).toBe('design-review');
+    // Links use the host the agent reached.
+    expect(canvases[0].url).toBe(`${new URL(url).origin}/?path=/story/colab-canvas-design-review--canvas`);
 
     const added = await client.callTool({
-      name: 'add_canvas_comment',
+      name: 'start_thread',
       arguments: { canvasId: 'design-review', body: 'Over HTTP', anchor: { type: 'position', x: 5, y: 5 } },
     });
     expect(added.isError).toBeFalsy();
@@ -127,5 +130,21 @@ describe('originAllowed', () => {
     expect(originAllowed('http://localhost:6007', allow)).toBe(false);
     expect(originAllowed('null', allow)).toBe(false);
     expect(originAllowed('chrome-extension://abc', () => true)).toBe(false);
+  });
+});
+
+describe('requestOrigin', () => {
+  const request = (host: string | undefined, encrypted = false) =>
+    ({ headers: host === undefined ? {} : { host }, socket: { encrypted } }) as unknown as IncomingMessage;
+
+  it('is the host the request reached, on http or https', () => {
+    expect(requestOrigin(request('localhost:6006'))).toBe('http://localhost:6006');
+    expect(requestOrigin(request('sb.local:443', true))).toBe('https://sb.local:443');
+  });
+
+  it('is undefined without a usable Host header', () => {
+    expect(requestOrigin(request(undefined))).toBeUndefined();
+    expect(requestOrigin(request('evil.example/x'))).toBeUndefined();
+    expect(requestOrigin(request('user@host'))).toBeUndefined();
   });
 });

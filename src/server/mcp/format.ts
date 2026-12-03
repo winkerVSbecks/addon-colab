@@ -1,34 +1,14 @@
 /**
- * Turns canvas data into what the MCP tools return to a coding agent: compact, self-contained
- * records. Every comment carries enough to find the code it is about (story id, story file,
- * selector, HTML snippet, text, role/name), and strokes are summarised by the story frames they
+ * Turns canvas files into what the MCP tools return to a coding agent: compact, self-contained
+ * records in the terms of canvas file version 2 (stories in a collection, discussion threads).
+ * Every thread carries enough to find the code it is about (story id, story file, selector, HTML
+ * snippet, text, role/name) and says who spoke last, and strokes are summarised by the stories they
  * touch instead of raw point arrays. Pure functions; no Node or Storybook imports.
  */
-import type { Anchor, CanvasFile, Point, Stroke, Thread } from '../../canvas-file';
+import { isCanvasEntry } from '../../canvas-entry';
+import type { Anchor, Author, CanvasFile, CanvasView, Placement, Point, Stroke, Thread } from '../../canvas-file';
 
-type Comment = Thread;
-
-/**
- * A story item placed in the canvas view, flattened the way the 0.1.0 tools describe it. The tools
- * still speak of frames and comments; task V2-5 reworks them around items and threads.
- */
-export interface Frame {
-  id: string;
-  storyId: string;
-  x: number;
-  y: number;
-  width: number;
-  height?: number;
-}
-
-/** The canvas's story items that have a canvas-view placement, as frames, in list order. */
-export function placedFrames(canvas: CanvasFile): Frame[] {
-  return canvas.items.flatMap(({ id, storyId, placement }) => (placement ? [{ id, storyId, ...placement }] : []));
-}
-
-const onCanvas = (canvas: CanvasFile, itemId: string) => canvas.items.some((item) => item.id === itemId);
-
-/** What the story index knows about a story id. `undefined` when the story no longer exists. */
+/** What the story index knows about a story id. */
 export interface StoryInfo {
   title: string;
   name: string;
@@ -36,20 +16,51 @@ export interface StoryInfo {
   importPath: string;
 }
 
+/** The part of a Storybook index entry the tools read. */
+export interface IndexEntry {
+  type?: string;
+  title?: string;
+  name?: string;
+  importPath?: string;
+  tags?: string[];
+}
+
+/** The renderable stories of an index, by id: no docs entries and no canvases (a canvas cannot hold a canvas). */
+export function storiesFromIndex(entries: Record<string, IndexEntry>): Record<string, StoryInfo> {
+  const stories: Record<string, StoryInfo> = {};
+  for (const [storyId, entry] of Object.entries(entries)) {
+    if (entry.type !== undefined && entry.type !== 'story') continue;
+    if (!entry.title || !entry.importPath || isCanvasEntry(entry)) continue;
+    stories[storyId] = { title: entry.title, name: entry.name ?? storyId, importPath: entry.importPath };
+  }
+  return stories;
+}
+
+/** Story info by id. `undefined` when the story is not in the index (or the index could not be read). */
 export type StoryLookup = (storyId: string) => StoryInfo | undefined;
 
 /**
- * Frames size to their rendered content, which the server cannot measure itself. An open board
- * reports the heights it draws frames at (`store.renderedHeights`); those are used when known.
- * Otherwise a frame's stored height (the minimum the user resized it to) is used, and failing
+ * Stories size to their rendered content, which the server cannot measure itself. An open canvas
+ * reports the heights it draws stories at (`store.renderedHeights`); those are used when known.
+ * Otherwise a story's placement height (the minimum the user resized it to) is used, and failing
  * that it is assumed to be this tall. Results say when a height was assumed.
  */
-export const ASSUMED_FRAME_HEIGHT = 400;
+export const ASSUMED_STORY_HEIGHT = 400;
 
-/** Heights the board last drew frames at, by frame id (`CanvasStore.renderedHeights`). */
+/** Heights the page last drew stories at, by item id (`CanvasStore.renderedHeights`). */
 export type RenderedHeights = ReadonlyMap<string, number>;
 
 const NO_HEIGHTS: RenderedHeights = new Map();
+
+/** Formatting context shared by every summary of one canvas. */
+export interface FormatContext {
+  lookup: StoryLookup;
+  /** False when the story index could not be read, so a failed lookup says nothing about the story. */
+  indexAvailable?: boolean;
+  heights?: RenderedHeights;
+  /** The canvas page URL for a canvas id. */
+  canvasUrl: (canvasId: string) => string;
+}
 
 interface Rect {
   x: number;
@@ -58,34 +69,34 @@ interface Rect {
   height: number;
 }
 
-export interface FrameSummary {
-  frameId: string;
+export interface StorySummary {
+  itemId: string;
   storyId: string;
-  /** From the story index; absent when the story no longer exists. */
+  /** From the story index; absent when the story is not in it. */
   title?: string;
   storyName?: string;
   storyFile?: string;
-  x: number;
-  y: number;
-  width: number;
-  /** The minimum height the user resized the frame to. Absent: the frame sizes to its content. */
-  height?: number;
-  /** How tall the board last drew the frame (content or `height`, whichever is taller), when known. */
+  /** True when the story index was read and no longer has this story. */
+  missing?: true;
+  note?: string;
+  /** Where the story sits in the canvas view; absent until it is placed there. */
+  placement?: Placement;
+  /** How tall the page last drew the story, when known. */
   renderedHeight?: number;
 }
 
-export interface FrameRef {
-  frameId: string;
+export interface StoryRef {
+  itemId: string;
   storyId: string;
   storyFile?: string;
 }
 
-export type CommentLocation =
+export type ThreadLocation =
   | {
       type: 'element';
-      frameId: string;
-      /** False when the frame was removed from the canvas; the target still identifies the element. */
-      frameOnCanvas: boolean;
+      itemId: string;
+      /** False when the story was removed from the canvas; the target still identifies the element. */
+      onCanvas: boolean;
       storyId: string;
       title: string;
       storyFile: string;
@@ -98,33 +109,39 @@ export type CommentLocation =
       html: string;
     }
   | {
-      type: 'frame';
-      frameId: string;
-      frameOnCanvas: boolean;
+      type: 'story';
+      itemId: string;
+      onCanvas: boolean;
       storyId: string;
       title?: string;
       storyFile?: string;
-      /** Pin position relative to the frame's top-left corner, when given. */
+      /** Pin position relative to the story's top-left corner, when given. */
       offset?: { x: number; y: number };
     }
   | {
       type: 'position';
       x: number;
       y: number;
-      /** Story frames this point lies in, if any. */
-      insideFrames: FrameRef[];
+      /** Placed stories this canvas-view point lies in, if any. */
+      insideStories: StoryRef[];
     };
 
-export interface CommentSummary {
+export interface ThreadSummary {
   canvasId: string;
-  commentId: string;
-  status: Comment['status'];
-  author: Comment['author'];
+  threadId: string;
+  status: Thread['status'];
+  /** Who started the thread. */
+  author: Author;
   body: string;
   createdAt: string;
   resolvedAt?: string;
-  location: CommentLocation;
-  replies: { replyId: string; author: Comment['author']; body: string; createdAt: string }[];
+  /** Who wrote the last message (the first message when there are no replies). */
+  lastAuthor: Author;
+  lastMessageAt: string;
+  /** For an open thread, who is expected to answer next: the other side from `lastAuthor`. */
+  waitingOn?: Author;
+  location: ThreadLocation;
+  replies: { replyId: string; author: Author; body: string; createdAt: string }[];
 }
 
 export type StrokeRelation = 'within' | 'crosses' | 'surrounds' | 'near';
@@ -137,23 +154,60 @@ export interface StrokeSummary {
   /** The box around the stroke's points. It leaves out the line width: the drawn line reaches `width / 2` further. */
   bounds: Rect;
   /**
-   * Story frames the stroke relates to: `within` (drawn entirely on the frame), `crosses` (partly on
-   * it), `surrounds` (circles or encloses it without touching it), `near` (only their bounding boxes
-   * overlap).
+   * Placed stories the stroke relates to: `within` (drawn entirely on the story), `crosses` (partly
+   * on it), `surrounds` (circles or encloses it without touching it), `near` (only their bounding
+   * boxes overlap).
    */
-  frames: (FrameRef & { relation: StrokeRelation })[];
+  stories: (StoryRef & { relation: StrokeRelation })[];
   /** Only when points were requested. */
   points?: Point[];
 }
 
-export function frameRect(frame: Frame, heights: RenderedHeights = NO_HEIGHTS): Rect & { heightAssumed: boolean } {
-  const rendered = heights.get(frame.id);
+/** What every collection tool returns: the canvas, its link and its stories in order. */
+export interface CanvasOverview {
+  canvasId: string;
+  name: string;
+  description?: string;
+  view: CanvasView;
+  /** The canvas page in Storybook; give it to the user. */
+  url: string;
+  updatedAt: string;
+  stories: StorySummary[];
+  threadCount: number;
+  openThreadCount: number;
+}
+
+export interface CanvasDetails extends CanvasOverview {
+  createdAt: string;
+  threads: ThreadSummary[];
+  strokes: StrokeSummary[];
+  /** Present when some placed story's height is not known, so overlap results for it are estimates. */
+  note?: string;
+}
+
+interface PlacedStory {
+  id: string;
+  storyId: string;
+  placement: Placement;
+}
+
+/** The canvas's story items that have a canvas-view placement, in list order. */
+export function placedStories(canvas: CanvasFile): PlacedStory[] {
+  return canvas.items.flatMap(({ id, storyId, placement }) => (placement ? [{ id, storyId, placement }] : []));
+}
+
+export function storyRect(
+  story: PlacedStory,
+  heights: RenderedHeights = NO_HEIGHTS,
+): Rect & { heightAssumed: boolean } {
+  const rendered = heights.get(story.id);
+  const { x, y, width, height } = story.placement;
   return {
-    x: frame.x,
-    y: frame.y,
-    width: frame.width,
-    height: rendered ?? frame.height ?? ASSUMED_FRAME_HEIGHT,
-    heightAssumed: rendered === undefined && frame.height === undefined,
+    x,
+    y,
+    width,
+    height: rendered ?? height ?? ASSUMED_STORY_HEIGHT,
+    heightAssumed: rendered === undefined && height === undefined,
   };
 }
 
@@ -189,22 +243,23 @@ function round(rect: Rect): Rect {
   return { x: r(rect.x), y: r(rect.y), width: r(rect.width), height: r(rect.height) };
 }
 
-function frameRef(frame: Frame, lookup: StoryLookup): FrameRef {
-  const storyFile = lookup(frame.storyId)?.importPath;
-  return { frameId: frame.id, storyId: frame.storyId, ...(storyFile ? { storyFile } : {}) };
+function storyRef(story: { id: string; storyId: string }, lookup: StoryLookup): StoryRef {
+  const storyFile = lookup(story.storyId)?.importPath;
+  return { itemId: story.id, storyId: story.storyId, ...(storyFile ? { storyFile } : {}) };
 }
 
-export function summarizeFrame(frame: Frame, lookup: StoryLookup, heights: RenderedHeights = NO_HEIGHTS): FrameSummary {
-  const story = lookup(frame.storyId);
-  const renderedHeight = heights.get(frame.id);
+const onCanvas = (canvas: CanvasFile, itemId: string) => canvas.items.some((item) => item.id === itemId);
+
+export function summarizeStory(item: CanvasFile['items'][number], context: FormatContext): StorySummary {
+  const story = context.lookup(item.storyId);
+  const renderedHeight = (context.heights ?? NO_HEIGHTS).get(item.id);
   return {
-    frameId: frame.id,
-    storyId: frame.storyId,
+    itemId: item.id,
+    storyId: item.storyId,
     ...(story ? { title: story.title, storyName: story.name, storyFile: story.importPath } : {}),
-    x: frame.x,
-    y: frame.y,
-    width: frame.width,
-    ...(frame.height !== undefined ? { height: frame.height } : {}),
+    ...(!story && context.indexAvailable !== false ? { missing: true as const } : {}),
+    ...(item.note ? { note: item.note } : {}),
+    ...(item.placement ? { placement: item.placement } : {}),
     ...(renderedHeight !== undefined ? { renderedHeight } : {}),
   };
 }
@@ -214,14 +269,14 @@ export function describeAnchor(
   canvas: CanvasFile,
   lookup: StoryLookup,
   heights: RenderedHeights = NO_HEIGHTS,
-): CommentLocation {
+): ThreadLocation {
   switch (anchor.type) {
     case 'element': {
       const { target } = anchor;
       return {
         type: 'element',
-        frameId: anchor.itemId,
-        frameOnCanvas: onCanvas(canvas, anchor.itemId),
+        itemId: anchor.itemId,
+        onCanvas: onCanvas(canvas, anchor.itemId),
         storyId: target.storyId,
         title: target.title,
         storyFile: target.importPath,
@@ -236,9 +291,9 @@ export function describeAnchor(
     case 'story': {
       const story = lookup(anchor.storyId);
       return {
-        type: 'frame',
-        frameId: anchor.itemId,
-        frameOnCanvas: onCanvas(canvas, anchor.itemId),
+        type: 'story',
+        itemId: anchor.itemId,
+        onCanvas: onCanvas(canvas, anchor.itemId),
         storyId: anchor.storyId,
         ...(story ? { title: story.title, storyFile: story.importPath } : {}),
         ...(anchor.x !== undefined && anchor.y !== undefined ? { offset: { x: anchor.x, y: anchor.y } } : {}),
@@ -249,29 +304,39 @@ export function describeAnchor(
         type: 'position',
         x: anchor.x,
         y: anchor.y,
-        insideFrames: placedFrames(canvas)
-          .filter((frame) => contains(frameRect(frame, heights), anchor.x, anchor.y))
-          .map((frame) => frameRef(frame, lookup)),
+        insideStories: placedStories(canvas)
+          .filter((story) => contains(storyRect(story, heights), anchor.x, anchor.y))
+          .map((story) => storyRef(story, lookup)),
       };
   }
 }
 
-export function summarizeComment(
-  comment: Comment,
+/** Who wrote a thread's last message, and when. */
+export function lastMessage(thread: Thread): { author: Author; createdAt: string } {
+  const last = thread.replies.at(-1) ?? thread;
+  return { author: last.author, createdAt: last.createdAt };
+}
+
+export function summarizeThread(
+  thread: Thread,
   canvas: CanvasFile,
   lookup: StoryLookup,
   heights: RenderedHeights = NO_HEIGHTS,
-): CommentSummary {
+): ThreadSummary {
+  const last = lastMessage(thread);
   return {
     canvasId: canvas.id,
-    commentId: comment.id,
-    status: comment.status,
-    author: comment.author,
-    body: comment.body,
-    createdAt: comment.createdAt,
-    ...(comment.resolvedAt ? { resolvedAt: comment.resolvedAt } : {}),
-    location: describeAnchor(comment.anchor, canvas, lookup, heights),
-    replies: comment.replies.map((reply) => ({
+    threadId: thread.id,
+    status: thread.status,
+    author: thread.author,
+    body: thread.body,
+    createdAt: thread.createdAt,
+    ...(thread.resolvedAt ? { resolvedAt: thread.resolvedAt } : {}),
+    lastAuthor: last.author,
+    lastMessageAt: last.createdAt,
+    ...(thread.status === 'open' ? { waitingOn: last.author === 'user' ? ('agent' as const) : ('user' as const) } : {}),
+    location: describeAnchor(thread.anchor, canvas, lookup, heights),
+    replies: thread.replies.map((reply) => ({
       replyId: reply.id,
       author: reply.author,
       body: reply.body,
@@ -288,9 +353,9 @@ export function summarizeStroke(
 ): StrokeSummary {
   const bounds = boundsOf(stroke.points);
   const margin = stroke.width / 2;
-  const frames: StrokeSummary['frames'] = [];
-  for (const frame of placedFrames(canvas)) {
-    const rect = frameRect(frame, heights);
+  const stories: StrokeSummary['stories'] = [];
+  for (const story of placedStories(canvas)) {
+    const rect = storyRect(story, heights);
     const inside = stroke.points.filter(([x, y]) => contains(rect, x, y, margin)).length;
     let relation: StrokeRelation | undefined;
     if (inside === stroke.points.length) {
@@ -303,7 +368,7 @@ export function summarizeStroke(
       relation = 'near';
     }
     if (relation) {
-      frames.push({ ...frameRef(frame, lookup), relation });
+      stories.push({ ...storyRef(story, lookup), relation });
     }
   }
   return {
@@ -312,46 +377,47 @@ export function summarizeStroke(
     width: stroke.width,
     pointCount: stroke.points.length,
     bounds: round(bounds),
-    frames,
+    stories,
     ...(includePoints ? { points: stroke.points } : {}),
   };
 }
 
-export interface CanvasDetails {
-  canvasId: string;
-  name: string;
-  createdAt: string;
-  updatedAt: string;
-  frames: FrameSummary[];
-  comments: CommentSummary[];
-  strokes: StrokeSummary[];
-  /** Present when some frame's height is not known, so overlap results for it are estimates. */
-  note?: string;
+export function summarizeOverview(canvas: CanvasFile, context: FormatContext): CanvasOverview {
+  return {
+    canvasId: canvas.id,
+    name: canvas.name,
+    ...(canvas.description ? { description: canvas.description } : {}),
+    view: canvas.view,
+    url: context.canvasUrl(canvas.id),
+    updatedAt: canvas.updatedAt,
+    stories: canvas.items.map((item) => summarizeStory(item, context)),
+    threadCount: canvas.threads.length,
+    openThreadCount: canvas.threads.filter((thread) => thread.status === 'open').length,
+  };
 }
 
 export function summarizeCanvas(
   canvas: CanvasFile,
-  lookup: StoryLookup,
-  {
-    includeStrokePoints = false,
-    heights = NO_HEIGHTS,
-  }: { includeStrokePoints?: boolean; heights?: RenderedHeights } = {},
+  context: FormatContext,
+  { includeStrokePoints = false }: { includeStrokePoints?: boolean } = {},
 ): CanvasDetails {
-  const frames = placedFrames(canvas);
-  const anyAssumed = frames.some((frame) => frameRect(frame, heights).heightAssumed);
+  const heights = context.heights ?? NO_HEIGHTS;
+  const anyAssumed =
+    canvas.strokes.length > 0 || canvas.threads.some((thread) => thread.anchor.type === 'position')
+      ? placedStories(canvas).some((story) => storyRect(story, heights).heightAssumed)
+      : false;
+  const { updatedAt, ...overview } = summarizeOverview(canvas, context);
   return {
-    canvasId: canvas.id,
-    name: canvas.name,
+    ...overview,
     createdAt: canvas.createdAt,
-    updatedAt: canvas.updatedAt,
-    frames: frames.map((frame) => summarizeFrame(frame, lookup, heights)),
-    comments: canvas.threads.map((comment) => summarizeComment(comment, canvas, lookup, heights)),
+    updatedAt,
+    threads: canvas.threads.map((thread) => summarizeThread(thread, canvas, context.lookup, heights)),
     strokes: canvas.strokes.map((stroke) =>
-      summarizeStroke(stroke, canvas, lookup, { includePoints: includeStrokePoints, heights }),
+      summarizeStroke(stroke, canvas, context.lookup, { includePoints: includeStrokePoints, heights }),
     ),
     ...(anyAssumed
       ? {
-          note: `Some frames have no known height (open the canvas in Storybook to measure them); overlap checks assume they are ${ASSUMED_FRAME_HEIGHT}px tall.`,
+          note: `Some placed stories have no known height (open the canvas in Storybook to measure them); stroke and position checks assume they are ${ASSUMED_STORY_HEIGHT}px tall.`,
         }
       : {}),
   };

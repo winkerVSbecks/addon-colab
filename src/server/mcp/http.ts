@@ -10,11 +10,12 @@
  * checks stop web pages on other origins from calling it through the user's browser.
  */
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import type { TLSSocket } from 'node:tls';
 
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 
 import type { CanvasStore } from '../canvas-store';
-import { createColabMcpServer, type StoryLookupSource } from './tools';
+import { createColabMcpServer, type StoryIndexSource } from './tools';
 
 /** Distinct from `@storybook/addon-mcp`'s `/mcp`, so both addons can be installed together. */
 export const COLAB_MCP_ENDPOINT = '/colab/mcp';
@@ -24,7 +25,7 @@ export const MAX_BODY_BYTES = 1024 * 1024;
 
 export interface McpHandlerOptions {
   store: CanvasStore;
-  stories?: StoryLookupSource;
+  stories?: StoryIndexSource;
   version?: string;
   /**
    * Whether a browser Origin (its `host[:port]`) may call the endpoint. Storybook's `isValidHost`
@@ -61,7 +62,7 @@ export function createMcpRequestHandler(options: McpHandlerOptions): Handler {
       return sendJsonRpcError(res, 400, -32700, 'Parse error: body is not valid JSON');
     }
 
-    const server = createColabMcpServer(options);
+    const server = createColabMcpServer({ ...options, baseUrl: requestOrigin(req) });
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
     res.on('close', () => {
       void transport.close();
@@ -77,6 +78,16 @@ export function createMcpRequestHandler(options: McpHandlerOptions): Handler {
       }
     }
   };
+}
+
+/**
+ * The Storybook origin the agent reached, for canvas links: the Host header (already checked by
+ * Storybook's host rules) on http or https. Undefined without a Host header; links are then relative.
+ */
+export function requestOrigin(req: IncomingMessage): string | undefined {
+  const host = req.headers.host;
+  if (!host || /[\s/\\@]/.test(host)) return undefined;
+  return `${(req.socket as Partial<TLSSocket>).encrypted ? 'https' : 'http'}://${host}`;
 }
 
 /** No Origin (a non-browser client) or an Origin whose host passes the dev server's host rules. */
