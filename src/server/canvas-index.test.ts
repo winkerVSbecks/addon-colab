@@ -12,6 +12,7 @@ import {
   canvasEntryPresets,
   canvasTagOptions,
   canvasFilePattern,
+  STORIES_MODULE_ID,
   canvasVitePlugin,
   createCanvasIndexer,
 } from './canvas-index';
@@ -159,6 +160,25 @@ describe('canvas CSF stub', () => {
     expect(resolve.handler(join(dir, 'gone.json'))).toBe(join(dir, 'gone.json'));
     expect(resolve.handler('./gone.json')).toBeNull();
     expect(resolve.handler(join(dir, '..', 'x.json'))).toBeNull();
+  });
+
+  it("drops Storybook's stories-module hot update when its code is unchanged (a canvas edited)", async () => {
+    const plugin = canvasVitePlugin(dir);
+    let generated = 'const importers = { "./a.stories.ts": () => import("./a.stories.ts") };';
+    const server = { pluginContainer: { load: async () => ({ code: generated }) } };
+    (plugin.configureServer as (server: unknown) => void)(server);
+    const transform = plugin.transform as (code: string, id: string) => unknown;
+    const hot = plugin.handleHotUpdate as (ctx: { file: string }) => unknown;
+    // Before the module was ever served there is nothing to compare with.
+    expect(hot({ file: STORIES_MODULE_ID })).toBeUndefined();
+    expect(transform(generated, STORIES_MODULE_ID)).toBeNull();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    // Same code (a canvas file's contents changed): no update, so frozen story frames do not reload.
+    await expect(hot({ file: STORIES_MODULE_ID })).resolves.toEqual([]);
+    // A canvas or stories file added: the code changes and the update goes through.
+    generated += ' const more = 1;';
+    await expect(hot({ file: STORIES_MODULE_ID })).resolves.toBeUndefined();
+    await expect(hot({ file: STORIES_MODULE_ID })).resolves.toEqual([]);
   });
 });
 

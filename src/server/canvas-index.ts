@@ -16,7 +16,7 @@ import { readFile, readdir } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join } from 'node:path';
 
 import type { Indexer, StoriesEntry, StoryIndexInput } from 'storybook/internal/types';
-import type { Plugin } from 'vite';
+import type { Plugin, ViteDevServer } from 'vite';
 
 import { parseCanvasFile } from '../canvas-file';
 import {
@@ -169,13 +169,29 @@ export function canvasCsfStub(fileId: string): string {
   ].join('\n');
 }
 
+/**
+ * Storybook's generated module that imports every stories file (`@storybook/builder-vite`). Storybook
+ * regenerates it, as a hot update, whenever any stories file changes, canvas files included.
+ */
+export const STORIES_MODULE_ID = '\0virtual:/@storybook/builder-vite/storybook-stories.js';
+
 /** Vite plugin that serves canvas files in `dir` as CSF stubs. */
 export function canvasVitePlugin(dir: string): Plugin {
   const pattern = canvasFilePattern(dir);
   const isCanvasFile = (id: string) => pattern.test(id.split('?')[0] ?? id);
+  let server: ViteDevServer | undefined;
+  /** The stories module's code as last sent to the browser (from its generator, before transforms). */
+  let storiesCode: string | undefined;
+  const generateStories = async () => {
+    const loaded = await server?.pluginContainer.load(STORIES_MODULE_ID);
+    return typeof loaded === 'string' ? loaded : (loaded?.code ?? undefined);
+  };
   return {
     name: 'storybook-addon-colab:canvas-entries',
     enforce: 'post',
+    configureServer(devServer) {
+      server = devServer;
+    },
     // Resolve canvas files even once deleted: right after a delete, Storybook can regenerate its stories
     // module from an index that still lists the file, and an unresolvable import fails that module.
     resolveId: {
@@ -193,14 +209,29 @@ export function canvasVitePlugin(dir: string): Plugin {
     },
     // After vite:json, swap the module for the CSF stub.
     transform(_code, id) {
+      if (id === STORIES_MODULE_ID && server) {
+        void generateStories().then((code) => (storiesCode = code));
+        return null;
+      }
       if (!isCanvasFile(id)) return null;
       return { code: canvasCsfStub(canvasFileId(id.split('?')[0] ?? id)), map: null };
     },
-    // Store writes must not re-import the module (that would remount the board), and a deleted file
+    // Store writes must not re-import the module (that would remount the page), and a deleted file
     // must not reload the preview. Storybook's own index watcher still updates the sidebar when a
     // canvas is added, renamed or removed.
+    //
+    // Every canvas save also makes Storybook regenerate its stories module as a hot update, and a
+    // frozen preview (`freeze=finished`, every story frame on a canvas page) reloads on any hot update.
+    // When the regenerated code is the same (a canvas edited, not added or removed), the update is
+    // dropped, so saving a canvas does not reload its stories. Code changes still update as before.
     handleHotUpdate({ file }) {
-      return isCanvasFile(file) ? [] : undefined;
+      if (isCanvasFile(file)) return [];
+      if (file !== STORIES_MODULE_ID || storiesCode === undefined) return undefined;
+      const previous = storiesCode;
+      return generateStories().then((code) => {
+        storiesCode = code;
+        return code !== undefined && code === previous ? [] : undefined;
+      });
     },
   };
 }
