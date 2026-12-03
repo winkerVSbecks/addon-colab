@@ -1,7 +1,9 @@
 // Changes made elsewhere show on an open collection page within 2 seconds, without a reload:
 // - a story added and one removed in another tab (through the canvas store, as an MCP agent does);
 // - a story added and a reorder made by editing the file on disk (a person, git);
-// - the view switched in another tab.
+// - the view switched in another tab;
+// - the story frames already on the page are not reloaded by those saves (each story iframe's
+//   window is marked and the marks must survive; see 415e2de).
 // Run with `pnpm check:browser collection-external`.
 import { writeFileSync } from 'node:fs';
 
@@ -37,6 +39,36 @@ const pageKept = () =>
       document.querySelector('#storybook-preview-iframe').contentWindow.__colabPageMark === 1,
   );
 await markPage();
+// Marks each story iframe's window; a reloaded frame loses its mark.
+const markFrames = () =>
+  page.evaluate(() => {
+    const doc = document.querySelector('#storybook-preview-iframe').contentDocument;
+    for (const iframe of doc.querySelectorAll('[data-colab-item] iframe[data-story-frame-iframe]')) {
+      iframe.contentWindow.__colabFrameMark = iframe.closest('[data-colab-item]').getAttribute('data-colab-item');
+    }
+  });
+const frameMarks = () =>
+  page.evaluate(() => {
+    const doc = document.querySelector('#storybook-preview-iframe').contentDocument;
+    return Object.fromEntries(
+      [...doc.querySelectorAll('[data-colab-item]')].map((item) => [
+        item.getAttribute('data-colab-item'),
+        item.querySelector('iframe[data-story-frame-iframe]')?.contentWindow?.__colabFrameMark ?? null,
+      ]),
+    );
+  });
+// Every frame booted (and rendered) before marking, so a slow boot is not taken for a reload.
+await page.waitForFunction(
+  () =>
+    [
+      ...document
+        .querySelector('#storybook-preview-iframe')
+        .contentDocument.querySelectorAll('[data-colab-item] [data-story-frame]'),
+    ].every((frame) => frame.getAttribute('data-story-frame-status') === 'ready'),
+  null,
+  { timeout: 30000 },
+);
+await markFrames();
 
 // Another tab on the same canvas.
 const other = await context.newPage();
@@ -83,6 +115,16 @@ check(`a story added through the store appears within ${LIMIT}ms`, took !== null
   added,
 });
 console.log(`       (${took}ms)`);
+
+// Two saves later (a removal and an addition), the frames that were already there are the same
+// documents: nothing reloaded them.
+await page.waitForTimeout(1500);
+const marks = await frameMarks();
+check(
+  'saves made elsewhere do not reload the story frames already on the page',
+  ['item-0', 'item-1', 'item-3'].every((id) => marks[id] === id),
+  marks,
+);
 
 // The view switched in the other tab.
 started = Date.now();
