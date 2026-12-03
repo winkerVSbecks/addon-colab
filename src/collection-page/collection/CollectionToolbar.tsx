@@ -1,8 +1,9 @@
 /**
  * The bar at the top of the collection page: the collection name, its description (when it has one) and how
  * many stories it holds, the viewport menu (the viewport every story without its own renders at),
- * the Comment button (comment mode; also `C`), the view switcher (Grid, Rows, Columns), and the
- * Threads button, which shows or hides the thread sidebar and counts open threads.
+ * the Comment button (comment mode; also `C`), the canvas view's zoom controls (in that view only), the
+ * view switcher (Grid, Rows, Columns, Canvas), and the Threads button, which shows or hides the thread
+ * sidebar and counts open threads.
  *
  * Built from Storybook's `ToggleButton`, as the manager's toolbar tools are. The switcher follows the
  * ARIA radio group pattern (exactly one view is on): a `radiogroup` of `radio`s with one tab stop,
@@ -15,7 +16,7 @@ import { ToggleButton } from 'storybook/internal/components';
 import {
   CommentAddIcon,
   CommentsIcon,
-  DashboardIcon,
+  CategoryIcon,
   GridIcon,
   ListUnorderedIcon,
   SideBySideIcon,
@@ -40,9 +41,9 @@ const VIEW_ICONS: Record<CollectionView, React.ReactNode> = {
   grid: <GridIcon />,
   rows: <ListUnorderedIcon />,
   columns: <SideBySideIcon />,
-  canvas: <DashboardIcon />,
+  canvas: <CategoryIcon />,
 };
-const VIEWS: readonly CollectionView[] = ['grid', 'rows', 'columns'];
+const VIEWS: readonly CollectionView[] = ['grid', 'rows', 'columns', 'canvas'];
 
 interface CollectionToolbarProps {
   name: string;
@@ -53,6 +54,8 @@ interface CollectionToolbarProps {
   onViewChange: (view: CollectionView) => void;
   /** Shown before the view switcher (the collection-wide viewport menu). */
   viewportMenu?: React.ReactNode;
+  /** Shown before the viewport menu (the canvas view's zoom controls). */
+  zoomControls?: React.ReactNode;
   /** Comment mode: shows the Comment button when `onCommentModeChange` is given. */
   commentMode?: boolean;
   onCommentModeChange?: (on: boolean) => void;
@@ -143,6 +146,7 @@ export function CollectionToolbar({
   view,
   onViewChange,
   viewportMenu,
+  zoomControls,
   commentMode = false,
   onCommentModeChange,
   threadsShown = false,
@@ -182,6 +186,7 @@ export function CollectionToolbar({
             Comment
           </ToggleButton>
         )}
+        {zoomControls}
         {viewportMenu}
         <Group role="radiogroup" aria-label="View" ref={groupRef} onKeyDown={onKeyDown}>
           {VIEWS.map((option) => (

@@ -5,12 +5,19 @@
  * - Rows: one story per row, at the page's full width and the story's own height;
  * - Columns: stories side by side at full size (`COLUMN_WIDTH` wide, their own height, tops aligned)
  *   in one row that scrolls sideways; the page also scrolls down when a story is taller than it;
+ * - Canvas: stories at full size (as in Columns) placed freely on a surface that pans and zooms
+ *   (`../canvas/CanvasSurface`). Each story sits at its `position` from the file; one without a
+ *   position is laid out automatically below the placed ones (`autoPositions`), and those made-up
+ *   positions are only written once the layout is first edited (a story moved or dropped), all in
+ *   the same write, so nothing jumps. Nothing is written by opening, panning or zooming. A story is
+ *   moved by dragging its title bar (or its grip), or with the arrow keys on its grip (Shift: larger
+ *   steps); its width handle sets its per-story viewport (`../canvas/WidthHandle`).
  *
  * Viewports (`src/viewports.ts`): a story renders at, in order, its per-story viewport (frame
  * header menu), its own Storybook viewport, the collection-wide one (toolbar menu), else the view's
  * default size above. In Grid that is the size the story is laid out at before it is scaled into its
  * card (with the viewport's height); in Rows the frame's width, centred when narrower than the page;
- * in Columns the column's width. A frame loads with the matching viewport global in its URL, so only
+ * in Columns and Canvas the story's width. A frame loads with the matching viewport global in its URL, so only
  * frames whose viewport changes reload.
  *
  * Comments (`../comments`): comment mode (the toolbar's Comment button, or `C`) lets a press on any
@@ -28,7 +35,7 @@
  * is saved through the collection channel; the page shows it at once and then follows the store's change
  * event, which is also how changes made by an agent or another tab arrive.
  */
-import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
 
 import { EmptyTabContent } from 'storybook/internal/components';
 import { SELECT_STORY } from 'storybook/internal/core-events';
@@ -47,16 +54,30 @@ import { isCollectionStoryId } from '../../collection-entry';
 import {
   type CollectionFile,
   type CollectionView,
+  type Position,
   type StoryItem,
   type Thread,
   type ViewportChoice,
   moveStoryItem,
+  samePosition,
   removeStoryItem,
   setCollectionView,
   setCollectionViewport,
   setStoryItemViewport,
 } from '../../collection-file';
-import { type ChannelLike, requestCollection } from '../../channel';
+import { type ChannelLike, emitCanvasView, requestCollection } from '../../channel';
+import { type CanvasHandle, CanvasSurface } from '../canvas/CanvasSurface';
+import { CanvasZoomControls } from '../canvas/CanvasZoomControls';
+import { WidthHandle } from '../canvas/WidthHandle';
+import {
+  type Point,
+  type Size,
+  autoPositions,
+  boundsOf,
+  nudgeFor,
+  readingOrder,
+  roundPosition,
+} from '../canvas/canvas-geometry';
 import { PageNotice, type PageNoticeContent } from './PageNotice';
 import { type FrameCommentActions, FrameComments, ThreadCount } from '../comments/FrameComments';
 import { ThreadSidebar } from '../comments/ThreadSidebar';
@@ -87,6 +108,15 @@ const SCROLL_SETTLE_MS = 150;
 
 /** The drag data type of a frame being reordered; the value is its item id. */
 const ITEM_DRAG_TYPE = 'application/x-colab-item';
+/** Canvas: a story's height before it is measured (header and an empty body). */
+const ESTIMATED_HEIGHT = 200;
+/** Canvas: a press on a title bar becomes a move once the pointer has gone this far (screen px). */
+const MOVE_THRESHOLD = 3;
+/** Canvas: a story dropped from the sidebar has its title bar under the pointer. */
+const DROP_OFFSET = { x: 24, y: 16 };
+/** Canvas: presses on these parts of a title bar are theirs, not a move. */
+const HEADER_CONTROLS =
+  'button:not([data-colab-item-grip]), input, select, textarea, [role="switch"], [role="menu"], [data-colab-viewport-trigger]';
 
 interface CollectionPageProps {
   collection: CollectionFile;
@@ -163,7 +193,30 @@ const Item = styled.div(({ theme }) => ({
   },
   '[data-view="rows"] > &[data-drop]::before': { left: 0, right: 0, height: 4, top: -GAP / 2 - 2 },
   '[data-view="rows"] > &[data-drop="after"]::before': { top: 'auto', bottom: -GAP / 2 - 2 },
+  // Canvas: placed at its position; the title bar moves it (its buttons and switch keep working).
+  '[data-view="canvas"] > &': { position: 'absolute', width: 'max-content', cursor: 'default' },
+  '[data-view="canvas"] > &:focus-within': { zIndex: 1 },
+  '[data-view="canvas"] > &[data-moving]': { zIndex: 2 },
+  '[data-view="canvas"] > & [data-story-frame] > header': { cursor: 'move', userSelect: 'none' },
+  '[data-view="canvas"] > & [data-story-frame] > header button': { cursor: 'pointer' },
+  '[data-view="canvas"] > & [data-story-frame-title]': { cursor: 'move', WebkitUserDrag: 'none' },
+  '[data-view="canvas"] > &[data-moving] [data-story-frame]': {
+    boxShadow: `0 0 0 2px ${theme.color.secondary}, 0 8px 24px rgba(0, 0, 0, 0.18)`,
+  },
 }));
+
+/** Read by screen readers only (where a moved story now is). */
+const Announcer = styled.div({
+  position: 'absolute',
+  width: 1,
+  height: 1,
+  margin: -1,
+  padding: 0,
+  overflow: 'hidden',
+  clip: 'rect(0 0 0 0)',
+  whiteSpace: 'nowrap',
+  border: 0,
+});
 
 const Grip = styled.button(({ theme }) => ({
   flex: 'none',
@@ -182,6 +235,7 @@ const Grip = styled.button(({ theme }) => ({
   '&:hover': { color: theme.color.defaultText, background: theme.background.hoverable },
   '&:focus-visible': { outline: `2px solid ${theme.color.secondary}`, outlineOffset: -2 },
   '&:active': { cursor: 'grabbing' },
+  '[data-view="canvas"] > * &': { cursor: 'move' },
 }));
 
 const Message = styled.div({
@@ -214,18 +268,18 @@ function useShiftWheelSideways(ref: React.RefObject<HTMLElement | null>, on: boo
   }, [ref, on]);
 }
 
-/** The element's content width, kept up to date. */
-function useContentWidth(ref: React.RefObject<HTMLElement | null>): number {
+/** The element's content width, kept up to date (again whenever `mounted` changes). */
+function useContentWidth(ref: React.RefObject<HTMLElement | null>, mounted: boolean): number {
   const [width, setWidth] = useState(0);
   useEffect(() => {
     const element = ref.current;
-    if (!element) return;
+    if (!element || !mounted) return;
     const update = () => setWidth(element.clientWidth);
     update();
     const observer = new ResizeObserver(update);
     observer.observe(element);
     return () => observer.disconnect();
-  }, [ref]);
+  }, [ref, mounted]);
   return width;
 }
 
@@ -289,6 +343,16 @@ interface ItemActions {
   step: (itemId: string, step: -1 | 1) => void;
   dragStart: (itemId: string, event: React.DragEvent) => void;
   dragEnd: () => void;
+  /** Canvas: a press on the title bar, which may become a move. */
+  pressHeader: (itemId: string, event: React.PointerEvent<HTMLElement>) => void;
+  /** Canvas: an arrow key on the grip. */
+  nudge: (itemId: string, by: Point) => void;
+  /** Canvas: the story's frame size, whenever it changes. */
+  measure: (itemId: string, size: Size) => void;
+  /** Canvas: the current zoom. */
+  zoom: () => number;
+  /** Canvas: a width drag in progress. */
+  setResizing: (on: boolean) => void;
 }
 
 /** How one item's frame is sized and what its header's viewport menu says. */
@@ -313,6 +377,10 @@ interface ItemViewport {
 interface CollectionItemProps {
   item: StoryItem;
   order: number;
+  /** Canvas: where the story is drawn (its stored, pending, dragged or made-up position). */
+  position?: Position;
+  /** Canvas: being moved. */
+  moving?: boolean;
   view: CollectionView;
   frame: ItemViewport;
   /** Grid: the card's body box the story is fitted into. */
@@ -345,6 +413,8 @@ function sameItemViewport(a: ItemViewport, b: ItemViewport): boolean {
 const CollectionItem = memo(function CollectionItem({
   item,
   order,
+  position,
+  moving = false,
   view,
   frame,
   fit,
@@ -365,18 +435,45 @@ const CollectionItem = memo(function CollectionItem({
   const title = titles.full;
   const openCount = threads?.filter((thread) => thread.status === 'open').length ?? 0;
   const grid = view === 'grid';
+  const canvas = view === 'canvas';
+  const ref = useRef<HTMLDivElement>(null);
+  // Canvas: the width the width handle is showing while it is dragged or stepped.
+  const [previewWidth, setPreviewWidth] = useState<number | null>(null);
+  useLayoutEffect(() => {
+    const element = ref.current;
+    if (!canvas || !element) return;
+    const report = () =>
+      actions.current?.measure(item.id, { width: element.offsetWidth, height: element.offsetHeight });
+    report();
+    const observer = new ResizeObserver(report);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [canvas, item.id, actions]);
   return (
     <Item
+      ref={ref}
       data-colab-item={item.id}
       data-colab-item-story={item.storyId}
       data-drop={drop}
       data-dragged={dragged ? '' : undefined}
+      data-moving={moving ? '' : undefined}
       data-colab-item-centred={frame.centred ? '' : undefined}
-      style={{ order }}
+      data-colab-position={canvas && position ? `${position.x},${position.y}` : undefined}
+      style={canvas && position ? { left: position.x, top: position.y } : { order }}
+      onPointerDown={
+        canvas
+          ? (event) => {
+              if (event.button !== 0) return;
+              const target = event.target as Element;
+              if (!target.closest('[data-story-frame] > header') || target.closest(HEADER_CONTROLS)) return;
+              actions.current?.pressHeader(item.id, event);
+            }
+          : undefined
+      }
     >
       <StoryFrame
         storyId={item.storyId}
-        width={frame.width}
+        width={previewWidth ?? frame.width}
         height={grid ? frame.height : undefined}
         fit={grid ? fit : undefined}
         viewport={frame.global}
@@ -420,25 +517,58 @@ const CollectionItem = memo(function CollectionItem({
         onRemove={() => actions.current?.remove(item)}
         onOpenStory={(storyId) => actions.current?.openStory(storyId)}
         headerStart={
-          <Grip
-            type="button"
-            draggable
-            aria-label={`Move ${title}. Drag, or press the arrow keys`}
-            title="Drag to reorder"
-            data-colab-item-grip=""
-            onDragStart={(event) => actions.current?.dragStart(item.id, event)}
-            onDragEnd={() => actions.current?.dragEnd()}
-            onKeyDown={(event) => {
-              const step = { ArrowUp: -1, ArrowLeft: -1, ArrowDown: 1, ArrowRight: 1 }[event.key] as -1 | 1 | undefined;
-              if (!step) return;
-              event.preventDefault();
-              actions.current?.step(item.id, step);
-            }}
-          >
-            <DragIcon />
-          </Grip>
+          canvas ? (
+            <Grip
+              type="button"
+              aria-label={`Move ${title}. Drag its title bar, or press the arrow keys (Shift for larger steps)`}
+              aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown"
+              title="Drag to move, or press the arrow keys"
+              data-colab-item-grip=""
+              onKeyDown={(event) => {
+                const by = nudgeFor(event.key, event.shiftKey);
+                if (!by || event.altKey || event.ctrlKey || event.metaKey) return;
+                event.preventDefault();
+                event.stopPropagation();
+                actions.current?.nudge(item.id, by);
+              }}
+            >
+              <DragIcon />
+            </Grip>
+          ) : (
+            <Grip
+              type="button"
+              draggable
+              aria-label={`Move ${title}. Drag, or press the arrow keys`}
+              title="Drag to reorder"
+              data-colab-item-grip=""
+              onDragStart={(event) => actions.current?.dragStart(item.id, event)}
+              onDragEnd={() => actions.current?.dragEnd()}
+              onKeyDown={(event) => {
+                const step = { ArrowUp: -1, ArrowLeft: -1, ArrowDown: 1, ArrowRight: 1 }[event.key] as
+                  | -1
+                  | 1
+                  | undefined;
+                if (!step) return;
+                event.preventDefault();
+                actions.current?.step(item.id, step);
+              }}
+            >
+              <DragIcon />
+            </Grip>
+          )
         }
       />
+      {canvas && (
+        <WidthHandle
+          width={frame.width}
+          options={options}
+          title={title}
+          zoom={() => actions.current?.zoom() ?? 1}
+          onPreview={setPreviewWidth}
+          onCommit={(choice) => actions.current?.setViewport(item.id, choice)}
+          onDragging={(on) => actions.current?.setResizing(on)}
+        />
+      )}
     </Item>
   );
 });
@@ -455,7 +585,9 @@ export function CollectionPage({ collection, channel, viewports }: CollectionPag
 
   const pageRef = useRef<HTMLDivElement>(null);
   const scrollerRef = useRef<HTMLDivElement>(null);
-  const width = useContentWidth(scrollerRef);
+  const canvasRef = useRef<CanvasHandle>(null);
+  const onCanvas = shown.view === 'canvas' && shown.items.length > 0;
+  const width = useContentWidth(scrollerRef, !onCanvas);
   const contentWidth = Math.max(0, width - 2 * GAP);
   useShiftWheelSideways(scrollerRef, shown.view === 'columns');
   const grid = gridLayout(contentWidth);
@@ -506,8 +638,14 @@ export function CollectionPage({ collection, channel, viewports }: CollectionPag
       options,
     });
     const fallback = resolveStoryViewport({ story: story ?? undefined, collection: collectionChoice, options });
+    // Grid lays stories out at a desktop size; Columns and Canvas show them at full size at the
+    // column width; Rows at the page's width.
     const viewDefault =
-      listView === 'grid' ? DESKTOP_WIDTH : listView === 'columns' ? COLUMN_WIDTH : contentWidth - FRAME_BORDER;
+      listView === 'grid'
+        ? DESKTOP_WIDTH
+        : listView === 'columns' || listView === 'canvas'
+          ? COLUMN_WIDTH
+          : contentWidth - FRAME_BORDER;
     const width = resolved.width ?? viewDefault;
     return {
       width,
@@ -525,6 +663,60 @@ export function CollectionPage({ collection, channel, viewports }: CollectionPag
       pending: story === undefined,
     };
   }
+
+  // Canvas layout. Each story is drawn at, in order: where it is being dragged, a position saved but
+  // not yet back from the store, its position in the file, else a made-up one (`autoPositions`).
+  const [sizes, setSizes] = useState<ReadonlyMap<string, Size>>(() => new Map());
+  const measuredSizes = useRef(new Map<string, Size>());
+  const sizeFrame = useRef<number | undefined>(undefined);
+  const [drag, setDrag] = useState<{ itemId: string; position: Position } | null>(null);
+  const [resizing, setResizing] = useState(false);
+  const pendingPositions = useRef(new Map<string, Position>());
+  const [, bumpPending] = useReducer((count: number) => count + 1, 0);
+  const [zoom, setZoom] = useState(1);
+  const [announcement, setAnnouncement] = useState('');
+  // A saved position stops being pending once the file has it (or the story is gone).
+  useEffect(() => {
+    const pending = pendingPositions.current;
+    let changed = false;
+    for (const [itemId, position] of pending) {
+      const item = collection.items.find((entry) => entry.id === itemId);
+      if (!item || samePosition(item.position, position)) {
+        pending.delete(itemId);
+        changed = true;
+      }
+    }
+    if (changed) bumpPending();
+  }, [collection]);
+  useEffect(() => () => cancelAnimationFrame(sizeFrame.current ?? 0), []);
+  const sizeOf = (item: StoryItem): Size =>
+    sizes.get(item.id) ?? {
+      width: (frames.get(item.id)?.width ?? COLUMN_WIDTH) + FRAME_BORDER,
+      height: ESTIMATED_HEIGHT,
+    };
+  const settledOf = (item: StoryItem): Position | undefined => pendingPositions.current.get(item.id) ?? item.position;
+  const made = autoPositions(items.map((item) => ({ id: item.id, position: settledOf(item), size: sizeOf(item) })));
+  const previousPositions = useRef(new Map<string, Position>());
+  const positions = new Map<string, Position>();
+  for (const item of items) {
+    const next = (drag?.itemId === item.id ? drag.position : undefined) ??
+      settledOf(item) ??
+      made.get(item.id) ?? { x: 0, y: 0 };
+    const previous = previousPositions.current.get(item.id);
+    positions.set(item.id, previous && samePosition(previous, next) ? previous : next);
+  }
+  previousPositions.current = positions;
+  const canvasBoxes = () => items.map((item) => ({ id: item.id, ...positions.get(item.id)!, ...sizeOf(item) }));
+  const canvasLayout = useRef({ boxes: canvasBoxes });
+  canvasLayout.current = { boxes: canvasBoxes };
+  const canvasBounds = useCallback(() => boundsOf(canvasLayout.current.boxes()), []);
+  const canvasOrder = useCallback(() => readingOrder(canvasLayout.current.boxes()), []);
+
+  // The manager hides Storybook's own zoom while the canvas view (with its own zoom) is shown.
+  useEffect(() => {
+    emitCanvasView(channel, { collectionId: collection.id, active: onCanvas });
+    return () => emitCanvasView(channel, { collectionId: collection.id, active: false });
+  }, [channel, collection.id, onCanvas]);
 
   const apply = useCallback(
     (change: (current: CollectionFile) => CollectionFile) =>
@@ -568,6 +760,44 @@ export function CollectionPage({ collection, channel, viewports }: CollectionPag
     }
     try {
       await requestCollection(channel, 'addItems', { collectionId: collection.id, items: [{ storyId }], index });
+    } catch (error) {
+      fail("Couldn't add the story", error);
+    }
+  };
+
+  /**
+   * Saves canvas positions: the ones given and, the first time the layout is edited, every made-up
+   * position as it is shown, all in one write, so placing one story never moves the others.
+   */
+  const savePositions = (changes: ReadonlyMap<string, Position>) => {
+    const all = new Map<string, Position>();
+    for (const item of items) {
+      if (!settledOf(item)) all.set(item.id, made.get(item.id)!);
+    }
+    for (const [itemId, position] of changes) all.set(itemId, roundPosition(position));
+    if (all.size === 0) return Promise.resolve();
+    for (const [itemId, position] of all) pendingPositions.current.set(itemId, position);
+    bumpPending();
+    return requestCollection(channel, 'setItemPositions', {
+      collectionId: collection.id,
+      positions: [...all].map(([itemId, position]) => ({ itemId, position })),
+    }).catch((error) => {
+      for (const itemId of all.keys()) pendingPositions.current.delete(itemId);
+      bumpPending();
+      fail("Couldn't move the story", error);
+    });
+  };
+
+  const dropOnCanvas = async (storyId: string, client: Point) => {
+    if (isCollectionStoryId(storyId)) {
+      setNotice({ tone: 'error', message: "A collection can't be added to a collection. Drag a story instead." });
+      return;
+    }
+    const world = canvasRef.current?.worldAt(client) ?? { x: 0, y: 0 };
+    const position = roundPosition({ x: world.x - DROP_OFFSET.x, y: world.y - DROP_OFFSET.y });
+    await savePositions(new Map());
+    try {
+      await requestCollection(channel, 'addItems', { collectionId: collection.id, items: [{ storyId, position }] });
     } catch (error) {
       fail("Couldn't add the story", error);
     }
@@ -627,11 +857,74 @@ export function CollectionPage({ collection, channel, viewports }: CollectionPag
       setDrop(null);
       setDragging(false);
     },
+    pressHeader: (itemId, event) => {
+      const start = positions.get(itemId);
+      if (!start) return;
+      const element = event.currentTarget;
+      const scale = canvasRef.current?.zoom() ?? 1;
+      const origin = { x: event.clientX, y: event.clientY };
+      let moved = false;
+      let position = start;
+      element.setPointerCapture(event.pointerId);
+      const onMove = (move: PointerEvent) => {
+        if (move.pointerId !== event.pointerId) return;
+        const dx = move.clientX - origin.x;
+        const dy = move.clientY - origin.y;
+        if (!moved && Math.hypot(dx, dy) < MOVE_THRESHOLD) return;
+        moved = true;
+        position = { x: start.x + dx / scale, y: start.y + dy / scale };
+        setDrag({ itemId, position });
+      };
+      const onEnd = (end: PointerEvent) => {
+        if (end.pointerId !== event.pointerId) return;
+        element.removeEventListener('pointermove', onMove);
+        element.removeEventListener('pointerup', onEnd);
+        element.removeEventListener('pointercancel', onEnd);
+        if (!moved) return;
+        // A move is not a click: the title (a link) must not open the story.
+        const swallow = (click: MouseEvent) => {
+          click.preventDefault();
+          click.stopPropagation();
+        };
+        window.addEventListener('click', swallow, { capture: true, once: true });
+        setTimeout(() => window.removeEventListener('click', swallow, { capture: true }), 0);
+        if (end.type === 'pointerup') void savePositions(new Map([[itemId, position]]));
+        setDrag(null);
+      };
+      element.addEventListener('pointermove', onMove);
+      element.addEventListener('pointerup', onEnd);
+      element.addEventListener('pointercancel', onEnd);
+    },
+    nudge: (itemId, by) => {
+      const start = positions.get(itemId);
+      const item = byId.get(itemId)?.item;
+      if (!start || !item) return;
+      const next = roundPosition({ x: start.x + by.x, y: start.y + by.y });
+      void savePositions(new Map([[itemId, next]]));
+      setAnnouncement(`${storyFrameTitles(item.storyId).short} moved to x ${next.x}, y ${next.y}`);
+      // Keep it in view (the canvas pans; the page never scrolls), once it has been drawn there.
+      requestAnimationFrame(() => {
+        const element = pageRef.current?.querySelector(`[data-colab-item="${CSS.escape(itemId)}"]`);
+        if (element) canvasRef.current?.reveal(element.getBoundingClientRect());
+      });
+    },
+    measure: (itemId, size) => {
+      const current = measuredSizes.current.get(itemId);
+      if (current && current.width === size.width && current.height === size.height) return;
+      measuredSizes.current.set(itemId, size);
+      if (sizeFrame.current !== undefined) return;
+      sizeFrame.current = requestAnimationFrame(() => {
+        sizeFrame.current = undefined;
+        setSizes(new Map(measuredSizes.current));
+      });
+    },
+    zoom: () => canvasRef.current?.zoom() ?? 1,
+    setResizing,
   };
 
   // Drops: stories from the sidebar (a copy) and frames being reordered (a move), anywhere on the page.
-  const latest = useRef({ view, items, draggedItem, addStory, move });
-  latest.current = { view, items, draggedItem, addStory, move };
+  const latest = useRef({ view, items, draggedItem, addStory, move, dropOnCanvas });
+  latest.current = { view, items, draggedItem, addStory, move, dropOnCanvas };
   useEffect(() => {
     const page = pageRef.current;
     if (!page) return;
@@ -678,7 +971,13 @@ export function CollectionPage({ collection, channel, viewports }: CollectionPag
       reset();
       if (story) {
         const storyId = event.dataTransfer!.getData(STORY_DRAG_TYPE).trim();
-        if (storyId) void latest.current.addStory(storyId, index);
+        if (!storyId) return;
+        // On the canvas a story lands where it is dropped, at the end of the list.
+        if (latest.current.view === 'canvas' && latest.current.items.length > 0) {
+          void latest.current.dropOnCanvas(storyId, { x: event.clientX, y: event.clientY });
+        } else {
+          void latest.current.addStory(storyId, index);
+        }
         return;
       }
       const itemId = event.dataTransfer!.getData(ITEM_DRAG_TYPE);
@@ -724,9 +1023,17 @@ export function CollectionPage({ collection, channel, viewports }: CollectionPag
     const element = openItem
       ? scroller?.querySelector<HTMLElement>(`[data-colab-item="${CSS.escape(openItem)}"]`)
       : null;
+    if (onCanvas) {
+      const story = openItem
+        ? pageRef.current?.querySelector<HTMLElement>(`[data-colab-item="${CSS.escape(openItem)}"]`)
+        : null;
+      if (!story || !canvasRef.current) return revealed(reveal.n);
+      canvasRef.current.reveal(story.getBoundingClientRect());
+      return;
+    }
     if (!scroller || !element) return revealed(reveal.n);
     scrollIntoScroller(scroller, element.getBoundingClientRect(), GAP);
-  }, [reveal, openId, openItem, revealed]);
+  }, [reveal, openId, openItem, revealed, onCanvas]);
 
   // J and K: the next and previous open thread, in the sidebar's order.
   const threadOrder = useMemo(() => openThreadOrder(threadState.threads, items), [threadState.threads, items]);
@@ -759,6 +1066,38 @@ export function CollectionPage({ collection, channel, viewports }: CollectionPag
     },
   );
 
+  const renderItem = (id: string) => {
+    const entry = byId.get(id);
+    if (!entry) return null;
+    const { item, index } = entry;
+    const isLast = index === items.length - 1;
+    const canvas = view === 'canvas';
+    return (
+      <CollectionItem
+        key={id}
+        item={item}
+        order={index}
+        position={canvas ? positions.get(id) : undefined}
+        moving={canvas && drag?.itemId === id}
+        view={view}
+        frame={frames.get(id)!}
+        fit={view === 'grid' ? gridFit : undefined}
+        options={options}
+        notes={hasNotes}
+        live={live[id] ?? false}
+        drop={canvas ? undefined : drop === index ? 'before' : isLast && drop === items.length ? 'after' : undefined}
+        dragged={draggedItem === id}
+        actions={actions}
+        threads={byItem.get(id)}
+        commentMode={commentMode}
+        draft={draft?.anchor.itemId === id ? draft : null}
+        openThread={openItem === id ? openId : null}
+        reveal={openItem === id && reveal?.id === openId ? reveal.n : null}
+        commentActions={commentActions}
+      />
+    );
+  };
+
   let body: React.ReactNode;
   if (items.length === 0) {
     body = (
@@ -769,41 +1108,15 @@ export function CollectionPage({ collection, channel, viewports }: CollectionPag
         />
       </Message>
     );
+  } else if (onCanvas) {
+    body = null;
   } else {
     body = (
       <List
         data-view={view}
         style={view === 'grid' ? { gridTemplateColumns: `repeat(${grid.columns}, ${grid.cardWidth}px)` } : undefined}
       >
-        {contentWidth > 0 &&
-          domOrder.map((id) => {
-            const entry = byId.get(id);
-            if (!entry) return null;
-            const { item, index } = entry;
-            const isLast = index === items.length - 1;
-            return (
-              <CollectionItem
-                key={id}
-                item={item}
-                order={index}
-                view={view}
-                frame={frames.get(id)!}
-                fit={view === 'grid' ? gridFit : undefined}
-                options={options}
-                notes={hasNotes}
-                live={live[id] ?? false}
-                drop={drop === index ? 'before' : isLast && drop === items.length ? 'after' : undefined}
-                dragged={draggedItem === id}
-                actions={actions}
-                threads={byItem.get(id)}
-                commentMode={commentMode}
-                draft={draft?.anchor.itemId === id ? draft : null}
-                openThread={openItem === id ? openId : null}
-                reveal={openItem === id && reveal?.id === openId ? reveal.n : null}
-                commentActions={commentActions}
-              />
-            );
-          })}
+        {contentWidth > 0 && domOrder.map(renderItem)}
       </List>
     );
   }
@@ -826,6 +1139,17 @@ export function CollectionPage({ collection, channel, viewports }: CollectionPag
         openThreads={threadState.threads.filter((thread) => thread.status === 'open').length}
         threadsShown={sidebarOpen}
         onThreadsShownChange={setSidebarOpen}
+        zoomControls={
+          onCanvas ? (
+            <CanvasZoomControls
+              zoom={zoom}
+              onZoomIn={() => canvasRef.current?.zoomIn()}
+              onZoomOut={() => canvasRef.current?.zoomOut()}
+              onReset={() => canvasRef.current?.resetZoom()}
+              onFit={() => canvasRef.current?.fit()}
+            />
+          ) : undefined
+        }
         viewportMenu={
           <ViewportMenu
             scope="collection"
@@ -841,18 +1165,33 @@ export function CollectionPage({ collection, channel, viewports }: CollectionPag
         }
       />
       <Main>
-        <Scroller
-          ref={scrollerRef}
-          data-colab-collection-scroller=""
-          tabIndex={0}
-          role="region"
-          aria-label={`Stories in ${shown.name}`}
-          data-drop-active={drop !== null ? '' : undefined}
-          data-dragging={dragging ? '' : undefined}
-          onScroll={() => storyFrameQueue.hold(SCROLL_SETTLE_MS)}
-        >
-          {body}
-        </Scroller>
+        {onCanvas ? (
+          <CanvasSurface
+            ref={canvasRef}
+            collectionId={collection.id}
+            label={`Stories in ${shown.name}, on a canvas. Arrow keys pan, + and − zoom, 0 for 100%, Shift+1 to fit`}
+            bounds={canvasBounds}
+            readingOrder={canvasOrder}
+            interacting={!!drag || resizing || dragging}
+            dropActive={drop !== null}
+            onZoomChange={setZoom}
+          >
+            {domOrder.map(renderItem)}
+          </CanvasSurface>
+        ) : (
+          <Scroller
+            ref={scrollerRef}
+            data-colab-collection-scroller=""
+            tabIndex={0}
+            role="region"
+            aria-label={`Stories in ${shown.name}`}
+            data-drop-active={drop !== null ? '' : undefined}
+            data-dragging={dragging ? '' : undefined}
+            onScroll={() => storyFrameQueue.hold(SCROLL_SETTLE_MS)}
+          >
+            {body}
+          </Scroller>
+        )}
         {sidebarOpen && (
           <ThreadSidebar
             threads={threadState.threads}
@@ -868,6 +1207,9 @@ export function CollectionPage({ collection, channel, viewports }: CollectionPag
         )}
       </Main>
       <PageNotice notice={notice} onDismiss={dismissNotice} />
+      <Announcer aria-live="polite" data-colab-announcer="">
+        {announcement}
+      </Announcer>
     </Page>
   );
 }

@@ -95,7 +95,11 @@ const scrollTo = (left, top = 0) =>
 
 // Switch to Columns.
 let state = await layout();
-check('the view switcher reads Grid, Rows, Columns', state.switcher.join() === 'Grid,Rows,Columns', state.switcher);
+check(
+  'the view switcher reads Grid, Rows, Columns, Canvas',
+  state.switcher.join() === 'Grid,Rows,Columns,Canvas',
+  state.switcher,
+);
 await preview.locator('[data-colab-view="columns"]').click();
 await page.waitForTimeout(800);
 check(

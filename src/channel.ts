@@ -32,6 +32,16 @@ export const COLLECTION_REQUEST = `${ADDON_ID}/collection-request`;
 export const COLLECTION_RESPONSE = `${ADDON_ID}/collection-response`;
 /** Server → browser, broadcast on every change. Payload: an encoded `CollectionChangeEvent`; subscribe with `onCollectionChanged`. */
 export const COLLECTION_CHANGED = `${ADDON_ID}/collection-changed`;
+/**
+ * Preview → manager: whether a collection page is showing the canvas view, which has its own zoom.
+ * Payload: `CanvasViewMessage`. While one is, the manager hides Storybook's own zoom buttons.
+ */
+export const CANVAS_VIEW = `${ADDON_ID}/canvas-view`;
+
+export interface CanvasViewMessage {
+  collectionId: string;
+  active: boolean;
+}
 
 /** One row of the collection list. */
 export interface CollectionSummary {
@@ -354,6 +364,11 @@ export function requestCollection<Op extends CollectionOperation>(
     channel.on(COLLECTION_RESPONSE, onResponse);
     channel.emit(COLLECTION_REQUEST, request);
   });
+}
+
+/** Tells the manager whether a collection page shows the canvas view (see `CANVAS_VIEW`). */
+export function emitCanvasView(channel: ChannelLike, message: CanvasViewMessage): void {
+  channel.emit(CANVAS_VIEW, message);
 }
 
 /**

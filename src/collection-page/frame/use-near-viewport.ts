@@ -9,9 +9,13 @@ import { type RefObject, useEffect, useState } from 'react';
 const MOUNT_MARGIN = '50%';
 const EVICT_MARGIN = '150%';
 
-/** The nearest ancestor that scrolls, or null for the document's viewport. */
+/**
+ * The nearest ancestor that scrolls, or one marked `data-story-frame-root` (an area that pans and
+ * zooms rather than scrolls: the canvas view), or null for the document's viewport.
+ */
 function scrollRoot(element: Element): Element | null {
   for (let node = element.parentElement; node; node = node.parentElement) {
+    if (node.hasAttribute('data-story-frame-root')) return node;
     const { overflowX, overflowY } = getComputedStyle(node);
     const scrolls = (value: string) => value === 'auto' || value === 'scroll';
     if ((scrolls(overflowY) || scrolls(overflowX)) && node.clientHeight > 0) return node;

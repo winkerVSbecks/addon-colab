@@ -1,0 +1,165 @@
+import { describe, expect, it } from 'vitest';
+
+import { DEFAULT_VIEWPORT_OPTIONS } from '../../viewports';
+import {
+  LAYOUT_GAP,
+  MAX_ZOOM,
+  MIN_ZOOM,
+  autoPositions,
+  clampWidth,
+  fitViewport,
+  nextViewportWidth,
+  nudgeFor,
+  parseStoredViewport,
+  readingOrder,
+  screenToWorld,
+  snapWidth,
+  stepZoom,
+  wheelZoomFactor,
+  widthStepFor,
+  worldToScreen,
+  zoomAt,
+} from './canvas-geometry';
+
+const size = (width: number, height: number) => ({ width, height });
+
+describe('viewport maths', () => {
+  it('converts between screen and world', () => {
+    const view = { x: 100, y: 50, zoom: 2 };
+    expect(worldToScreen(view, { x: 10, y: 20 })).toEqual({ x: 120, y: 90 });
+    expect(screenToWorld(view, { x: 120, y: 90 })).toEqual({ x: 10, y: 20 });
+  });
+
+  it('zooms around a point, keeping it in place, within the limits', () => {
+    const view = { x: 0, y: 0, zoom: 1 };
+    const next = zoomAt(view, { x: 200, y: 100 }, 2);
+    expect(screenToWorld(next, { x: 200, y: 100 })).toEqual({ x: 200, y: 100 });
+    expect(zoomAt(view, { x: 0, y: 0 }, 100).zoom).toBe(MAX_ZOOM);
+    expect(zoomAt(view, { x: 0, y: 0 }, 0.001).zoom).toBe(MIN_ZOOM);
+  });
+
+  it('steps through the zoom levels from any zoom', () => {
+    expect(stepZoom(1, 1)).toBe(1.1);
+    expect(stepZoom(1, -1)).toBe(0.9);
+    expect(stepZoom(0.8, -1)).toBe(0.75);
+    expect(stepZoom(MAX_ZOOM, 1)).toBe(MAX_ZOOM);
+    expect(stepZoom(MIN_ZOOM, -1)).toBe(MIN_ZOOM);
+  });
+
+  it('zooms in for a pinch out (negative delta) and caps a coarse wheel notch', () => {
+    expect(wheelZoomFactor(-10)).toBeGreaterThan(1);
+    expect(wheelZoomFactor(1000)).toBeCloseTo(wheelZoomFactor(50));
+  });
+
+  it('fits bounds, centred sideways and from the top, never past 100%', () => {
+    const fitted = fitViewport({ x: 0, y: 0, width: 2000, height: 1000 }, size(1080, 580));
+    expect(fitted.zoom).toBe(0.5);
+    expect(worldToScreen(fitted, { x: 1000, y: 0 })).toEqual({ x: 540, y: LAYOUT_GAP });
+    expect(fitViewport({ x: 0, y: 0, width: 100, height: 100 }, size(1000, 1000)).zoom).toBe(1);
+  });
+
+  it('reads back only a valid stored viewport', () => {
+    expect(parseStoredViewport('{"x":1,"y":2,"zoom":0.5}')).toEqual({ x: 1, y: 2, zoom: 0.5 });
+    expect(parseStoredViewport('{"x":1,"y":2,"zoom":99}')).toBeUndefined();
+    expect(parseStoredViewport('nope')).toBeUndefined();
+    expect(parseStoredViewport(null)).toBeUndefined();
+  });
+});
+
+describe('autoPositions', () => {
+  it('lays out unplaced stories in rows of four from the origin, each row as tall as its tallest', () => {
+    const items = Array.from({ length: 6 }, (_, i) => ({ id: `i${i}`, size: size(480, i === 1 ? 300 : 200) }));
+    const positions = autoPositions(items);
+    expect(positions.get('i0')).toEqual({ x: 0, y: 0 });
+    expect(positions.get('i1')).toEqual({ x: 480 + LAYOUT_GAP, y: 0 });
+    expect(positions.get('i3')).toEqual({ x: 3 * (480 + LAYOUT_GAP), y: 0 });
+    expect(positions.get('i4')).toEqual({ x: 0, y: 300 + LAYOUT_GAP });
+  });
+
+  it('puts them below the placed stories, never on them, and leaves placed ones alone', () => {
+    const positions = autoPositions([
+      { id: 'a', position: { x: -100, y: 50 }, size: size(400, 300) },
+      { id: 'b', size: size(480, 200) },
+      { id: 'c', position: { x: 600, y: 0 }, size: size(400, 500) },
+      { id: 'd', size: size(480, 200) },
+    ]);
+    expect(positions.has('a')).toBe(false);
+    expect(positions.get('b')).toEqual({ x: -100, y: 500 + 2 * LAYOUT_GAP });
+    expect(positions.get('d')).toEqual({ x: -100 + 480 + LAYOUT_GAP, y: 500 + 2 * LAYOUT_GAP });
+  });
+
+  it('starts a new row when a row would get too wide', () => {
+    const positions = autoPositions([
+      { id: 'a', size: size(1280, 200) },
+      { id: 'b', size: size(1280, 200) },
+    ]);
+    expect(positions.get('b')).toEqual({ x: 0, y: 200 + LAYOUT_GAP });
+  });
+
+  it('keeps earlier stories where they were when one is added at the end', () => {
+    const items = [
+      { id: 'a', size: size(480, 200) },
+      { id: 'b', size: size(480, 200) },
+    ];
+    const before = autoPositions(items);
+    const after = autoPositions([...items, { id: 'c', size: size(320, 600) }]);
+    expect(after.get('a')).toEqual(before.get('a'));
+    expect(after.get('b')).toEqual(before.get('b'));
+  });
+});
+
+describe('readingOrder', () => {
+  it('reads rows top to bottom and each row left to right, with a little slack for a row', () => {
+    expect(
+      readingOrder([
+        { id: 'below', x: 0, y: 500 },
+        { id: 'right', x: 600, y: 20 },
+        { id: 'left', x: 0, y: 0 },
+        { id: 'far-left', x: -500, y: 30 },
+      ]),
+    ).toEqual(['far-left', 'left', 'right', 'below']);
+  });
+});
+
+describe('keyboard steps', () => {
+  it('moves by 10px, 50px with Shift', () => {
+    expect(nudgeFor('ArrowLeft', false)).toEqual({ x: -10, y: 0 });
+    expect(nudgeFor('ArrowDown', true)).toEqual({ x: 0, y: 50 });
+    expect(nudgeFor('Enter', false)).toBeUndefined();
+  });
+
+  it('changes the width by 10px, 50px with Shift', () => {
+    expect(widthStepFor('ArrowRight', false)).toBe(10);
+    expect(widthStepFor('ArrowLeft', true)).toBe(-50);
+    expect(widthStepFor('PageUp', false)).toBeUndefined();
+  });
+});
+
+describe('width handle', () => {
+  const options = DEFAULT_VIEWPORT_OPTIONS; // 320, 414, 834, 1280
+
+  it('clamps to the viewport width limits', () => {
+    expect(clampWidth(10)).toBe(40);
+    expect(clampWidth(9999)).toBe(4000);
+    expect(clampWidth(500.4)).toBe(500);
+  });
+
+  it('snaps within 8 screen px of a viewport, measured at the zoom, and names it', () => {
+    expect(snapWidth(325, { zoom: 1, options })).toEqual({ width: 320, option: options[0] });
+    expect(snapWidth(330, { zoom: 1, options })).toEqual({ width: 330 });
+    // At 50% zoom 14 world px are 7 screen px: snaps. At 200%, 5 world px are 10 screen px: does not.
+    expect(snapWidth(334, { zoom: 0.5, options }).option?.key).toBe('mobile1');
+    expect(snapWidth(325, { zoom: 2, options })).toEqual({ width: 325 });
+  });
+
+  it('does not snap with Alt held', () => {
+    expect(snapWidth(321, { zoom: 1, options, free: true })).toEqual({ width: 321 });
+  });
+
+  it('finds the next larger or smaller viewport for Page Up and Page Down', () => {
+    expect(nextViewportWidth(480, 1, options)?.key).toBe('tablet');
+    expect(nextViewportWidth(480, -1, options)?.key).toBe('mobile2');
+    expect(nextViewportWidth(320, -1, options)).toBeUndefined();
+    expect(nextViewportWidth(1280, 1, options)).toBeUndefined();
+  });
+});

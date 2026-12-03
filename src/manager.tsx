@@ -1,14 +1,14 @@
 import React from 'react';
 
-import { STORY_INDEX_INVALIDATED } from 'storybook/internal/core-events';
+import { STORY_CHANGED, STORY_INDEX_INVALIDATED, STORY_SPECIFIED } from 'storybook/internal/core-events';
 import { addons, types } from 'storybook/manager-api';
 
-import { type ChannelLike, onCollectionChanged } from './channel';
+import { CANVAS_VIEW, type ChannelLike, onCollectionChanged } from './channel';
 import { ADDON_ID } from './constants';
 import { CollectionTool } from './manager/CollectionTool';
 import { registerAddStories } from './manager/add-stories';
 import { trackBrokenCollections } from './manager/broken-status';
-import { installCollectionLayout } from './manager/layout';
+import { hideStorybookZoomOnCanvasView, installCollectionLayout } from './manager/layout';
 import { leaveCollection, leaveRemovedCollection } from './manager/navigation';
 import { installManagerTheme } from './manager/theme';
 
@@ -45,6 +45,9 @@ addons.register(ADDON_ID, (api) => {
     if (event.type === 'deleted') void leaveCollection(api, event.id);
   });
   channel.on(STORY_INDEX_INVALIDATED, () => void leaveRemovedCollection(api));
+
+  // The canvas view has its own zoom: Storybook's zoom buttons are hidden (and at 100%) while it shows.
+  hideStorybookZoomOnCanvasView(api, addons, CANVAS_VIEW, [STORY_CHANGED, STORY_SPECIFIED]);
 
   // Adding stories: drag them from the sidebar onto a collection page, or "Add to collection" in the toolbar.
   registerAddStories(api);

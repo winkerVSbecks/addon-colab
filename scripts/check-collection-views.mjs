@@ -1,8 +1,8 @@
 // The collection page's views (src/collection-page/collection):
 // - Grid: stories laid out at a desktop width (1280) and scaled down into equal cards that wrap;
 // - Rows: one story per row at the page's full width and the story's own size, stacked;
-// - a file from an older version of the addon (version 2: view "collection", positions, drawings) does
-//   not open: the page names the file and says it is from an older version, and it is not rewritten;
+// - a file from an older version of the addon (version 2: view "canvas" with placements, drawings) does
+//   not open (refused by its version; the canvas view itself is current, see check-collection-canvas): the page names the file and says it is from an older version, and it is not rewritten;
 // - the toolbar shows the collection description; the view switcher is a radio group whose arrow keys
 //   select the next or previous view;
 // - the chosen view is saved in the collection file and is there after a reload;
@@ -162,9 +162,9 @@ await page.frameLocator('#storybook-preview-iframe').locator('[data-colab-view="
 await waitForCollection(page, 4);
 check('switching back to Grid saves view "grid"', readCollection().view === 'grid', readCollection().view);
 check(
-  'the view switcher offers Grid, Rows and Columns only',
+  'the view switcher offers Grid, Rows, Columns and Canvas',
   (await inPage((doc) => [...doc.querySelectorAll('[data-colab-view]')].map((el) => el.textContent).join())) ===
-    'Grid,Rows,Columns',
+    'Grid,Rows,Columns,Canvas',
 );
 
 // The view switcher's arrow keys select a view (ARIA radio group), wrapping at the ends.
@@ -183,22 +183,22 @@ await page.waitForTimeout(400);
 await page.keyboard.press('ArrowLeft');
 await page.waitForTimeout(800);
 check(
-  'ArrowLeft twice from Rows wraps round to Columns',
-  readCollection().view === 'columns' && (await focused()) === 'columns',
+  'ArrowLeft twice from Rows wraps round to Canvas',
+  readCollection().view === 'canvas' && (await focused()) === 'canvas',
   { view: readCollection().view, focused: await focused() },
 );
 await preview.locator('[data-colab-view="grid"]').click();
 await waitForCollection(page, 4);
 
-// A file from an older version of the addon (version 2, saved while the collection view existed: view
-// "collection", placements, strokes and a thread at a spot). It does not open: the page names the file,
+// A file from an older version of the addon (version 2, from a 0.2.0 pre-release with the first canvas
+// view: view "canvas", placements, strokes and a thread at a spot). It does not open: the page names the file,
 // says it was written by an older version, and the file is left as it is.
 {
   const collection = readCollection();
   const legacy = {
     ...collection,
     schemaVersion: 2,
-    view: 'collection',
+    view: 'canvas',
     items: collection.items.map((item, i) => ({ ...item, placement: { x: i * 500, y: 0, width: 480 } })),
     threads: [
       {

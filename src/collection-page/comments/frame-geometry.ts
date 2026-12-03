@@ -156,7 +156,20 @@ export function nearestScroll(
   return end - viewEnd;
 }
 
-/** Scrolls `scroller` (only it, not its ancestors) so that `target`'s client rect is in view. */
+/**
+ * The event `scrollIntoScroller` sends instead of scrolling to a scroller marked `data-colab-pan` (the
+ * canvas view, which pans rather than scrolls). `dx`/`dy` are how far it would have scrolled.
+ */
+export const PAN_EVENT = 'colab-pan-by';
+export interface PanEventDetail {
+  dx: number;
+  dy: number;
+}
+
+/**
+ * Scrolls `scroller` (only it, not its ancestors) so that `target`'s client rect is in view. A
+ * scroller marked `data-colab-pan` is told how far instead (`PAN_EVENT`), and pans.
+ */
 export function scrollIntoScroller(scroller: Element, target: Rect, margin = 0): void {
   const box = scroller.getBoundingClientRect();
   const isRoot = scroller === scroller.ownerDocument.scrollingElement;
@@ -170,7 +183,12 @@ export function scrollIntoScroller(scroller: Element, target: Rect, margin = 0):
       };
   const dx = nearestScroll({ start: view.left, size: view.width }, { start: target.left, size: target.width }, margin);
   const dy = nearestScroll({ start: view.top, size: view.height }, { start: target.top, size: target.height }, margin);
-  if (dx || dy) scroller.scrollBy({ left: dx, top: dy, behavior: 'instant' });
+  if (!dx && !dy) return;
+  if (scroller.hasAttribute('data-colab-pan')) {
+    scroller.dispatchEvent(new CustomEvent<PanEventDetail>(PAN_EVENT, { detail: { dx, dy } }));
+    return;
+  }
+  scroller.scrollBy({ left: dx, top: dy, behavior: 'instant' });
 }
 
 /** What decides whether a box can scroll: its scroll metrics and its computed overflow. */
