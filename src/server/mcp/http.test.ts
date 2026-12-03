@@ -115,6 +115,7 @@ describe('MCP over HTTP', () => {
     expect(response.headers.get('mcp-session-id')).toBeNull();
     const body = await response.json();
     expect(body.result.serverInfo.name).toBe('storybook-addon-colab');
+    expect(body.result.serverInfo.title).toBe('CoLab');
   });
 
   it('accepts requests from the same loopback origin', async () => {

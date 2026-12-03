@@ -42,6 +42,8 @@ import {
 } from './format';
 
 const MCP_SERVER_NAME = 'storybook-addon-colab';
+/** The name people read (MCP clients show `title` in place of `name` when they have one). */
+const MCP_SERVER_TITLE = 'CoLab';
 
 /** The stories in Storybook's index (not docs entries or collections), by story id. */
 export type StoryIndex = Readonly<Record<string, StoryInfo>>;
@@ -67,7 +69,7 @@ export interface ColabMcpServerOptions {
   version?: string;
 }
 
-const INSTRUCTIONS = `This server builds and edits the story collections of a running Storybook (storybook-addon-colab) and carries the discussion threads on them.
+const INSTRUCTIONS = `This server is CoLab (storybook-addon-colab). It builds and edits the story collections of a running Storybook and carries the discussion threads on them.
 A collection is a named, ordered list of stories, each with an optional note, shown as a grid, as full-size rows, as full-size columns side by side, or on a canvas where each story sits at its own position and the user pans and zooms (its "view"). People and agents discuss the stories in threads pinned to a DOM element, a whole story or the collection as a whole.
 
 Build a collection when the user asks to see stories together ("put every Button state in a collection", "show me the checkout flow"):
@@ -183,7 +185,10 @@ export function createColabMcpServer({
   waitForCollection,
   version = '0.0.0',
 }: ColabMcpServerOptions): McpServer {
-  const server = new McpServer({ name: MCP_SERVER_NAME, version }, { instructions: INSTRUCTIONS });
+  const server = new McpServer(
+    { name: MCP_SERVER_NAME, title: MCP_SERVER_TITLE, version },
+    { instructions: INSTRUCTIONS },
+  );
 
   const readIndex = async (): Promise<IndexSnapshot> => {
     let entries: StoryIndex | undefined;

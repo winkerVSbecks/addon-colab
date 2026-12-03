@@ -1,8 +1,8 @@
-# <img src="https://raw.githubusercontent.com/winkerVSbecks/addon-colab/main/assets/icon.svg" alt="Colab icon" width="96" height="96" align="center"> Colab for Storybook
+# <img src="https://raw.githubusercontent.com/winkerVSbecks/addon-colab/main/assets/icon.svg" alt="CoLab icon" width="96" height="96" align="center"> CoLab for Storybook
 
 [![Storybook](https://cdn.jsdelivr.net/gh/storybookjs/brand@main/badge/badge-storybook.svg)](https://main--6b084d0ac639954a18641c7a.chromatic.com)
 
-Colab (`storybook-addon-colab`) adds collections to Storybook. A collection is a set of stories to review together: every state of a component, the screens of a flow, or the stories a change touched. You see them as a grid, as rows or as columns, at the viewports you choose, and you discuss them in threads pinned to an element, a whole story or the collection.
+CoLab (`storybook-addon-colab`) adds collections to Storybook. A collection is a set of stories to review together: every state of a component, the screens of a flow, or the stories a change touched. You see them as a grid, as rows or as columns, at the viewports you choose, and you discuss them in threads pinned to an element, a whole story or the collection.
 
 A coding agent connected over MCP can build collections for you ("put every Button state in a collection"), ask you questions on them, and work through your comments: each thread tells it the story file, a CSS selector, the HTML and the text of what you pointed at, which is enough to find the code.
 
