@@ -1,0 +1,137 @@
+/**
+ * What the thread sidebar lists, as pure functions: which threads a filter keeps, how they are
+ * grouped (the canvas as a whole first, then each story in the canvas's order, then threads whose
+ * story was removed), the counts on the filters and groups, and which open thread comes next.
+ */
+import type { Author, StoryItem, Thread } from '../../canvas-file';
+
+export type ThreadFilter = 'open' | 'waiting' | 'resolved' | 'all';
+
+export const THREAD_FILTERS: readonly ThreadFilter[] = ['open', 'waiting', 'resolved', 'all'];
+
+export const FILTER_LABELS: Record<ThreadFilter, string> = {
+  open: 'Open',
+  waiting: 'Waiting on me',
+  resolved: 'Resolved',
+  all: 'All',
+};
+
+/** Who wrote a thread's last message. */
+export function lastAuthor(thread: Thread): Author {
+  return thread.replies.length ? thread.replies[thread.replies.length - 1]!.author : thread.author;
+}
+
+/** When a thread's last message was written. */
+export function lastMessageAt(thread: Thread): string {
+  return thread.replies.length ? thread.replies[thread.replies.length - 1]!.createdAt : thread.createdAt;
+}
+
+/** An open thread whose last message is the agent's: the user is the one to answer. */
+export function waitingOnUser(thread: Thread): boolean {
+  return thread.status === 'open' && lastAuthor(thread) === 'agent';
+}
+
+export function matchesFilter(thread: Thread, filter: ThreadFilter): boolean {
+  if (filter === 'all') return true;
+  if (filter === 'resolved') return thread.status === 'resolved';
+  if (filter === 'waiting') return waitingOnUser(thread);
+  return thread.status === 'open';
+}
+
+export function filterCounts(threads: readonly Thread[]): Record<ThreadFilter, number> {
+  const counts: Record<ThreadFilter, number> = { open: 0, waiting: 0, resolved: 0, all: threads.length };
+  for (const thread of threads) {
+    if (thread.status === 'resolved') counts.resolved++;
+    else counts.open++;
+    if (waitingOnUser(thread)) counts.waiting++;
+  }
+  return counts;
+}
+
+export type ThreadGroupKind = 'canvas' | 'story' | 'removed';
+
+export interface ThreadGroup {
+  /** `canvas`, `removed`, or the story item's id. */
+  key: string;
+  kind: ThreadGroupKind;
+  /** The item, for a story group. */
+  item?: StoryItem;
+  /** The group's threads that pass the filter: open first, then resolved; oldest first within each. */
+  threads: Thread[];
+  /** Open threads in the group, whatever the filter. */
+  openCount: number;
+}
+
+/** Open first, then resolved; oldest first within each. */
+function byStatusThenAge(a: Thread, b: Thread): number {
+  if (a.status !== b.status) return a.status === 'open' ? -1 : 1;
+  return a.createdAt.localeCompare(b.createdAt);
+}
+
+/**
+ * The sidebar's groups: threads on the canvas as a whole, then one group per story in the canvas's
+ * order, then threads whose story is no longer on the canvas. Groups with no thread passing the
+ * filter are left out.
+ */
+export function threadGroups(
+  threads: readonly Thread[],
+  items: readonly StoryItem[],
+  filter: ThreadFilter,
+): ThreadGroup[] {
+  const itemIds = new Set(items.map((item) => item.id));
+  const buckets = new Map<string, Thread[]>();
+  const add = (key: string, thread: Thread) => {
+    const list = buckets.get(key);
+    if (list) list.push(thread);
+    else buckets.set(key, [thread]);
+  };
+  for (const thread of threads) {
+    const { anchor } = thread;
+    if (anchor.type === 'canvas') add('canvas', thread);
+    else if (itemIds.has(anchor.itemId)) add(`item:${anchor.itemId}`, thread);
+    else add('removed', thread);
+  }
+  const groups: ThreadGroup[] = [];
+  const push = (key: string, kind: ThreadGroupKind, bucket: Thread[] | undefined, item?: StoryItem) => {
+    if (!bucket) return;
+    const shown = bucket.filter((thread) => matchesFilter(thread, filter)).sort(byStatusThenAge);
+    if (shown.length === 0) return;
+    groups.push({
+      key,
+      kind,
+      ...(item ? { item } : {}),
+      threads: shown,
+      openCount: bucket.filter((thread) => thread.status === 'open').length,
+    });
+  };
+  push('canvas', 'canvas', buckets.get('canvas'));
+  for (const item of items) push(item.id, 'story', buckets.get(`item:${item.id}`), item);
+  push('removed', 'removed', buckets.get('removed'));
+  return groups;
+}
+
+/** Every open thread, in the order the sidebar lists them (as under the Open filter). */
+export function openThreadOrder(threads: readonly Thread[], items: readonly StoryItem[]): string[] {
+  return threadGroups(threads, items, 'open').flatMap((group) => group.threads.map((thread) => thread.id));
+}
+
+/**
+ * The open thread after (`step` 1) or before (-1) `current` in `order`, wrapping at either end. With
+ * no current thread, or one not in the order (a resolved one), the first or last.
+ */
+export function stepThread(order: readonly string[], current: string | null, step: 1 | -1): string | null {
+  if (order.length === 0) return null;
+  const index = current === null ? -1 : order.indexOf(current);
+  if (index === -1) return step === 1 ? order[0]! : order[order.length - 1]!;
+  return order[(index + step + order.length) % order.length]!;
+}
+
+/** "3 open", "No open threads". */
+export function openCountLabel(count: number): string {
+  return count === 0 ? 'No open threads' : `${count} open`;
+}
+
+/** "1 reply", "4 replies". */
+export function repliesLabel(count: number): string {
+  return count === 1 ? '1 reply' : `${count} replies`;
+}

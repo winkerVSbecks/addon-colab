@@ -113,3 +113,38 @@ export function storyOffset(storyPoint: Point, scroll: Point): Point {
  * fan out to the right by this much each, still showing most of themselves.
  */
 export const STACK_STEP = 22;
+
+/**
+ * How far to scroll along one axis so that a target (`start`, `size`, in the scroller's client
+ * pixels, like `view`) is in view with `margin` around it, moving as little as possible: 0 when it
+ * already is; its start when it is larger than the view.
+ */
+export function nearestScroll(
+  view: { start: number; size: number },
+  target: { start: number; size: number },
+  margin = 0,
+): number {
+  const viewStart = view.start + margin;
+  const viewEnd = view.start + view.size - margin;
+  const end = target.start + target.size;
+  if (target.start >= viewStart && end <= viewEnd) return 0;
+  if (target.size > viewEnd - viewStart || target.start < viewStart) return target.start - viewStart;
+  return end - viewEnd;
+}
+
+/** Scrolls `scroller` (only it, not its ancestors) so that `target`'s client rect is in view. */
+export function scrollIntoScroller(scroller: Element, target: Rect, margin = 0): void {
+  const box = scroller.getBoundingClientRect();
+  const isRoot = scroller === scroller.ownerDocument.scrollingElement;
+  const view = isRoot
+    ? { left: 0, top: 0, width: scroller.clientWidth, height: scroller.clientHeight }
+    : {
+        left: box.left + scroller.clientLeft,
+        top: box.top + scroller.clientTop,
+        width: scroller.clientWidth,
+        height: scroller.clientHeight,
+      };
+  const dx = nearestScroll({ start: view.left, size: view.width }, { start: target.left, size: target.width }, margin);
+  const dy = nearestScroll({ start: view.top, size: view.height }, { start: target.top, size: target.height }, margin);
+  if (dx || dy) scroller.scrollBy({ left: dx, top: dy, behavior: 'instant' });
+}

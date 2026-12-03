@@ -4,6 +4,7 @@ import {
   PIN_SIZE,
   elementPinPoint,
   frameScale,
+  nearestScroll,
   pageToStory,
   pinBox,
   storyOffset,
@@ -80,5 +81,25 @@ describe('pinBox', () => {
 
   it('copes with a layer smaller than a pin', () => {
     expect(pinBox({ x: 5, y: 5 }, { width: 10, height: 10 })).toMatchObject({ left: 0, top: 0 });
+  });
+});
+
+describe('nearestScroll', () => {
+  const view = { start: 100, size: 200 };
+
+  it('does nothing when the target is in view', () => {
+    expect(nearestScroll(view, { start: 120, size: 50 })).toBe(0);
+    expect(nearestScroll(view, { start: 100, size: 200 })).toBe(0);
+  });
+
+  it('moves as little as possible', () => {
+    expect(nearestScroll(view, { start: 280, size: 50 })).toBe(30);
+    expect(nearestScroll(view, { start: 60, size: 50 })).toBe(-40);
+    expect(nearestScroll(view, { start: 280, size: 50 }, 10)).toBe(40);
+  });
+
+  it('shows the start of a target larger than the view', () => {
+    expect(nearestScroll(view, { start: 500, size: 400 })).toBe(400);
+    expect(nearestScroll(view, { start: 0, size: 400 })).toBe(-100);
   });
 });
