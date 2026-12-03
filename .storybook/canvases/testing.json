@@ -1,20 +1,23 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "id": "testing",
   "name": "Testing",
+  "view": "canvas",
   "createdAt": "2026-11-25T16:46:58.054Z",
   "updatedAt": "2026-11-25T19:17:05.644Z",
-  "frames": [
+  "items": [
     {
       "id": "frame-3b7e40f16c33",
       "storyId": "example-page--logged-out",
-      "x": 232,
-      "y": 300,
-      "width": 960,
-      "height": 623
+      "placement": {
+        "x": 232,
+        "y": 300,
+        "width": 960,
+        "height": 623
+      }
     }
   ],
-  "comments": [
+  "threads": [
     {
       "id": "comment-09b337b95f3e",
       "author": "user",
@@ -22,7 +25,7 @@
       "status": "open",
       "anchor": {
         "type": "element",
-        "frameId": "frame-3b7e40f16c33",
+        "itemId": "frame-3b7e40f16c33",
         "target": {
           "storyId": "example-page--logged-out",
           "title": "Example/Page",
