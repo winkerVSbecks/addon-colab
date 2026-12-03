@@ -6,6 +6,7 @@ import { styled } from 'storybook/theming/emotion';
 
 import type { Anchor, Author, StoryItem, Thread } from '../../canvas-file';
 import { withLightAndDark } from '../../stories-support';
+import { LONG_AGENT_REPLY, LONG_DRAFT, LONG_URL, LONG_USER_COMMENT, URL_COMMENT } from './long-comment-text';
 import { ThreadSidebar, type ThreadSidebarProps } from './ThreadSidebar';
 
 const items: StoryItem[] = [
@@ -104,6 +105,50 @@ const long: Thread = thread(
     ),
   ),
 );
+
+/** Threads whose messages are 3–4 paragraphs of review, from you and from the agent, and a long URL. */
+const longThreads: Thread[] = [
+  thread(
+    't-long-user',
+    { type: 'story', itemId: 'item-page', storyId: 'example-page--logged-out' },
+    'user',
+    LONG_USER_COMMENT,
+    240,
+    [message('long-r1', 'agent', LONG_AGENT_REPLY, 60)],
+  ),
+  thread('t-long-agent', logIn, 'agent', LONG_AGENT_REPLY, 200, [message('long-r2', 'user', LONG_DRAFT, 30)]),
+  thread(
+    't-long-url',
+    { type: 'story', itemId: 'item-button', storyId: 'example-button--primary' },
+    'user',
+    LONG_URL,
+    100,
+    [message('long-r3', 'agent', URL_COMMENT, 20)],
+  ),
+];
+
+const sidebars = (canvasElement: HTMLElement) => [
+  ...canvasElement.querySelectorAll<HTMLElement>('[data-colab-thread-sidebar]'),
+];
+
+/** In each sidebar (light and dark): no message is wider than its box, and the reply box is in view. */
+async function expectLongConversation(canvasElement: HTMLElement) {
+  for (const sidebar of sidebars(canvasElement)) {
+    const pane = sidebar.querySelector<HTMLElement>('[data-colab-thread-messages]')!;
+    const box = sidebar.querySelector<HTMLElement>('[data-colab-reply-box]')!;
+    await waitFor(() => expect(pane.scrollHeight).toBeGreaterThan(pane.clientHeight));
+    for (const body of pane.querySelectorAll<HTMLElement>('[data-colab-message] p')) {
+      await expect(body.scrollWidth).toBeLessThanOrEqual(body.clientWidth);
+    }
+    await expect(pane.scrollWidth).toBeLessThanOrEqual(pane.clientWidth);
+    await expect(box.getBoundingClientRect().bottom).toBeLessThanOrEqual(sidebar.getBoundingClientRect().bottom + 1);
+    // The latest message is taller than the pane: it opens at its start, author and time in view.
+    const latest = pane.querySelector<HTMLElement>('[data-colab-message]:last-child > div')!;
+    const top = latest.getBoundingClientRect().top - pane.getBoundingClientRect().top;
+    await expect(top).toBeGreaterThanOrEqual(0);
+    await expect(top).toBeLessThan(40);
+  }
+}
 
 const Frame = styled.div({ position: 'absolute', inset: 0, display: 'flex', justifyContent: 'flex-end' });
 
@@ -229,5 +274,70 @@ export const LongThread: Story = {
     await userEvent.click(within(box).getByRole('button', { name: 'Reply' }));
     await waitFor(() => expect(light!.querySelectorAll('[data-colab-message]')).toHaveLength(41));
     await waitFor(() => expect(pane.scrollTop + pane.clientHeight).toBeGreaterThanOrEqual(pane.scrollHeight - 1));
+  },
+};
+
+/** Threads whose first message is 3–4 paragraphs or one long URL: each row shows two lines of it. */
+export const LongFirstComments: Story = {
+  args: { threads: longThreads },
+  parameters: { paneHeight: 600 },
+  play: async ({ canvasElement }) => {
+    for (const sidebar of sidebars(canvasElement)) {
+      for (const id of ['t-long-user', 't-long-agent', 't-long-url']) {
+        const row = sidebar.querySelector<HTMLElement>(`[data-colab-thread-row="${id}"]`)!;
+        const excerpt = row.querySelector<HTMLElement>('[data-colab-thread-excerpt]')!;
+        const lineHeight = parseFloat(getComputedStyle(excerpt).lineHeight);
+        await expect(Math.round(excerpt.getBoundingClientRect().height / lineHeight)).toBe(2);
+        await expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth);
+        await expect(row.getAttribute('aria-label')!.length).toBeLessThan(300);
+      }
+    }
+  },
+};
+
+/** Your long review comment and the agent's long answer: they scroll between the header and the reply box. */
+export const LongConversation: Story = {
+  args: { threads: longThreads, openId: 't-long-user' },
+  play: async ({ canvasElement }) => expectLongConversation(canvasElement),
+};
+
+/** The agent's long question and your long answer. */
+export const LongConversationFromAgent: Story = {
+  args: { threads: longThreads, openId: 't-long-agent' },
+  play: async ({ canvasElement }) => expectLongConversation(canvasElement),
+};
+
+/** A 500-character URL with no break in it, as the first message and inside a reply: it wraps. */
+export const LongUrl: Story = {
+  args: { threads: longThreads, openId: 't-long-url' },
+  play: async ({ canvasElement }) => {
+    for (const sidebar of sidebars(canvasElement)) {
+      const pane = sidebar.querySelector<HTMLElement>('[data-colab-thread-messages]')!;
+      for (const body of pane.querySelectorAll<HTMLElement>('[data-colab-message] p')) {
+        await expect(body.scrollWidth).toBeLessThanOrEqual(body.clientWidth);
+      }
+      await expect(sidebar.scrollWidth).toBeLessThanOrEqual(sidebar.clientWidth);
+    }
+  },
+};
+
+/**
+ * The reply box holding a three-paragraph answer to the agent: it grows to six lines, then scrolls;
+ * Reply stays in view.
+ */
+export const LongReplyDraft: Story = {
+  args: { threads: longThreads, openId: 't-long-user' },
+  play: async ({ canvasElement }) => {
+    for (const sidebar of sidebars(canvasElement)) {
+      const box = sidebar.querySelector<HTMLElement>('[data-colab-reply-box]')!;
+      const field = within(box).getByRole('textbox');
+      await userEvent.click(field);
+      await userEvent.paste(LONG_DRAFT);
+      await waitFor(() => expect(field.scrollHeight).toBeGreaterThan(field.clientHeight));
+      const button = within(box).getByRole('button', { name: 'Reply' });
+      await expect(button.getBoundingClientRect().bottom).toBeLessThanOrEqual(sidebar.getBoundingClientRect().bottom);
+      field.scrollTop = 0;
+      field.blur();
+    }
   },
 };

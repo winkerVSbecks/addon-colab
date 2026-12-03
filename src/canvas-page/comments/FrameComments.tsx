@@ -59,7 +59,7 @@ import {
   wheelScroller,
 } from './story-dom';
 import { type CloseReason, NonModalPopover } from './NonModalPopover';
-import { AuthorIcon, Composer, Muted, authorLabel } from './thread-ui';
+import { AuthorIcon, Composer, ComposerCard, Muted, authorLabel } from './thread-ui';
 import { type Draft, type ThreadState, isTyping } from './use-threads';
 
 /** What frames call back with; one stable object (a ref), so frames only re-render for their own threads. */
@@ -230,22 +230,6 @@ const ReplyCount = styled.span(({ theme }) => ({
   color: theme.color.defaultText,
   background: theme.background.content,
   boxShadow: `0 0 0 1px ${theme.appBorderColor}`,
-}));
-
-const Card = styled.div(({ theme }) => ({
-  display: 'flex',
-  flexDirection: 'column',
-  gap: 8,
-  width: 300,
-  maxHeight: 420,
-  padding: 12,
-  boxSizing: 'border-box',
-  overflowY: 'auto',
-  fontFamily: theme.typography.fonts.base,
-  fontSize: theme.typography.size.s2,
-  lineHeight: '18px',
-  color: theme.color.defaultText,
-  '& textarea': { width: '100%', boxSizing: 'border-box', fontFamily: 'inherit' },
 }));
 
 const CountBadge = styled.span(({ theme }) => ({
@@ -781,7 +765,7 @@ export const FrameComments = memo(function FrameComments({
                   clip={layer?.closest('[data-colab-collection-scroller]')}
                   onClose={closeComposer}
                 >
-                  <Card data-colab-draft="">
+                  <ComposerCard data-colab-draft="">
                     <Muted title={draft.label}>{draft.label}</Muted>
                     <Composer
                       name="thread"
@@ -793,7 +777,7 @@ export const FrameComments = memo(function FrameComments({
                       onSubmit={(body) => actions.current?.submitDraft(body) ?? Promise.resolve(false)}
                       onCancel={() => actions.current?.cancelDraft()}
                     />
-                  </Card>
+                  </ComposerCard>
                 </NonModalPopover>
               )}
             </React.Fragment>

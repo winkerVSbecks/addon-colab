@@ -40,6 +40,23 @@ export const Muted = styled.span(({ theme }) => ({
   whiteSpace: 'nowrap',
 }));
 
+/** The new-thread composer's box inside its popover: what it is about, then the text box. */
+export const ComposerCard = styled.div(({ theme }) => ({
+  display: 'flex',
+  flexDirection: 'column',
+  gap: 8,
+  width: 300,
+  maxHeight: 420,
+  padding: 12,
+  boxSizing: 'border-box',
+  overflowY: 'auto',
+  fontFamily: theme.typography.fonts.base,
+  fontSize: theme.typography.size.s2,
+  lineHeight: '18px',
+  color: theme.color.defaultText,
+  '& textarea': { width: '100%', boxSizing: 'border-box', fontFamily: 'inherit' },
+}));
+
 const Actions = styled.div({ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 6 });
 
 const Count = styled.span(({ theme }) => ({
