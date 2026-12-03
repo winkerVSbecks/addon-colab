@@ -119,8 +119,8 @@ const clamp = (value, min, max) => Math.min(Math.max(value, min), Math.max(min, 
 /**
  * Where a pin should be for a point on the page (its bottom-left corner on the point), kept inside
  * the frame body as the page draws it. With `element` (its page box), a pin that keeping it inside
- * would put over its element goes below the element's bottom-right corner, else to the left of its
- * top-left corner, whichever does not cover it (else it stays).
+ * would put over its element goes below the element's bottom-right corner when it fits there
+ * (else it stays).
  */
 export function expectedPin(point, body, zoom = 1, element) {
   const size = PIN * zoom;
@@ -139,10 +139,8 @@ export function expectedPin(point, body, zoom = 1, element) {
     b.top < element.bottom - 0.01 &&
     b.top + size > element.top + 0.01;
   if (!clamped || !pointInside || !covers(box)) return box;
-  return (
-    [inside(element.right - size, element.bottom), inside(element.left - size, element.top)].find((b) => !covers(b)) ??
-    box
-  );
+  const below = inside(element.right - size, element.bottom);
+  return covers(below) ? box : below;
 }
 
 /** Whether a pin is where `expectedPin` says, to within `tolerance` px. */

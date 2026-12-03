@@ -96,9 +96,9 @@ describe('pinBox', () => {
     expect(pinBox({ x: 300, y: 0 }, layer, PIN_SIZE, button)).toMatchObject({ left: 300 - PIN_SIZE, top: 20 });
   });
 
-  it('moves it to the left of the element when there is no room below', () => {
+  it('leaves it over its element when there is no room below (never beside it, over a neighbour)', () => {
     const tall = { left: 200, top: 0, width: 100, height: 200 };
-    expect(pinBox({ x: 300, y: 0 }, layer, PIN_SIZE, tall)).toMatchObject({ left: 200 - PIN_SIZE, top: 0 });
+    expect(pinBox({ x: 300, y: 0 }, layer, PIN_SIZE, tall)).toMatchObject({ left: 300 - PIN_SIZE, top: 0 });
   });
 
   it('leaves a clamped pin that does not cover its element, and one with nowhere better, where it is', () => {

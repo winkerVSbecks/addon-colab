@@ -77,7 +77,7 @@ export function pinBox(
   /**
    * The pinned element's rect on the layer. When keeping the pin inside the layer would put it over
    * its element (an element at the frame's top edge), the pin goes below the element's bottom-right
-   * corner instead, or to the left of its top-left corner, whichever fits first.
+   * corner instead, if it fits there. Never beside it: that would point at a neighbour.
    */
   avoid?: Rect,
 ): PinBox {
@@ -97,11 +97,8 @@ export function pinBox(
     box.top < avoid.top + avoid.height &&
     box.top + size > avoid.top;
   if (clamped && !hidden && avoid && covers({ left, top })) {
-    const alternative = [
-      inside(avoid.left + avoid.width - size, avoid.top + avoid.height),
-      inside(avoid.left - size, avoid.top),
-    ].find((box) => !covers(box));
-    if (alternative) ({ left, top } = alternative);
+    const below = inside(avoid.left + avoid.width - size, avoid.top + avoid.height);
+    if (!covers(below)) ({ left, top } = below);
   }
   return { left, top, clamped, hidden };
 }
