@@ -2,7 +2,7 @@
 
 [![Storybook](https://cdn.jsdelivr.net/gh/storybookjs/brand@main/badge/badge-storybook.svg)](https://main--6b084d0ac639954a18641c7a.chromatic.com)
 
-CoLab (`storybook-addon-colab`) adds collections to Storybook. A collection is a set of stories to review together: every state of a component, the screens of a flow, or the stories a change touched. You see them as a grid, as rows or as columns, at the viewports you choose, and you discuss them in threads pinned to an element, a whole story or the collection.
+CoLab (`storybook-addon-colab`) adds collections to Storybook. A collection is a set of stories to review together: every state of a component, the screens of a flow, or the stories a change touched. You see them as a grid, as rows, as columns or on a canvas you pan and zoom, at the viewports you choose, and you discuss them in threads pinned to an element, a whole story or the collection.
 
 A coding agent connected over MCP can build collections for you ("put every Button state in a collection"), ask you questions on them, and work through your comments: each thread tells it the story file, a CSS selector, the HTML and the text of what you pointed at, which is enough to find the code.
 
@@ -19,21 +19,35 @@ Each collection is a JSON file in your repository, so collections can be committ
 
    You can build one by hand too: **Collections** in Storybook's toolbar → **New collection…**, then drag stories from the sidebar onto the page, or open a story and use **Add to collection** in the toolbar.
 
-2. **Pick a view.** **Grid** shows every story as an equal card, laid out at a desktop size (1280 × 800) and scaled down to fit. **Rows** shows one story per row at full width and its own height. **Columns** shows stories side by side at full size, in one row that scrolls sideways, for comparing. **Canvas** puts the stories at full size on a surface you pan and zoom, and you place each one where you want it.
+2. **Pick a view** from the view menu in the collection toolbar (it shows the current view, **Grid** at first). **Grid** shows every story as an equal card, laid out at a desktop size (1280 × 800) and scaled down to fit. **Rows** shows one story per row at full width and its own height. **Columns** shows stories side by side at full size, in one row that scrolls sideways, for comparing. **Canvas** puts the stories at full size on a surface you pan and zoom, and you place each one where you want it.
 
-   <img src="https://raw.githubusercontent.com/winkerVSbecks/addon-colab/main/assets/screenshots/columns.png" alt="The same collection in the Columns view: the Header, Button and Page stories side by side at full size, the Page story at the Small mobile viewport." width="800">
+   <picture>
+     <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/winkerVSbecks/addon-colab/main/assets/screenshots/view-menu-dark.png">
+     <img src="https://raw.githubusercontent.com/winkerVSbecks/addon-colab/main/assets/screenshots/view-menu.png" alt="The view menu open in the collection toolbar: Grid, Rows (checked), Columns and Canvas, each with a short description." width="600">
+   </picture>
+
+   <picture>
+     <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/winkerVSbecks/addon-colab/main/assets/screenshots/columns-dark.png">
+     <img src="https://raw.githubusercontent.com/winkerVSbecks/addon-colab/main/assets/screenshots/columns.png" alt="The collection in the Columns view: the Header, Button and Page stories side by side at full size, all at the Small mobile viewport chosen in the collection toolbar." width="800">
+   </picture>
 
 3. **Interact with a story.** Stories are frozen when they load (animations paused, no hot reload), so a collection of many stories stays quiet. Turn on **Live** in a story's header to use it: click its buttons, type in its inputs, and see code changes hot-reload.
 
 4. **Comment.** Turn on comment mode with **Comment** in the collection toolbar or <kbd>C</kbd>. The element under the pointer is highlighted with a label such as `button “Sign up”`. Click it, write your comment and press **Comment** or <kbd>⌘</kbd>/<kbd>Ctrl</kbd>+<kbd>Enter</kbd>. A pin marks the element. Click the empty part of a story to comment on the whole story. See [Comments and threads](#comments-and-threads).
 
-   <img src="https://raw.githubusercontent.com/winkerVSbecks/addon-colab/main/assets/screenshots/commenting.png" alt="Comment mode in the collection: the Header story's Sign up button is highlighted, and the new-thread box under its pin reads “Brand purple here?”." width="800">
+   <picture>
+     <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/winkerVSbecks/addon-colab/main/assets/screenshots/commenting-dark.png">
+     <img src="https://raw.githubusercontent.com/winkerVSbecks/addon-colab/main/assets/screenshots/commenting.png" alt="Comment mode in the Rows view: a new pin on the Page story's heading, and the new-thread box beside it reads “Shorter heading? It wraps on phones.”." width="800">
+   </picture>
 
 5. **Ask the agent to work through your comments**, for example "fix the open threads on the design-review collection". It lists the threads waiting on it, finds each element in the code, makes the change, replies to say what it changed and resolves the thread. Its replies appear in the open collection at once, and live stories re-render with the change.
 
 6. **Follow the conversation in the thread sidebar.** **Threads** in the collection toolbar shows every thread, grouped by story. Threads where the agent replied last are marked **Agent replied**. Click one to read and answer it; its story and element scroll into view.
 
-   <img src="https://raw.githubusercontent.com/winkerVSbecks/addon-colab/main/assets/screenshots/thread.png" alt="The thread sidebar open on the thread about the Sign up button: the user's question, the agent's reply explaining what it changed, and the reply box with Resolve." width="800">
+   <picture>
+     <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/winkerVSbecks/addon-colab/main/assets/screenshots/thread-dark.png">
+     <img src="https://raw.githubusercontent.com/winkerVSbecks/addon-colab/main/assets/screenshots/thread.png" alt="The thread sidebar open on the thread about the Sign up button: the user's question, the agent's reply explaining what it changed, and the reply box with Resolve." width="800">
+   </picture>
 
 ## Requirements
 
@@ -87,13 +101,27 @@ addons: [{ name: 'storybook-addon-colab', options: { collectionDir: 'design/coll
 
 The folder is created when the dev server starts. You don't need to add it to `stories`: the addon does that itself, in the dev server only.
 
+### Upgrading from 0.1.0
+
+0.2.0 breaks with 0.1.0, with no aliases for the old names; the [CHANGELOG](CHANGELOG.md) has the details.
+
+- **What 0.1.0 called a canvas is now a collection.** The 0.1.0 board (free-size frames on one zoomable surface, and drawing) is gone. A collection shows its stories in four views; "Canvas" is now the name of one of them.
+- **Move the folder:** collections live in `.storybook/collections/` (`git mv .storybook/canvases .storybook/collections`). The addon option `canvasDir` is now `collectionDir`.
+- **Recreate your files.** This version reads collection files with `schemaVersion: 3` only. Older files are listed as broken collections, with an error saying an older version wrote them, and are never upgraded, overwritten or deleted.
+- **Reconnect your agent.** The tools `list_canvases`, `get_canvas`, `create_canvas` and `update_canvas` are now `list_collections`, `get_collection`, `create_collection` and `update_collection`, and every tool takes `collectionId`. A thread on the whole collection is `{ "type": "collection" }`.
+- **New URLs:** `?path=/story/colab-collection-<id>--collection` (was `colab-canvas-<id>--canvas`). The toolbar menu is **Collections**, and **Add to collection** replaces **Add to canvas**.
+- **No Chrome 157 requirement:** any browser Storybook 11 supports works.
+
 ## Using a collection
 
 - **Collections** in Storybook's toolbar lists your collections and creates, renames and deletes them. Each collection is also a sidebar entry under **Collections**; its URL stays the same when you rename it.
 
-  <img src="https://raw.githubusercontent.com/winkerVSbecks/addon-colab/main/assets/screenshots/collections-menu.png" alt="The Collections menu open in Storybook’s toolbar, with Rename collection, Delete collection, the Design review collection (3 stories, 2 open) and New collection." width="600">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/winkerVSbecks/addon-colab/main/assets/screenshots/collections-menu-dark.png">
+    <img src="https://raw.githubusercontent.com/winkerVSbecks/addon-colab/main/assets/screenshots/collections-menu.png" alt="The Collections menu open in Storybook’s toolbar: the Design review collection, with its 3 stories and 2 open threads, and New collection." width="600">
+  </picture>
 
-- The **collection toolbar** shows the collection's name, its description (an agent can set one; hover to read all of it) and how many stories it has, then **Comment**, the canvas zoom (Canvas view only), the viewport menu, the views (**Grid**, **Rows**, **Columns**, **Canvas**; the arrow keys switch between them) and **Threads**. The view is saved in the collection file. In a narrow toolbar the buttons show only their icons; their tooltips name them.
+- The **collection toolbar** shows the collection's name, its description (an agent can set one; hover to read all of it) and how many stories it has. On the right are the view controls (the view menu, the viewport menu and, in the Canvas view only, the canvas zoom), a divider, then **Comment** and **Threads**. The view menu's button shows the current view; open it to switch between **Grid**, **Rows**, **Columns** and **Canvas**. The view is saved in the collection file. In a narrow toolbar the buttons show only their icons; their tooltips name them.
 - **Adding stories.** Drag a story from Storybook's sidebar and drop it where it should go: a line shows where it will land. **Add to collection** in Storybook's toolbar (shown while a story is open) adds that story at the end of a collection you pick. A story can be in a collection more than once, for example at two viewports.
 - **Each story's header** has a grip, the story's title (click it to open the story in Storybook), its open thread count, its viewport menu, **Live**, and **✕** to remove it from the collection. Removing shows an **Undo** button for 10 seconds.
 - **Reordering.** Drag a story by its grip, or focus the grip and press the arrow keys.
@@ -115,6 +143,11 @@ By default each view uses its own size: Grid lays every story out at 1280 × 800
 
 Both menus list your project's Storybook viewports (the toolbar's list: `parameters.viewport.options`, or Storybook's defaults when you haven't set any) and take a **custom width** from 40 to 4000 pixels. Viewports without a pixel width, such as `100%`, aren't offered.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/winkerVSbecks/addon-colab/main/assets/screenshots/viewport-menu-dark.png">
+  <img src="https://raw.githubusercontent.com/winkerVSbecks/addon-colab/main/assets/screenshots/viewport-menu.png" alt="The collection-wide viewport menu open in the collection toolbar: Auto, Storybook's default viewports (Small mobile, Large mobile, Tablet, Desktop) with their sizes, and a field for a custom width." width="600">
+</picture>
+
 Which viewport a story renders at, first match wins:
 
 1. The viewport chosen for that story in the collection.
@@ -131,6 +164,11 @@ The story is loaded with Storybook's `viewport` global set to the chosen viewpor
 ### The Canvas view
 
 **Canvas** shows the stories at full size on a surface you can pan and zoom, each where you put it. A story looks exactly as it does in Rows or Columns: the same frame, frozen until you turn on **Live**, with its note, its header menu and its comment pins. At 100% zoom it is the same size, pixel for pixel. Stories you haven't placed are laid out in rows of up to four, below the ones you have.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/winkerVSbecks/addon-colab/main/assets/screenshots/canvas-dark.png">
+  <img src="https://raw.githubusercontent.com/winkerVSbecks/addon-colab/main/assets/screenshots/canvas.png" alt="The collection in the Canvas view: the Header and Button stories on the left and the Page story at the Small mobile viewport on the right, placed freely, with the canvas zoom controls in the collection toolbar. The Button story's width handle is being dragged and has snapped to 414 px, Large mobile." width="800">
+</picture>
 
 - **Pan** by dragging the empty background, with the wheel or a trackpad, or by holding <kbd>Space</kbd> (or the middle mouse button) and dragging anywhere, stories included. With the canvas focused, the arrow keys pan too.
 - **Zoom** with a pinch, <kbd>⌘</kbd>/<kbd>Ctrl</kbd>+wheel (around the pointer), or the zoom buttons in the collection toolbar: zoom out, the zoom level (click for 100%), zoom in, and zoom to fit every story. Keys, with the canvas focused: <kbd>+</kbd> and <kbd>-</kbd>, <kbd>0</kbd> for 100%, <kbd>Shift</kbd>+<kbd>1</kbd> to fit. Zoom only scales the picture: each story keeps rendering at its own width.
@@ -152,7 +190,12 @@ A thread is a conversation pinned to one of three places:
 
 1. Turn on comment mode: **Comment** in the collection toolbar, or <kbd>C</kbd>. The stories stop taking clicks (live ones included) so a click picks what to comment on.
 2. Point at what you want to comment on. The highlight shows what a click would pick, with a label such as `button “Sign up”`. Interactive elements win over what is inside them: pointing at a button's icon picks the button. Hold <kbd>Alt</kbd>/<kbd>⌥</kbd> to pick the exact element under the pointer instead.
-3. Click. A box opens under a new pin. Write your comment and press **Comment** or <kbd>⌘</kbd>/<kbd>Ctrl</kbd>+<kbd>Enter</kbd>. <kbd>Esc</kbd> or **Cancel** closes it; text you typed is kept until you cancel. The box doesn't block the page: you can scroll, filter and open threads in the sidebar while it is open, and text you typed is kept (click its pin to bring the box back). A comment or reply can be up to 10,000 characters (about 1,500 words); near the limit the box counts characters, and past it **Comment** and **Reply** are turned off until the text is shorter, so nothing you typed is lost.
+3. Click. A new pin marks the spot and a box opens beside it. Write your comment and press **Comment** or <kbd>⌘</kbd>/<kbd>Ctrl</kbd>+<kbd>Enter</kbd>. **Cancel** throws the draft away.
+
+   The box doesn't block the page. While it is open you can scroll, and use the thread sidebar: filter it, open threads and read them. <kbd>Esc</kbd>, or a click outside the stories, closes the box but keeps what you typed with its pin; click the pin to bring the box back. A click on another story while the box has text brings the box back into view instead of starting a second comment.
+
+   A comment or reply can be up to 10,000 characters (about 1,500 words). From 9,000 characters the box counts them; past 10,000 it says how many characters are over, and **Comment** or **Reply** (and <kbd>⌘</kbd>/<kbd>Ctrl</kbd>+<kbd>Enter</kbd>) do nothing until the text is shorter, so nothing you typed is lost. Split a long comment into a comment and replies.
+
 4. To comment on a whole story, click its empty area, or press <kbd>Tab</kbd> until the story is focused and press <kbd>Enter</kbd> or <kbd>Space</kbd>.
 
 Press <kbd>C</kbd> or <kbd>Esc</kbd> to leave comment mode. Outside comment mode, pins stay visible and clicking one opens its thread. On a live story, clicks go through the pins to the story, so it works as usual; open those threads from the sidebar, or from their pins in comment mode.
@@ -160,6 +203,11 @@ Press <kbd>C</kbd> or <kbd>Esc</kbd> to leave comment mode. Outside comment mode
 ### The thread sidebar
 
 **Threads** in the collection toolbar shows or hides the sidebar (it opens by itself in a collection that has threads, and remembers your choice). It lists threads grouped by **Whole collection**, then each story in collection order, then **Removed stories**, with open threads first. Filters: **Open**, **Waiting on me** (the agent spoke last), **Resolved** and **All**, each with its count.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/winkerVSbecks/addon-colab/main/assets/screenshots/threads-dark.png">
+  <img src="https://raw.githubusercontent.com/winkerVSbecks/addon-colab/main/assets/screenshots/threads.png" alt="The thread sidebar: the Open filter selected, the thread on the Header's Sign up button marked Agent replied, and the agent's question on the Button story." width="600">
+</picture>
 
 Click a thread, or a pin on the page, to open the conversation: every message with its author and time (the agent's are marked in purple), a reply box, and **Resolve** or **Reopen**. Opening a thread scrolls its story into view (loading it if needed), scrolls the element into view inside the story, and flashes its pin.
 
@@ -181,7 +229,8 @@ On a collection page:
 | <kbd>+</kbd> / <kbd>-</kbd>, <kbd>0</kbd>, <kbd>Shift</kbd>+<kbd>1</kbd> | the focused canvas                              | Zoom in or out, 100%, zoom to fit                                                    |
 | Arrow keys                                                               | the focused canvas                              | Pan                                                                                  |
 | Hold <kbd>Space</kbd> and drag                                           | the canvas                                      | Pan, over stories too                                                                |
-| Arrow keys                                                               | the view switcher                               | Switch view                                                                          |
+| <kbd>↓</kbd>, <kbd>Enter</kbd> or <kbd>Space</kbd>                       | the view menu's button                          | Open the view menu                                                                   |
+| Arrow keys, <kbd>Home</kbd>, <kbd>End</kbd>                              | an open view menu                               | Move between views; <kbd>Enter</kbd> chooses, <kbd>Esc</kbd> closes                  |
 | Arrow keys, <kbd>Home</kbd>, <kbd>End</kbd>                              | an open viewport menu                           | Move between viewports; <kbd>Enter</kbd> chooses                                     |
 
 Keys pressed inside a live story belong to the story, apart from <kbd>C</kbd> and <kbd>Esc</kbd> for comment mode. <kbd>C</kbd> doesn't work while focus is in Storybook's own UI (the sidebar, the toolbar); click the collection page first.
@@ -264,6 +313,8 @@ claude mcp add --transport http storybook-colab http://localhost:6006/colab/mcp
 The path is different from `@storybook/addon-mcp`'s `/mcp`, so both addons can be installed together. The agent only reads threads when you ask it to; nothing is pushed to it. The server's instructions tell the agent how to build a collection and how to work through feedback, so a short request is usually enough.
 
 ### Tools
+
+The server has 16 tools:
 
 | Tool                  | What it does                                                                                                                                                                                                                                                                           |
 | --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -464,7 +515,7 @@ The repository ships two example collections in `.storybook/collections/` (`comp
 
 `pnpm check:browser` runs `scripts/check-story-frame.mjs` and every `scripts/check-collection-*.mjs` in the installed Google Chrome through `playwright-core` (set `CHROME` to its executable if it is not in `/Applications`). It starts its own Storybook on port 6190 (set `PORT` to change it) from `scripts/check-storybook`, which loads the addon from `src/` with the example stories and the check-only stories in `scripts/fixtures`, and keeps collections in a temporary `.sb-checks/` folder (set `CHECK_WORK_DIR` to use another one) that is deleted afterwards, so it never touches `.storybook/collections`. Pass words to run some of the checks only: `pnpm check:browser threads viewports`. Some checks edit or delete a story file in `scripts/fixtures` and put it back; the command restores any fixture that is missing (from git) before and after the run, also when it had to kill a check that hung.
 
-`pnpm screenshots` regenerates the README screenshots in `assets/screenshots/` (`scripts/readme-screenshots.mjs`). Like the browser checks, it starts its own Storybook (port 6197, `PORT` to change it; config in `scripts/screenshot-storybook`) with a temporary `.sb-screenshots/` collection folder. It builds the scene the way a person and an agent would (the collection over MCP, a comment through comment mode, the agent's reply over MCP), captures at 1440 × 900 at 2x and scales each image to 1600 px wide. `ONLY=hero,thread pnpm screenshots` makes some of them. Compress the PNGs before committing, for example with `npx -y pngquant-bin --quality 80-95 --strip --force --ext .png assets/screenshots/*.png` and `npx -y oxipng -o 4 --strip safe assets/screenshots/*.png`.
+`pnpm screenshots` regenerates the README screenshots in `assets/screenshots/` (`scripts/readme-screenshots.mjs`). Like the browser checks, it starts its own Storybook (port 6197, `PORT` to change it; config in `scripts/screenshot-storybook`) with a temporary `.sb-screenshots/` collection folder (`WORK_DIR` to use another; `SB=<url>` uses a Storybook that is already running). It builds the scene the way a person and an agent would (the collection over MCP, a comment through comment mode, the agent's reply over MCP), then takes every shot in Storybook's light theme (`<name>.png`) and dark theme (`<name>-dark.png`): `hero`, `threads`, `thread`, `commenting`, `view-menu`, `viewport-menu`, `columns`, `canvas` and `collections-menu`. It captures at 1440 × 900 at 2x and scales full-window shots to 1600 px wide; close-ups keep their 2x pixels. `ONLY=hero,thread pnpm screenshots` makes some of them. Compress the PNGs before committing, for example with `npx -y pngquant-bin --quality 80-95 --strip --force --ext .png assets/screenshots/*.png` and `npx -y oxipng -o 4 --strip safe assets/screenshots/*.png`.
 
 ### Visual tests
 
