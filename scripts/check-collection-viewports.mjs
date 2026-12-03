@@ -1,10 +1,10 @@
-// Viewports and widths on the collection page (src/viewports.ts, src/canvas-page/collection):
+// Viewports and widths on the collection page (src/viewports.ts, src/collection-page/collection):
 // - a story with its own viewport (Checks/Viewports › Own Mobile sets "Small mobile", 320 × 568)
 //   renders at that width in grid, rows and columns, with no URL global (its preview applies it);
-// - the toolbar's canvas-wide viewport sets the render width of the other stories: the column
+// - the toolbar's collection-wide viewport sets the render width of the other stories: the column
 //   width, the row width (centred), and the width (and height) grid lays them out at before scaling;
 //   frames whose viewport does not change are not reloaded; "Auto" goes back to each view's size;
-// - a per-story viewport from the frame header wins over the story's own and the canvas's, and
+// - a per-story viewport from the frame header wins over the story's own and the collection's, and
 //   "Default" resets it; a custom width works;
 // - the frame's URL carries Storybook's viewport global, and the story sees the same value;
 // - a media query in the story responds to the width;
@@ -27,7 +27,7 @@ await page.goto(CANVAS_URL);
 await waitForCollection(page, 3);
 const preview = page.frameLocator('#storybook-preview-iframe');
 
-/** Runs `fn(doc, arg)` in the canvas page's document. */
+/** Runs `fn(doc, arg)` in the collection page's document. */
 const inPage = (fn, arg) =>
   page.evaluate(
     ([source, value]) => {
@@ -109,8 +109,8 @@ const switchView = async (view) => {
 
 const openMenu = async (scope, storyId) => {
   const trigger =
-    scope === 'canvas'
-      ? preview.locator('[data-colab-viewport-menu="canvas"]')
+    scope === 'collection'
+      ? preview.locator('[data-colab-viewport-menu="collection"]')
       : preview.locator(`[data-colab-item-story="${storyId}"] [data-colab-viewport-menu="item"]`);
   await trigger.click();
   await preview.locator('[data-colab-viewport-panel]').waitFor();
@@ -181,14 +181,14 @@ check('grid: cards stay equal', s[OWN].bodyWidth === s[MQ].bodyWidth && s[OWN].b
 ]);
 check('grid: default stories laid out at 1280 × 800', s[MQ].innerWidth === 1280 && s[MQ].innerHeight === 800, s[MQ]);
 
-// --- Canvas-wide viewport ---------------------------------------------------------------------------
+// --- Collection-wide viewport ---------------------------------------------------------------------------
 await mark();
-await choose('canvas', 'tablet');
-check('canvas viewport saved in the file', await waitForFile((c) => c.viewport?.name === 'tablet', 'tablet'));
+await choose('collection', 'tablet');
+check('collection viewport saved in the file', await waitForFile((c) => c.viewport?.name === 'tablet', 'tablet'));
 await settle();
 s = await state();
 check(
-  'grid: canvas viewport sets the layout size (834 × 1112)',
+  'grid: collection viewport sets the layout size (834 × 1112)',
   s[MQ].innerWidth === 834 && s[MQ].innerHeight === 1112,
   s[MQ],
 );
@@ -198,27 +198,28 @@ check(
   s[MQ],
 );
 check(
-  'grid: own viewport beats the canvas one, and that frame did not reload',
+  'grid: own viewport beats the collection one, and that frame did not reload',
   s[OWN].innerWidth === 320 && s[OWN].mark === true,
   s[OWN],
 );
 check(
-  'toolbar shows the canvas viewport',
-  (await preview.locator('[data-colab-viewport-menu="canvas"]').getAttribute('data-colab-viewport-label')) === 'Tablet',
+  'toolbar shows the collection viewport',
+  (await preview.locator('[data-colab-viewport-menu="collection"]').getAttribute('data-colab-viewport-label')) ===
+    'Tablet',
 );
-check('header names the canvas viewport', s[MQ].label === 'Tablet', s[MQ].label);
+check('header names the collection viewport', s[MQ].label === 'Tablet', s[MQ].label);
 
 await switchView('rows');
 s = await state();
 check(
-  'rows: canvas viewport sets the row width (834), centred',
+  'rows: collection viewport sets the row width (834), centred',
   s[MQ].innerWidth === 834 && Math.abs(s[MQ].left - s[MQ].right) <= 2,
   s[MQ],
 );
 await switchView('columns');
 s = await state();
 check(
-  'columns: canvas viewport sets the column width (834)',
+  'columns: collection viewport sets the column width (834)',
   s[MQ].innerWidth === 834 && s[MQ].bodyWidth === 836,
   s[MQ],
 );
@@ -279,7 +280,7 @@ await waitForCollection(page, 3);
 await settle();
 s = await state();
 check(
-  'after a reload: canvas viewport and per-story width still apply',
+  'after a reload: collection viewport and per-story width still apply',
   s[BUTTON].innerWidth === 834 && s[MQ].innerWidth === 390 && s[OWN].innerWidth === 320,
   [s[BUTTON].innerWidth, s[MQ].innerWidth, s[OWN].innerWidth],
 );
@@ -290,8 +291,8 @@ await page.screenshot({ path: join(OUT, 'viewports-light.png') });
 await page.keyboard.press('Escape');
 
 // --- Auto -------------------------------------------------------------------------------------------
-await choose('canvas', 'default');
-check('Auto removes the canvas viewport from the file', await waitForFile((c) => !('viewport' in c), 'auto'));
+await choose('collection', 'default');
+check('Auto removes the collection viewport from the file', await waitForFile((c) => !('viewport' in c), 'auto'));
 await settle();
 s = await state();
 check(
@@ -301,7 +302,7 @@ check(
 );
 check(
   'Auto: the toolbar shows only its icon',
-  (await preview.locator('[data-colab-viewport-menu="canvas"]').getAttribute('data-colab-viewport-label')) === null,
+  (await preview.locator('[data-colab-viewport-menu="collection"]').getAttribute('data-colab-viewport-label')) === null,
 );
 
 check('no page errors', errors.length === 0, errors.list?.() ?? errors);
@@ -311,7 +312,7 @@ const dark = await launch({ dpr: 2, width: 1440, height: 900, colorScheme: 'dark
 await dark.page.goto(CANVAS_URL);
 await waitForCollection(dark.page, 3);
 const darkPreview = dark.page.frameLocator('#storybook-preview-iframe');
-await darkPreview.locator('[data-colab-viewport-menu="canvas"]').click();
+await darkPreview.locator('[data-colab-viewport-menu="collection"]').click();
 await darkPreview.locator('[data-colab-viewport-panel]').waitFor();
 await dark.page.waitForTimeout(800);
 await dark.page.screenshot({ path: join(OUT, 'viewports-dark.png') });

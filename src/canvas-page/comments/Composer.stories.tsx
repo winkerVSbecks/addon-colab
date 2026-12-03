@@ -10,7 +10,7 @@ import { LONG_DRAFT, LONG_USER_COMMENT, URL_COMMENT } from './long-comment-text'
 import { NonModalPopover } from './NonModalPopover';
 import { Composer, ComposerCard, Muted } from './thread-ui';
 
-/** A stand-in for the draft pin the composer opens next to on the canvas page. */
+/** A stand-in for the draft pin the composer opens next to on the collection page. */
 const Pin = styled.button(({ theme }) => ({
   position: 'absolute',
   left: 16,
@@ -32,7 +32,7 @@ interface NewThreadProps {
   onCancel: () => void;
 }
 
-/** The new-thread composer as the canvas page shows it: in its popover next to the draft pin. */
+/** The new-thread composer as the collection page shows it: in its popover next to the draft pin. */
 function NewThread({ label, draft, onSubmit, onCancel }: NewThreadProps) {
   const [pin, setPin] = useState<HTMLButtonElement | null>(null);
   return (

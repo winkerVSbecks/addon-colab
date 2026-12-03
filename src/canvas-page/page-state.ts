@@ -1,5 +1,5 @@
 /**
- * How the canvas page decides what to show before and after asking the canvas server. Pure, so it
+ * How the collection page decides what to show before and after asking the collection server. Pure, so it
  * can be tested without a browser; `useCanvasPageState` in `CanvasPage.tsx` wires it to the channel.
  */
 import { isCanvasId } from '../canvas-file';
@@ -7,12 +7,12 @@ import { CanvasRequestError } from '../channel';
 import type { CanvasPageState } from './CanvasPageView';
 
 /**
- * The problem shown for a file whose name is not a canvas id (`My Board!.json`). The store only
- * opens files named like a canvas id and answers NOT_FOUND for anything else, so the page must not
+ * The problem shown for a file whose name is not a collection id (`My Board!.json`). The store only
+ * opens files named like a collection id and answers NOT_FOUND for anything else, so the page must not
  * ask: the file exists, and the fix is to rename it.
  */
 function badFileNameErrors(fileId: string): string[] {
-  return [`file name: "${fileId}" is not a canvas id (a lowercase slug such as "design-review")`];
+  return [`file name: "${fileId}" is not a collection id (a lowercase slug such as "design-review")`];
 }
 
 /**
@@ -24,7 +24,7 @@ export function initialCanvasPageState(fileId: string): CanvasPageState | null {
   return null;
 }
 
-/** The state for a failed `get` of this canvas. */
+/** The state for a failed `get` of this collection. */
 export function canvasPageStateFromError(fileId: string, error: unknown): CanvasPageState {
   if (!isCanvasId(fileId)) return { kind: 'invalid', fileId, errors: badFileNameErrors(fileId) };
   if (error instanceof CanvasRequestError) {

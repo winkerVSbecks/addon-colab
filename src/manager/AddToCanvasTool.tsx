@@ -1,12 +1,12 @@
 /**
- * "Add to canvas": a toolbar button, shown while a story is open, whose menu lists the canvases.
+ * "Add to collection": a toolbar button, shown while a story is open, whose menu lists the collections.
  * Picking one adds the open story to the end of its list of stories. This is the way in when
  * dragging from the sidebar is awkward (a collapsed component, a trackpad, keyboard use).
  *
- * Built like the Canvases menu and Storybook's own zoom tool
+ * Built like the Collections menu and Storybook's own zoom tool
  * (`code/core/src/manager/components/preview/tools/zoom.tsx`): a ghost `ToggleButton` opening a
  * `PopoverProvider` with an `ActionList`. Confirms with a manager notification, like the
- * notifications Storybook core and addon-vitest raise, whose click opens the canvas.
+ * notifications Storybook core and addon-vitest raise, whose click opens the collection.
  */
 import React, { useMemo, useState } from 'react';
 
@@ -37,7 +37,7 @@ const Muted = styled.div(({ theme }) => ({
 const ScrollList = styled(ActionList)({ maxHeight: 320, overflowY: 'auto' });
 
 /**
- * Adds `storyId` to the end of the canvas's stories (every view shows them in list order). Returns
+ * Adds `storyId` to the end of the collection's stories (every view shows them in list order). Returns
  * the new item's id.
  */
 async function addStoryToCanvas(channel: ChannelLike, collectionId: string, storyId: string): Promise<string> {
@@ -68,7 +68,7 @@ export function AddToCanvasTool() {
       await addStoryToCanvas(channel, canvas.id, storyId);
       api.addNotification({
         id: `addon-colab/added-${canvas.id}`,
-        content: { headline: `Added to ${canvas.name}`, subHeadline: `${storyName}. Click to open the canvas.` },
+        content: { headline: `Added to ${canvas.name}`, subHeadline: `${storyName}. Click to open the collection.` },
         icon: <CategoryIcon />,
         duration: 6000,
         onClick: ({ onDismiss }) => {
@@ -90,21 +90,21 @@ export function AddToCanvasTool() {
 
   return (
     <PopoverProvider
-      ariaLabel="Add to canvas"
+      ariaLabel="Add to collection"
       placement="bottom-end"
       padding={0}
       visible={open}
       onVisibleChange={setOpen}
       popover={({ onHide }) => (
         <Container>
-          <Heading>Add this story to a canvas</Heading>
-          {listing.status === 'loading' && <Muted>Loading canvases…</Muted>}
-          {listing.status === 'error' && <Muted role="alert">Canvases need the Storybook dev server.</Muted>}
+          <Heading>Add this story to a collection</Heading>
+          {listing.status === 'loading' && <Muted>Loading collections…</Muted>}
+          {listing.status === 'error' && <Muted role="alert">Collections need the Storybook dev server.</Muted>}
           {listing.status === 'ready' && canvases.length === 0 && (
-            <Muted>No canvases yet. Create one from the Canvases menu in the toolbar.</Muted>
+            <Muted>No collections yet. Create one from the Collections menu in the toolbar.</Muted>
           )}
           {canvases.length > 0 && (
-            <ScrollList aria-label="Canvases">
+            <ScrollList aria-label="Collections">
               {canvases.map((canvas) => (
                 <ActionList.Item key={canvas.id}>
                   <ActionList.Action
@@ -132,8 +132,8 @@ export function AddToCanvasTool() {
       <ToggleButton
         padding="small"
         variant="ghost"
-        ariaLabel="Add to canvas"
-        tooltip="Add this story to a canvas"
+        ariaLabel="Add to collection"
+        tooltip="Add this story to a collection"
         pressed={open}
       >
         <PlusIcon />

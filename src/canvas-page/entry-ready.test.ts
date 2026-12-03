@@ -28,7 +28,7 @@ function fakeChannel() {
 }
 
 const STALE = new TypeError('importers[path] is not a function');
-const CANVAS = 'colab-canvas-board--canvas';
+const CANVAS = 'colab-collection-board--collection';
 
 /** A clock that only moves when `sleep` is called. */
 function clock() {
@@ -116,7 +116,7 @@ describe('recoverCanvasEntries', () => {
     return { channel, count, reload, stop };
   }
 
-  it('refreshes the map after a canvas entry is reported missing', () => {
+  it('refreshes the map after a collection entry is reported missing', () => {
     const { channel, reload } = setup();
     channel.emit(STORY_MISSING, CANVAS);
     vi.advanceTimersByTime(99);
@@ -125,7 +125,7 @@ describe('recoverCanvasEntries', () => {
     expect(reload).toHaveBeenCalledTimes(1);
   });
 
-  it('ignores stories that are not canvases, and reports without an id', () => {
+  it('ignores stories that are not collections, and reports without an id', () => {
     const { channel, reload } = setup();
     channel.emit(STORY_MISSING, 'example-button--primary');
     channel.emit(STORY_MISSING);

@@ -1,12 +1,12 @@
 /**
- * Geometry between the canvas page and the story inside a story frame. Pure, so it runs in Node
+ * Geometry between the collection page and the story inside a story frame. Pure, so it runs in Node
  * tests; `story-dom.ts` feeds it rects measured in the browser.
  *
  * A story renders in a same-origin iframe laid out at the story's width (its viewport, or the
  * view's size). Grid scales the iframe down with a CSS transform and centres it in its card; Rows and
  * Columns draw it at 1. The story can also scroll inside its iframe (a fixed-height grid card, or a
  * story taller than its frame). Three coordinate spaces meet here:
- * - **page**: client pixels of the canvas page (pointer events, `getBoundingClientRect` there);
+ * - **page**: client pixels of the collection page (pointer events, `getBoundingClientRect` there);
  * - **story**: client pixels inside the iframe (`elementFromPoint`, `getBoundingClientRect` there),
  *   which already allow for the story's own scroll position;
  * - **layer**: pixels from the top-left of the frame body, where pins and the hover box are drawn.

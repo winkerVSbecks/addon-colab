@@ -1,9 +1,9 @@
 /**
- * Makes story rows in Storybook's sidebar draggable onto a canvas, without taking over
+ * Makes story rows in Storybook's sidebar draggable in a collection, without taking over
  * `sidebar.renderLabel` (a single slot that projects use for their own labels).
  *
  * Storybook 11's sidebar is a react-aria tree whose rows select (and so navigate) on pointerdown.
- * A drag that starts on a row would navigate away from the canvas before the drop. So, for a
+ * A drag that starts on a row would navigate away from the collection before the drop. So, for a
  * primary mouse press on a story row, this module:
  * - marks the row `draggable` (the whole row is the handle, not just its label);
  * - stops the press from reaching the tree (as Storybook's own row buttons do with `stopRowPress`);

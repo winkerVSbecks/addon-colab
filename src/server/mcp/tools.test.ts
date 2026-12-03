@@ -15,7 +15,7 @@ import { type ColabMcpServerOptions, type StoryIndex, createColabMcpServer } fro
 const FIXTURE = join(__dirname, '../../__fixtures__/example-canvas.json');
 const OLDER_FILE = join(__dirname, '../../__fixtures__/older/v2-0.2.0-pre.json');
 const BASE_URL = 'http://localhost:6006';
-const CANVAS_URL = `${BASE_URL}/?path=/story/colab-canvas-design-review--canvas`;
+const CANVAS_URL = `${BASE_URL}/?path=/story/colab-collection-design-review--collection`;
 
 const stories: StoryIndex = {
   'example-header--logged-out': {
@@ -164,7 +164,7 @@ describe('list_collections', () => {
   it('gives relative links when the Storybook origin is not known', async () => {
     const bare = await connect({ baseUrl: undefined });
     const { collections } = JSON.parse((await callOn(bare, 'list_collections')).text);
-    expect(collections[0].url).toBe('/?path=/story/colab-canvas-design-review--canvas');
+    expect(collections[0].url).toBe('/?path=/story/colab-collection-design-review--collection');
   });
 });
 
@@ -316,7 +316,7 @@ describe('create_collection', () => {
       name: 'Button states',
       description: 'Every Button variant side by side.',
       view: 'rows',
-      url: `${BASE_URL}/?path=/story/colab-canvas-button-states--canvas`,
+      url: `${BASE_URL}/?path=/story/colab-collection-button-states--collection`,
       threadCount: 0,
     });
     expect(result.stories).toEqual([
@@ -758,7 +758,7 @@ describe('list_threads', () => {
     expect(result.count).toBe(5);
     expect(result.threads.at(-1)).toMatchObject({
       collectionId: 'other',
-      url: expect.stringContaining('colab-canvas-other--canvas'),
+      url: expect.stringContaining('colab-collection-other--collection'),
     });
   });
 });

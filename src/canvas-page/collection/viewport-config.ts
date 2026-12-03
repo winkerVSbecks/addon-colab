@@ -1,5 +1,5 @@
 /**
- * The project's Storybook viewport configuration as the canvas page sees it: the canvas entry's
+ * The project's Storybook viewport configuration as the collection page sees it: the collection entry's
  * context carries the project's parameters (`parameters.viewport`) and initial globals
  * (`initialGlobals.viewport`), the same ones every story starts from.
  */

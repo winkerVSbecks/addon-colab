@@ -1,6 +1,6 @@
-// Shared helpers for the collection page checks (scripts/check-collection-*.mjs): the canvas page
-// as a grid or rows of story frames, on canvas file version 2. Uses `collection.json` in $CANVAS_DIR
-// (the throwaway folder scripts/run-browser-checks.mjs makes), never .storybook/canvases.
+// Shared helpers for the collection page checks (scripts/check-collection-*.mjs): the collection page
+// as a grid or rows of story frames, on collection file version 2. Uses `collection.json` in $CANVAS_DIR
+// (the throwaway folder scripts/run-browser-checks.mjs makes), never .storybook/collections.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -40,11 +40,11 @@ export async function launch(options) {
 const CANVAS_DIR = process.env.CANVAS_DIR;
 if (!CANVAS_DIR) throw new Error('Set CANVAS_DIR, or run the checks with `pnpm check:browser`');
 if (resolve(CANVAS_DIR) === fileURLToPath(new URL('../.storybook/canvases', import.meta.url))) {
-  throw new Error('The browser checks rewrite canvas files; never point CANVAS_DIR at .storybook/canvases');
+  throw new Error('The browser checks rewrite collection files; never point CANVAS_DIR at .storybook/collections');
 }
 
 export const CANVAS_ID = 'collection';
-export const CANVAS_URL = `${SB}/?path=/story/colab-canvas-${CANVAS_ID}--canvas`;
+export const CANVAS_URL = `${SB}/?path=/story/colab-collection-${CANVAS_ID}--collection`;
 export const COLLECTION_FILE = pathToFileURL(resolve(CANVAS_DIR, `${CANVAS_ID}.json`));
 
 export const STORIES = [
@@ -56,7 +56,7 @@ export const STORIES = [
   'example-button--large',
 ];
 
-/** Writes the test canvas (version 2) and waits for the store's watcher to pick it up. */
+/** Writes the test collection (version 2) and waits for the store's watcher to pick it up. */
 export async function writeCanvas({ storyIds = STORIES.slice(0, 4), view = 'grid', notes = {}, description } = {}) {
   mkdirSync(new URL('.', COLLECTION_FILE), { recursive: true });
   const canvas = {
@@ -82,7 +82,7 @@ export async function writeCanvas({ storyIds = STORIES.slice(0, 4), view = 'grid
 export const readCanvas = () => JSON.parse(readFileSync(COLLECTION_FILE, 'utf8'));
 export const itemIds = () => readCanvas().items.map((item) => item.id);
 
-/** The canvas page's document (inside the manager's preview iframe). */
+/** The collection page's document (inside the manager's preview iframe). */
 export const pageDoc = `document.querySelector('#storybook-preview-iframe')?.contentDocument`;
 
 /** Item ids in the order the page shows them (CSS `order`, not DOM order). */

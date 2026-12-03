@@ -7,7 +7,7 @@ export type CanvasListingState =
   | { status: 'ready'; listing: CanvasListing }
   | { status: 'error'; message: string };
 
-/** The canvas list from the server, refreshed whenever any canvas changes. */
+/** The collection list from the server, refreshed whenever any collection changes. */
 export function useCanvasListing(channel: ChannelLike): CanvasListingState {
   const [state, setState] = useState<CanvasListingState>({ status: 'loading' });
 

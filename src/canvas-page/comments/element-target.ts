@@ -1,6 +1,6 @@
 /**
  * Element targets for comments: which DOM node of a story a comment is about, described so that a
- * coding agent knows exactly what the user meant (`ElementTarget` in `src/canvas-file.ts`).
+ * coding agent knows exactly what the user meant (`ElementTarget` in `src/collection-file.ts`).
  *
  * The selector is relative to the story root (the element the story renders into) and must match
  * exactly one element there. It is chosen in this order, taking the first that is unique:

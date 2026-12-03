@@ -1,4 +1,4 @@
-// Comment fixes from the V2-6 verification (src/canvas-page/comments):
+// Comment fixes from the V2-6 verification (src/collection-page/comments):
 // - a thread an agent starts on an element with a selector only (start_thread writes empty html and
 //   text) gets its pin on that element when the selector matches exactly one, and the page fills in
 //   the element's html, text, role and name in the file; with several matches the pin is detached
@@ -167,7 +167,7 @@ try {
   // Before any page has shown the pins, the agent is told they are unchecked.
   const unchecked = await agentMatches();
   check(
-    'before a canvas page shows the pins, list_threads says each element thread is unchecked',
+    'before a collection page shows the pins, list_threads says each element thread is unchecked',
     unchecked['thread-several']?.state === 'unchecked' && unchecked['thread-unique']?.state === 'unchecked',
     unchecked,
   );

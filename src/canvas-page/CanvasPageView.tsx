@@ -1,6 +1,6 @@
 /**
- * What the canvas page shows, as a pure function of its state, so every state has a story.
- * `CanvasPage` (the container) works out the state from the browser and the canvas channel.
+ * What the collection page shows, as a pure function of its state, so every state has a story.
+ * `CanvasPage` (the container) works out the state from the browser and the collection channel.
  *
  * Messages use Storybook's `EmptyTabContent`, the component official addons (a11y, vitest) use for
  * empty and error states in their panels, so they match the manager in light and dark themes.
@@ -24,7 +24,7 @@ export type CanvasPageState =
 
 interface CanvasPageViewProps {
   state: CanvasPageState;
-  /** Renders a loaded canvas; see `CollectionPage`. */
+  /** Renders a loaded collection; see `CollectionPage`. */
   renderCanvas: (canvas: CanvasFile) => ReactNode;
 }
 
@@ -64,37 +64,37 @@ export function CanvasPageView({ state, renderCanvas }: CanvasPageViewProps) {
   switch (state.kind) {
     case 'loading':
       return (
-        <Page data-colab-canvas-state="loading">
+        <Page data-colab-collection-state="loading">
           <Loader />
         </Page>
       );
     case 'ready':
-      return <Page data-colab-canvas-state="ready">{renderCanvas(state.canvas)}</Page>;
+      return <Page data-colab-collection-state="ready">{renderCanvas(state.canvas)}</Page>;
     case 'missing':
       return (
-        <Page data-colab-canvas-state="missing">
+        <Page data-colab-collection-state="missing">
           <EmptyTabContent
-            title="This canvas no longer exists"
-            description={<>The file {fileName(state.fileId)} was deleted. Pick another canvas in the sidebar.</>}
+            title="This collection no longer exists"
+            description={<>The file {fileName(state.fileId)} was deleted. Pick another collection in the sidebar.</>}
           />
         </Page>
       );
     case 'invalid':
       return (
-        <Page data-colab-canvas-state="invalid">
+        <Page data-colab-collection-state="invalid">
           <EmptyTabContent
-            title="This canvas file can't be read"
+            title="This collection file can't be read"
             description={
               <>
                 {isCanvasId(state.fileId) ? (
                   <>
-                    Fix {fileName(state.fileId)} in the canvas folder, or delete it from the Canvases menu in the
+                    Fix {fileName(state.fileId)} in the collection folder, or delete it from the Collections menu in the
                     toolbar.
                   </>
                 ) : (
                   <>
-                    Canvas file names must be lowercase words joined by dashes, such as <Code>design-review.json</Code>.
-                    Rename or remove {fileName(state.fileId)} in the canvas folder.
+                    Collection file names must be lowercase words joined by dashes, such as{' '}
+                    <Code>design-review.json</Code>. Rename or remove {fileName(state.fileId)} in the collection folder.
                   </>
                 )}
                 <Errors aria-label="Problems in the file">
@@ -109,10 +109,10 @@ export function CanvasPageView({ state, renderCanvas }: CanvasPageViewProps) {
       );
     case 'error':
       return (
-        <Page data-colab-canvas-state="error">
+        <Page data-colab-collection-state="error">
           <EmptyTabContent
-            title="Couldn't load this canvas"
-            description={`Canvases are served by the Storybook dev server (storybook dev). ${state.message}`}
+            title="Couldn't load this collection"
+            description={`Collections are served by the Storybook dev server (storybook dev). ${state.message}`}
           />
         </Page>
       );

@@ -5,7 +5,7 @@ import type { ThemeVars } from 'storybook/theming';
 import type { ChannelLike } from '../channel';
 import { followManagerTheme } from '../theme-sync';
 
-// The last theme the manager sent. The preview iframe outlives canvas pages, so the next page
+// The last theme the manager sent. The preview iframe outlives collection pages, so the next page
 // starts in the right theme instead of flashing the fallback.
 let lastManagerTheme: ThemeVars | undefined;
 

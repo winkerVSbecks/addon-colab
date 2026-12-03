@@ -1,12 +1,12 @@
-// The collection page's views (src/canvas-page/collection):
+// The collection page's views (src/collection-page/collection):
 // - Grid: stories laid out at a desktop width (1280) and scaled down into equal cards that wrap;
 // - Rows: one story per row at the page's full width and the story's own size, stacked;
-// - a file from an older version of the addon (version 2: view "canvas", positions, drawings) does
+// - a file from an older version of the addon (version 2: view "collection", positions, drawings) does
 //   not open: the page names the file and says it is from an older version, and it is not rewritten;
-// - the toolbar shows the canvas description; the view switcher is a radio group whose arrow keys
+// - the toolbar shows the collection description; the view switcher is a radio group whose arrow keys
 //   select the next or previous view;
-// - the chosen view is saved in the canvas file and is there after a reload;
-// - an empty canvas explains how to add stories; no Chrome-version gate.
+// - the chosen view is saved in the collection file and is there after a reload;
+// - an empty collection explains how to add stories; no Chrome-version gate.
 // Run with `pnpm check:browser collection-views`.
 import { readFileSync, writeFileSync } from 'node:fs';
 
@@ -71,7 +71,7 @@ const description = await inPage((doc) => {
   return element && { text: element.textContent, title: element.getAttribute('title') };
 });
 check(
-  'the toolbar shows the canvas description (in full in its tooltip)',
+  'the toolbar shows the collection description (in full in its tooltip)',
   description?.text === DESCRIPTION && description.title === DESCRIPTION,
   description,
 );
@@ -190,15 +190,15 @@ check(
 await preview.locator('[data-colab-view="grid"]').click();
 await waitForCollection(page, 4);
 
-// A file from an older version of the addon (version 2, saved while the canvas view existed: view
-// "canvas", placements, strokes and a thread at a spot). It does not open: the page names the file,
+// A file from an older version of the addon (version 2, saved while the collection view existed: view
+// "collection", placements, strokes and a thread at a spot). It does not open: the page names the file,
 // says it was written by an older version, and the file is left as it is.
 {
   const canvas = readCanvas();
   const legacy = {
     ...canvas,
     schemaVersion: 2,
-    view: 'canvas',
+    view: 'collection',
     items: canvas.items.map((item, i) => ({ ...item, placement: { x: i * 500, y: 0, width: 480 } })),
     threads: [
       {
@@ -231,11 +231,11 @@ await waitForCollection(page, 4);
     () =>
       document
         .querySelector('#storybook-preview-iframe')
-        ?.contentDocument?.querySelector('[data-colab-canvas-state="invalid"]'),
+        ?.contentDocument?.querySelector('[data-colab-collection-state="invalid"]'),
     null,
     { timeout: 20000 },
   );
-  const shown = await inPage((doc) => doc.querySelector('[data-colab-canvas-state]')?.textContent ?? '');
+  const shown = await inPage((doc) => doc.querySelector('[data-colab-collection-state]')?.textContent ?? '');
   check(
     'a file from an older version does not open: the page names the file and says it is from an older version',
     shown.includes(String(COLLECTION_FILE).split('/').pop()) &&
@@ -249,7 +249,7 @@ await waitForCollection(page, 4);
   await waitForCollection(page, 4);
 }
 
-// Empty canvas.
+// Empty collection.
 await writeCanvas({ storyIds: [] });
 await page.reload();
 await page.waitForFunction(
@@ -262,8 +262,8 @@ await page.waitForFunction(
 );
 const empty = await inPage((doc) => doc.querySelector('[data-colab-collection-message="empty"]').textContent);
 check(
-  'an empty canvas explains how to add stories, and mentions the agent',
-  /Drag stories from the sidebar/.test(empty) && /Add to canvas/.test(empty) && /agent/.test(empty),
+  'an empty collection explains how to add stories, and mentions the agent',
+  /Drag stories from the sidebar/.test(empty) && /Add to collection/.test(empty) && /agent/.test(empty),
   empty,
 );
 await page.screenshot({ path: `${process.env.OUT ?? '.'}/collection-empty.png` });

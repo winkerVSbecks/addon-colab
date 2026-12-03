@@ -1,6 +1,6 @@
 /**
- * A short message at the bottom-left of the canvas page: something the user did that did not work (a
- * failed save, a canvas dropped on a canvas), or something that can be undone (a removed frame,
+ * A short message at the bottom-left of the collection page: something the user did that did not work (a
+ * failed save, a collection dropped in a collection), or something that can be undone (a removed frame,
  * with an Undo button). Clears itself after a few seconds.
  */
 import React, { useEffect } from 'react';

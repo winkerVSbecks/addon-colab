@@ -96,7 +96,7 @@ describe("a story's own viewport (Storybook's viewport global)", () => {
 describe('order of precedence', () => {
   const story = { key: 'phone', label: 'Phone', width: 375, height: 667 };
 
-  it('per-story override, then the story’s own viewport, then the canvas, then the view default', () => {
+  it('per-story override, then the story’s own viewport, then the collection, then the view default', () => {
     expect(resolveStoryViewport({ item: { width: 500 }, story, canvas: { name: 'wide' }, options })).toEqual({
       source: 'item',
       label: '500px',
@@ -111,7 +111,7 @@ describe('order of precedence', () => {
       height: 667,
     });
     expect(resolveStoryViewport({ canvas: { name: 'wide' }, options })).toEqual({
-      source: 'canvas',
+      source: 'collection',
       key: 'wide',
       label: 'Wide',
       width: 1440,
@@ -126,7 +126,7 @@ describe('order of precedence', () => {
 
   it('skips a choice that names a viewport no longer in the list', () => {
     expect(resolveStoryViewport({ item: { name: 'gone' }, canvas: { name: 'phone' }, options })).toMatchObject({
-      source: 'canvas',
+      source: 'collection',
       key: 'phone',
     });
     expect(choiceViewport({ name: 'gone' }, options)).toBeUndefined();

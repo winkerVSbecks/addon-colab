@@ -10,7 +10,7 @@ const Row = styled.div({ display: 'flex', flexWrap: 'wrap', gap: 16, padding: 16
 
 const Pane = styled.div<{ height?: number }>(({ theme, height }) => ({
   flex: '1 1 320px',
-  // A transform makes position: fixed children (the canvas page) fill this pane instead of the window.
+  // A transform makes position: fixed children (the collection page) fill this pane instead of the window.
   transform: 'translateZ(0)',
   position: 'relative',
   height,

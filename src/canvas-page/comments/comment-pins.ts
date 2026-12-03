@@ -6,8 +6,8 @@
  * - `story`: the frame's top-left corner plus the anchor's `x`/`y` offset (the corner without one);
  * - `element`: the element's top-right corner inside its frame. When the element cannot be found
  *   the pin falls back to the frame's corner and is `detached`.
- * An anchor whose frame is no longer on the canvas has no place on the page (`orphan`); the comment
- * still shows in the list. A `canvas` anchor (about the canvas as a whole) has no pin at all.
+ * An anchor whose frame is no longer in the collection has no place on the page (`orphan`); the comment
+ * still shows in the list. A `collection` anchor (about the collection as a whole) has no pin at all.
  */
 import type { Anchor, ElementTarget, Thread as Comment } from '../../canvas-file';
 
@@ -112,7 +112,7 @@ export function describeTarget(target: Pick<ElementTarget, 'html' | 'role' | 'na
 
 /** What a comment is about, in a few words, for the list and the thread header. */
 export function describeAnchor(anchor: Anchor, storyName: (storyId: string) => string): string {
-  if (anchor.type === 'collection') return 'On the canvas';
+  if (anchor.type === 'collection') return 'In the collection';
   if (anchor.type === 'story') return storyName(anchor.storyId);
   return `${describeTarget(anchor.target)} in ${storyName(anchor.target.storyId)}`;
 }

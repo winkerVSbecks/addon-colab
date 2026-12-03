@@ -82,7 +82,7 @@ try {
   await waitForFramesReady(page);
 
   // ---- Viewport menu keyboard ------------------------------------------------------------------
-  const trigger = preview.locator('[data-colab-viewport-menu="canvas"]');
+  const trigger = preview.locator('[data-colab-viewport-menu="collection"]');
   await trigger.click();
   await preview.locator('[data-colab-viewport-panel]').waitFor();
   await page.waitForTimeout(150);

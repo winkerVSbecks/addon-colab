@@ -7,8 +7,8 @@ import { canvasThemeParameters, chooseCanvasTheme } from './ui-theme';
 const dark = { base: 'dark', appBg: '#222' } as never;
 const light = { base: 'light', appBg: '#fff' } as never;
 
-describe('manager theme for the canvas page', () => {
-  it('answers a canvas page that asks, and sends later changes', () => {
+describe('manager theme for the collection page', () => {
+  it('answers a collection page that asks, and sends later changes', () => {
     // A channel without a transport delivers emits to its own listeners, like manager ↔ preview.
     const channel = new Channel({});
     const send = serveManagerTheme(channel, () => dark);

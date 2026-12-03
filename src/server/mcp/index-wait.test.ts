@@ -6,8 +6,8 @@ describe('waitForIndexEntry', () => {
   it('resolves true as soon as the index lists the id', async () => {
     let reads = 0;
     const listed = await waitForIndexEntry(
-      async () => (++reads >= 3 ? ['a--a', 'colab-canvas-new--canvas'] : ['a--a']),
-      'colab-canvas-new--canvas',
+      async () => (++reads >= 3 ? ['a--a', 'colab-collection-new--collection'] : ['a--a']),
+      'colab-collection-new--collection',
       { intervalMs: 1 },
     );
     expect(listed).toBe(true);

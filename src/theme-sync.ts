@@ -1,14 +1,14 @@
 /**
- * Tells the canvas page (preview) which theme the manager is using. Storybook 11 has no built-in way
+ * Tells the collection page (preview) which theme the manager is using. Storybook 11 has no built-in way
  * for the preview to learn the manager theme (addon-docs asks projects to repeat it in
  * `parameters.docs.theme`), so the addon uses its own channel events:
  *
- * - The preview emits `THEME_REQUEST` when a canvas page mounts.
+ * - The preview emits `THEME_REQUEST` when a collection page mounts.
  * - The manager answers with `THEME_CHANGED` (the theme it was configured with: `addons.setConfig({ theme })`
  *   in `.storybook/manager`, else Storybook's default, which follows the system colour scheme), and
  *   emits it again whenever its live theme changes (`api.setOptions({ theme })`).
  *
- * Payloads are JSON strings, like the canvas channel's (see `src/channel.ts`).
+ * Payloads are JSON strings, like the collection channel's (see `src/channel.ts`).
  * Safe in manager and preview: only type imports plus `ADDON_ID`.
  */
 import type { ThemeVars } from 'storybook/theming';

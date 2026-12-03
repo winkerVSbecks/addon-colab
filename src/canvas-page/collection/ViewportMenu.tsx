@@ -38,8 +38,8 @@ interface ViewportMenuProps {
   type?: string;
   /** What the menu sets, for screen readers and the tooltip: "Viewport for every story". */
   ariaLabel: string;
-  /** `data-colab-viewport-menu` on the trigger: `canvas` or `item`. */
-  scope: 'canvas' | 'item';
+  /** `data-colab-viewport-menu` on the trigger: `collection` or `item`. */
+  scope: 'collection' | 'item';
 }
 
 const Trigger = styled(Button)({

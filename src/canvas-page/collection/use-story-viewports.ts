@@ -3,7 +3,7 @@
  * from the story or its component (`storyGlobals`), else the project's (`initialGlobals`), resolved
  * against the viewport list the story sees (`parameters.viewport.options`).
  *
- * The canvas page is itself a Storybook preview, so the story is prepared with the preview's public
+ * The collection page is itself a Storybook preview, so the story is prepared with the preview's public
  * `loadStory` (the index has no globals or parameters). Results are kept for the page's lifetime.
  */
 import { useEffect, useState } from 'react';

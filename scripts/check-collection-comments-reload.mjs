@@ -1,4 +1,4 @@
-// Comment pins when a story frame's document goes away and comes back (src/canvas-page/comments):
+// Comment pins when a story frame's document goes away and comes back (src/collection-page/comments):
 // - threads already in the file (as an agent's start_thread writes them) get their pins on load;
 // - hot reload: the story file changes the pinned button's label (scripts/fixtures/
 //   CommentTargets.stories.tsx, HOT_LABEL). The frozen frame reloads, the live one re-renders in

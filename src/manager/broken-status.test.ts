@@ -12,7 +12,7 @@ import { BROKEN_CANVAS_STATUS, brokenCanvasStatuses, trackBrokenCanvases } from 
 
 vi.mock('storybook/manager-api', () => ({ experimental_getStatusStore: vi.fn() }));
 
-describe('broken canvas statuses', () => {
+describe('broken collection statuses', () => {
   it('gives each unreadable file a warning on its sidebar entry', () => {
     const statuses = brokenCanvasStatuses({
       collections: [],
@@ -49,7 +49,7 @@ describe('broken canvas statuses', () => {
       await rm(dir, { recursive: true, force: true });
     });
 
-    it('sets statuses from the canvas list', async () => {
+    it('sets statuses from the collection list', async () => {
       await writeFile(join(dir, 'ok.json'), serializeCanvasFile(createCanvasFile({ id: 'ok', name: 'Ok' })));
       await writeFile(join(dir, 'broken.json'), '{');
       const statusStore = { set: vi.fn(), unset: vi.fn() };

@@ -189,7 +189,7 @@ describe('validateCanvasFile: invalid files', () => {
     expect(expectErrors({ ...fixture(), description: ' ' })[0]).toMatch(/^description:/);
     expect(expectErrors({ ...fixture(), description: 'x'.repeat(2001) })[0]).toMatch(/^description:/);
     expect(expectErrors({ ...fixture(), view: 'board' })[0]).toMatch(/^view:/);
-    expect(expectErrors({ ...fixture(), view: 'canvases' })[0]).toMatch(/^view:/);
+    expect(expectErrors({ ...fixture(), view: 'collections' })[0]).toMatch(/^view:/);
     expect(expectErrors({ ...fixture(), updatedAt: 'yesterday' })[0]).toMatch(/^updatedAt:/);
   });
 

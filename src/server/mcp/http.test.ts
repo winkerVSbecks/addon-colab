@@ -68,7 +68,7 @@ describe('MCP over HTTP', () => {
     const { collections } = JSON.parse((listed.content as { text: string }[])[0]!.text);
     expect(collections[0].collectionId).toBe('design-review');
     // Links use the host the agent reached.
-    expect(collections[0].url).toBe(`${new URL(url).origin}/?path=/story/colab-canvas-design-review--canvas`);
+    expect(collections[0].url).toBe(`${new URL(url).origin}/?path=/story/colab-collection-design-review--collection`);
 
     const added = await client.callTool({
       name: 'start_thread',

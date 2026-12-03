@@ -1,6 +1,6 @@
 /**
- * The Canvases toolbar menu: actions for the open canvas, every canvas (with counts, and broken files
- * marked), and "New canvas". Built from `ActionList` like Storybook's own toolbar and sidebar menus
+ * The Collections toolbar menu: actions for the open collection, every collection (with counts, and broken files
+ * marked), and "New collection". Built from `ActionList` like Storybook's own toolbar and sidebar menus
  * (`code/core/src/manager/components/preview/tools/zoom.tsx`, `.../sidebar/Menu.tsx`).
  */
 import React from 'react';
@@ -17,7 +17,7 @@ import { canvasDetails, duplicateNames } from './wording';
 
 interface CanvasMenuProps {
   listing: CanvasListingState;
-  /** File id of the canvas being shown, if any. */
+  /** File id of the collection being shown, if any. */
   currentFileId?: string;
   onOpen: (fileId: string) => void;
   onNew: () => void;
@@ -48,20 +48,20 @@ export function CanvasMenu({ listing, currentFileId, onOpen, onNew, onRename, on
   const invalid = listing.status === 'ready' ? listing.listing.invalid : [];
   const current = canvases.find((canvas) => canvas.id === currentFileId);
   const duplicates = duplicateNames(canvases);
-  // The store can only delete files named like a canvas id; others must be removed by hand.
+  // The store can only delete files named like a collection id; others must be removed by hand.
   const currentInvalid = invalid.find((file) => file.id === currentFileId && isCanvasId(file.id));
 
   return (
     <Container>
       {(current || currentInvalid) && (
-        <ActionList aria-label="This canvas">
+        <ActionList aria-label="This collection">
           {current && (
             <ActionList.Item>
               <ActionList.Action ariaLabel={false} onClick={() => onRename(current)}>
                 <ActionList.Icon>
                   <EditIcon />
                 </ActionList.Icon>
-                <ActionList.Text>Rename canvas…</ActionList.Text>
+                <ActionList.Text>Rename collection…</ActionList.Text>
               </ActionList.Action>
             </ActionList.Item>
           )}
@@ -73,23 +73,23 @@ export function CanvasMenu({ listing, currentFileId, onOpen, onNew, onRename, on
               <ActionList.Icon>
                 <TrashIcon />
               </ActionList.Icon>
-              <ActionList.Text>Delete canvas…</ActionList.Text>
+              <ActionList.Text>Delete collection…</ActionList.Text>
             </ActionList.Action>
           </ActionList.Item>
         </ActionList>
       )}
 
-      {listing.status === 'loading' && <Muted>Loading canvases…</Muted>}
+      {listing.status === 'loading' && <Muted>Loading collections…</Muted>}
       {listing.status === 'error' && (
         <Muted role="alert">
-          Can&apos;t reach the canvas server. Canvases need the Storybook dev server. ({listing.message})
+          Can&apos;t reach the collection server. Collections need the Storybook dev server. ({listing.message})
         </Muted>
       )}
       {listing.status === 'ready' && canvases.length + invalid.length === 0 && (
-        <Muted>No canvases yet. Create one to arrange live stories side by side and comment on them.</Muted>
+        <Muted>No collections yet. Create one to arrange live stories side by side and comment on them.</Muted>
       )}
       {canvases.length + invalid.length > 0 && (
-        <ScrollList aria-label="Canvases">
+        <ScrollList aria-label="Collections">
           {canvases.map((canvas) => (
             <ActionList.Item key={canvas.id} active={canvas.id === currentFileId}>
               <ActionList.Action
@@ -133,7 +133,7 @@ export function CanvasMenu({ listing, currentFileId, onOpen, onNew, onRename, on
             <ActionList.Icon>
               <PlusIcon />
             </ActionList.Icon>
-            <ActionList.Text>New canvas…</ActionList.Text>
+            <ActionList.Text>New collection…</ActionList.Text>
           </ActionList.Action>
         </ActionList.Item>
       </ActionList>

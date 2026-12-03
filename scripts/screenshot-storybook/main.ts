@@ -1,7 +1,7 @@
 // Storybook config for the README screenshots (`pnpm screenshots`). It loads the addon straight
 // from src/ (through the browser checks' local preset), shows only the example stories, and keeps
-// canvases in its own throwaway folder ($COLAB_CHECK_CANVAS_DIR, set by
-// scripts/readme-screenshots.mjs), never in .storybook/canvases.
+// collections in its own throwaway folder ($COLAB_CHECK_CANVAS_DIR, set by
+// scripts/readme-screenshots.mjs), never in .storybook/collections.
 import { defineMain } from '@storybook/react-vite/node';
 
 const canvasDir = process.env.COLAB_CHECK_CANVAS_DIR;

@@ -148,7 +148,7 @@ function indexEntry(storyId: string): IndexEntry | undefined {
 
 /**
  * Story id, title and story file for an element target, from the story index of the preview the
- * canvas page runs in (the same index Storybook serves as `index.json`). Null when the story is not
+ * collection page runs in (the same index Storybook serves as `index.json`). Null when the story is not
  * in it.
  */
 export function storyFacts(storyId: string): TargetStory | null {

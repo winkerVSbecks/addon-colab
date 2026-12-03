@@ -1,9 +1,9 @@
 // Adding stories to the collection page:
 // - by dragging a story row from Storybook's sidebar onto the page (real native drag, manager →
 //   preview iframe): it lands where it is dropped, in grid and in rows, without navigating;
-// - by "Add to canvas" in the manager toolbar: appended at the end, and the notification opens the
-//   canvas, which shows it;
-// - a canvas cannot be added to a canvas.
+// - by "Add to collection" in the manager toolbar: appended at the end, and the notification opens the
+//   collection, which shows it;
+// - a collection cannot be added to a collection.
 // Run with `pnpm check:browser collection-add`.
 import {
   CANVAS_URL,
@@ -50,7 +50,7 @@ check(
   after[1]?.id === added?.id,
   after.map((i) => i.storyId),
 );
-check('… and dragging did not navigate', page.url().includes('colab-canvas-collection--canvas'), page.url());
+check('… and dragging did not navigate', page.url().includes('colab-collection-collection--collection'), page.url());
 await waitForIds(
   page,
   after.map((item) => item.id),
@@ -81,17 +81,17 @@ check(
   after.map((i) => i.storyId),
 );
 
-// A canvas row is not a drag source, and a forged drop of one is refused with a message.
+// A collection row is not a drag source, and a forged drop of one is refused with a message.
 check(
-  'a canvas row in the sidebar is not draggable',
-  (await row('colab-canvas-collection--canvas').getAttribute('draggable')) !== 'true',
+  'a collection row in the sidebar is not draggable',
+  (await row('colab-collection-collection--collection').getAttribute('draggable')) !== 'true',
 );
 const count = readCanvas().items.length;
 await page.evaluate(() => {
   const doc = document.querySelector('#storybook-preview-iframe').contentDocument;
   const target = doc.querySelector('[data-colab-collection-scroller]');
   const data = new doc.defaultView.DataTransfer();
-  data.setData('application/x-storybook-story', 'colab-canvas-collection--canvas');
+  data.setData('application/x-storybook-story', 'colab-collection-collection--collection');
   const r = target.getBoundingClientRect();
   const init = { dataTransfer: data, bubbles: true, cancelable: true, clientX: r.left + 40, clientY: r.top + 40 };
   target.dispatchEvent(new doc.defaultView.DragEvent('dragover', init));
@@ -104,24 +104,24 @@ const notice = await page.evaluate(
       ?.textContent ?? '',
 );
 check(
-  'dropping a canvas shows a message and adds nothing',
+  'dropping a collection shows a message and adds nothing',
   notice.includes("can't be added") && readCanvas().items.length === count,
   notice,
 );
 
-// Add to canvas, from the toolbar of an open story.
+// Add to collection, from the toolbar of an open story.
 check(
-  'no "Add to canvas" button on a canvas page',
-  (await page.getByRole('switch', { name: 'Add to canvas' }).count()) === 0,
+  'no "Add to collection" button on a collection page',
+  (await page.getByRole('switch', { name: 'Add to collection' }).count()) === 0,
 );
 before = itemIds();
 await page.goto(`${SB}/?path=/story/example-page--logged-in`);
-await page.getByRole('switch', { name: 'Add to canvas' }).click();
+await page.getByRole('switch', { name: 'Add to collection' }).click();
 await page.getByRole('button', { name: /^Collection/ }).click();
 await page.waitForTimeout(800);
 after = readCanvas().items;
 added = after.find((item) => !before.includes(item.id));
-check('Add to canvas adds the open story', added?.storyId === 'example-page--logged-in', after);
+check('Add to collection adds the open story', added?.storyId === 'example-page--logged-in', after);
 check(
   '… at the end of the list',
   after.at(-1)?.id === added?.id,
@@ -130,8 +130,8 @@ check(
 const notification = page.getByText('Added to Collection');
 check('a confirmation notification is shown', await notification.isVisible());
 await notification.click();
-await page.waitForURL(/colab-canvas-collection--canvas/, { timeout: 5000 }).catch(() => undefined);
-check('clicking it opens the canvas', page.url().includes('colab-canvas-collection--canvas'), page.url());
+await page.waitForURL(/colab-collection-collection--collection/, { timeout: 5000 }).catch(() => undefined);
+check('clicking it opens the collection', page.url().includes('colab-collection-collection--collection'), page.url());
 await waitForCollection(page, after.length);
 const ids = await waitForIds(
   page,

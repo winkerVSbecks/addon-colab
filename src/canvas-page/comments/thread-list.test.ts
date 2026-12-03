@@ -83,9 +83,9 @@ describe('who is waiting', () => {
 });
 
 describe('threadGroups', () => {
-  it('puts the canvas first, then stories in canvas order, then removed stories', () => {
+  it('puts the collection first, then stories in collection order, then removed stories', () => {
     const groups = threadGroups(threads, items, 'open');
-    expect(groups.map((g) => g.key)).toEqual(['canvas', 'a', 'b', 'removed']);
+    expect(groups.map((g) => g.key)).toEqual(['collection', 'a', 'b', 'removed']);
     expect(groups[1]!.threads.map((t) => t.id)).toEqual(['a1', 'a2']);
     expect(groups[1]!.item).toBe(items[0]);
   });

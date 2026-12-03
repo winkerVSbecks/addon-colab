@@ -1,5 +1,5 @@
 // Changes made elsewhere show on an open collection page within 2 seconds, without a reload:
-// - a story added and one removed in another tab (through the canvas store, as an MCP agent does);
+// - a story added and one removed in another tab (through the collection store, as an MCP agent does);
 // - a story added and a reorder made by editing the file on disk (a person, git);
 // - the view switched in another tab;
 // - the story frames already on the page are not reloaded by those saves (each story iframe's
@@ -70,7 +70,7 @@ await page.waitForFunction(
 );
 await markFrames();
 
-// Another tab on the same canvas.
+// Another tab in the same collection.
 const other = await context.newPage();
 await other.goto(CANVAS_URL);
 await waitForCollection(other, 4);

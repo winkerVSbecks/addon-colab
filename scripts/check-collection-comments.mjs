@@ -1,4 +1,4 @@
-// Comments on elements inside story frames (src/canvas-page/comments), in every view:
+// Comments on elements inside story frames (src/collection-page/comments), in every view:
 // - comment mode from the toolbar and with C, left with Escape;
 // - Grid (frozen frames, scaled down, at different viewports): the highlight sits on the element
 //   under the pointer, a press opens the composer, and the thread saved has the 0.1.0 target (story
@@ -439,7 +439,7 @@ try {
   for (const level of [0.5, 2]) {
     const percent = `${level * 100}%`;
     const zoom = await setZoom(level);
-    check(`Storybook's zoom buttons work on the canvas page (${percent})`, Math.abs(zoom - level) < 0.01, zoom);
+    check(`Storybook's zoom buttons work on the collection page (${percent})`, Math.abs(zoom - level) < 0.01, zoom);
     for (const view of ['grid', 'rows', 'columns']) {
       await switchView(page, view);
       await waitForFramesReady(page);

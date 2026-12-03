@@ -1,6 +1,6 @@
 /**
  * What the thread sidebar lists, as pure functions: which threads a filter keeps, how they are
- * grouped (the canvas as a whole first, then each story in the canvas's order, then threads whose
+ * grouped (the collection as a whole first, then each story in the collection's order, then threads whose
  * story was removed), the counts on the filters and groups, and which open thread comes next.
  */
 import type { Author, StoryItem, Thread } from '../../canvas-file';
@@ -48,10 +48,10 @@ export function filterCounts(threads: readonly Thread[]): Record<ThreadFilter, n
   return counts;
 }
 
-export type ThreadGroupKind = 'canvas' | 'story' | 'removed';
+export type ThreadGroupKind = 'collection' | 'story' | 'removed';
 
 export interface ThreadGroup {
-  /** `canvas`, `removed`, or the story item's id. */
+  /** `collection`, `removed`, or the story item's id. */
   key: string;
   kind: ThreadGroupKind;
   /** The item, for a story group. */
@@ -69,8 +69,8 @@ function byStatusThenAge(a: Thread, b: Thread): number {
 }
 
 /**
- * The sidebar's groups: threads on the canvas as a whole, then one group per story in the canvas's
- * order, then threads whose story is no longer on the canvas. Groups with no thread passing the
+ * The sidebar's groups: threads in the collection as a whole, then one group per story in the collection's
+ * order, then threads whose story is no longer in the collection. Groups with no thread passing the
  * filter are left out.
  */
 export function threadGroups(
@@ -87,7 +87,7 @@ export function threadGroups(
   };
   for (const thread of threads) {
     const { anchor } = thread;
-    if (anchor.type === 'collection') add('canvas', thread);
+    if (anchor.type === 'collection') add('collection', thread);
     else if (itemIds.has(anchor.itemId)) add(`item:${anchor.itemId}`, thread);
     else add('removed', thread);
   }
@@ -104,7 +104,7 @@ export function threadGroups(
       openCount: bucket.filter((thread) => thread.status === 'open').length,
     });
   };
-  push('canvas', 'canvas', buckets.get('canvas'));
+  push('collection', 'collection', buckets.get('collection'));
   for (const item of items) push(item.id, 'story', buckets.get(`item:${item.id}`), item);
   push('removed', 'removed', buckets.get('removed'));
   return groups;

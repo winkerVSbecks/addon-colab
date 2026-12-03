@@ -1,7 +1,7 @@
 /**
- * Thread state for the canvas page: which threads there are (the file's, plus ones just started here
+ * Thread state for the collection page: which threads there are (the file's, plus ones just started here
  * that the store has not echoed back yet), comment mode, the thread being written (the draft), the
- * thread open from its pin, and the actions, all saved through the canvas channel.
+ * thread open from its pin, and the actions, all saved through the collection channel.
  *
  * One instance lives in `CollectionPage`; frames read it through `FrameComments` (pins, the draft's
  * composer) and the thread sidebar (`ThreadSidebar`) lists `threads`, shows the open one (`openId`)
@@ -271,7 +271,7 @@ export function isTyping(event: KeyboardEvent): boolean {
 }
 
 /**
- * `C` toggles comment mode and Escape leaves it, on the canvas page's document and in every story
+ * `C` toggles comment mode and Escape leaves it, on the collection page's document and in every story
  * frame on it (a live story has focus once it is pressed). Escape is left to whatever handles it
  * first (a composer, a popover).
  */

@@ -59,7 +59,13 @@ const logIn: Anchor = {
 };
 
 const populated: Thread[] = [
-  thread('t-canvas', { type: 'collection' }, 'agent', 'I grouped the checkout stories here. Anything missing?', 180),
+  thread(
+    't-collection',
+    { type: 'collection' },
+    'agent',
+    'I grouped the checkout stories here. Anything missing?',
+    180,
+  ),
   thread(
     't-button',
     { type: 'story', itemId: 'item-button', storyId: 'example-button--primary' },
@@ -85,7 +91,7 @@ const populated: Thread[] = [
     't-removed',
     { type: 'story', itemId: 'item-gone', storyId: 'example-page--logged-in' },
     'agent',
-    'This story was removed from the canvas; keeping the note for later.',
+    'This story was removed from the collection; keeping the note for later.',
     600,
   ),
 ];
@@ -220,7 +226,7 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** A canvas without threads: how to start one. */
+/** A collection without threads: how to start one. */
 export const Empty: Story = {
   args: { threads: [] },
   play: async ({ canvasElement }) => {
@@ -238,7 +244,7 @@ export const Populated: Story = {
     const groups = [...light!.querySelectorAll('[data-colab-thread-group]')].map((group) =>
       group.getAttribute('data-colab-thread-group'),
     );
-    await expect(groups).toEqual(['canvas', 'item-button', 'item-header', 'removed']);
+    await expect(groups).toEqual(['collection', 'item-button', 'item-header', 'removed']);
     await userEvent.click(sidebar.getByRole('radio', { name: 'Waiting on me: 3' }));
     await expect(light!.querySelectorAll('[data-colab-thread-row]')).toHaveLength(3);
     await userEvent.click(sidebar.getByRole('radio', { name: 'Resolved: 1' }));

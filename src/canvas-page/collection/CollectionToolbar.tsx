@@ -1,5 +1,5 @@
 /**
- * The bar at the top of the canvas page: the canvas name, its description (when it has one) and how
+ * The bar at the top of the collection page: the collection name, its description (when it has one) and how
  * many stories it holds, the viewport menu (the viewport every story without its own renders at),
  * the Comment button (comment mode; also `C`), the view switcher (Grid, Rows, Columns), and the
  * Threads button, which shows or hides the thread sidebar and counts open threads.
@@ -36,12 +36,12 @@ const VIEWS: readonly CanvasView[] = ['grid', 'rows', 'columns'];
 
 interface CollectionToolbarProps {
   name: string;
-  /** The canvas's description, shown after the name (in full in its tooltip). */
+  /** The collection's description, shown after the name (in full in its tooltip). */
   description?: string;
   count: number;
   view: CanvasView;
   onViewChange: (view: CanvasView) => void;
-  /** Shown before the view switcher (the canvas-wide viewport menu). */
+  /** Shown before the view switcher (the collection-wide viewport menu). */
   viewportMenu?: React.ReactNode;
   /** Comment mode: shows the Comment button when `onCommentModeChange` is given. */
   commentMode?: boolean;
@@ -49,7 +49,7 @@ interface CollectionToolbarProps {
   /** The thread sidebar: shows the Threads button when `onThreadsShownChange` is given. */
   threadsShown?: boolean;
   onThreadsShownChange?: (shown: boolean) => void;
-  /** Open threads on the canvas, counted on the Threads button. */
+  /** Open threads in the collection, counted on the Threads button. */
   openThreads?: number;
 }
 

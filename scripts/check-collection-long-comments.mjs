@@ -1,4 +1,4 @@
-// Very long comments on the canvas page, in Grid, Rows and Columns, light and dark:
+// Very long comments on the collection page, in Grid, Rows and Columns, light and dark:
 // - a ~5,000-character comment of many paragraphs, from the user (in the file) and from the agent
 //   (start_thread and reply_to_thread over /colab/mcp): in the thread sidebar its messages scroll
 //   inside the sidebar and open at the start of the latest message, the reply box and Resolve stay

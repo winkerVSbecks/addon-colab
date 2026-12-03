@@ -34,11 +34,11 @@ function canvasWith(view: View): CanvasFile {
   };
 }
 
-/** No canvas server in a story: changes show at once, then report that they could not be saved. */
+/** No collection server in a story: changes show at once, then report that they could not be saved. */
 const offline = { emit() {}, on() {}, off() {} };
 
 const meta = {
-  title: 'Addon/Canvas page',
+  title: 'Addon/Collection page',
   component: CanvasPageView,
   decorators: [withLightAndDark],
   parameters: { layout: 'fullscreen', paneHeight: 360 },
@@ -51,7 +51,7 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** A new canvas: the toolbar, and how to add stories. */
+/** A new collection: the toolbar, and how to add stories. */
 export const Empty: Story = {
   play: async ({ canvasElement }) => {
     const page = within(canvasElement);
@@ -80,7 +80,7 @@ export const Columns: Story = {
 
 export const Loading: Story = { args: { state: { kind: 'loading' } } };
 
-/** The canvas was deleted while open (another tab or an agent). */
+/** The collection was deleted while open (another tab or an agent). */
 export const Deleted: Story = { args: { state: { kind: 'missing', fileId: 'checkout-review' } } };
 
 /** The file exists but does not validate. */
@@ -97,18 +97,18 @@ export const InvalidFile: Story = {
   },
 };
 
-/** A file whose name is not a canvas id, so it cannot be opened or deleted from Storybook. */
+/** A file whose name is not a collection id, so it cannot be opened or deleted from Storybook. */
 export const BadFileName: Story = {
   args: {
     state: {
       kind: 'invalid',
       fileId: 'My Board',
-      errors: ['file name: "My Board" is not a canvas id (a lowercase slug such as "design-review")'],
+      errors: ['file name: "My Board" is not a collection id (a lowercase slug such as "design-review")'],
     },
   },
 };
 
-/** The canvas server did not answer, e.g. in a static build. */
+/** The collection server did not answer, e.g. in a static build. */
 export const ServerUnavailable: Story = {
-  args: { state: { kind: 'error', message: 'Timed out waiting for the canvas server (get)' } },
+  args: { state: { kind: 'error', message: 'Timed out waiting for the collection server (get)' } },
 };

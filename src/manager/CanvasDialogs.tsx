@@ -1,5 +1,5 @@
 /**
- * Dialogs for naming and deleting canvases. Built like Storybook's own "Create new story" dialog
+ * Dialogs for naming and deleting collections. Built like Storybook's own "Create new story" dialog
  * (`code/core/src/controls/components/SaveStory.tsx`): `Modal` + `Form`, a `Form.Input`, solid
  * primary action, `Modal.Close` for cancel and `Modal.Error` for server errors.
  */
@@ -70,7 +70,7 @@ export function CanvasNameDialog({ open, onOpenChange, mode, initialName = '', o
   const [name, setName] = useState(initialName);
   const { pending, error, run } = useSubmit(open);
   const creating = mode === 'create';
-  const title = creating ? 'New canvas' : 'Rename canvas';
+  const title = creating ? 'New collection' : 'Rename collection';
   const trimmed = name.trim();
   const unchanged = !creating && trimmed === initialName.trim();
 
@@ -98,14 +98,14 @@ export function CanvasNameDialog({ open, onOpenChange, mode, initialName = '', o
             <Modal.Title>{title}</Modal.Title>
             <Modal.Description>
               {creating
-                ? 'A canvas is a collection of live stories to review and discuss together. It is saved as a JSON file in the canvas folder.'
-                : 'Only the name changes. The file name and the link to this canvas stay the same.'}
+                ? 'A collection is a collection of live stories to review and discuss together. It is saved as a JSON file in the collection folder.'
+                : 'Only the name changes. The file name and the link to this collection stay the same.'}
             </Modal.Description>
           </Modal.Header>
           <NameInput
             ref={inputRef}
-            aria-label="Canvas name"
-            placeholder="Canvas name, e.g. Checkout review"
+            aria-label="Collection name"
+            placeholder="Collection name, e.g. Checkout review"
             value={name}
             maxLength={200}
             readOnly={pending}
@@ -137,10 +137,10 @@ export function CanvasNameDialog({ open, onOpenChange, mode, initialName = '', o
 interface CanvasDeleteDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  /** Display name, or the file name for a broken canvas. */
+  /** Display name, or the file name for a broken collection. */
   name: string;
   fileId: string;
-  /** Counts for the warning; omitted for a broken canvas. */
+  /** Counts for the warning; omitted for a broken collection. */
   counts?: { frames: number; comments: number };
   onConfirm: () => Promise<unknown>;
 }
@@ -158,10 +158,10 @@ export function CanvasDeleteDialog({ open, onOpenChange, name, fileId, counts, o
   }, [open]);
 
   return (
-    <Modal ariaLabel="Delete canvas" width={380} open={open} onOpenChange={onOpenChange}>
+    <Modal ariaLabel="Delete collection" width={380} open={open} onOpenChange={onOpenChange}>
       <Modal.Content>
         <Modal.Header>
-          <Modal.Title>Delete canvas?</Modal.Title>
+          <Modal.Title>Delete collection?</Modal.Title>
           <Modal.Description>
             <Strong>{name}</Strong>
             {contents} will be deleted, and its file <Code>{`${fileId}.json`}</Code> removed. This can&apos;t be undone
@@ -181,7 +181,7 @@ export function CanvasDeleteDialog({ open, onOpenChange, name, fileId, counts, o
               })
             }
           >
-            Delete canvas
+            Delete collection
           </DeleteButton>
           <Modal.Close asChild>
             <Button ref={cancelRef} ariaLabel={false} size="medium" disabled={pending}>

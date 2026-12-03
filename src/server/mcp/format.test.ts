@@ -6,7 +6,7 @@ import { describeAnchor, lastMessage, storiesFromIndex, summarizeCanvas, summari
 const context = {
   lookup: () => undefined,
   indexAvailable: false,
-  canvasUrl: (id: string) => `/?path=/story/colab-canvas-${id}--canvas`,
+  canvasUrl: (id: string) => `/?path=/story/colab-collection-${id}--collection`,
 };
 
 describe('describeAnchor', () => {
@@ -109,12 +109,12 @@ describe('storiesFromIndex', () => {
           importPath: './Button.stories.ts',
         },
         'example-button--docs': { type: 'docs', title: 'Example/Button', name: 'Docs', importPath: './Button.mdx' },
-        'colab-canvas-review--canvas': {
+        'colab-collection-review--collection': {
           type: 'story',
           title: 'Collections',
           name: 'Review',
           importPath: './.storybook/collections/review.json',
-          tags: ['colab-canvas'],
+          tags: ['colab-collection'],
         },
         'odd--entry': { type: 'story', name: 'No title' },
       }),

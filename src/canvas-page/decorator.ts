@@ -9,8 +9,8 @@ import { CanvasPage } from './CanvasPage';
 import { viewportConfigFromContext } from './collection/viewport-config';
 
 /**
- * Renders the canvas page instead of the story for canvas entries. Their CSF stub (see
- * `src/server/canvas-index.ts`) cannot import anything, so the page comes from here.
+ * Renders the collection page instead of the story for collection entries. Their CSF stub (see
+ * `src/server/collection-index.ts`) cannot import anything, so the page comes from here.
  */
 export const withCanvasPage: DecoratorFunction<Renderer> = (Story, context) => {
   const fileId = context.parameters[CANVAS_PARAMETER];

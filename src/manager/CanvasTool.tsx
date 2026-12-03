@@ -1,7 +1,7 @@
 /**
- * The Canvases toolbar tool: a menu button (like Storybook's zoom tool) that opens `CanvasMenu`, plus
- * the dialogs it starts. Canvases themselves are listed and opened from the sidebar too, where each
- * canvas is an entry under "Canvases".
+ * The Collections toolbar tool: a menu button (like Storybook's zoom tool) that opens `CanvasMenu`, plus
+ * the dialogs it starts. Collections themselves are listed and opened from the sidebar too, where each
+ * collection is an entry under "Collections".
  */
 import React, { useMemo, useState } from 'react';
 
@@ -45,7 +45,7 @@ export function CanvasTool() {
   return (
     <>
       <PopoverProvider
-        ariaLabel="Canvases"
+        ariaLabel="Collections"
         placement="bottom-end"
         padding={0}
         visible={menuOpen}
@@ -76,8 +76,8 @@ export function CanvasTool() {
         <ToggleButton
           padding="small"
           variant="ghost"
-          ariaLabel="Canvases"
-          tooltip="Canvases: new, rename, delete"
+          ariaLabel="Collections"
+          tooltip="Collections: new, rename, delete"
           pressed={menuOpen}
         >
           <CategoryIcon />

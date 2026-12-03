@@ -102,7 +102,7 @@ describe('anchors and descriptions', () => {
     const name = () => 'Header';
     expect(describeAnchor(elementAnchor, name)).toBe('button “Log in” in Header');
     expect(describeAnchor({ type: 'story', itemId: 'f', storyId: 's' }, name)).toBe('Header');
-    expect(describeAnchor({ type: 'collection' }, name)).toBe('On the canvas');
+    expect(describeAnchor({ type: 'collection' }, name)).toBe('In the collection');
   });
 });
 

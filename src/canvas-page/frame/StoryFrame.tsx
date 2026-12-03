@@ -7,7 +7,7 @@
  * - its height follows the story's rendered height (measured in the nested document, which is
  *   same-origin) unless a height is given, in which case the story scrolls inside it.
  *
- * Plain props only: it knows nothing about the canvas file.
+ * Plain props only: it knows nothing about the collection file.
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 

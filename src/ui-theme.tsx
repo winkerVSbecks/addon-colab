@@ -1,7 +1,7 @@
 /**
- * Storybook's theme for UI the addon draws outside the manager (the canvas page in the preview, and
+ * Storybook's theme for UI the addon draws outside the manager (the collection page in the preview, and
  * this addon's own stories). The manager themes its UI itself; the preview has no theme of its own.
- * The canvas page follows the manager's theme (see `chooseCanvasTheme`); stories pick one directly.
+ * The collection page follows the manager's theme (see `chooseCanvasTheme`); stories pick one directly.
  */
 import React, { type ReactNode } from 'react';
 
@@ -16,7 +16,7 @@ function resolveTheme(choice: ThemeChoice) {
   return convert(themes[choice ?? getPreferredColorScheme()]);
 }
 
-/** The theme choices a story's parameters make for the canvas page. */
+/** The theme choices a story's parameters make for the collection page. */
 interface CanvasThemeParameters {
   /** `parameters.colab.theme`: wins over the manager theme. */
   theme?: ThemeChoice;
@@ -31,7 +31,7 @@ export function canvasThemeParameters(parameters: Record<string, unknown> | unde
 }
 
 /**
- * The theme for the canvas page, in order: `parameters.colab.theme`, the manager's theme (sent over
+ * The theme for the collection page, in order: `parameters.colab.theme`, the manager's theme (sent over
  * the channel, see `src/theme-sync.ts`), `parameters.docs.theme`, the system colour scheme.
  */
 export function chooseCanvasTheme({

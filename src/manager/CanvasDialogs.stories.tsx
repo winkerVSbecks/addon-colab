@@ -7,7 +7,7 @@ import { withUiTheme } from '../stories-support';
 import { CanvasDeleteDialog, CanvasNameDialog } from './CanvasDialogs';
 
 const meta = {
-  title: 'Addon/Canvas dialogs',
+  title: 'Addon/Collection dialogs',
   decorators: [withUiTheme],
   // A fixed theme, so snapshots do not follow the capture browser's colour scheme.
   parameters: { layout: 'fullscreen', uiTheme: 'light' },
@@ -50,7 +50,7 @@ export const NewCanvasDark: NameStory = {
   parameters: { uiTheme: 'dark', backgrounds: { value: 'dark' } },
 };
 
-/** A broken canvas: no counts. */
+/** A broken collection: no counts. */
 export const DeleteBrokenCanvas: DeleteStory = {
   render: (args) => <CanvasDeleteDialog {...args} />,
   args: { ...deleteArgs, name: 'broken.json', fileId: 'broken', counts: undefined },

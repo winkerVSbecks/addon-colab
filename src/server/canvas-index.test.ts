@@ -43,8 +43,8 @@ function storybookId(input: { metaId?: string; title?: string; exportName: strin
   return toId(input.metaId ?? input.title ?? '', input.exportName);
 }
 
-describe('canvas indexer', () => {
-  it('turns a valid canvas into one "Canvases" entry named after the canvas', async () => {
+describe('collection indexer', () => {
+  it('turns a valid collection into one "Collections" entry named after the collection', async () => {
     const file = await write(
       'design-review.json',
       serializeCanvasFile(createCanvasFile({ id: 'design-review', name: 'Design / Review' })),
@@ -55,13 +55,13 @@ describe('canvas indexer', () => {
     expect(entry).toMatchObject({
       type: 'story',
       importPath: file,
-      title: 'Canvases',
+      title: 'Collections',
       name: 'Design / Review',
-      exportName: 'Canvas',
-      metaId: 'colab-canvas-design-review',
+      exportName: 'Collection',
+      metaId: 'colab-collection-design-review',
     });
     expect(entry!.tags).toEqual([CANVAS_TAG, '!autodocs', '!test', '!manifest']);
-    expect(storybookId(entry!)).toBe('colab-canvas-design-review--canvas');
+    expect(storybookId(entry!)).toBe('colab-collection-design-review--collection');
     expect(storybookId(entry!)).toBe(canvasStoryId('design-review'));
   });
 
@@ -71,7 +71,7 @@ describe('canvas indexer', () => {
       const text = await readFile(new URL(`../__fixtures__/older/${fixture}`, import.meta.url), 'utf8');
       const file = await write('design-review.json', text);
       const [entry] = await index(file);
-      expect(entry).toMatchObject({ title: 'Canvases', name: 'design-review.json (invalid)' });
+      expect(entry).toMatchObject({ title: 'Collections', name: 'design-review.json (invalid)' });
       expect(entry!.tags).toContain(INVALID_CANVAS_TAG);
       expect(storybookId(entry!)).toBe(canvasStoryId('design-review'));
       expect(await readFile(file, 'utf8')).toBe(text);
@@ -93,20 +93,20 @@ describe('canvas indexer', () => {
     const file = await write(name, text);
     const entries = await index(file);
     expect(entries).toHaveLength(1);
-    expect(entries[0]).toMatchObject({ name: 'broken.json (invalid)', exportName: 'Canvas', title: 'Canvases' });
+    expect(entries[0]).toMatchObject({ name: 'broken.json (invalid)', exportName: 'Collection', title: 'Collections' });
     expect(entries[0]!.tags).toContain(INVALID_CANVAS_TAG);
     // A broken file keeps the URL it will have once fixed.
     expect(storybookId(entries[0]!)).toBe(canvasStoryId('broken'));
   });
 
-  it('gives files whose name is not a canvas id a distinct, sanitised id', async () => {
+  it('gives files whose name is not a collection id a distinct, sanitised id', async () => {
     const a = await write('My Board.json', '{}');
     const b = await write('my-board .json', '{}');
     const [ea] = await index(a);
     const [eb] = await index(b);
     expect(ea).toMatchObject({ exportName: 'Invalid', name: 'My Board.json (invalid)' });
     expect(storybookId(ea!)).toBe(canvasStoryId('My Board'));
-    expect(storybookId(ea!)).toMatch(/^colab-canvas-my-board-[a-z0-9]+--invalid$/);
+    expect(storybookId(ea!)).toMatch(/^colab-collection-my-board-[a-z0-9]+--invalid$/);
     expect(storybookId(ea!)).not.toBe(storybookId(eb!));
     expect(storybookId(ea!)).not.toBe(canvasStoryId('my-board'));
   });
@@ -115,7 +115,7 @@ describe('canvas indexer', () => {
     expect(await index(join(dir, 'gone.json'))).toEqual([]);
   });
 
-  it('matches only canvas files directly inside the directory', () => {
+  it('matches only collection files directly inside the directory', () => {
     const pattern = canvasFilePattern(dir);
     expect(pattern.test(join(dir, 'a.json'))).toBe(true);
     expect(pattern.test(join(dir, 'My Board.json'))).toBe(true);
@@ -128,7 +128,7 @@ describe('canvas indexer', () => {
   });
 });
 
-describe('canvas CSF stub', () => {
+describe('collection CSF stub', () => {
   it('has no imports and ids that match the index entry', async () => {
     for (const fileId of ['design-review', 'My Board']) {
       const code = canvasCsfStub(fileId);
@@ -148,7 +148,7 @@ describe('canvas CSF stub', () => {
     }
   });
 
-  it('serves canvas files as stubs without reading them and skips their hot updates', () => {
+  it('serves collection files as stubs without reading them and skips their hot updates', () => {
     const plugin = canvasVitePlugin(dir);
     const load = plugin.load as { handler: (id: string) => string | null };
     const transform = plugin.transform as (code: string, id: string) => { code: string } | null;
@@ -168,7 +168,7 @@ describe('canvas CSF stub', () => {
     expect(resolve.handler(join(dir, '..', 'x.json'))).toBeNull();
   });
 
-  it("drops Storybook's stories-module hot update when its code is unchanged (a canvas edited)", async () => {
+  it("drops Storybook's stories-module hot update when its code is unchanged (a collection edited)", async () => {
     const plugin = canvasVitePlugin(dir);
     let generated = 'const importers = { "./a.stories.ts": () => import("./a.stories.ts") };';
     const server = { pluginContainer: { load: async () => ({ code: generated }) } };
@@ -179,9 +179,9 @@ describe('canvas CSF stub', () => {
     expect(hot({ file: STORIES_MODULE_ID })).toBeUndefined();
     expect(transform(generated, STORIES_MODULE_ID)).toBeNull();
     await new Promise((resolve) => setTimeout(resolve, 0));
-    // Same code (a canvas file's contents changed): no update, so frozen story frames do not reload.
+    // Same code (a collection file's contents changed): no update, so frozen story frames do not reload.
     await expect(hot({ file: STORIES_MODULE_ID })).resolves.toEqual([]);
-    // A canvas or stories file added: the code changes and the update goes through.
+    // A collection or stories file added: the code changes and the update goes through.
     generated += ' const more = 1;';
     await expect(hot({ file: STORIES_MODULE_ID })).resolves.toBeUndefined();
     await expect(hot({ file: STORIES_MODULE_ID })).resolves.toEqual([]);
@@ -202,27 +202,27 @@ function storiesModule(files: Record<string, string>): string {
   ].join('\n');
 }
 
-describe('canvas files in the stories module', () => {
+describe('collection files in the stories module', () => {
   const cwd = '/work/project';
-  const canvasDir = '/work/project/.storybook/canvases';
+  const canvasDir = '/work/project/.storybook/collections';
   const options = {
     isCanvasFile: (specifier: string) => canvasFilePattern(canvasDir).test(specifier),
     keyPrefix: './.storybook/canvases/',
-    urlPrefix: '/@fs/work/project/.storybook/canvases/',
+    urlPrefix: '/@fs/work/project/.storybook/collections/',
   };
   const button = { './src/Button.stories.ts': '/work/project/src/Button.stories.ts' };
-  const canvas = (id: string) => ({ [`./.storybook/canvases/${id}.json`]: `${canvasDir}/${id}.json` });
+  const canvas = (id: string) => ({ [`./.storybook/collections/${id}.json`]: `${canvasDir}/${id}.json` });
 
-  it('is the same code whichever canvases exist', () => {
+  it('is the same code whichever collections exist', () => {
     const none = withoutCanvasImporters(storiesModule(button), options);
     const one = withoutCanvasImporters(storiesModule({ ...canvas('a'), ...button }), options);
     const two = withoutCanvasImporters(storiesModule({ ...button, ...canvas('a'), ...canvas('b') }), options);
     expect(none).not.toBeNull();
-    // Only canvas lines go; the rest keep their order.
+    // Only collection lines go; the rest keep their order.
     expect(one).toBe(none);
     expect(two).toBe(none);
     expect(none).toContain('./src/Button.stories.ts');
-    expect(none).not.toContain('canvases/a.json"');
+    expect(none).not.toContain('collections/a.json"');
     expect(withoutCanvasImporters(storiesModule({ ...button, ...canvas('c') }), options)).not.toBe(
       withoutCanvasImporters(
         storiesModule({ ...button, './src/Other.stories.ts': '/work/project/src/Other.stories.ts' }),
@@ -231,7 +231,7 @@ describe('canvas files in the stories module', () => {
     );
   });
 
-  it('imports stories files as before and canvas files by URL', async () => {
+  it('imports stories files as before and collection files by URL', async () => {
     const code = withoutCanvasImporters(storiesModule({ ...button, ...canvas('a') }), options)!;
     const imported: string[] = [];
     // Run the module with `import()` swapped for a recorder.
@@ -243,7 +243,7 @@ describe('canvas files in the stories module', () => {
       return { url };
     }) as (path: string) => Promise<unknown>;
     await importFn('./src/Button.stories.ts');
-    // Canvases that were never in the module (created later) and ones that were.
+    // Collections that were never in the module (created later) and ones that were.
     await importFn('./.storybook/canvases/new-board.json');
     await importFn('./.storybook/canvases/a.json');
     await expect(importFn('./.storybook/canvases/.tmp.json')).rejects.toThrow(TypeError);
@@ -251,8 +251,8 @@ describe('canvas files in the stories module', () => {
     await expect(importFn('./src/Missing.stories.ts')).rejects.toThrow(TypeError);
     expect(imported).toEqual([
       '/work/project/src/Button.stories.ts',
-      '/@fs/work/project/.storybook/canvases/new-board.json?import',
-      '/@fs/work/project/.storybook/canvases/a.json?import',
+      '/@fs/work/project/.storybook/collections/new-board.json?import',
+      '/@fs/work/project/.storybook/collections/a.json?import',
     ]);
   });
 
@@ -260,8 +260,8 @@ describe('canvas files in the stories module', () => {
     expect(withoutCanvasImporters('export const importFn = (p) => map.get(p)();', options)).toBeNull();
   });
 
-  it('serves the rewritten module and drops the hot update when only canvases changed', async () => {
-    const plugin = canvasVitePlugin(join(cwd, '.storybook/canvases'), { cwd });
+  it('serves the rewritten module and drops the hot update when only collections changed', async () => {
+    const plugin = canvasVitePlugin(join(cwd, '.storybook/collections'), { cwd });
     let generated = storiesModule({ ...button, ...canvas('a') });
     const server = { pluginContainer: { load: async () => ({ code: generated }) } };
     (plugin.configureServer as (server: unknown) => void)(server);
@@ -269,11 +269,11 @@ describe('canvas files in the stories module', () => {
     const transform = plugin.transform as (code: string, id: string) => { code: string } | null;
     const hot = plugin.handleHotUpdate as (ctx: { file: string }) => unknown;
     const served = transform(generated, STORIES_MODULE_ID)!.code;
-    expect(served).toContain('"./.storybook/canvases/"');
-    expect(served).toContain('"/@fs/work/project/.storybook/canvases/"');
-    expect(served).not.toContain('canvases/a.json');
+    expect(served).toContain('"./.storybook/collections/"');
+    expect(served).toContain('"/@fs/work/project/.storybook/collections/"');
+    expect(served).not.toContain('collections/a.json');
     await new Promise((resolve) => setTimeout(resolve, 0));
-    // A canvas created, then deleted: no update, so frozen story frames do not reload.
+    // A collection created, then deleted: no update, so frozen story frames do not reload.
     generated = storiesModule({ ...button, ...canvas('a'), ...canvas('b') });
     await expect(hot({ file: STORIES_MODULE_ID })).resolves.toEqual([]);
     generated = storiesModule(button);
@@ -284,10 +284,10 @@ describe('canvas files in the stories module', () => {
   });
 });
 
-describe('canvas entries in a static build', () => {
+describe('collection entries in a static build', () => {
   const presets = () => canvasEntryPresets<{ configType?: 'DEVELOPMENT' | 'PRODUCTION' }>(() => dir);
 
-  it('indexes canvas files on the dev server', async () => {
+  it('indexes collection files on the dev server', async () => {
     const file = await write('board.json', serializeCanvasFile(createCanvasFile({ id: 'board', name: 'Board' })));
     const [indexer] = await presets().experimental_indexers([], { configType: 'DEVELOPMENT' });
     expect(await indexer!.createIndex(file, { makeTitle: (title?: string) => title ?? '' })).toHaveLength(1);
@@ -307,8 +307,8 @@ describe('canvas entries in a static build', () => {
   });
 });
 
-describe('canvases that share a name', () => {
-  it('adds the file id to the sidebar label when another canvas has the same name', async () => {
+describe('collections that share a name', () => {
+  it('adds the file id to the sidebar label when another collection has the same name', async () => {
     const first = await write('board.json', serializeCanvasFile(createCanvasFile({ id: 'board', name: 'Board' })));
     const second = await write(
       'board-2.json',
@@ -322,15 +322,15 @@ describe('canvases that share a name', () => {
   });
 });
 
-describe('canvas tags in the sidebar filter', () => {
-  it('hides both canvas tags from the filter panel and keeps other tag options', async () => {
+describe('collection tags in the sidebar filter', () => {
+  it('hides both collection tags from the filter panel and keeps other tag options', async () => {
     const options = await canvasEntryPresets(() => dir).tags({ beta: { defaultFilterSelection: 'exclude' } });
     expect(options[CANVAS_TAG]).toEqual({ hideFromFilterPanel: true });
     expect(options[INVALID_CANVAS_TAG]).toEqual({ hideFromFilterPanel: true });
     expect(options.beta).toEqual({ defaultFilterSelection: 'exclude' });
   });
 
-  it("lets the project's own options for a canvas tag win", () => {
+  it("lets the project's own options for a collection tag win", () => {
     expect(canvasTagOptions({ [CANVAS_TAG]: { hideFromFilterPanel: false } })[CANVAS_TAG]).toEqual({
       hideFromFilterPanel: false,
     });

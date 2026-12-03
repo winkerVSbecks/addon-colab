@@ -56,7 +56,7 @@ const Popover = styled.div(({ theme }) => ({
 }));
 
 const meta = {
-  title: 'Addon/Canvas menu',
+  title: 'Addon/Collection menu',
   component: CanvasMenu,
   decorators: [
     (Story) => (
@@ -78,13 +78,13 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** The list of canvases, opened from a story page: no actions for a current canvas. */
+/** The list of collections, opened from a story page: no actions for a current collection. */
 export const List: Story = {};
 
-/** Opened on a canvas page: rename and delete act on it, and it is marked in the list. */
+/** Opened on a collection page: rename and delete act on it, and it is marked in the list. */
 export const OnACanvas: Story = { args: { currentFileId: 'checkout-review' } };
 
-/** Opened on a broken canvas: it can only be deleted. */
+/** Opened on a broken collection: it can only be deleted. */
 export const OnABrokenCanvas: Story = { args: { currentFileId: 'broken' } };
 
 export const NoCanvases: Story = { args: { listing: { status: 'ready', listing: { collections: [], invalid: [] } } } };
@@ -93,5 +93,5 @@ export const Loading: Story = { args: { listing: { status: 'loading' } } };
 
 /** In a static build, or when the dev server has stopped. */
 export const ServerUnavailable: Story = {
-  args: { listing: { status: 'error', message: 'Timed out waiting for the canvas server (list)' } },
+  args: { listing: { status: 'error', message: 'Timed out waiting for the collection server (list)' } },
 };

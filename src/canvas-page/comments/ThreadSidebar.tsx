@@ -1,9 +1,9 @@
 /**
- * The thread sidebar on the right of the canvas page: one place to see every thread on the canvas,
+ * The thread sidebar on the right of the collection page: one place to see every thread in the collection,
  * jump to one, and read and reply.
  *
- * - The list: threads grouped by where they are (the canvas as a whole, then each story in the
- *   canvas's order, then stories no longer on the canvas), open before resolved, with filters
+ * - The list: threads grouped by where they are (the collection as a whole, then each story in the
+ *   collection's order, then stories no longer in the collection), open before resolved, with filters
  *   (Open, Waiting on me, Resolved, All) and counts on each filter and group. It scrolls on its own.
  *   Pressing a thread jumps to it (`onJump`: the page scrolls its story and pin into view) and
  *   shows its conversation in place of the list; the list keeps its scroll position for Back.
@@ -15,7 +15,7 @@
  *   and K (next and previous open thread) are the page's (`CollectionPage`). Opening a thread from
  *   its row moves focus to the conversation's messages; Back or Escape returns it to the row.
  *
- * Storybook's toolbar zoom scales the whole canvas page; the sidebar undoes it (CSS `zoom`) so it
+ * Storybook's toolbar zoom scales the whole collection page; the sidebar undoes it (CSS `zoom`) so it
  * stays the same size on screen and usable at 50% and 200%.
  */
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -153,7 +153,7 @@ const GroupCount = styled.span(({ theme }) => ({
   fontWeight: theme.typography.weight.regular,
 }));
 
-// A thread group is a <div role="group">, not a <section>: the canvas page shares the preview
+// A thread group is a <div role="group">, not a <section>: the collection page shares the preview
 // with the project's CSS, which often styles bare `section` (Storybook's example page.css gives it
 // padding, a max width and #333 text).
 const ThreadList = styled.ul({ listStyle: 'none', margin: 0, padding: '0 6px 6px' });
@@ -313,22 +313,22 @@ function useMinuteTick() {
 const defaultStoryName = (storyId: string) => storyFrameTitles(storyId).short;
 
 function groupTitle(group: ThreadGroup, storyName: (storyId: string) => string): string {
-  if (group.kind === 'canvas') return 'Whole canvas';
+  if (group.kind === 'collection') return 'Whole collection';
   if (group.kind === 'removed') return 'Removed stories';
   return storyName(group.item!.storyId);
 }
 
-/** What a thread is about: "button “Log in” in Header / Logged In", a story's name, or the canvas. */
+/** What a thread is about: "button “Log in” in Header / Logged In", a story's name, or the collection. */
 function threadAbout(
   thread: Thread,
   items: readonly StoryItem[],
   storyName: (storyId: string) => string = defaultStoryName,
 ): string {
   const { anchor } = thread;
-  if (anchor.type === 'collection') return 'The whole canvas';
+  if (anchor.type === 'collection') return 'The whole collection';
   const storyId = anchor.type === 'element' ? anchor.target.storyId : anchor.storyId;
   const name = storyName(storyId);
-  const removed = items.some((item) => item.id === anchor.itemId) ? '' : ' (no longer on the canvas)';
+  const removed = items.some((item) => item.id === anchor.itemId) ? '' : ' (no longer in the collection)';
   if (anchor.type === 'element') return `${describeTarget(anchor.target)} in ${name}${removed}`;
   return `${name}${removed}`;
 }

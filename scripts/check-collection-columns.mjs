@@ -1,4 +1,4 @@
-// The collection page's Columns view (src/canvas-page/collection):
+// The collection page's Columns view (src/collection-page/collection):
 // - switching to Columns saves view "columns" in the file, and the page opens in it after a reload;
 // - stories sit side by side at full size (480 wide, not scaled), each as tall as its story, tops aligned;
 // - the row scrolls sideways with a trackpad (horizontal wheel), Shift+wheel and the keyboard, keeps
@@ -95,11 +95,7 @@ const scrollTo = (left, top = 0) =>
 
 // Switch to Columns.
 let state = await layout();
-check(
-  'the view switcher reads Grid, Rows, Columns',
-  state.switcher.join() === 'Grid,Rows,Columns',
-  state.switcher,
-);
+check('the view switcher reads Grid, Rows, Columns', state.switcher.join() === 'Grid,Rows,Columns', state.switcher);
 await preview.locator('[data-colab-view="columns"]').click();
 await page.waitForTimeout(800);
 check('switching to Columns saves view "columns" in the file', readCanvas().view === 'columns', readCanvas().view);

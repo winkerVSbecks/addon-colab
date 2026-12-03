@@ -4,10 +4,10 @@
 //   pnpm check:browser threads views   # only checks whose file name contains one of the words
 //
 // It starts `storybook dev` with scripts/check-storybook (the addon loaded from src/, the example
-// stories plus scripts/fixtures) on $PORT (default 6190), with canvases in .sb-checks/canvases, a
+// stories plus scripts/fixtures) on $PORT (default 6190), with collections in .sb-checks/collections, a
 // git-ignored folder it empties before and deletes after the run ($CHECK_WORK_DIR to use another
 // folder, e.g. when two runs share a checkout; give each its own $PORT too). It never reads or writes
-// .storybook/canvases. Needs an installed Google Chrome ($CHROME to override its path).
+// .storybook/collections. Needs an installed Google Chrome ($CHROME to override its path).
 //
 // Some checks delete a story file in scripts/fixtures and put it back. A check the runner kills
 // (SIGKILL after 10 minutes, or $CHECK_TIMEOUT_MS) cannot do that, so the runner puts back any tracked fixture that is
@@ -23,7 +23,7 @@ const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const PORT = Number(process.env.PORT ?? 6190);
 const SB = `http://127.0.0.1:${PORT}`;
 const WORK_DIR = process.env.CHECK_WORK_DIR ? resolve(process.env.CHECK_WORK_DIR) : join(ROOT, '.sb-checks');
-const CANVAS_DIR = join(WORK_DIR, 'canvases');
+const CANVAS_DIR = join(WORK_DIR, 'collections');
 const OUT = mkdtempSync(join(tmpdir(), 'colab-checks-'));
 const filters = process.argv.slice(2);
 /** A check still running after this long is killed (SIGKILL). */
@@ -61,7 +61,7 @@ await new Promise((resolve, reject) => {
 rmSync(WORK_DIR, { recursive: true, force: true });
 mkdirSync(CANVAS_DIR, { recursive: true });
 
-console.log(`Starting Storybook on ${SB} (canvases in ${CANVAS_DIR})…`);
+console.log(`Starting Storybook on ${SB} (collections in ${CANVAS_DIR})…`);
 const server = spawn(
   join(ROOT, 'node_modules/.bin/storybook'),
   ['dev', '-p', String(PORT), '--host', '127.0.0.1', '-c', 'scripts/check-storybook', '--ci', '--quiet'],

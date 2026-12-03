@@ -10,20 +10,20 @@ import { registerCanvasChannel } from '../server/canvas-channel';
 import { type CanvasStore, createCanvasStore } from '../server/canvas-store';
 import { canvasPageStateFromError, initialCanvasPageState } from './page-state';
 
-describe('canvas page state', () => {
-  it('asks the server for a canvas id', () => {
+describe('collection page state', () => {
+  it('asks the server for a collection id', () => {
     expect(initialCanvasPageState('design-review')).toBeNull();
   });
 
-  it('shows a file whose name is not a canvas id as invalid, not deleted', () => {
+  it('shows a file whose name is not a collection id as invalid, not deleted', () => {
     expect(initialCanvasPageState('My Board!')).toMatchObject({
       kind: 'invalid',
       fileId: 'My Board!',
-      errors: [expect.stringContaining('is not a canvas id')],
+      errors: [expect.stringContaining('is not a collection id')],
     });
   });
 
-  it('maps errors for canvas ids', () => {
+  it('maps errors for collection ids', () => {
     expect(canvasPageStateFromError('board', new CanvasRequestError('gone', 'NOT_FOUND'))).toEqual({
       kind: 'missing',
       fileId: 'board',

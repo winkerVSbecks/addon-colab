@@ -1,6 +1,6 @@
 /**
- * The canvas page in the preview iframe: loads one canvas over the canvas channel, follows its
- * changes live, and shows its stories (`CollectionPage`) or a message. Works in any browser. Rendered by the preview decorator for canvas
+ * The collection page in the preview iframe: loads one collection over the collection channel, follows its
+ * changes live, and shows its stories (`CollectionPage`) or a message. Works in any browser. Rendered by the preview decorator for collection
  * entries (`parameters.colabCanvas`).
  */
 import React, { useEffect, useState } from 'react';
@@ -14,7 +14,7 @@ import { useManagerTheme } from './manager-theme';
 import { canvasPageStateFromError, initialCanvasPageState } from './page-state';
 
 interface CanvasPageProps {
-  /** The canvas file id (file name without `.json`). */
+  /** The collection file id (file name without `.json`). */
   fileId: string;
   channel: ChannelLike;
   /** Overrides the manager's theme (`parameters.colab.theme`). */

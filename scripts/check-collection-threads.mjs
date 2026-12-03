@@ -1,5 +1,5 @@
-// The thread sidebar on the canvas page (src/canvas-page/comments/ThreadSidebar.tsx):
-// - shown at first on a canvas with threads; threads grouped (whole canvas, then stories in canvas
+// The thread sidebar on the collection page (src/collection-page/comments/ThreadSidebar.tsx):
+// - shown at first in a collection with threads; threads grouped (whole collection, then stories in collection
 //   order), with open counts on the filters, groups and the toolbar's Threads button;
 // - the thread list scrolls on its own (wheel over it moves neither the stories nor the page);
 // - filters: Open, Waiting on me (the agent spoke last), Resolved, All;
@@ -87,7 +87,7 @@ const RESOLVED = {
 const NOTES = Array.from({ length: 24 }, (_, index) => ({
   id: `note-${String(index).padStart(2, '0')}`,
   author: index % 2 === 0 ? 'agent' : 'user',
-  body: `Canvas note ${index}: ${index % 2 === 0 ? 'I grouped these stories; anything missing?' : 'Add the error states too.'}`,
+  body: `Collection note ${index}: ${index % 2 === 0 ? 'I grouped these stories; anything missing?' : 'Add the error states too.'}`,
   status: 'open',
   anchor: { type: 'collection' },
   createdAt: at(10 + index),
@@ -104,7 +104,7 @@ const EXPECTED = {
 
 await writeCommentCanvas({ items: ITEMS, view: 'rows', threads: THREADS });
 
-/** Appends to the canvas file as the agent tools would (the store's watcher picks it up). */
+/** Appends to the collection file as the agent tools would (the store's watcher picks it up). */
 function editFile(change) {
   const canvas = readCanvas();
   change(canvas);
@@ -232,7 +232,7 @@ try {
 
   // ---- The list ---------------------------------------------------------------------------------------
   await preview.locator('[data-colab-thread-sidebar]').waitFor({ timeout: 5000 });
-  check('a canvas with threads shows the sidebar at first', true);
+  check('a collection with threads shows the sidebar at first', true);
   const counts = await filterCounts(page);
   check(
     'the filters count open, waiting on me, resolved and all',
@@ -261,10 +261,10 @@ try {
     })),
   );
   check(
-    'grouped: the whole canvas, then each story in canvas order, with open counts',
+    'grouped: the whole collection, then each story in collection order, with open counts',
     JSON.stringify(groups) ===
       JSON.stringify([
-        { key: 'canvas', open: '24', rows: 24 },
+        { key: 'collection', open: '24', rows: 24 },
         { key: 'item-0', open: '1', rows: 1 },
         { key: 'item-29', open: '1', rows: 1 },
       ]),

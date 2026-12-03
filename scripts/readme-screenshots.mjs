@@ -5,18 +5,18 @@
 //   SB=http://127.0.0.1:6247 node scripts/readme-screenshots.mjs   # against a running Storybook
 //
 // Without $SB it starts `storybook dev` with scripts/screenshot-storybook (the addon loaded from
-// src/, only the example stories) on $PORT (default 6197), with canvases in .sb-screenshots/canvases,
+// src/, only the example stories) on $PORT (default 6197), with collections in .sb-screenshots/collections,
 // a git-ignored folder it empties before and deletes after the run. It never reads or writes
-// .storybook/canvases. Needs an installed Google Chrome ($CHROME to override its path).
+// .storybook/collections. Needs an installed Google Chrome ($CHROME to override its path).
 //
-// The scene is built the way a person and an agent would build it: the agent creates the canvas
+// The scene is built the way a person and an agent would build it: the agent creates the collection
 // over MCP (/colab/mcp), the user comments on the Header's Sign up button in comment mode, and the
 // agent replies and asks a question of its own over MCP. Shots:
-//   hero, hero-dark   the canvas in the Grid view with the thread sidebar (light and dark theme)
+//   hero, hero-dark   the collection in the Grid view with the thread sidebar (light and dark theme)
 //   commenting        comment mode in the Rows view: the new-thread box on the Sign up button
 //   thread            the conversation open in the sidebar
 //   columns           the Columns view, the Page story at the Small mobile viewport
-//   canvases-menu     the Canvases menu in Storybook's toolbar
+//   collections-menu     the Collections menu in Storybook's toolbar
 // Screenshots are taken at 1440×900, device scale factor 2, then scaled to 1600 px wide. Optimise
 // them afterwards, for example with `npx -y pngquant-bin` and `npx -y oxipng` (see the README's
 // Development section).
@@ -48,7 +48,7 @@ if (!SB) {
   const PORT = Number(process.env.PORT ?? 6197);
   SB = `http://127.0.0.1:${PORT}`;
   const workDir = join(ROOT, '.sb-screenshots');
-  const canvasDir = join(workDir, 'canvases');
+  const canvasDir = join(workDir, 'collections');
   await new Promise((resolve, reject) => {
     const probe = createServer();
     probe.once('error', () => reject(new Error(`Port ${PORT} is in use; set PORT to a free one`)));
@@ -56,7 +56,7 @@ if (!SB) {
   });
   rmSync(workDir, { recursive: true, force: true });
   mkdirSync(canvasDir, { recursive: true });
-  console.log(`Starting Storybook on ${SB} (canvases in .sb-screenshots/canvases)…`);
+  console.log(`Starting Storybook on ${SB} (collections in .sb-screenshots/collections)…`);
   const server = spawn(
     join(ROOT, 'node_modules/.bin/storybook'),
     ['dev', '-p', String(PORT), '--host', '127.0.0.1', '-c', 'scripts/screenshot-storybook', '--ci', '--quiet'],
@@ -105,7 +105,7 @@ if (!SB) {
 // Helpers
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-const CANVAS_URL = `${SB}/?path=/story/colab-canvas-${CANVAS_ID}--canvas`;
+const CANVAS_URL = `${SB}/?path=/story/colab-collection-${CANVAS_ID}--collection`;
 
 async function launch(colorScheme) {
   const browser = await chromium.launch({ executablePath: CHROME, headless: true });
@@ -132,7 +132,7 @@ async function mcp(name, args) {
   }
 }
 
-/** Opens the canvas and waits until every story on it has rendered, then for fonts and paint. */
+/** Opens the collection and waits until every story on it has rendered, then for fonts and paint. */
 async function openCanvas(page, count) {
   await page.goto(CANVAS_URL);
   await page.waitForFunction(
@@ -219,12 +219,12 @@ let { browser, page, preview } = await launch('light');
 try {
   // Storybook's manager must be up (it reports the viewport list and serves the index).
   await page.goto(`${SB}/?path=/story/${BUTTON}`);
-  await page.waitForSelector('button[aria-label="Canvases"]', { timeout: 60_000 });
+  await page.waitForSelector('button[aria-label="Collections"]', { timeout: 60_000 });
 
-  // 1. The agent builds the canvas.
+  // 1. The agent builds the collection.
   const { canvases } = await mcp('list_collections', {});
   if (canvases.some((canvas) => canvas.collectionId === CANVAS_ID || canvas.id === CANVAS_ID)) {
-    throw new Error(`A canvas "${CANVAS_ID}" already exists in this Storybook; use a fresh canvas folder`);
+    throw new Error(`A collection "${CANVAS_ID}" already exists in this Storybook; use a fresh collection folder`);
   }
   const created = await mcp('create_collection', {
     name: 'Design review',
@@ -299,10 +299,10 @@ try {
   await wait(800);
   await shot(page, 'columns');
 
-  // 7. The Canvases menu.
-  await page.locator('button[aria-label="Canvases"]').click();
-  await page.getByText('New canvas…', { exact: true }).waitFor();
-  await shot(page, 'canvases-menu', { x: 0, y: 0, width: 800, height: 500 });
+  // 7. The Collections menu.
+  await page.locator('button[aria-label="Collections"]').click();
+  await page.getByText('New collection…', { exact: true }).waitFor();
+  await shot(page, 'collections-menu', { x: 0, y: 0, width: 800, height: 500 });
   await page.keyboard.press('Escape');
   await browser.close();
 

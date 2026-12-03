@@ -56,5 +56,5 @@ export const OwnMobile: Story = { globals: { viewport: { value: 'mobile1', isRot
 /** Its own viewport turned sideways: "Small mobile (rotated)", 568 × 320. */
 export const OwnMobileRotated: Story = { globals: { viewport: { value: 'mobile1', isRotated: true } } };
 
-/** No viewport of its own: it follows the canvas. Its media query flips below 600px. */
+/** No viewport of its own: it follows the collection. Its media query flips below 600px. */
 export const MediaQuery: Story = {};

@@ -5,7 +5,7 @@ import { writeFileSync } from 'node:fs';
 
 import { COLLECTION_FILE, readCanvas } from './collection-lib.mjs';
 
-/** Writes the test canvas with `items` ({ id, storyId, viewport? }), `view` and `threads`. */
+/** Writes the test collection with `items` ({ id, storyId, viewport? }), `view` and `threads`. */
 export async function writeCommentCanvas({ items, view = 'grid', threads = [] }) {
   writeFileSync(
     COLLECTION_FILE,
@@ -234,7 +234,7 @@ export const sameBox = (a, b, tolerance = 1.5) =>
   Math.abs(a.width - b.width) <= tolerance &&
   Math.abs(a.height - b.height) <= tolerance;
 
-/** Waits until the canvas file has `count` threads; returns them. */
+/** Waits until the collection file has `count` threads; returns them. */
 export async function waitForThreads(count, timeout = 10000) {
   const started = Date.now();
   for (;;) {

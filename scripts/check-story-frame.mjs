@@ -1,4 +1,4 @@
-// The story frame (src/canvas-page/frame): one story per iframe, loaded only near the viewport.
+// The story frame (src/collection-page/frame): one story per iframe, loaded only near the viewport.
 // - with 20 frames on a page, only the frames near the viewport have an iframe, and scrolling loads
 //   the next ones and unloads the ones left far behind;
 // - a frozen frame (freeze=finished) has its animations paused; Live reloads it without freeze;

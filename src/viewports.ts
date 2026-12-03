@@ -1,14 +1,14 @@
 /**
- * Viewports for the stories on a canvas: which ones there are, which one a story renders at, and how
+ * Viewports for the stories in a collection: which ones there are, which one a story renders at, and how
  * the story's own preview is told about it. Pure, so the page, the store and the MCP tools share it.
  *
  * - The list is the project's Storybook viewport list (`parameters.viewport.options`), the one the
  *   viewport toolbar shows, or Storybook's defaults (`MINIMAL_VIEWPORTS`) when none is configured.
- *   Only viewports with a pixel width are offered; a canvas also takes a custom width in pixels.
+ *   Only viewports with a pixel width are offered; a collection also takes a custom width in pixels.
  * - A story's own viewport is Storybook's `viewport` global as the story sees it: set on the story or
  *   its component (`globals`), else for the whole project (`initialGlobals`).
  * - Order of precedence for one story: the item's own choice (per-story override), then the story's
- *   own viewport, then the canvas-wide choice, then the view's default.
+ *   own viewport, then the collection-wide choice, then the view's default.
  * - The frame tells the nested preview with the `globals` URL parameter
  *   (`globals=viewport.value:mobile1`), as Storybook's own URLs do, so the story's tooling (anything
  *   reading `globals.viewport`) agrees with the width it is drawn at.
@@ -31,7 +31,7 @@ export const MINIMAL_VIEWPORTS = {
 
 /** One entry of the viewport list, in CSS px. */
 export interface ViewportOption {
-  /** The key in `parameters.viewport.options`, e.g. `mobile1`; what the canvas file stores. */
+  /** The key in `parameters.viewport.options`, e.g. `mobile1`; what the collection file stores. */
   key: string;
   /** Display name, e.g. "Small mobile". */
   name: string;
@@ -140,7 +140,7 @@ export function ownViewport(
 }
 
 /** Where a story's viewport came from. `view`: none applies; the view's default size is used. */
-type ViewportSource = 'item' | 'story' | 'canvas' | 'view';
+type ViewportSource = 'item' | 'story' | 'collection' | 'view';
 
 interface ResolvedViewport {
   source: ViewportSource;
@@ -184,7 +184,7 @@ export function choiceViewport(
 
 /**
  * The viewport one story renders at. Order of precedence: the item's choice, the story's own
- * viewport, the canvas-wide choice, then the view's default (`source: 'view'`, no width).
+ * viewport, the collection-wide choice, then the view's default (`source: 'view'`, no width).
  */
 export function resolveStoryViewport({
   item,
@@ -209,7 +209,7 @@ export function resolveStoryViewport({
     };
   }
   const fromCanvas = choiceViewport(canvas, options);
-  if (fromCanvas) return { source: 'canvas', ...fromCanvas };
+  if (fromCanvas) return { source: 'collection', ...fromCanvas };
   return { source: 'view' };
 }
 

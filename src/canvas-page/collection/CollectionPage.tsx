@@ -1,13 +1,13 @@
 /**
- * The canvas page as a collection of stories, each in its own story frame (`../frame`), in one of
- * the canvas file's views:
+ * The collection page as a collection of stories, each in its own story frame (`../frame`), in one of
+ * the collection file's views:
  * - Grid: every story laid out at a desktop size and scaled down into equal cards that wrap;
  * - Rows: one story per row, at the page's full width and the story's own height;
  * - Columns: stories side by side at full size (`COLUMN_WIDTH` wide, their own height, tops aligned)
  *   in one row that scrolls sideways; the page also scrolls down when a story is taller than it;
  *
  * Viewports (`src/viewports.ts`): a story renders at, in order, its per-story viewport (frame
- * header menu), its own Storybook viewport, the canvas-wide one (toolbar menu), else the view's
+ * header menu), its own Storybook viewport, the collection-wide one (toolbar menu), else the view's
  * default size above. In Grid that is the size the story is laid out at before it is scaled into its
  * card (with the viewport's height); in Rows the frame's width, centred when narrower than the page;
  * in Columns the column's width. A frame loads with the matching viewport global in its URL, so only
@@ -23,9 +23,9 @@
  * `useThreads`.
  *
  * Stories are added by dragging them from Storybook's sidebar onto the page (they land where they
- * are dropped) or with "Add to canvas" in the manager toolbar; removed from a frame's header (with
+ * are dropped) or with "Add to collection" in the manager toolbar; removed from a frame's header (with
  * Undo); and reordered by dragging a frame's grip, or with the arrow keys on the grip. Every change
- * is saved through the canvas channel; the page shows it at once and then follows the store's change
+ * is saved through the collection channel; the page shows it at once and then follows the store's change
  * event, which is also how changes made by an agent or another tab arrive.
  */
 import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -245,7 +245,7 @@ function useStableOrder(ids: readonly string[]): string[] {
   }, [ids]);
 }
 
-/** Where the thread sidebar's shown or hidden state is remembered (this browser, every canvas). */
+/** Where the thread sidebar's shown or hidden state is remembered (this browser, every collection). */
 const THREAD_SIDEBAR_KEY = 'addon-colab/thread-sidebar';
 
 function rememberedSidebar(): boolean | null {
@@ -259,7 +259,7 @@ function rememberedSidebar(): boolean | null {
 
 /**
  * Whether the thread sidebar is shown: as last left in this browser; until then, shown when the
- * canvas has threads.
+ * collection has threads.
  */
 function useSidebarOpen(hasThreads: boolean) {
   const [open, setOpenState] = useState(() => rememberedSidebar() ?? hasThreads);
@@ -444,7 +444,7 @@ const CollectionItem = memo(function CollectionItem({
 });
 
 export function CollectionPage({ canvas, channel, viewports }: CollectionPageProps) {
-  // Changes this page made, shown until the store's change event brings the canvas back.
+  // Changes this page made, shown until the store's change event brings the collection back.
   const [optimistic, setOptimistic] = useState<{ base: CanvasFile; canvas: CanvasFile } | null>(null);
   const shown = optimistic && optimistic.base === canvas ? optimistic.canvas : canvas;
   const [live, setLive] = useState<Record<string, boolean>>({});
@@ -467,7 +467,7 @@ export function CollectionPage({ canvas, channel, viewports }: CollectionPagePro
   const hasNotes = items.some((item) => !!item.note);
   const byId = useMemo(() => new Map(items.map((item, index) => [item.id, { item, index }])), [items]);
 
-  // Viewports: the project's list, each story's own viewport, and the canvas-wide choice.
+  // Viewports: the project's list, each story's own viewport, and the collection-wide choice.
   const viewportMap = viewports?.options;
   const options = useMemo(() => (viewportMap ? viewportOptions(viewportMap) : DEFAULT_VIEWPORT_OPTIONS), [viewportMap]);
   const storyIds = useMemo(() => items.map((item) => item.storyId), [items]);
@@ -519,8 +519,8 @@ export function CollectionPage({ canvas, channel, viewports }: CollectionPagePro
       defaultHint:
         fallback.source === 'story'
           ? `Its own: ${fallback.label}`
-          : fallback.source === 'canvas'
-            ? `Canvas: ${fallback.label}`
+          : fallback.source === 'collection'
+            ? `Collection: ${fallback.label}`
             : 'View size',
       pending: story === undefined,
     };
@@ -563,7 +563,7 @@ export function CollectionPage({ canvas, channel, viewports }: CollectionPagePro
 
   const addStory = async (storyId: string, index: number) => {
     if (isCanvasStoryId(storyId)) {
-      setNotice({ tone: 'error', message: "A canvas can't be added to a canvas. Drag a story instead." });
+      setNotice({ tone: 'error', message: "A collection can't be added to a collection. Drag a story instead." });
       return;
     }
     try {
@@ -765,7 +765,7 @@ export function CollectionPage({ canvas, channel, viewports }: CollectionPagePro
       <Message data-colab-collection-message="empty">
         <EmptyTabContent
           title={`${shown.name} has no stories yet`}
-          description="Drag stories from the sidebar onto this page, or open a story and use Add to canvas in the toolbar. You can also ask your coding agent to add stories to this canvas."
+          description="Drag stories from the sidebar onto this page, or open a story and use Add to collection in the toolbar. You can also ask your coding agent to add stories to this collection."
         />
       </Message>
     );
@@ -828,7 +828,7 @@ export function CollectionPage({ canvas, channel, viewports }: CollectionPagePro
         onThreadsShownChange={setSidebarOpen}
         viewportMenu={
           <ViewportMenu
-            scope="canvas"
+            scope="collection"
             options={options}
             value={shown.viewport}
             onChange={changeViewport}

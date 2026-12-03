@@ -1,5 +1,5 @@
 /**
- * Marks broken canvas files in the sidebar with a warning status, through Storybook's status store
+ * Marks broken collection files in the sidebar with a warning status, through Storybook's status store
  * (`experimental_getStatusStore`, the API test addons use for their sidebar icons). That leaves the
  * project's own `renderLabel` alone. The "(invalid)" label text stays as the plain-text marker.
  */
@@ -10,22 +10,22 @@ import { canvasStoryId } from '../canvas-entry';
 import { type CanvasListing, type ChannelLike, onCanvasChanged, requestCanvas } from '../channel';
 import { ADDON_ID } from '../constants';
 
-export const BROKEN_CANVAS_STATUS = `${ADDON_ID}/broken-canvas`;
+export const BROKEN_CANVAS_STATUS = `${ADDON_ID}/broken-collection`;
 
-/** One warning status per canvas file that cannot be read. */
+/** One warning status per collection file that cannot be read. */
 export function brokenCanvasStatuses(listing: CanvasListing): Status[] {
   return listing.invalid.map((file) => ({
     storyId: canvasStoryId(file.id),
     typeId: BROKEN_CANVAS_STATUS,
     value: 'status-value:warning',
-    title: "Canvas file can't be read",
+    title: "Collection file can't be read",
     description: `${file.file}: ${file.errors.join('; ')}`,
   }));
 }
 
 type StatusStoreLike = Pick<ReturnType<typeof experimental_getStatusStore>, 'set' | 'unset'>;
 
-/** Keeps the statuses in step with the canvas server. Returns a function that stops it. */
+/** Keeps the statuses in step with the collection server. Returns a function that stops it. */
 export function trackBrokenCanvases(
   channel: ChannelLike,
   store: StatusStoreLike = experimental_getStatusStore(BROKEN_CANVAS_STATUS),

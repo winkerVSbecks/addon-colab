@@ -1,13 +1,13 @@
 /**
- * Manager layout on canvas pages: no addon panel. Storybook's own toolbar zoom stays available and
- * scales the canvas page like any story (the page lays out and places comment pins at any zoom).
+ * Manager layout on collection pages: no addon panel. Storybook's own toolbar zoom stays available and
+ * scales the collection page like any story (the page lays out and places comment pins at any zoom).
  *
- * Hides the addon panel on canvas pages. Uses Storybook's documented `layoutCustomisations.showPanel`
+ * Hides the addon panel on collection pages. Uses Storybook's documented `layoutCustomisations.showPanel`
  * manager option (https://storybook.js.org/docs/configure/user-interface/features-and-behavior),
  * which Storybook asks on every render with the manager state, and keeps any `showPanel` already set.
  *
  * A project that sets `layoutCustomisations` in its own `.storybook/manager` (loaded after addons)
- * replaces this; the canvas stub's parameters still disable Controls and Actions there.
+ * replaces this; the collection stub's parameters still disable Controls and Actions there.
  */
 import type { API_LayoutCustomisations } from 'storybook/internal/types';
 
@@ -16,7 +16,7 @@ import { isCanvasEntry, isCanvasStoryId } from '../canvas-entry';
 type ShowPanel = NonNullable<API_LayoutCustomisations['showPanel']>;
 type LayoutState = Parameters<ShowPanel>[0];
 
-/** Whether the manager is showing a canvas page. */
+/** Whether the manager is showing a collection page. */
 export function isShowingCanvas(state: Pick<LayoutState, 'storyId' | 'index'>): boolean {
   const { storyId, index } = state;
   if (!storyId) return false;
@@ -24,7 +24,7 @@ export function isShowingCanvas(state: Pick<LayoutState, 'storyId' | 'index'>): 
   return entry ? isCanvasEntry(entry as { tags?: string[] }) : isCanvasStoryId(storyId);
 }
 
-/** `showPanel` that hides the panel on canvas pages and otherwise defers to `previous`. */
+/** `showPanel` that hides the panel on collection pages and otherwise defers to `previous`. */
 export function hidePanelOnCanvases(previous?: ShowPanel): ShowPanel {
   return (state, defaultValue) => (isShowingCanvas(state) ? false : previous?.(state, defaultValue));
 }

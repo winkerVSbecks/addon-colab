@@ -1,17 +1,17 @@
 /**
- * Preview side of opening a canvas entry: makes sure the preview can load the entry, so Storybook
- * never shows its own error page ("importers[path] is not a function") for a canvas.
+ * Preview side of opening a collection entry: makes sure the preview can load the entry, so Storybook
+ * never shows its own error page ("importers[path] is not a function") for a collection.
  *
  * The cause is the one `stories-module.ts` describes: the preview's map of story files (the
- * builder's stories module) can lag behind Storybook's index, or stay stale. A canvas entry's CSF
- * stub is a story file like any other, so a canvas opened in that window fails before the page (and
+ * builder's stories module) can lag behind Storybook's index, or stay stale. A collection entry's CSF
+ * stub is a story file like any other, so a collection opened in that window fails before the page (and
  * its own retries) exists. Two parts:
  *
  * 1. **Before navigating** (`answerEntryReady`): the manager asks whether an entry can be loaded
  *    (`src/entry-ready.ts`). The preview calls `loadStory` (a public `PreviewWeb` method) for it; a
  *    stale map is refreshed with `reloadStoriesModule` and the load tried again, until it works or
- *    `ENTRY_READY_BUDGET_MS` runs out. Loading a canvas stub has no side effects.
- * 2. **Safety net** (`recoverCanvasEntries`): if Storybook still reports a canvas entry it is showing as
+ *    `ENTRY_READY_BUDGET_MS` runs out. Loading a collection stub has no side effects.
+ * 2. **Safety net** (`recoverCanvasEntries`): if Storybook still reports a collection entry it is showing as
  *    missing (`STORY_MISSING`), the preview refreshes the map, which makes Storybook render its
  *    selection again. A few times at most per entry, and only while that entry is still selected.
  *
@@ -95,11 +95,11 @@ export function answerEntryReady(channel: ChannelLike, options: EntryReadyOption
   return () => channel.off(ENTRY_READY_REQUEST, onRequest);
 }
 
-/** Delays before each recovery attempt for one canvas entry; no more attempts after the last. */
+/** Delays before each recovery attempt for one collection entry; no more attempts after the last. */
 const RECOVERY_DELAYS_MS = [300, 1_000, 2_500, 5_000];
 
 /**
- * The safety net: when Storybook reports the canvas entry it is showing as missing, refresh the map
+ * The safety net: when Storybook reports the collection entry it is showing as missing, refresh the map
  * of story files (Storybook then renders its selection again). Stops for an entry once it renders,
  * once another entry is selected, or after `RECOVERY_DELAYS_MS` attempts. Returns a function that
  * stops it.
