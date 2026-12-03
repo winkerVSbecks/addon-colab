@@ -1,16 +1,12 @@
 /**
- * URLs and messages for a story frame: the nested preview it loads, the manager page its title opens,
- * and the size messages Storybook's preview posts to its parent in embed mode.
+ * URLs and measurements for a story frame: the nested preview it loads, the manager page its title
+ * opens, and the height of the story rendered in it.
  */
-
-/** Storybook's `iframe.resize` message context (`src/shared/constants/iframe-resize.ts`). */
-export const IFRAME_RESIZE_CONTEXT = 'iframe.resize';
-export const IFRAME_RESIZE_REQUEST_CONTEXT = 'iframe.resize.request';
 
 /**
  * The preview URL for one story, relative to `base` (the page the frame is on; defaults to the
- * current document). `embed=true` makes the preview post its content size to the parent;
- * `freeze=finished` finishes and pauses animations and blocks interaction once the story has
+ * current document). `embed=true` is the mode Storybook's review page uses for its thumbnails (no
+ * "preparing" screens, play functions do not run); `freeze=finished` finishes and pauses animations and blocks interaction once the story has
  * rendered. A live frame drops `freeze` so it is interactive and hot-reloads.
  */
 export function storyFrameUrl(storyId: string, { live = false, base }: { live?: boolean; base?: string } = {}) {
@@ -29,25 +25,32 @@ export function storyManagerUrl(storyId: string, base?: string) {
   return base ? new URL(path, base).href : path;
 }
 
-export interface FrameSize {
-  width: number;
-  height: number;
+/** The parts of the preview document a story's height is measured from. */
+export interface MeasurableDocument {
+  getElementById: (id: string) => Element | null;
+  body: Element;
+  defaultView: { getComputedStyle: (element: Element) => CSSStyleDeclaration } | null;
 }
 
-const positive = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value > 0;
-
-/** The content size from an `iframe.resize` message, or null for any other message. */
-export function parseResizeMessage(data: unknown): FrameSize | null {
-  try {
-    const parsed = typeof data === 'string' ? JSON.parse(data) : data;
-    if (!parsed || typeof parsed !== 'object') return null;
-    const { context, width, height } = parsed as Record<string, unknown>;
-    if (context !== IFRAME_RESIZE_CONTEXT || !positive(width) || !positive(height)) return null;
-    return { width, height };
-  } catch {
-    return null;
+/**
+ * The height the story needs: `#storybook-root` and anything inside it that sticks out below it
+ * (margins included), plus the body's padding (Storybook's `padded` and `centered` layouts). Measuring
+ * the root rather than the document keeps a `centered` story, whose body is at least as tall as the
+ * iframe, from never shrinking. Null when there is no story root.
+ */
+export function measureStoryHeight(doc: MeasurableDocument): number | null {
+  const root = doc.getElementById('storybook-root');
+  const view = doc.defaultView;
+  if (!root || !view) return null;
+  const rootRect = root.getBoundingClientRect();
+  let bottom = rootRect.bottom;
+  for (const child of Array.from(root.children)) {
+    const rect = child.getBoundingClientRect();
+    const margin = parseFloat(view.getComputedStyle(child).marginBottom) || 0;
+    bottom = Math.max(bottom, rect.bottom + margin);
   }
+  const body = view.getComputedStyle(doc.body);
+  const padding = (parseFloat(body.paddingTop) || 0) + (parseFloat(body.paddingBottom) || 0);
+  const height = Math.ceil(bottom - rootRect.top + padding);
+  return height > 0 ? height : null;
 }
-
-/** Asks the preview to measure and post its size again. */
-export const RESIZE_REQUEST = JSON.stringify({ context: IFRAME_RESIZE_REQUEST_CONTEXT });

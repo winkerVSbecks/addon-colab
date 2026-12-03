@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { readPreviewStatus } from './frame-status';
-import { RESIZE_REQUEST, parseResizeMessage, storyFrameUrl, storyManagerUrl } from './frame-url';
+import { measureStoryHeight, storyFrameUrl, storyManagerUrl } from './frame-url';
 import { createLoadQueue } from './load-queue';
 
 function fakeTimers() {
@@ -93,23 +93,33 @@ describe('storyManagerUrl', () => {
   });
 });
 
-describe('parseResizeMessage', () => {
-  it('reads the size from an iframe.resize message (string or object)', () => {
-    expect(parseResizeMessage(JSON.stringify({ context: 'iframe.resize', width: 300, height: 120 }))).toEqual({
-      width: 300,
-      height: 120,
-    });
-    expect(parseResizeMessage({ context: 'iframe.resize', width: 1, height: 2, src: 'x' })).toEqual({
-      width: 1,
-      height: 2,
-    });
+describe('measureStoryHeight', () => {
+  const rect = (top: number, bottom: number) => ({ top, bottom }) as DOMRect;
+  const element = (top: number, bottom: number, children: Element[] = [], marginBottom = '0px') =>
+    ({ getBoundingClientRect: () => rect(top, bottom), children, marginBottom }) as unknown as Element;
+  const doc = (root: Element | null, padding = '16px') => {
+    const body = { padding } as unknown as Element;
+    return {
+      body,
+      getElementById: (id: string) => (id === 'storybook-root' ? root : null),
+      defaultView: {
+        getComputedStyle: (el: Element) => {
+          if (el === body) return { paddingTop: padding, paddingBottom: padding } as CSSStyleDeclaration;
+          return { marginBottom: (el as unknown as { marginBottom: string }).marginBottom } as CSSStyleDeclaration;
+        },
+      },
+    };
+  };
+
+  it('is the root plus the body padding', () => {
+    expect(measureStoryHeight(doc(element(16, 52, [element(16, 52)])))).toBe(68);
   });
-  it('ignores other messages and bad sizes', () => {
-    expect(parseResizeMessage(RESIZE_REQUEST)).toBeNull();
-    expect(parseResizeMessage('not json')).toBeNull();
-    expect(parseResizeMessage({ context: 'iframe.resize', width: 0, height: 10 })).toBeNull();
-    expect(parseResizeMessage({ key: 'storybook-channel' })).toBeNull();
-    expect(parseResizeMessage(null)).toBeNull();
+  it('includes children that stick out below the root, with their margins', () => {
+    expect(measureStoryHeight(doc(element(0, 40, [element(0, 60, [], '8px')]), '0px'))).toBe(68);
+  });
+  it('is null without a story root or with nothing rendered', () => {
+    expect(measureStoryHeight(doc(null))).toBeNull();
+    expect(measureStoryHeight(doc(element(0, 0), '0px'))).toBeNull();
   });
 });
 

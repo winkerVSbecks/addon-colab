@@ -1,0 +1,244 @@
+/**
+ * How a story frame looks, without any loading logic: a header (the story's title, which opens the
+ * story in Storybook; a Live switch; a remove button), the item's note, and a body of a given size
+ * that holds the story's iframe or a message. `StoryFrame` drives it; stories render it directly to
+ * show every state.
+ */
+import React, { type ReactNode } from 'react';
+
+import { Button, ToggleButton } from 'storybook/internal/components';
+import { CloseIcon, LightningIcon, LightningOffIcon } from '@storybook/icons';
+import { styled } from 'storybook/theming/emotion';
+
+import type { FrameStatus } from './frame-status';
+
+export interface StoryFrameViewProps {
+  storyId: string;
+  /** Shown in the header, e.g. "Button / Primary". */
+  title: string;
+  /** For the tooltip and labels, e.g. "Example/Button › Primary". */
+  fullTitle: string;
+  /** Link to the story's page in Storybook. */
+  href: string;
+  width: number;
+  /** Height of the body (the story, or the placeholder that stands in for it). */
+  bodyHeight: number;
+  note?: string;
+  live: boolean;
+  status: FrameStatus;
+  onLiveChange?: (live: boolean) => void;
+  onRemove?: () => void;
+  onRetry?: () => void;
+  /** Called for a plain click on the title instead of following the link. */
+  onOpenStory?: (storyId: string) => void;
+  /** The iframe, while there is one. */
+  children?: ReactNode;
+}
+
+const Root = styled.article(({ theme }) => ({
+  display: 'flex',
+  flexDirection: 'column',
+  boxSizing: 'border-box',
+  fontFamily: theme.typography.fonts.base,
+  color: theme.color.defaultText,
+}));
+
+const Header = styled.header({
+  display: 'flex',
+  alignItems: 'center',
+  gap: 4,
+  minHeight: 28,
+  minWidth: 0,
+});
+
+const TitleLink = styled.a(({ theme }) => ({
+  flex: '0 1 auto',
+  minWidth: 0,
+  overflow: 'hidden',
+  textOverflow: 'ellipsis',
+  whiteSpace: 'nowrap',
+  padding: '2px 4px',
+  marginLeft: -4,
+  borderRadius: theme.appBorderRadius,
+  fontSize: theme.typography.size.s2,
+  fontWeight: theme.typography.weight.bold,
+  lineHeight: '20px',
+  color: theme.color.defaultText,
+  textDecoration: 'none',
+  '&:hover': { color: theme.color.secondary },
+  '&:focus-visible': { outline: `2px solid ${theme.color.secondary}`, outlineOffset: -2 },
+}));
+
+const Actions = styled.div({ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 2, flex: 'none' });
+
+const Note = styled.p(({ theme }) => ({
+  margin: '0 0 6px',
+  fontSize: theme.typography.size.s2,
+  lineHeight: '18px',
+  color: theme.textMutedColor,
+  whiteSpace: 'pre-wrap',
+  overflowWrap: 'anywhere',
+}));
+
+const Body = styled.div(({ theme }) => ({
+  position: 'relative',
+  boxSizing: 'content-box',
+  overflow: 'hidden',
+  border: `1px solid ${theme.appBorderColor}`,
+  borderRadius: theme.appBorderRadius,
+  // Stories render on the preview's background (white unless a story sets one), as in Storybook's canvas.
+  background: theme.background.preview ?? '#ffffff',
+  '&[data-status="idle"], &[data-status="queued"]': { background: theme.background.app },
+  '& iframe': { display: 'block', border: 0, width: '100%', height: '100%', background: 'transparent' },
+  '&[data-status="loading"] iframe': { visibility: 'hidden' },
+}));
+
+const Overlay = styled.div(({ theme }) => ({
+  position: 'absolute',
+  inset: 0,
+  display: 'flex',
+  flexDirection: 'column',
+  alignItems: 'flex-start',
+  justifyContent: 'flex-start',
+  gap: 4,
+  padding: 12,
+  boxSizing: 'border-box',
+  overflow: 'auto',
+  fontSize: theme.typography.size.s2,
+  lineHeight: '20px',
+  color: theme.color.defaultText,
+  background: theme.background.content,
+  '&[data-tone="quiet"]': {
+    alignItems: 'center',
+    justifyContent: 'center',
+    color: theme.textMutedColor,
+    background: theme.background.app,
+  },
+  // Same surface as the other messages, so its buttons and code read right in light and dark.
+  '&[data-tone="negative"]': { boxShadow: `inset 3px 0 0 ${theme.color.negative}` },
+  '& strong': { fontWeight: theme.typography.weight.bold },
+  '&[data-tone="negative"] strong': { color: theme.color.negativeText },
+  '& code, & pre': {
+    margin: '0 0 8px',
+    fontFamily: theme.typography.fonts.mono,
+    fontSize: theme.typography.size.s1,
+    whiteSpace: 'pre-wrap',
+    overflowWrap: 'anywhere',
+  },
+  '& code': { color: theme.textMutedColor },
+}));
+
+function StatusOverlay({
+  status,
+  storyId,
+  onRemove,
+  onRetry,
+}: Pick<StoryFrameViewProps, 'status' | 'storyId' | 'onRemove' | 'onRetry'>) {
+  switch (status.kind) {
+    case 'queued':
+    case 'loading':
+      return (
+        <Overlay data-tone="quiet" aria-live="polite">
+          Loading story…
+        </Overlay>
+      );
+    case 'missing':
+      return (
+        <Overlay data-story-frame-missing="">
+          <strong>This story no longer exists</strong>
+          <code>{storyId}</code>
+          {onRemove && (
+            <Button variant="outline" size="small" ariaLabel={false} onClick={onRemove}>
+              Remove
+            </Button>
+          )}
+        </Overlay>
+      );
+    case 'error':
+      return (
+        <Overlay data-tone="negative" role="alert" data-story-frame-error="">
+          <strong>{status.message}</strong>
+          {status.detail && <pre>{status.detail}</pre>}
+          {onRetry && (
+            <Button variant="outline" size="small" ariaLabel={false} onClick={onRetry}>
+              Retry
+            </Button>
+          )}
+        </Overlay>
+      );
+    default:
+      return null;
+  }
+}
+
+export function StoryFrameView({
+  storyId,
+  title,
+  fullTitle,
+  href,
+  width,
+  bodyHeight,
+  note,
+  live,
+  status,
+  onLiveChange,
+  onRemove,
+  onRetry,
+  onOpenStory,
+  children,
+}: StoryFrameViewProps) {
+  const onTitleClick = (event: React.MouseEvent<HTMLAnchorElement>) => {
+    if (!onOpenStory || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    onOpenStory(storyId);
+  };
+
+  return (
+    <Root
+      data-story-frame={storyId}
+      data-story-frame-status={status.kind}
+      data-story-frame-live={live ? '' : undefined}
+      aria-label={fullTitle}
+      style={{ width: width + 2 }}
+    >
+      <Header>
+        <TitleLink
+          href={href}
+          target="_top"
+          title={`${fullTitle}. Open in Storybook`}
+          data-story-frame-title=""
+          onClick={onTitleClick}
+        >
+          {title}
+        </TitleLink>
+        <Actions>
+          {onLiveChange && (
+            <ToggleButton
+              pressed={live}
+              variant="ghost"
+              padding="small"
+              size="small"
+              ariaLabel={live ? 'Live: interactive and hot-reloads. Press to freeze' : 'Frozen. Press to make live'}
+              tooltip={live ? 'Live' : 'Frozen'}
+              data-story-frame-live-toggle=""
+              onClick={() => onLiveChange(!live)}
+            >
+              {live ? <LightningIcon /> : <LightningOffIcon />}
+              Live
+            </ToggleButton>
+          )}
+          {onRemove && (
+            <Button variant="ghost" padding="small" size="small" ariaLabel="Remove" onClick={onRemove}>
+              <CloseIcon />
+            </Button>
+          )}
+        </Actions>
+      </Header>
+      {note && <Note data-story-frame-note="">{note}</Note>}
+      <Body data-status={status.kind} style={{ width, height: bodyHeight }}>
+        {children}
+        <StatusOverlay status={status} storyId={storyId} onRemove={onRemove} onRetry={onRetry} />
+      </Body>
+    </Root>
+  );
+}

@@ -1,0 +1,233 @@
+/**
+ * One story in its own iframe (`iframe.html?id=…&viewMode=story`), cheap enough to put many on a page:
+ * - it loads only when near the viewport, through a shared queue that boots a few frames at a time,
+ *   and unloads when far away, leaving a placeholder of the same size;
+ * - it is frozen by default (`freeze=finished`: animations finished and paused, no interaction);
+ *   the Live switch reloads it without `freeze`, so it is interactive and hot-reloads;
+ * - its height follows the story's rendered height (measured in the nested document, which is
+ *   same-origin) unless a height is given, in which case the story scrolls inside it.
+ *
+ * Plain props only: it knows nothing about the canvas file.
+ */
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+
+import { storyTitle, storyTitleFromId } from '../../board/story-title';
+import { StoryFrameView } from './StoryFrameView';
+import { type FrameStatus, hasIframe, readPreviewStatus } from './frame-status';
+import { measureStoryHeight, storyFrameUrl, storyManagerUrl } from './frame-url';
+import { type LoadHandle, type LoadQueue, storyFrameQueue } from './load-queue';
+import { useNearViewport } from './use-near-viewport';
+
+/** Body height before the story has been measured. */
+export const PLACEHOLDER_HEIGHT = 160;
+const MIN_BODY_HEIGHT = 40;
+
+export interface StoryFrameProps {
+  storyId: string;
+  /** Width of the story in CSS pixels. */
+  width: number;
+  /** Fixed height; the story scrolls inside it. Without it the frame follows the story's height. */
+  height?: number;
+  /** The item's note, shown under the header. */
+  note?: string;
+  /** Interactive and hot-reloading instead of frozen. */
+  live?: boolean;
+  /** Called when the Live switch is pressed. The frame switches either way; `live` changes override it. */
+  onLiveChange?: (live: boolean) => void;
+  /** Shows the remove button. */
+  onRemove?: () => void;
+  /**
+   * Opens the story in Storybook on a plain click of the title (e.g. with the `SELECT_STORY` channel
+   * event). Without it the title is a link to the story's page that navigates the whole window.
+   */
+  onOpenStory?: (storyId: string) => void;
+  /** The story's title and name; looked up in the preview's story index when not given. */
+  story?: { title: string; name: string };
+  /** The story's rendered height, whenever it is measured. */
+  onMeasure?: (height: number) => void;
+  /** For tests and stories; defaults to the queue all frames share. */
+  queue?: LoadQueue;
+}
+
+interface IndexEntry {
+  title: string;
+  name: string;
+}
+
+/** The story's entry in this preview's story index (the page the frame is on is a Storybook preview). */
+function lookupStory(storyId: string): IndexEntry | undefined {
+  const preview = (globalThis as { __STORYBOOK_PREVIEW__?: unknown }).__STORYBOOK_PREVIEW__ as
+    | { storyStoreValue?: { storyIndex?: { entries?: Record<string, IndexEntry> } } }
+    | undefined;
+  const entry = preview?.storyStoreValue?.storyIndex?.entries?.[storyId];
+  return entry && typeof entry.title === 'string' && typeof entry.name === 'string' ? entry : undefined;
+}
+
+const SCROLL_STYLE_ID = 'colab-story-frame-scroll';
+
+export function StoryFrame({
+  storyId,
+  width,
+  height,
+  note,
+  live: liveProp = false,
+  onLiveChange,
+  onRemove,
+  onOpenStory,
+  story,
+  onMeasure,
+  queue = storyFrameQueue,
+}: StoryFrameProps) {
+  const rootRef = useRef<HTMLDivElement>(null);
+  const iframeRef = useRef<HTMLIFrameElement>(null);
+  const handleRef = useRef<LoadHandle | null>(null);
+  const near = useNearViewport(rootRef);
+  const [status, setStatus] = useState<FrameStatus>({ kind: 'idle' });
+  const [measured, setMeasured] = useState<number | undefined>(undefined);
+  /** Bumped to reload the iframe (Retry). */
+  const [boot, setBoot] = useState(0);
+  const [live, setLive] = useState(liveProp);
+  useEffect(() => setLive(liveProp), [liveProp]);
+  const toggleLive = useCallback(
+    (next: boolean) => {
+      setLive(next);
+      onLiveChange?.(next);
+    },
+    [onLiveChange],
+  );
+  const onMeasureRef = useRef(onMeasure);
+  onMeasureRef.current = onMeasure;
+
+  // Near the viewport: wait for a load slot, then mount the iframe. Far away: unmount it.
+  useEffect(() => {
+    if (!near) {
+      setStatus({ kind: 'idle' });
+      return;
+    }
+    setStatus({ kind: 'queued' });
+    const handle = queue.enqueue(() => setStatus({ kind: 'loading' }));
+    handleRef.current = handle;
+    return () => {
+      handle.release();
+      handleRef.current = null;
+    };
+  }, [near, queue, storyId]);
+
+  const mounted = hasIframe(status);
+  const src = storyFrameUrl(storyId, { live, base: document.baseURI });
+
+  // A new src (Live switched, Retry) loads again from scratch.
+  useEffect(() => {
+    setStatus((current) => (hasIframe(current) ? { kind: 'loading' } : current));
+  }, [src, boot]);
+
+  // The slot is given back once the story has settled one way or another.
+  useEffect(() => {
+    if (status.kind === 'ready' || status.kind === 'missing' || status.kind === 'error') handleRef.current?.release();
+  }, [status.kind]);
+
+  // Follow the preview's state and size while the iframe is mounted.
+  useEffect(() => {
+    const iframe = iframeRef.current;
+    if (!mounted || !iframe) return;
+    let mutations: MutationObserver | undefined;
+    let sizes: ResizeObserver | undefined;
+
+    const attach = () => {
+      mutations?.disconnect();
+      sizes?.disconnect();
+      let doc: Document | null = null;
+      try {
+        doc = iframe.contentDocument;
+      } catch {
+        // cross-origin: not expected (same Storybook), nothing to read
+      }
+      if (!doc?.body) return;
+      const previewDoc = doc;
+      if (height !== undefined && !doc.getElementById(SCROLL_STYLE_ID)) {
+        // The story scrolls inside a fixed-height frame; reaching its end must not scroll the page.
+        const style = doc.createElement('style');
+        style.id = SCROLL_STYLE_ID;
+        style.textContent = 'html, body { overscroll-behavior: contain; }';
+        doc.head.appendChild(style);
+      }
+      const measure = () => {
+        if (!previewDoc.body.classList.contains('sb-show-main')) return;
+        const next = measureStoryHeight(previewDoc);
+        if (next === null) return;
+        setMeasured((current) => (current === next ? current : next));
+        onMeasureRef.current?.(next);
+      };
+      const update = () => {
+        const next = readPreviewStatus(previewDoc);
+        setStatus((current) => {
+          if (!hasIframe(current)) return current;
+          if (current.kind === next.kind && next.kind !== 'error') return current;
+          return next;
+        });
+        measure();
+      };
+      sizes = new ResizeObserver(measure);
+      const root = previewDoc.getElementById('storybook-root');
+      if (root) sizes.observe(root);
+      mutations = new MutationObserver(() => {
+        update();
+        // New story content (rendering, or a live story changing): watch its elements' sizes too.
+        for (const child of Array.from(root?.children ?? [])) sizes?.observe(child);
+      });
+      mutations.observe(previewDoc.body, { attributes: true, attributeFilter: ['class'] });
+      if (root) mutations.observe(root, { childList: true });
+      const errorMessage = previewDoc.getElementById('error-message');
+      if (errorMessage) mutations.observe(errorMessage, { childList: true, subtree: true, characterData: true });
+      for (const child of Array.from(root?.children ?? [])) sizes.observe(child);
+      update();
+    };
+
+    iframe.addEventListener('load', attach);
+    attach();
+    return () => {
+      mutations?.disconnect();
+      sizes?.disconnect();
+      iframe.removeEventListener('load', attach);
+    };
+  }, [mounted, src, boot, height]);
+
+  const retry = useCallback(() => setBoot((value) => value + 1), []);
+
+  const entry = story ?? lookupStory(storyId);
+  const titles = entry ? storyTitle(entry) : storyTitleFromId(storyId);
+  const settledHeight = status.kind === 'missing' || status.kind === 'error' ? undefined : measured;
+  const bodyHeight = Math.max(MIN_BODY_HEIGHT, height ?? settledHeight ?? PLACEHOLDER_HEIGHT);
+
+  return (
+    <div ref={rootRef}>
+      <StoryFrameView
+        storyId={storyId}
+        title={titles.short}
+        fullTitle={titles.full}
+        href={storyManagerUrl(storyId, document.baseURI)}
+        width={width}
+        bodyHeight={bodyHeight}
+        note={note}
+        live={live}
+        status={status}
+        onLiveChange={toggleLive}
+        onRemove={onRemove}
+        onRetry={retry}
+        onOpenStory={onOpenStory}
+      >
+        {mounted && (
+          <iframe
+            key={`${src}#${boot}`}
+            ref={iframeRef}
+            src={src}
+            title={titles.full}
+            data-story-frame-iframe=""
+            // Frozen frames take no input; a live one is a normal, interactive story.
+            tabIndex={live ? undefined : -1}
+          />
+        )}
+      </StoryFrameView>
+    </div>
+  );
+}
