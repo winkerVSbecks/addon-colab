@@ -1,6 +1,48 @@
 # Changelog
 
-All notable changes to `storybook-addon-colab` are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Versions below 1.0.0 are published under the npm dist-tag `next`.
+All notable changes to `storybook-addon-colab` are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Releases are published under npm's default dist-tag, `latest`; only a pre-release version (one with a `-`, such as `1.0.0-rc.1`) goes to `next`.
+
+## [0.2.0] - Unreleased
+
+A canvas is now a collection of stories to review and discuss together, shown as a grid, as rows or as columns. The free-form board, drawing and the Chrome 157 requirement are gone. Install it with `npm install -D storybook-addon-colab`.
+
+### Added
+
+- **Views: Grid, Rows and Columns.** Grid shows every story as an equal card, laid out at a desktop size and scaled to fit. Rows shows one story per row at full width and its own height. Columns shows stories side by side at full size, in one row that scrolls sideways. Switch views from the canvas toolbar; the choice is saved in the canvas file.
+- **One iframe per story.** Each story renders in its own iframe, like on its own Storybook page, so global CSS and `100vh` behave as they do there. Stories are frozen (animations paused) until you turn on **Live** in a story's header, and only stories near the viewport are loaded.
+- **Viewports.** Render every story at one of your project's Storybook viewports or at a custom width (the canvas toolbar), or set one story apart (its header). A story that sets its own viewport keeps it. Order of precedence: a viewport chosen for that story on the canvas, then the story's own viewport, then the canvas-wide setting, then the view's default size.
+- **Threads.** Comment on an element inside a story, a whole story, or (from an agent) the canvas as a whole. In comment mode (<kbd>C</kbd>) the element under the pointer is highlighted; click to start a thread on it, or press <kbd>Enter</kbd> or <kbd>Space</kbd> on a focused story to start one on the whole story. Threads have replies and are open or resolved.
+- **Thread sidebar.** Lists every thread by story, with filters (Open, Waiting on me, Resolved, All) and counts. Opening a thread scrolls its story and element into view. <kbd>J</kbd>/<kbd>K</kbd> move to the next or previous open thread. Agent replies are marked, and threads waiting on you say "Agent replied".
+- **Notes on stories.** Each story on a canvas can have a short note (what to look at), shown in its header. Agents set them with `set_story_note`.
+- **Canvas description**, shown next to the canvas name.
+- **Reorder and remove.** Drag a story's grip, or use its arrow keys, to reorder. Remove a story from its header, with Undo. Drop a story from the sidebar where it should go.
+- **Agent tools for building canvases:** `find_stories`, `create_canvas`, `add_stories`, `remove_story`, `set_story_note`, `set_story_viewport`, `reorder_stories` and `update_canvas`. Every result includes the canvas link (`url`). Story ids are checked against Storybook's index, and viewport names against the project's viewport list.
+- **Agent tools for threads:** `list_threads` (with `waitingOn` to find threads waiting on the agent or the user), `start_thread`, `reply_to_thread`, `resolve_thread` and `reopen_thread`. Each thread says who spoke last (`lastAuthor`) and who is expected to answer (`waitingOn`).
+
+### Changed
+
+- **Canvas file version 2.** Canvases are an ordered list of stories (`items`) with a `view`, an optional `description` and `viewport`, and `threads`. Version 1 files (0.1.0) are read as version 2 and rewritten as version 2 on their next change. Positions, sizes and drawings are dropped; a comment at a spot on the board becomes a thread on the canvas as a whole.
+- **Agent tool names.** The 0.1.0 comment tools (`list_canvas_comments`, `add_canvas_comment`, `reply_to_canvas_comment`, `resolve_canvas_comment`, `reopen_canvas_comment`) are replaced by the thread tools above. Results use `itemId`, `stories` and `threadId` instead of frames and comments.
+- **Storybook 11 stable.** The peer dependency is `storybook: ^11.0.0`; the addon is built and tested against 11.0.1.
+- **Published under `latest`**, no longer under `next`.
+- **Storybook's toolbar zoom** is shown on canvas pages and zooms the stories; pins and highlights stay on their elements at any zoom, and the thread sidebar keeps its size.
+- Saving a canvas, or creating, renaming or deleting another one, no longer reloads the stories on an open canvas page.
+
+### Removed
+
+- The free-form board: positions, resizing, pan and zoom, and the 0.1.0 renderer built on HTML-in-Canvas. The Chrome 157 requirement goes with it; canvases work in any browser Storybook supports.
+- Freehand drawing and the eraser.
+- Undo and redo (<kbd>⌘</kbd>/<kbd>Ctrl</kbd>+<kbd>Z</kbd>). Removing a story shows an **Undo** button instead.
+
+### Known limitations
+
+- Comment mode needs a pointer to pick an element; from the keyboard you can start a thread on a whole story only. Elements inside a shadow root or a nested iframe can't be picked.
+- A comment pin can detach from its element when the element's text or accessible name changes and it has no test id or id, and in rare cases attach to an identical look-alike.
+- People can't start a thread on the canvas as a whole or edit a story's note from the page; agents can (`start_thread`, `set_story_note`), or edit the file.
+- After a reorder, <kbd>Tab</kbd> follows the order stories were added in until the page reloads.
+- The MCP endpoint has no authentication, like the rest of Storybook's dev server.
+
+See the README for the full list.
 
 ## [0.1.0] - 2026-11-25
 
@@ -33,4 +75,5 @@ The first pre-release. Install it with `npm install -D storybook-addon-colab@nex
 
 See [Known limitations](https://github.com/winkerVSbecks/addon-colab#known-limitations) and [How comment pins find their element](https://github.com/winkerVSbecks/addon-colab#how-comment-pins-find-their-element-and-when-they-dont) in the README for the full list.
 
+[0.2.0]: https://github.com/winkerVSbecks/addon-colab/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/winkerVSbecks/addon-colab/releases/tag/v0.1.0

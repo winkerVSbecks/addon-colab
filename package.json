@@ -1,13 +1,14 @@
 {
   "name": "storybook-addon-colab",
-  "version": "0.1.0",
-  "description": "Lay out live stories on a canvas, pin comments to DOM elements, draw on top, and let a coding agent read and reply over MCP",
+  "version": "0.2.0",
+  "description": "Collect stories on a canvas, view them as a grid, rows or columns at any viewport, discuss them in threads pinned to elements, and let a coding agent build canvases and work through feedback over MCP",
   "keywords": [
     "storybook-addon",
     "storybook-addons",
     "canvas",
     "comments",
     "annotations",
+    "viewports",
     "design-review",
     "mcp",
     "ai-agent"
