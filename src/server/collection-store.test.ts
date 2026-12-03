@@ -766,14 +766,119 @@ describe('files from older versions of the addon', () => {
   });
 });
 
-describe('retired fields', () => {
-  it('cannot set the retired free-layout view or a placement any more, and names what is valid', async () => {
+describe('the canvas view and positions', () => {
+  it('sets the canvas view, and still refuses an unknown view naming the valid ones', async () => {
     await store.create({ name: 'Board' });
-    const error = await expectStoreError(store.setView({ id: 'board', view: 'canvas' as never }), 'INVALID_INPUT');
-    expect(error.message).toMatch(/grid.*rows.*columns/);
-    await expectStoreError(store.create({ name: 'Other', view: 'canvas' as never }), 'INVALID_INPUT');
+    expect((await store.setView({ id: 'board', view: 'canvas' })).view).toBe('canvas');
+    expect(JSON.parse(await readCollectionText('board')).view).toBe('canvas');
+    expect((await store.create({ name: 'Other', view: 'canvas' })).view).toBe('canvas');
+    const error = await expectStoreError(store.setView({ id: 'board', view: 'board' as never }), 'INVALID_INPUT');
+    expect(error.message).toMatch(/grid.*rows.*columns.*canvas/);
     expect('setItemPlacement' in store).toBe(false);
     expect('addStroke' in store).toBe(false);
+  });
+
+  it('places several stories in one write, removes a position with null, and keeps everything else', async () => {
+    await store.create({ name: 'Board' });
+    const { items } = await store.addItems({
+      collectionId: 'board',
+      items: [
+        { storyId: 'a--one', note: 'Look', viewport: { width: 390 } },
+        { storyId: 'b--two' },
+        { storyId: 'c--three' },
+      ],
+    });
+    const [a, b, c] = items.map((item) => item.id) as [string, string, string];
+    const events: unknown[] = [];
+    const stop = store.subscribe((event) => events.push(event));
+    const placed = await store.setItemPositions({
+      collectionId: 'board',
+      positions: [
+        { itemId: a, position: { x: 10, y: -20 } },
+        { itemId: b, position: { x: 600, y: 0 } },
+      ],
+    });
+    expect(events).toHaveLength(1);
+    expect(placed.items.map((item) => item.position)).toEqual([
+      { x: 10, y: -20 },
+      { x: 600, y: 0 },
+    ]);
+    const file = JSON.parse(await readCollectionText('board'));
+    expect(file.items[0]).toEqual({
+      id: a,
+      storyId: 'a--one',
+      note: 'Look',
+      viewport: { width: 390 },
+      position: { x: 10, y: -20 },
+    });
+    expect(file.items[2]).toEqual({ id: c, storyId: 'c--three' });
+    expect(file.view).toBe('grid');
+
+    await store.setItemPositions({ collectionId: 'board', positions: [{ itemId: a, position: null }] });
+    expect(JSON.parse(await readCollectionText('board')).items[0]).toEqual({
+      id: a,
+      storyId: 'a--one',
+      note: 'Look',
+      viewport: { width: 390 },
+    });
+    stop();
+  });
+
+  it('writes nothing when every position is already right', async () => {
+    await store.create({ name: 'Board' });
+    const { items } = await store.addItems({
+      collectionId: 'board',
+      items: [{ storyId: 'a--one', position: { x: 1, y: 2 } }],
+    });
+    const before = await readCollectionText('board');
+    const events: unknown[] = [];
+    const stop = store.subscribe((event) => events.push(event));
+    await store.setItemPositions({
+      collectionId: 'board',
+      positions: [{ itemId: items[0]!.id, position: { x: 1, y: 2 } }],
+    });
+    expect(events).toEqual([]);
+    expect(await readCollectionText('board')).toBe(before);
+    stop();
+  });
+
+  it('refuses unknown items and bad positions without writing', async () => {
+    await store.create({ name: 'Board' });
+    const { items } = await store.addItems({ collectionId: 'board', items: [{ storyId: 'a--one' }] });
+    const before = await readCollectionText('board');
+    await expectStoreError(
+      store.setItemPositions({ collectionId: 'board', positions: [{ itemId: 'item-nope', position: { x: 0, y: 0 } }] }),
+      'NOT_FOUND',
+    );
+    await expectStoreError(
+      store.setItemPositions({
+        collectionId: 'board',
+        positions: [{ itemId: items[0]!.id, position: { x: 1.5, y: 0 } }],
+      }),
+      'INVALID_INPUT',
+    );
+    await expectStoreError(
+      store.setItemPositions({
+        collectionId: 'board',
+        positions: [{ itemId: items[0]!.id, position: { x: 0, y: 0, width: 3 } as never }],
+      }),
+      'INVALID_INPUT',
+    );
+    await expectStoreError(store.setItemPositions({ collectionId: 'board', positions: [] }), 'INVALID_INPUT');
+    expect(await readCollectionText('board')).toBe(before);
+  });
+
+  it('keeps positions when the view changes and when a removed story is restored', async () => {
+    await store.create({ name: 'Board', view: 'canvas' });
+    const { items } = await store.addItems({
+      collectionId: 'board',
+      items: [{ storyId: 'a--one', position: { x: 5, y: 6 } }],
+    });
+    await store.setView({ id: 'board', view: 'rows' });
+    await store.setView({ id: 'board', view: 'canvas' });
+    const removed = await store.removeItem({ collectionId: 'board', itemId: items[0]!.id });
+    await store.restoreItem({ collectionId: 'board', item: removed.item, index: removed.index });
+    expect((await store.get({ id: 'board' })).items[0]!.position).toEqual({ x: 5, y: 6 });
   });
 });
 

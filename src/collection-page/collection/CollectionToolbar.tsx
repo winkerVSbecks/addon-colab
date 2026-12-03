@@ -12,7 +12,14 @@
 import React, { useRef } from 'react';
 
 import { ToggleButton } from 'storybook/internal/components';
-import { CommentAddIcon, CommentsIcon, GridIcon, ListUnorderedIcon, SideBySideIcon } from '@storybook/icons';
+import {
+  CommentAddIcon,
+  CommentsIcon,
+  DashboardIcon,
+  GridIcon,
+  ListUnorderedIcon,
+  SideBySideIcon,
+} from '@storybook/icons';
 import { styled } from 'storybook/theming/emotion';
 
 import type { CollectionView } from '../../collection-file';
@@ -21,16 +28,19 @@ const VIEW_LABELS: Record<CollectionView, string> = {
   grid: 'Grid',
   rows: 'Rows',
   columns: 'Columns',
+  canvas: 'Canvas',
 };
 const VIEW_HINTS: Record<CollectionView, string> = {
   grid: 'Grid: every story as an equal card',
   rows: 'Rows: one story per row, full size',
   columns: 'Columns: stories side by side, full size',
+  canvas: 'Canvas: place stories anywhere, full size; pan and zoom',
 };
 const VIEW_ICONS: Record<CollectionView, React.ReactNode> = {
   grid: <GridIcon />,
   rows: <ListUnorderedIcon />,
   columns: <SideBySideIcon />,
+  canvas: <DashboardIcon />,
 };
 const VIEWS: readonly CollectionView[] = ['grid', 'rows', 'columns'];
 

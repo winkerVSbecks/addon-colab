@@ -16,6 +16,7 @@ import {
   MAX_MESSAGE_LENGTH,
   MAX_VIEWPORT_WIDTH,
   MIN_VIEWPORT_WIDTH,
+  type Position,
   type ViewportChoice,
   authorSchema,
   collectionDescriptionSchema,
@@ -24,6 +25,7 @@ import {
   elementTargetSchema,
   itemNoteSchema,
   messageBodySchema,
+  positionSchema,
   threadStatusSchema,
 } from '../../collection-file';
 import { collectionStoryId } from '../../collection-entry';
@@ -66,13 +68,15 @@ export interface ColabMcpServerOptions {
 }
 
 const INSTRUCTIONS = `This server builds and edits the story collections of a running Storybook (storybook-addon-colab) and carries the discussion threads on them.
-A collection is a named, ordered list of stories, each with an optional note, shown as a grid, as full-size rows or as full-size columns side by side (its "view"). People and agents discuss the stories in threads pinned to a DOM element, a whole story or the collection as a whole.
+A collection is a named, ordered list of stories, each with an optional note, shown as a grid, as full-size rows, as full-size columns side by side, or on a canvas where each story sits at its own position and the user pans and zooms (its "view"). People and agents discuss the stories in threads pinned to a DOM element, a whole story or the collection as a whole.
 
 Build a collection when the user asks to see stories together ("put every Button state in a collection", "show me the checkout flow"):
 1. find_stories to get story ids (search by component, story name or file); every id you add must be in Storybook's index.
 2. create_collection with a name, an optional description, the stories in the order to show them, and a short note on any story that needs one (what to look at). Or add_stories to an existing collection.
 3. Give the user the "url" from the result: that link opens the collection in Storybook.
 Edit with add_stories, remove_story, set_story_note, reorder_stories and update_collection (name, description, view, viewport).
+
+Canvas view: update_collection { view: "canvas" } switches a collection to the canvas view. set_story_positions places stories in the canvas view ({ itemId, position: { x, y } }: the top-left corner of the story's frame, in pixels at 100% zoom; null lets the page place it). Stories without a position are laid out automatically beside the placed ones. Each story is full size at its viewport's width (480px wide when no viewport applies) and its own height, so leave room between them. Positions are kept in every view; the other views ignore them.
 
 Viewports: stories render at their own Storybook viewport when they set one. update_collection { viewport } sets one for every other story (a viewport name from the project's Storybook viewport list, or a width in pixels; null = each view's default), and set_story_viewport sets one for a single story, ahead of its own. Use them when the user wants stories at a device size or a breakpoint.
 
@@ -96,6 +100,9 @@ const viewportInput = z
     `A viewport from the project's Storybook viewport list, by key or name (e.g. "mobile1" or "Small mobile"), or a custom width in pixels (${MIN_VIEWPORT_WIDTH}–${MAX_VIEWPORT_WIDTH}). Unknown names are rejected with the valid ones.`,
   );
 const MAX_STORIES_PER_CALL = 200;
+const positionInput = positionSchema.describe(
+  'Where the story sits in the canvas view: the top-left corner of its frame, { x, y } in whole pixels at 100% zoom (may be negative). Omit to let the page place it beside the placed stories.',
+);
 
 const storyInput = z.union([
   z.string().min(1).max(500).describe('A story id.'),
@@ -109,6 +116,7 @@ const storyInput = z.union([
       .describe(
         "This story's viewport, ahead of its own: a viewport key or name, or a width in pixels. The valid names are listed in set_story_viewport's viewport input.",
       ),
+    position: positionInput.optional(),
   }),
 ]);
 const storiesInput = z
@@ -335,7 +343,7 @@ export function createColabMcpServer({
         view: collectionViewSchema
           .optional()
           .describe(
-            '"grid" (default: a grid of stories), "rows" (one full-width story per row) or "columns" (full-size stories side by side in one row that scrolls sideways, for comparing).',
+            '"grid" (default: a grid of stories), "rows" (one full-width story per row), "columns" (full-size stories side by side in one row that scrolls sideways, for comparing) or "canvas" (full-size stories placed freely on a surface the user pans and zooms; see set_story_positions).',
           ),
         id: collectionId.optional().describe('Collection id (lowercase slug). Omit to derive it from the name.'),
         viewport: viewportInput
@@ -446,6 +454,36 @@ export function createColabMcpServer({
   );
 
   server.registerTool(
+    'set_story_positions',
+    {
+      title: 'Place stories on the canvas view',
+      description:
+        'Sets where stories sit in a collection\'s canvas view, in one change: each entry gives an item id and a position (the top-left corner of the story\'s frame, { x, y } in whole pixels at 100% zoom; x grows right, y grows down, negatives allowed), or null to let the page place the story automatically. Each story is shown full size: as wide as its viewport (480px when none applies) and as tall as it renders, with a title bar above it, so leave room between stories (e.g. 40px or more). Positions are kept in every view and only the canvas view uses them; switch to it with update_collection { view: "canvas" }. Unknown item ids are named and nothing changes. Returns the collection.',
+      inputSchema: {
+        collectionId,
+        positions: z
+          .array(z.object({ itemId: itemIdInput, position: positionInput.nullable() }))
+          .min(1)
+          .max(1000)
+          .describe('One entry per story to place (or, with position null, to unplace).'),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    },
+    ({ collectionId: id, positions }) =>
+      run(async () => {
+        const current = await store.get({ id });
+        const known = new Set(current.items.map((item) => item.id));
+        const unknown = [...new Set(positions.map((entry) => entry.itemId).filter((itemId) => !known.has(itemId)))];
+        if (unknown.length) {
+          throw new ToolInputError(
+            `no item ${unknown.map((u) => `"${u}"`).join(', ')} in collection "${id}"; items: ${describeItems(current)}`,
+          );
+        }
+        return overview((await store.setItemPositions({ collectionId: id, positions })).collection);
+      }),
+  );
+
+  server.registerTool(
     'reorder_stories',
     {
       title: 'Reorder the stories in a collection',
@@ -478,7 +516,7 @@ export function createColabMcpServer({
     {
       title: 'Rename, describe or change the view or viewport of a collection',
       description:
-        'Changes a collection\'s name, description (null removes it), view ("grid", "rows" or "columns") or viewport (the viewport every story without its own renders at; null = each view\'s default). Give only what changes. Returns the collection.',
+        'Changes a collection\'s name, description (null removes it), view ("grid", "rows", "columns" or "canvas") or viewport (the viewport every story without its own renders at; null = each view\'s default). Give only what changes. Returns the collection.',
       inputSchema: {
         collectionId,
         name: collectionNameSchema.optional(),
@@ -668,7 +706,7 @@ function checkStories(
   input: readonly StoryInput[],
   index: IndexSnapshot,
   toViewport: (input: string | number) => ViewportChoice,
-): { storyId: string; note?: string; viewport?: ViewportChoice }[] {
+): { storyId: string; note?: string; viewport?: ViewportChoice; position?: Position }[] {
   const items = input.map((entry) => (typeof entry === 'string' ? { storyId: entry } : entry));
   if (items.length === 0) return [];
   if (!index.available) throw indexUnavailable();
@@ -685,10 +723,11 @@ function checkStories(
       `not in Storybook's index: ${unknown.map((id) => `"${id}"`).join(', ')}. Nothing was changed. Find story ids with find_stories.${hints.length ? ` Known ${hints.join('; ')}.` : ''}`,
     );
   }
-  return items.map(({ storyId, note, viewport }) => ({
+  return items.map(({ storyId, note, viewport, position }) => ({
     storyId,
     ...(note ? { note } : {}),
     ...(viewport !== undefined ? { viewport: toViewport(viewport) } : {}),
+    ...(position ? { position } : {}),
   }));
 }
 

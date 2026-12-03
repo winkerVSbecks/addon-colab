@@ -57,19 +57,40 @@ function post(body: string, headers: Record<string, string> = {}) {
   });
 }
 
+/** Every property name in a JSON value, at any depth. */
+function propertyNames(value: unknown): string[] {
+  if (Array.isArray(value)) return value.flatMap(propertyNames);
+  if (!value || typeof value !== 'object') return [];
+  return Object.entries(value).flatMap(([key, inner]) => [key, ...propertyNames(inner)]);
+}
+
+/** Text with the ways it may name the canvas view removed: the view value and "canvas view". */
+function withoutCanvasView(text: string): string {
+  return text
+    .replace(/\\?"canvas\\?"/g, '')
+    .replace(/\bcanvas view\b/gi, '')
+    .replace(/\bon a canvas where\b/gi, '');
+}
+
 describe('MCP over HTTP', () => {
   it('serves every tool to an SDK client and writes through the store', async () => {
     const client = new Client({ name: 'http-test', version: '0' });
     await client.connect(new StreamableHTTPClientTransport(new URL(url)));
     const { tools } = await client.listTools();
-    expect(tools).toHaveLength(15);
+    expect(tools).toHaveLength(16);
     expect(tools.map((tool) => tool.name)).toEqual(
       expect.arrayContaining(['list_collections', 'get_collection', 'create_collection', 'update_collection']),
     );
-    // Clean break: no tool, argument, description or instruction uses the old name.
-    expect(JSON.stringify(tools)).not.toMatch(/canvas/i);
+    // Clean break: the thing agents build is a collection. "canvas" names only the canvas view (a
+    // value of `view`, and text about that view), never a tool, an argument, an id or an anchor type.
+    expect(tools.map((tool) => tool.name).join(' ')).not.toMatch(/canvas/i);
+    expect(propertyNames(tools).filter((name) => /canvas/i.test(name))).toEqual([]);
+    const anchorTypes = JSON.stringify(tools.find((tool) => tool.name === 'start_thread')?.inputSchema);
+    expect(anchorTypes).toContain('"collection"');
+    expect(anchorTypes).not.toMatch(/canvas/i);
+    expect(withoutCanvasView(JSON.stringify(tools))).not.toMatch(/canvas/i);
     expect(client.getInstructions()).toMatch(/collection/);
-    expect(client.getInstructions()).not.toMatch(/canvas/i);
+    expect(withoutCanvasView(client.getInstructions() ?? '')).not.toMatch(/canvas/i);
 
     const listed = await client.callTool({ name: 'list_collections', arguments: {} });
     const { collections } = JSON.parse((listed.content as { text: string }[])[0]!.text);

@@ -39,15 +39,19 @@ import {
   messageBodySchema,
   moveStoryItem,
   parseCollectionFile,
+  type Position,
+  positionSchema,
   removeStoryItem,
   reopenThread,
   reorderStoryItems,
   resolveThread,
+  samePosition,
   sameViewport,
   serializeCollectionFile,
   setCollectionDescription,
   setCollectionViewport,
   setStoryItemNote,
+  setStoryItemPositions,
   setStoryItemViewport,
   storyItemSchema,
   targetIdentitySchema,
@@ -649,6 +653,30 @@ export function createCollectionStore(options: CollectionStoreOptions): Collecti
         return { collection: next, result: item, unchanged: sameViewport(before.viewport, item.viewport) };
       });
       return { collection: collection, item: result };
+    },
+
+    async setItemPositions({ collectionId, positions }) {
+      const input = parseInput(
+        z
+          .array(z.strictObject({ itemId: z.string(), position: positionSchema.nullable() }))
+          .min(1)
+          .max(MAX_ITEMS),
+        positions,
+        'positions',
+      );
+      const wanted = new Map<string, Position | null>();
+      for (const { itemId, position } of input) {
+        assertItemId(itemId, 'itemId');
+        wanted.set(itemId, position);
+      }
+      // Decided under the collection lock, so positions that are already right never write.
+      const { collection, result } = await mutate(collectionId, (current) => {
+        const next = setStoryItemPositions(current, wanted);
+        const changed = next.items.filter((item, n) => !samePosition(item.position, current.items[n]!.position));
+        const items = next.items.filter((item) => wanted.has(item.id));
+        return { collection: next, result: items, unchanged: changed.length === 0 };
+      });
+      return { collection, items: result };
     },
 
     async addThread({ collectionId, thread }) {

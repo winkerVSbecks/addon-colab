@@ -6,9 +6,10 @@
  * `validateCollectionFile` / `parseCollectionFile` and `serializeCollectionFile`.
  *
  * Version 3 (this version, the only one read). A collection is an ordered list of stories
- * (`items`), shown as a grid, as full-size rows or as full-size columns side by side (`view`), with
- * discussion `threads`. List order is the order in every view. Story anchor offsets are CSS pixels
- * from the story's top-left corner.
+ * (`items`), shown as a grid, as full-size rows, as full-size columns side by side, or placed freely
+ * on a canvas that pans and zooms (`view`), with discussion `threads`. List order is the order in the
+ * grid, rows and columns views; the canvas view places each story at its optional `position`. Story
+ * anchor offsets are CSS pixels from the story's top-left corner.
  *
  * Files written by older versions of the addon (versions 1 and 2, when a collection was called a
  * canvas) are not read or upgraded: they are reported as invalid with an error that says so, and
@@ -41,8 +42,12 @@ const timestamp = z.iso.datetime();
 export const authorSchema = z.enum(['user', 'agent']);
 export const threadStatusSchema = z.enum(['open', 'resolved']);
 
-/** How the collection page shows the stories. */
-export const collectionViewSchema = z.enum(['grid', 'rows', 'columns']);
+/**
+ * How the collection page shows the stories: a grid of equal cards, full-size rows, full-size
+ * columns side by side, or a canvas where each story sits at its own position and the page pans and
+ * zooms.
+ */
+export const collectionViewSchema = z.enum(['grid', 'rows', 'columns', 'canvas']);
 const DEFAULT_COLLECTION_VIEW = 'grid' satisfies z.infer<typeof collectionViewSchema>;
 
 export const collectionNameSchema = z.string().trim().min(1).max(MAX_COLLECTION_NAME_LENGTH);
@@ -74,6 +79,16 @@ export const viewportChoiceSchema = z.union([
   }),
 ]);
 
+/** Canvas coordinates are kept within this distance of the origin, in CSS px at 100% zoom. */
+export const MAX_POSITION = 1_000_000;
+const coordinate = z.number().int().min(-MAX_POSITION).max(MAX_POSITION);
+
+/**
+ * Where a story sits on the canvas view: the top-left corner of its frame (header included), in CSS
+ * px at 100% zoom. Only the canvas view uses it; the other views ignore it and keep it.
+ */
+export const positionSchema = z.strictObject({ x: coordinate, y: coordinate });
+
 /** One story in the collection. */
 export const storyItemSchema = z.object({
   id,
@@ -81,6 +96,8 @@ export const storyItemSchema = z.object({
   note: itemNoteSchema.optional(),
   /** This story's viewport, overriding its own and the collection's. Absent: the story's default. */
   viewport: viewportChoiceSchema.optional(),
+  /** Its place on the canvas view. Absent: the canvas lays it out automatically, beside the placed ones. */
+  position: positionSchema.optional(),
 });
 
 /** Identifies one DOM node inside a rendered story, robustly enough for an agent to find it in source. */
@@ -197,7 +214,7 @@ export const collectionFileSchema = z
     viewport: viewportChoiceSchema.optional(),
     createdAt: timestamp,
     updatedAt: timestamp,
-    /** The stories, in grid, rows and columns order. */
+    /** The stories, in grid, rows and columns order (and the canvas view's automatic layout order). */
     items: z.array(storyItemSchema),
     threads: z.array(threadSchema),
   })
@@ -221,6 +238,7 @@ export const collectionFileSchema = z
 export type Author = z.infer<typeof authorSchema>;
 export type CollectionView = z.infer<typeof collectionViewSchema>;
 export type ViewportChoice = z.infer<typeof viewportChoiceSchema>;
+export type Position = z.infer<typeof positionSchema>;
 export type StoryItem = z.infer<typeof storyItemSchema>;
 export type ElementTarget = z.infer<typeof elementTargetSchema>;
 export type ElementAnchor = z.infer<typeof elementAnchorSchema>;
@@ -265,7 +283,8 @@ export function validateCollectionFile(value: unknown): CollectionValidationResu
 /**
  * The error for a file written by an older version of the addon, or undefined. Older means an
  * earlier `schemaVersion` (1: 0.1.0; 2: pre-releases of 0.2.0), or a thread anchored to the old
- * `canvas` type, now `collection`.
+ * `canvas` anchor type, now `collection`. The view `canvas` is current (the canvas view), not a sign
+ * of an older file: only the version number and the old anchor type are.
  */
 function olderFileError(value: unknown): string | undefined {
   if (!isRecord(value)) return undefined;
@@ -367,8 +386,8 @@ export function addStoryItems(
   inputs: readonly StoryItemInput[],
   index?: number,
 ): { collection: CollectionFile; items: StoryItem[] } {
-  const items = inputs.map(({ id: itemId, storyId, note, viewport }) =>
-    dropUndefined({ id: itemId ?? createId('item'), storyId, note, viewport }),
+  const items = inputs.map(({ id: itemId, storyId, note, viewport, position }) =>
+    dropUndefined({ id: itemId ?? createId('item'), storyId, note, viewport, position }),
   );
   const taken = new Set(collection.items.map((item) => item.id));
   for (const item of items) {
@@ -444,6 +463,31 @@ export function setStoryItemViewport(
   viewport: ViewportChoice | null,
 ): CollectionFile {
   return updateItem(collection, itemId, (item) => ({ ...item, viewport: viewport ?? undefined }));
+}
+
+/**
+ * Sets story items' canvas positions, in one edit: `positions` maps item ids to a position, or to
+ * `null` to remove it (the canvas then lays the story out automatically). Unknown ids throw.
+ */
+export function setStoryItemPositions(
+  collection: CollectionFile,
+  positions: ReadonlyMap<string, Position | null>,
+): CollectionFile {
+  for (const itemId of positions.keys()) itemIndex(collection, itemId);
+  return {
+    ...collection,
+    items: collection.items.map((item) => {
+      if (!positions.has(item.id)) return item;
+      const position = positions.get(item.id);
+      return dropUndefined({ ...item, position: position ? { x: position.x, y: position.y } : undefined });
+    }),
+  };
+}
+
+/** Whether two positions are the same (both absent counts). */
+export function samePosition(a: Position | undefined, b: Position | undefined): boolean {
+  if (!a || !b) return a === b;
+  return a.x === b.x && a.y === b.y;
 }
 
 /** Whether two viewport choices are the same (both absent counts). */

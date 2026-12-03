@@ -21,6 +21,7 @@ import type {
   Thread,
   ThreadMatch,
   ViewportChoice,
+  Position,
 } from './collection-file';
 import { ADDON_ID } from './constants';
 import type { ViewportOption } from './viewports';
@@ -141,6 +142,15 @@ export interface CollectionOperations {
     args: { collectionId: string; itemId: string; viewport: ViewportChoice | null };
     result: { collection: CollectionFile; item: StoryItem };
   };
+  /**
+   * Places stories on the canvas view, in one write: each entry sets an item's position, or with
+   * `null` removes it (the canvas then lays the story out automatically). Entries that change nothing
+   * are skipped; when none changes anything, nothing is written.
+   */
+  setItemPositions: {
+    args: { collectionId: string; positions: { itemId: string; position: Position | null }[] };
+    result: { collection: CollectionFile; items: StoryItem[] };
+  };
   addThread: {
     args: { collectionId: string; thread: ThreadInput };
     result: { collection: CollectionFile; thread: Thread };
@@ -212,6 +222,7 @@ export const COLLECTION_OPERATIONS = [
   'moveItem',
   'setItemNote',
   'setItemViewport',
+  'setItemPositions',
   'addThread',
   'addReply',
   'fillThreadTarget',

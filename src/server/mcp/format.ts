@@ -79,6 +79,8 @@ interface StorySummary {
   note?: string;
   /** This story's own viewport choice in the collection (set_story_viewport): a viewport name or a width in px. */
   viewport?: string | number;
+  /** Where it sits in the canvas view (set_story_positions); absent when the page places it. */
+  position?: { x: number; y: number };
 }
 
 export type ThreadLocation =
@@ -163,6 +165,7 @@ function summarizeStory(item: CollectionFile['items'][number], context: FormatCo
     ...(!story && context.indexAvailable !== false ? { missing: true as const } : {}),
     ...(item.note ? { note: item.note } : {}),
     ...(item.viewport ? { viewport: viewportValue(item.viewport) } : {}),
+    ...(item.position ? { position: { x: item.position.x, y: item.position.y } } : {}),
   };
 }
 

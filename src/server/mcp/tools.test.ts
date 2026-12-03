@@ -113,6 +113,7 @@ describe('tool list', () => {
       'reply_to_thread',
       'resolve_thread',
       'set_story_note',
+      'set_story_positions',
       'set_story_viewport',
       'start_thread',
       'update_collection',
@@ -516,15 +517,80 @@ describe('remove_story, set_story_note, reorder_stories, update_collection', () 
     expect(await readCollection('design-review')).toMatchObject({ view: 'rows', name: 'Header review' });
     expect((await call('update_collection', { collectionId: 'design-review' })).text).toMatch(/at least one/);
     expect((await call('update_collection', { collectionId: 'design-review', view: 'list' })).isError).toBe(true);
-    // The retired free-layout view is gone: refused, naming the views there are.
-    const removed = await call('update_collection', { collectionId: 'design-review', view: 'canvas' });
-    expect(removed.isError).toBe(true);
-    expect(removed.text).toMatch(/"grid".*"rows".*"columns"/);
+    // An unknown view is refused, naming the views there are.
+    const refused = await call('update_collection', { collectionId: 'design-review', view: 'board' });
+    expect(refused.isError).toBe(true);
+    expect(refused.text).toMatch(/"grid".*"rows".*"columns".*"canvas"/);
     expect((await readCollection('design-review')).view).toBe('rows');
+    expect(await callJson('update_collection', { collectionId: 'design-review', view: 'canvas' })).toMatchObject({
+      view: 'canvas',
+    });
+    expect(await readCollection('design-review')).toMatchObject({ view: 'canvas' });
     expect(await callJson('update_collection', { collectionId: 'design-review', view: 'columns' })).toMatchObject({
       view: 'columns',
     });
     expect(await readCollection('design-review')).toMatchObject({ view: 'columns' });
+  });
+});
+
+describe('set_story_positions and positions in other tools', () => {
+  it('places several stories in one write, unplaces one with null, and shows positions in results', async () => {
+    const placed = await callJson('set_story_positions', {
+      collectionId: 'design-review',
+      positions: [
+        { itemId: 'item-button01', position: { x: 0, y: 0 } },
+        { itemId: 'item-header01', position: { x: 560, y: -40 } },
+      ],
+    });
+    // Stories are header, button, page.
+    expect(placed.stories[0].position).toEqual({ x: 560, y: -40 });
+    expect(placed.stories[1].position).toEqual({ x: 0, y: 0 });
+    expect(placed.stories[2]).not.toHaveProperty('position');
+    expect((await readCollection('design-review')).items[0]!.position).toEqual({ x: 560, y: -40 });
+    const got = await callJson('get_collection', { collectionId: 'design-review' });
+    expect(got.stories[0].position).toEqual({ x: 560, y: -40 });
+
+    const cleared = await callJson('set_story_positions', {
+      collectionId: 'design-review',
+      positions: [{ itemId: 'item-header01', position: null }],
+    });
+    expect(cleared.stories[0]).not.toHaveProperty('position');
+    expect((await readCollection('design-review')).items[0]).not.toHaveProperty('position');
+  });
+
+  it('names unknown items and refuses fractional positions, writing nothing', async () => {
+    const before = await readCollection('design-review');
+    const unknown = await call('set_story_positions', {
+      collectionId: 'design-review',
+      positions: [
+        { itemId: 'item-button01', position: { x: 1, y: 1 } },
+        { itemId: 'item-nope', position: { x: 1, y: 1 } },
+      ],
+    });
+    expect(unknown.isError).toBe(true);
+    expect(unknown.text).toMatch(/item-nope/);
+    const fractional = await call('set_story_positions', {
+      collectionId: 'design-review',
+      positions: [{ itemId: 'item-button01', position: { x: 1.5, y: 1 } }],
+    });
+    expect(fractional.isError).toBe(true);
+    expect(await readCollection('design-review')).toEqual(before);
+  });
+
+  it('takes a position with each story in create_collection and add_stories', async () => {
+    const created = await callJson('create_collection', {
+      name: 'Laid out',
+      view: 'canvas',
+      stories: [{ storyId: 'example-button--primary', position: { x: 10, y: 20 } }, 'example-header--logged-out'],
+    });
+    expect(created.view).toBe('canvas');
+    expect(created.stories[0].position).toEqual({ x: 10, y: 20 });
+    expect(created.stories[1]).not.toHaveProperty('position');
+    const added = await callJson('add_stories', {
+      collectionId: created.collectionId,
+      stories: [{ storyId: 'example-page--logged-in', position: { x: -300, y: 0 } }],
+    });
+    expect(added.stories[2].position).toEqual({ x: -300, y: 0 });
   });
 });
 

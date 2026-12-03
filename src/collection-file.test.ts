@@ -26,6 +26,8 @@ import {
   sameViewport,
   setCollectionViewport,
   setStoryItemViewport,
+  setStoryItemPositions,
+  samePosition,
   validateCollectionFile,
   MAX_MESSAGE_LENGTH,
 } from './collection-file';
@@ -97,7 +99,7 @@ describe('validateCollectionFile: valid files', () => {
   });
 
   it('accepts each view', () => {
-    for (const view of ['grid', 'rows', 'columns'] as const) {
+    for (const view of ['grid', 'rows', 'columns', 'canvas'] as const) {
       expect(expectCollection({ ...fixture(), view }).view).toBe(view);
     }
   });
@@ -337,6 +339,18 @@ describe('files from older versions of the addon', () => {
     expect(expectErrors(collection)).toEqual([
       'threads[1].anchor.type: "canvas" is a name from an older version of the addon (now "collection"), and storybook-addon-colab no longer opens it. Recreate it; see "Breaking" under 0.2.0 in the CHANGELOG',
     ]);
+  });
+
+  it('reads the canvas view as current in version 3: only the version and the old anchor type mark an older file', () => {
+    expect(expectCollection({ ...fixture(), view: 'canvas' }).view).toBe('canvas');
+    const older = JSON.parse(olderText('v2-with-canvas-view.json'));
+    expect(older.view).toBe('canvas');
+    expect(expectErrors(older)[0]).toContain('file version 2; this version reads 3');
+    // The same file at version 3 is not "older": its old placements are dropped, its view is kept.
+    const current = { ...older, schemaVersion: 3 };
+    const result = validateCollectionFile(current);
+    if (result.ok) expect(result.collection.view).toBe('canvas');
+    else expect(result.errors.join('\n')).not.toMatch(/older version/);
   });
 
   it('does not read old fields: a version 3 file with frames, placements or a spot thread is just invalid or loses them', () => {
@@ -597,6 +611,60 @@ describe('viewports in the file', () => {
     expect(sameViewport({ width: 300 }, { width: 300 })).toBe(true);
     expect(sameViewport({ width: 300 }, { name: '300' })).toBe(false);
     expect(sameViewport({ width: 300 }, undefined)).toBe(false);
+  });
+});
+
+describe('canvas positions in the file', () => {
+  const base = (): CollectionFile => expectCollection(fixture());
+
+  it('round-trips a position next to the other item fields, and keeps it in every view', () => {
+    const collection = base();
+    const id = collection.items[0]!.id;
+    const placed = setStoryItemPositions(collection, new Map([[id, { x: -40, y: 1200 }]]));
+    for (const view of ['grid', 'rows', 'columns', 'canvas'] as const) {
+      const text = serializeCollectionFile({ ...placed, view });
+      expect(expectCollection(JSON.parse(text)).items[0]!.position).toEqual({ x: -40, y: 1200 });
+    }
+    expect(collection.items[0]!.position).toBeUndefined();
+  });
+
+  it('removes a position with null, leaving no key behind', () => {
+    const collection = base();
+    const id = collection.items[0]!.id;
+    const placed = setStoryItemPositions(collection, new Map([[id, { x: 1, y: 2 }]]));
+    const cleared = setStoryItemPositions(placed, new Map([[id, null]]));
+    expect('position' in cleared.items[0]!).toBe(false);
+  });
+
+  it('throws for an unknown item and changes nothing', () => {
+    const collection = base();
+    expect(() => setStoryItemPositions(collection, new Map([['item-nope', { x: 0, y: 0 }]]))).toThrow(
+      CollectionEditError,
+    );
+  });
+
+  it('rejects positions that are not whole numbers, out of range, or carry other keys', () => {
+    const withPosition = (position: unknown) => {
+      const collection = fixture() as unknown as { items: Record<string, unknown>[] };
+      collection.items[0]!.position = position;
+      return collection;
+    };
+    expect(expectErrors(withPosition({ x: 1.5, y: 0 }))[0]).toMatch(/^items\[0\]\.position\.x:/);
+    expect(expectErrors(withPosition({ x: 0, y: 2_000_000 }))[0]).toMatch(/^items\[0\]\.position\.y:/);
+    expect(expectErrors(withPosition({ x: 0 }))[0]).toMatch(/^items\[0\]\.position\.y:/);
+    expect(expectErrors(withPosition({ x: 0, y: 0, width: 400 }))[0]).toMatch(/^items\[0\]\.position:/);
+  });
+
+  it('compares positions', () => {
+    expect(samePosition(undefined, undefined)).toBe(true);
+    expect(samePosition({ x: 1, y: 2 }, { x: 1, y: 2 })).toBe(true);
+    expect(samePosition({ x: 1, y: 2 }, { x: 2, y: 1 })).toBe(false);
+    expect(samePosition({ x: 1, y: 2 }, undefined)).toBe(false);
+  });
+
+  it('addStoryItems keeps a given position', () => {
+    const { items } = addStoryItems(base(), [{ storyId: 'a--b', position: { x: 3, y: 4 } }]);
+    expect(items[0]!.position).toEqual({ x: 3, y: 4 });
   });
 });
 
