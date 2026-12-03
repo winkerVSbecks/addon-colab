@@ -8,10 +8,20 @@ import React, { forwardRef } from 'react';
 import { Button } from 'storybook/internal/components';
 import { styled } from 'storybook/theming/emotion';
 
+import { STORY_FRAME_CONTAINER } from '../frame/StoryFrameView';
+
+/** A story frame narrower than this (px) shows its viewport menu as an icon only. */
+export const NARROW_FRAME_WIDTH = 400;
+
 /** The button that opens a menu: icon and text, the text cut with an ellipsis when long. */
 export const MenuTrigger = styled(Button)({
   maxWidth: 180,
   '& > span': { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
+  // A story's own viewport menu in a narrow story frame (the frame is a `story-frame` container):
+  // only its icon, so the story's title keeps room. The name stays in its tooltip and accessible name.
+  [`@container ${STORY_FRAME_CONTAINER} (max-width: ${NARROW_FRAME_WIDTH - 1}px)`]: {
+    '&[data-colab-viewport-menu="item"] > span': { display: 'none' },
+  },
 });
 
 /**

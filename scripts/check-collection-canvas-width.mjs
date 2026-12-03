@@ -17,7 +17,9 @@
 //   toolbar menu clears every story's;
 // - an agent's saved viewport takes effect the same way: set_story_viewport clears that story's
 //   temporary width, update_collection { viewport } clears every story's, and the page still sends
-//   nothing.
+//   nothing;
+// - the marker names the viewport the width snapped to on a story wide enough (Tablet at 834), not
+//   on a narrow one; at 320 px the title is cut with an ellipsis and nothing in the title bar overflows.
 // Run with `pnpm check:browser collection-canvas-width`.
 import { readFileSync, writeFileSync } from 'node:fs';
 
@@ -596,6 +598,45 @@ check(
 );
 const agentWrites = await writesSent(page);
 check('the page sent no write while the agent changed viewports', agentWrites.length === 0, agentWrites);
+
+// --- The marker names a snapped viewport where there is room ------------------------------------------------
+// Now: item-b saved mobile1 (320), item-h saved mobile2 (414), no collection viewport.
+/** The story's title bar: marker text, title cut or not, and how far anything sticks out on the right. */
+const titleBar = (page, itemId) =>
+  inPage(
+    page,
+    (doc, itemId) => {
+      const header = doc.querySelector(`[data-colab-item="${itemId}"] [data-story-frame] > header`);
+      const title = header.querySelector('a');
+      const box = header.getBoundingClientRect();
+      return {
+        width: Math.round(box.width),
+        marker: header.querySelector('[data-colab-temporary-width]')?.textContent.replace(/\u00a0/g, ' ') ?? null,
+        name: header.querySelector('[data-colab-temporary-width-name]')?.textContent ?? null,
+        title: Math.round(title.getBoundingClientRect().width),
+        cut: title.scrollWidth > title.clientWidth && getComputedStyle(title).textOverflow === 'ellipsis',
+        overflow: Math.round(
+          Math.max(...[...header.querySelectorAll('*')].map((el) => el.getBoundingClientRect().right)) - box.right,
+        ),
+      };
+    },
+    itemId,
+  );
+await slider.focus();
+await page.keyboard.press('PageUp');
+await page.keyboard.press('PageUp');
+await preview.locator('[data-colab-item="item-h"] [data-colab-width-handle]').focus();
+await page.keyboard.press('PageDown');
+await settle(page, 900);
+const wide = await titleBar(page, 'item-b');
+check('a wide story snapped to a viewport names it in its marker', wide.marker === '834 px · Tablet', wide);
+const narrow = await titleBar(page, 'item-h');
+check('a narrow story (320 px) shows only the width', narrow.marker === '320 px' && narrow.name === null, narrow);
+check(
+  '… its title is cut cleanly with an ellipsis, keeps room, and nothing in the title bar overflows',
+  narrow.width <= 324 && narrow.cut && narrow.title >= 80 && narrow.overflow <= 0,
+  narrow,
+);
 check('no page errors', errors.length === 0, errors);
 await browser.close();
 done();

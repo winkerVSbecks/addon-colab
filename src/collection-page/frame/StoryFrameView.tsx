@@ -53,9 +53,17 @@ interface StoryFrameViewProps {
   children?: ReactNode;
 }
 
+/**
+ * Each frame is a size container with this name (its width is always set), so what is in its title
+ * bar can adapt to the frame's width.
+ */
+export const STORY_FRAME_CONTAINER = 'story-frame';
+
 const Root = styled.article(({ theme }) => ({
   display: 'flex',
   flexDirection: 'column',
+  containerType: 'inline-size',
+  containerName: STORY_FRAME_CONTAINER,
   boxSizing: 'border-box',
   fontFamily: theme.typography.fonts.base,
   color: theme.color.defaultText,
