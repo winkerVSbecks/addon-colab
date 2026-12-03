@@ -571,6 +571,24 @@ describe('viewports', () => {
       properties: { viewport: { description?: string } };
     };
     expect(input.properties.viewport.description).toContain('"phone" (Phone, 375 × 667)');
+    expect(input.properties.viewport.description).toContain("This is the project's Storybook viewport list");
+  });
+
+  it("lists Storybook's defaults in every viewport input, and says so, until a page reports the project's list", async () => {
+    const { tools } = await client.listTools();
+    const viewportOf = (name: string) =>
+      (
+        tools.find((tool) => tool.name === name)?.inputSchema as unknown as {
+          properties: { viewport: { description?: string } };
+        }
+      ).properties.viewport.description ?? '';
+    for (const name of ['create_canvas', 'update_canvas', 'set_story_viewport']) {
+      const description = viewportOf(name);
+      expect(description, name).toContain(
+        '"mobile1" (Small mobile, 320 × 568), "mobile2" (Large mobile, 414 × 896), "tablet" (Tablet, 834 × 1112), "desktop" (Desktop, 1280 × 1024), or a width in pixels (40–4000)',
+      );
+      expect(description, name).toContain("This is Storybook's default list");
+    }
   });
 
   it("sets and resets one story's viewport", async () => {

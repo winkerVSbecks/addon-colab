@@ -91,7 +91,7 @@ const body = z.string().trim().min(1).max(10_000);
 const viewportInput = z
   .union([z.string().min(1).max(100), z.number()])
   .describe(
-    `A viewport name from the project's Storybook viewport list (as in its viewport toolbar, e.g. "mobile1"), or a custom width in pixels (${MIN_VIEWPORT_WIDTH}–${MAX_VIEWPORT_WIDTH}). Unknown names are rejected with the valid ones.`,
+    `A viewport from the project's Storybook viewport list, by key or name (e.g. "mobile1" or "Small mobile"), or a custom width in pixels (${MIN_VIEWPORT_WIDTH}–${MAX_VIEWPORT_WIDTH}). Unknown names are rejected with the valid ones.`,
   );
 const MAX_STORIES_PER_CALL = 200;
 
@@ -102,7 +102,11 @@ const storyInput = z.union([
     note: itemNoteSchema
       .optional()
       .describe('Short note shown with the story, e.g. what to look at. Max 500 characters.'),
-    viewport: viewportInput.optional().describe("This story's viewport, ahead of its own (see set_story_viewport)."),
+    viewport: viewportInput
+      .optional()
+      .describe(
+        "This story's viewport, ahead of its own: a viewport key or name, or a width in pixels. The valid names are listed in set_story_viewport's viewport input.",
+      ),
   }),
 ]);
 const storiesInput = z
@@ -203,11 +207,19 @@ export function createColabMcpServer({
       );
     }
   };
-  const viewportList = () =>
-    store
-      .viewportOptions()
-      .options.map((option) => `"${option.key}" (${option.name}, ${viewportSize(option)})`)
-      .join(', ');
+  /**
+   * The viewports a tool input accepts, as of when the agent lists the tools (one server per
+   * request): the list a canvas page last reported, else Storybook's defaults, which it says.
+   */
+  const viewportChoices = () => {
+    const { options, known } = store.viewportOptions();
+    const list = options.map((option) => `"${option.key}" (${option.name}, ${viewportSize(option)})`).join(', ');
+    return `Viewports: ${list}, or a width in pixels (${MIN_VIEWPORT_WIDTH}–${MAX_VIEWPORT_WIDTH}). ${
+      known
+        ? "This is the project's Storybook viewport list; viewports without a pixel width (such as 100%) are left out."
+        : "This is Storybook's default list: no canvas page has reported this project's own list since Storybook started (open any canvas to report it)."
+    }`;
+  };
   const threadResult = async (thread: CanvasFile['threads'][number], canvas: CanvasFile) => ({
     ...summarizeThread(thread, canvas, (await readIndex()).lookup),
     url: canvasUrl(canvas.id),
@@ -325,7 +337,7 @@ export function createColabMcpServer({
         viewport: viewportInput
           .optional()
           .describe(
-            `The viewport for every story that does not set its own. Omit for each view's default. ${viewportInput.description}`,
+            `The viewport for every story that does not set its own. Omit for each view's default. ${viewportChoices()}`,
           ),
         stories: storiesInput.optional(),
       },
@@ -418,9 +430,7 @@ export function createColabMcpServer({
       inputSchema: {
         canvasId,
         itemId: itemIdInput,
-        viewport: viewportInput
-          .nullable()
-          .describe(`Viewports: ${viewportList()}, or a width in pixels. null resets the story to its default.`),
+        viewport: viewportInput.nullable().describe(`${viewportChoices()} null resets the story to its default.`),
       },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
@@ -474,7 +484,7 @@ export function createColabMcpServer({
           .nullable()
           .optional()
           .describe(
-            `The viewport for every story that sets none of its own, or null for each view's default. Viewports: ${viewportList()}, or a width in pixels.`,
+            `The viewport for every story that sets none of its own, or null for each view's default. ${viewportChoices()}`,
           ),
       },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
