@@ -247,8 +247,18 @@ export const Populated: Story = {
     await userEvent.click(light!.querySelector<HTMLElement>('[data-colab-thread-row="t-logout"]')!);
     await expect(args.onJump).toHaveBeenCalledWith('t-logout');
     await waitFor(() => expect(light!.querySelectorAll('[data-colab-message]')).toHaveLength(3));
+    // The pressed row is gone: focus moves to the conversation, so Escape reaches the sidebar.
+    await waitFor(() => expect(sidebar.getByRole('region', { name: 'Messages' })).toHaveFocus());
     await userEvent.keyboard('{Escape}');
     await waitFor(() => expect(light!.querySelector('[data-colab-thread]')).toBeNull());
+    await expect(args.onClose).toHaveBeenCalled();
+    // Back in the list, focus is on the thread's row again.
+    await waitFor(() => expect(light!.querySelector('[data-colab-thread-row="t-logout"]')).toHaveFocus());
+    // The same with the Back button.
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() => expect(sidebar.getByRole('region', { name: 'Messages' })).toHaveFocus());
+    await userEvent.click(sidebar.getByRole('button', { name: 'All threads' }));
+    await waitFor(() => expect(light!.querySelector('[data-colab-thread-row="t-logout"]')).toHaveFocus());
   },
 };
 

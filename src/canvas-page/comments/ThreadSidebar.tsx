@@ -12,7 +12,8 @@
  *   reply box is always in view however long the thread is, and a new message scrolls into view.
  *   A reply being written is kept per thread when the conversation closes.
  * - Keys (in the sidebar): Escape closes the conversation, ↑/↓ move between threads in the list. J
- *   and K (next and previous open thread) are the page's (`CollectionPage`).
+ *   and K (next and previous open thread) are the page's (`CollectionPage`). Opening a thread from
+ *   its row moves focus to the conversation's messages; Back or Escape returns it to the row.
  *
  * Storybook's toolbar zoom scales the whole canvas page; the sidebar undoes it (CSS `zoom`) so it
  * stays the same size on screen and usable at 50% and 200%.
@@ -562,11 +563,25 @@ export function ThreadSidebar({
   const replyDrafts = useRef(new Map<string, string>());
   const listRef = useRef<HTMLDivElement>(null);
 
+  // Opening a conversation from its row, or closing it from inside the sidebar (Back, Escape),
+  // removes the focused element. Focus then moves to what replaced it: the conversation's messages
+  // on open, the thread's row on close. A thread opened or closed from the page (pin, J/K, Escape
+  // on the page) leaves focus where it is.
+  const focusNext = useRef(false);
+  const jumpFromRow = (threadId: string) => {
+    focusNext.current = true;
+    onJump(threadId);
+  };
+  const closeFromSidebar = () => {
+    focusNext.current = true;
+    onClose();
+  };
+
   const onKeyDown = (event: React.KeyboardEvent) => {
     if (event.key === 'Escape' && open) {
       event.preventDefault();
       event.stopPropagation();
-      onClose();
+      closeFromSidebar();
       return;
     }
     const target = event.target as HTMLElement;
@@ -586,22 +601,28 @@ export function ThreadSidebar({
     if (list && !isOpen) list.scrollTop = listScroll.current;
   }, [isOpen]);
 
-  // Back from a conversation: focus returns to its row in the list.
+  const asideRef = useRef<HTMLElement>(null);
   const lastOpen = useRef<string | null>(null);
   useEffect(() => {
+    const moveFocus = focusNext.current;
+    focusNext.current = false;
     if (open) {
       lastOpen.current = open.id;
+      if (moveFocus) {
+        asideRef.current?.querySelector<HTMLElement>('[data-colab-thread-messages]')?.focus({ preventScroll: true });
+      }
       return;
     }
     const id = lastOpen.current;
     lastOpen.current = null;
     if (!id) return;
     const row = listRef.current?.querySelector<HTMLElement>(`[data-colab-thread-row="${CSS.escape(id)}"]`);
-    if (row && listRef.current?.closest('aside')?.contains(document.activeElement)) row.focus({ preventScroll: true });
+    if (row && moveFocus) row.focus({ preventScroll: true });
   }, [open]);
 
   return (
     <Aside
+      ref={asideRef}
       aria-label="Threads"
       data-colab-thread-sidebar=""
       data-colab-thread-sidebar-view={open ? 'conversation' : 'list'}
@@ -636,7 +657,7 @@ export function ThreadSidebar({
               if (text) replyDrafts.current.set(open.id, text);
               else replyDrafts.current.delete(open.id);
             }}
-            onBack={onClose}
+            onBack={closeFromSidebar}
             onReply={(body) => onReply(open.id, body)}
             onResolve={() => void onResolve(open.id)}
             onReopen={() => void onReopen(open.id)}
@@ -680,7 +701,7 @@ export function ThreadSidebar({
                         key={thread.id}
                         thread={thread}
                         about={threadAbout(thread, items, storyName)}
-                        onJump={onJump}
+                        onJump={jumpFromRow}
                       />
                     ))}
                   </ThreadList>
