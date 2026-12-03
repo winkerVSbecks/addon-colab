@@ -57,12 +57,13 @@ export const STORIES = [
 ];
 
 /** Writes the test canvas (version 2) and waits for the store's watcher to pick it up. */
-export async function writeCanvas({ storyIds = STORIES.slice(0, 4), view = 'grid', notes = {} } = {}) {
+export async function writeCanvas({ storyIds = STORIES.slice(0, 4), view = 'grid', notes = {}, description } = {}) {
   mkdirSync(new URL('.', COLLECTION_FILE), { recursive: true });
   const canvas = {
     schemaVersion: 2,
     id: CANVAS_ID,
     name: 'Collection',
+    ...(description ? { description } : {}),
     view,
     createdAt: '2026-12-01T10:00:00.000Z',
     updatedAt: '2026-12-01T10:00:00.000Z',

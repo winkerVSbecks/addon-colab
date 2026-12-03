@@ -1,14 +1,15 @@
 /**
- * The bar at the top of the canvas page: the canvas name and how many stories it holds, and the view
- * switcher (Grid, Rows, Canvas).
+ * The bar at the top of the canvas page: the canvas name, its description (when it has one) and how
+ * many stories it holds, and the view switcher (Grid, Rows, Canvas).
  *
- * Built from Storybook's `Toolbar`, `ToggleButton` and `Separator`, as addon-docs' story toolbar and
- * the manager's toolbar tools are. The switcher has radio semantics (exactly one view is on): a
- * `radiogroup` of `radio`s, which react-aria's toolbar moves between with the arrow keys.
+ * Built from Storybook's `ToggleButton`, as the manager's toolbar tools are. The switcher follows the
+ * ARIA radio group pattern (exactly one view is on): a `radiogroup` of `radio`s with one tab stop,
+ * where the arrow keys select the previous or next view (wrapping) and move focus to it. It is not
+ * inside Storybook's `Toolbar`: react-aria's toolbar takes the arrow keys to only move focus.
  */
-import React from 'react';
+import React, { useRef } from 'react';
 
-import { ToggleButton, Toolbar } from 'storybook/internal/components';
+import { ToggleButton } from 'storybook/internal/components';
 import { CategoryIcon, GridIcon, ListUnorderedIcon } from '@storybook/icons';
 import { styled } from 'storybook/theming/emotion';
 
@@ -18,7 +19,7 @@ export const VIEW_LABELS: Record<CanvasView, string> = { grid: 'Grid', rows: 'Ro
 const VIEW_HINTS: Record<CanvasView, string> = {
   grid: 'Grid: every story as an equal card',
   rows: 'Rows: one story per row, full size',
-  canvas: 'Canvas: lay stories out freely (coming next)',
+  canvas: 'Canvas: lay stories out freely, pan and zoom',
 };
 const VIEW_ICONS: Record<CanvasView, React.ReactNode> = {
   grid: <GridIcon />,
@@ -29,6 +30,8 @@ export const VIEWS: readonly CanvasView[] = ['grid', 'rows', 'canvas'];
 
 export interface CollectionToolbarProps {
   name: string;
+  /** The canvas's description, shown after the name (in full in its tooltip). */
+  description?: string;
   count: number;
   view: CanvasView;
   onViewChange: (view: CanvasView) => void;
@@ -44,8 +47,6 @@ const Bar = styled.div(({ theme }) => ({
   boxSizing: 'border-box',
   borderBottom: `1px solid ${theme.appBorderColor}`,
   background: theme.barBg,
-  // Storybook's Toolbar brings its own border; the bar draws one line under everything.
-  '& [role="toolbar"]': { border: 'none', background: 'transparent' },
 }));
 
 const Title = styled.h1(({ theme }) => ({
@@ -58,6 +59,18 @@ const Title = styled.h1(({ theme }) => ({
   fontWeight: theme.typography.weight.bold,
   lineHeight: '20px',
   color: theme.color.defaultText,
+}));
+
+const Description = styled.p(({ theme }) => ({
+  flex: '0 1 auto',
+  minWidth: 0,
+  margin: 0,
+  overflow: 'hidden',
+  textOverflow: 'ellipsis',
+  whiteSpace: 'nowrap',
+  fontSize: theme.typography.size.s2 - 1,
+  lineHeight: '20px',
+  color: theme.textMutedColor,
 }));
 
 const Count = styled.span(({ theme }) => ({
@@ -75,33 +88,52 @@ export function storyCount(count: number): string {
   return count === 1 ? '1 story' : `${count} stories`;
 }
 
-export function CollectionToolbar({ name, count, view, onViewChange }: CollectionToolbarProps) {
+/** The view an arrow key selects from `view`, or `null` for any other key. Wraps at either end. */
+export function viewForKey(view: CanvasView, key: string): CanvasView | null {
+  const step = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[key];
+  if (!step) return null;
+  const index = VIEWS.indexOf(view);
+  return VIEWS[(index + step + VIEWS.length) % VIEWS.length]!;
+}
+
+export function CollectionToolbar({ name, description, count, view, onViewChange }: CollectionToolbarProps) {
+  const groupRef = useRef<HTMLSpanElement>(null);
+  const onKeyDown = (event: React.KeyboardEvent) => {
+    const next = viewForKey(view, event.key);
+    if (!next) return;
+    event.preventDefault();
+    onViewChange(next);
+    groupRef.current?.querySelector<HTMLElement>(`[data-colab-view="${next}"]`)?.focus();
+  };
   return (
     <Bar data-colab-collection-toolbar="">
       <Title title={name}>{name}</Title>
+      {description && (
+        <Description title={description} data-colab-collection-description="">
+          {description}
+        </Description>
+      )}
       <Count data-colab-collection-count="">{storyCount(count)}</Count>
       <Right>
-        <Toolbar aria-label="Canvas view" innerStyle={{ gap: 2, paddingInline: 0 }}>
-          <Group role="radiogroup" aria-label="View">
-            {VIEWS.map((option) => (
-              <ToggleButton
-                key={option}
-                role="radio"
-                variant="ghost"
-                padding="small"
-                pressed={option === view}
-                tabIndex={option === view ? 0 : -1}
-                ariaLabel={false}
-                tooltip={VIEW_HINTS[option]}
-                data-colab-view={option}
-                onClick={() => option !== view && onViewChange(option)}
-              >
-                {VIEW_ICONS[option]}
-                {VIEW_LABELS[option]}
-              </ToggleButton>
-            ))}
-          </Group>
-        </Toolbar>
+        <Group role="radiogroup" aria-label="Canvas view" ref={groupRef} onKeyDown={onKeyDown}>
+          {VIEWS.map((option) => (
+            <ToggleButton
+              key={option}
+              role="radio"
+              variant="ghost"
+              padding="small"
+              pressed={option === view}
+              tabIndex={option === view ? 0 : -1}
+              ariaLabel={false}
+              tooltip={VIEW_HINTS[option]}
+              data-colab-view={option}
+              onClick={() => option !== view && onViewChange(option)}
+            >
+              {VIEW_ICONS[option]}
+              {VIEW_LABELS[option]}
+            </ToggleButton>
+          ))}
+        </Group>
       </Right>
     </Bar>
   );

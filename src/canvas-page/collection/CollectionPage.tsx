@@ -3,7 +3,7 @@
  * the canvas file's views:
  * - Grid: every story laid out at a desktop size and scaled down into equal cards that wrap;
  * - Rows: one story per row, at the page's full width and the story's own height;
- * - Canvas: free layout, not built yet (a "coming next" message).
+ * - Canvas: free layout on a surface that pans and zooms (`../canvas-view`).
  *
  * Stories are added by dragging them from Storybook's sidebar onto the page (they land where they
  * are dropped) or with "Add to canvas" in the manager toolbar; removed from a frame's header (with
@@ -30,6 +30,7 @@ import {
 } from '../../canvas-file';
 import { type ChannelLike, requestCanvas } from '../../channel';
 import { BoardNotice, type BoardNoticeContent } from '../board/BoardNotice';
+import { FreeCanvas } from '../canvas-view/FreeCanvas';
 import { StoryFrame, storyFrameTitles } from '../frame/StoryFrame';
 import { storyFrameQueue } from '../frame/load-queue';
 import { CollectionToolbar } from './CollectionToolbar';
@@ -132,18 +133,18 @@ const Message = styled.div({
   '& > div': { background: 'transparent' },
 });
 
-/** The element's content width, kept up to date. */
-function useContentWidth(ref: React.RefObject<HTMLElement | null>): number {
+/** The element's content width, kept up to date. `mounted` changes when the element comes and goes. */
+function useContentWidth(ref: React.RefObject<HTMLElement | null>, mounted: boolean): number {
   const [width, setWidth] = useState(0);
   useEffect(() => {
     const element = ref.current;
-    if (!element) return;
+    if (!element || !mounted) return;
     const update = () => setWidth(element.clientWidth);
     update();
     const observer = new ResizeObserver(update);
     observer.observe(element);
     return () => observer.disconnect();
-  }, [ref]);
+  }, [ref, mounted]);
   return width;
 }
 
@@ -262,7 +263,7 @@ export function CollectionPage({ canvas, channel }: CollectionPageProps) {
 
   const pageRef = useRef<HTMLDivElement>(null);
   const scrollerRef = useRef<HTMLDivElement>(null);
-  const width = useContentWidth(scrollerRef);
+  const width = useContentWidth(scrollerRef, shown.view !== 'canvas');
   const contentWidth = Math.max(0, width - 2 * GAP);
   const grid = gridLayout(contentWidth);
 
@@ -438,25 +439,20 @@ export function CollectionPage({ canvas, channel }: CollectionPageProps) {
 
   const dismissNotice = useCallback(() => setNotice(null), []);
 
+  const emptyMessage = (
+    <Message data-colab-collection-message="empty">
+      <EmptyTabContent
+        title={`${shown.name} has no stories yet`}
+        description="Drag stories from the sidebar onto this page, or open a story and use Add to canvas in the toolbar. You can also ask your coding agent to add stories to this canvas."
+      />
+    </Message>
+  );
+
   let body: React.ReactNode;
   if (view === 'canvas') {
-    body = (
-      <Message data-colab-collection-message="canvas">
-        <EmptyTabContent
-          title="The canvas view is coming next"
-          description="Lay stories out freely, side by side, and zoom around them. Until then, switch to Grid or Rows; your stories are all still here."
-        />
-      </Message>
-    );
+    body = null;
   } else if (items.length === 0) {
-    body = (
-      <Message data-colab-collection-message="empty">
-        <EmptyTabContent
-          title={`${shown.name} has no stories yet`}
-          description="Drag stories from the sidebar onto this page, or open a story and use Add to canvas in the toolbar. You can also ask your coding agent to add stories to this canvas."
-        />
-      </Message>
-    );
+    body = emptyMessage;
   } else {
     body = (
       <List
@@ -491,16 +487,34 @@ export function CollectionPage({ canvas, channel }: CollectionPageProps) {
 
   return (
     <Page ref={pageRef} data-colab-collection={canvas.id} data-colab-collection-view={view}>
-      <CollectionToolbar name={shown.name} count={items.length} view={view} onViewChange={changeView} />
-      <Scroller
-        ref={scrollerRef}
-        data-colab-collection-scroller=""
-        data-drop-active={drop !== null && view !== 'canvas' ? '' : undefined}
-        data-dragging={dragging ? '' : undefined}
-        onScroll={() => storyFrameQueue.hold(SCROLL_SETTLE_MS)}
-      >
-        {body}
-      </Scroller>
+      <CollectionToolbar
+        name={shown.name}
+        description={shown.description}
+        count={items.length}
+        view={view}
+        onViewChange={changeView}
+      />
+      {view === 'canvas' ? (
+        <FreeCanvas
+          key={canvas.id}
+          canvas={shown}
+          channel={channel}
+          live={live}
+          actions={actions}
+          onNotice={setNotice}
+          empty={emptyMessage}
+        />
+      ) : (
+        <Scroller
+          ref={scrollerRef}
+          data-colab-collection-scroller=""
+          data-drop-active={drop !== null ? '' : undefined}
+          data-dragging={dragging ? '' : undefined}
+          onScroll={() => storyFrameQueue.hold(SCROLL_SETTLE_MS)}
+        >
+          {body}
+        </Scroller>
+      )}
       <BoardNotice notice={notice} onDismiss={dismissNotice} />
     </Page>
   );

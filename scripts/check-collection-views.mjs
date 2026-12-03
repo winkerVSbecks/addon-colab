@@ -1,14 +1,17 @@
 // The collection page's views (src/canvas-page/collection):
 // - Grid: stories laid out at a desktop width (1280) and scaled down into equal cards that wrap;
 // - Rows: one story per row at the page's full width and the story's own size, stacked;
-// - Canvas: a "coming next" message, the stories kept in the file;
+// - Canvas: the free layout (checked in detail by check-collection-canvas), the stories kept in the file;
+// - the toolbar shows the canvas description; the view switcher is a radio group whose arrow keys
+//   select the next or previous view;
 // - the chosen view is saved in the canvas file and is there after a reload;
 // - an empty canvas explains how to add stories; no Chrome-version gate.
 // Run with `pnpm check:browser collection-views`.
 import { CANVAS_URL, check, done, launch, readCanvas, waitForCollection, writeCanvas } from './collection-lib.mjs';
 
 const NOTE = 'Avatar spacing looks off next to the new logo, and the menu wraps too early at tablet widths.';
-await writeCanvas({ view: 'grid', notes: { 1: NOTE } });
+const DESCRIPTION = 'Header and page states to review before the navigation change ships.';
+await writeCanvas({ view: 'grid', notes: { 1: NOTE }, description: DESCRIPTION });
 const { browser, page, errors } = await launch({ dpr: 1, width: 1440, height: 900 });
 await page.goto(CANVAS_URL);
 await waitForCollection(page, 4);
@@ -50,6 +53,16 @@ const layout = () =>
       }),
     };
   });
+
+const description = await inPage((doc) => {
+  const element = doc.querySelector('[data-colab-collection-description]');
+  return element && { text: element.textContent, title: element.getAttribute('title') };
+});
+check(
+  'the toolbar shows the canvas description (in full in its tooltip)',
+  description?.text === DESCRIPTION && description.title === DESCRIPTION,
+  description,
+);
 
 // Grid.
 let state = await layout();
@@ -132,18 +145,43 @@ await waitForCollection(page, 4);
 state = await layout();
 check('after a reload the page opens in Rows', state.view === 'rows' && state.checked === 'rows', state.view);
 
-// Canvas: coming next; the stories stay in the file.
+// Canvas: the free layout; the stories stay in the file.
 await page.frameLocator('#storybook-preview-iframe').locator('[data-colab-view="canvas"]').click();
 await page.waitForTimeout(800);
 check('switching to Canvas saves view "canvas"', readCanvas().view === 'canvas', readCanvas().view);
-const message = await inPage((doc) => doc.querySelector('[data-colab-collection-message="canvas"]')?.textContent ?? '');
-check('Canvas shows "coming next"', message.includes('coming next'), message);
+const canvasFrames = await inPage(
+  (doc) => doc.querySelectorAll('[data-colab-canvas-view] [data-colab-item] [data-story-frame]').length,
+);
+check('Canvas shows the stories on the pan-and-zoom surface', canvasFrames === 4, canvasFrames);
 check('… and keeps the stories in the file', readCanvas().items.length === 4, readCanvas().items.length);
 
 // Back to Grid.
 await page.frameLocator('#storybook-preview-iframe').locator('[data-colab-view="grid"]').click();
 await waitForCollection(page, 4);
 check('switching back to Grid saves view "grid"', readCanvas().view === 'grid', readCanvas().view);
+
+// The view switcher's arrow keys select a view (ARIA radio group), wrapping at the ends.
+const preview = page.frameLocator('#storybook-preview-iframe');
+await preview.locator('[data-colab-view="grid"]').focus();
+await page.keyboard.press('ArrowRight');
+await page.waitForTimeout(800);
+const focused = () => inPage((doc) => doc.activeElement?.getAttribute('data-colab-view') ?? null);
+check(
+  'ArrowRight on Grid selects Rows, saves it and moves focus to it',
+  readCanvas().view === 'rows' && (await focused()) === 'rows',
+  { view: readCanvas().view, focused: await focused() },
+);
+await page.keyboard.press('ArrowLeft');
+await page.waitForTimeout(400);
+await page.keyboard.press('ArrowLeft');
+await page.waitForTimeout(800);
+check(
+  'ArrowLeft twice from Rows wraps round to Canvas',
+  readCanvas().view === 'canvas' && (await focused()) === 'canvas',
+  { view: readCanvas().view, focused: await focused() },
+);
+await preview.locator('[data-colab-view="grid"]').click();
+await waitForCollection(page, 4);
 
 // Empty canvas.
 await writeCanvas({ storyIds: [] });

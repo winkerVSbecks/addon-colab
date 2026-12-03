@@ -9,9 +9,16 @@ import { type RefObject, useEffect, useState } from 'react';
 export const MOUNT_MARGIN = '50%';
 export const EVICT_MARGIN = '150%';
 
-/** The nearest ancestor that scrolls, or null for the document's viewport. */
+/** Marks an element as the area frames inside it count as visible in (e.g. a pan-and-zoom surface). */
+export const FRAME_ROOT_ATTRIBUTE = 'data-story-frame-root';
+
+/**
+ * The nearest ancestor that scrolls, or that is marked with `FRAME_ROOT_ATTRIBUTE`, or null for the
+ * document's viewport.
+ */
 export function scrollRoot(element: Element): Element | null {
   for (let node = element.parentElement; node; node = node.parentElement) {
+    if (node.hasAttribute(FRAME_ROOT_ATTRIBUTE)) return node;
     const { overflowX, overflowY } = getComputedStyle(node);
     const scrolls = (value: string) => value === 'auto' || value === 'scroll';
     if ((scrolls(overflowY) || scrolls(overflowX)) && node.clientHeight > 0) return node;
