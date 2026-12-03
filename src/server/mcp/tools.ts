@@ -381,19 +381,16 @@ export function createColabMcpServer({ store, stories, baseUrl, version = '0.0.0
     ({ canvasId: id, itemIds }) =>
       run(async () => {
         const order = [...new Set(itemIds)];
-        let canvas = await store.get({ id });
-        const known = new Set(canvas.items.map((item) => item.id));
+        const current = await store.get({ id });
+        const known = new Set(current.items.map((item) => item.id));
         const unknown = order.filter((itemId) => !known.has(itemId));
         if (unknown.length) {
           throw new ToolInputError(
-            `no item ${unknown.map((u) => `"${u}"`).join(', ')} on canvas "${id}"; items: ${describeItems(canvas)}`,
+            `no item ${unknown.map((u) => `"${u}"`).join(', ')} on canvas "${id}"; items: ${describeItems(current)}`,
           );
         }
-        // One move per listed item; each is a no-op when the item is already in place.
-        for (const [position, itemId] of order.entries()) {
-          canvas = (await store.moveItem({ canvasId: id, itemId, index: position })).canvas;
-        }
-        return overview(canvas);
+        // One write (none when the order is already right), so an open page updates once.
+        return overview((await store.reorderItems({ canvasId: id, itemIds: order })).canvas);
       }),
   );
 

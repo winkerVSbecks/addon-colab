@@ -42,6 +42,7 @@ import {
   pointSchema,
   removeStoryItem,
   reopenThread,
+  reorderStoryItems,
   resolveThread,
   serializeCanvasFile,
   setCanvasDescription,
@@ -87,6 +88,13 @@ export interface CanvasStore extends CanvasStoreOperations {
    * by item id. In memory only: empty until a browser has had the canvas open since the server started.
    */
   renderedHeights(canvasId: string): ReadonlyMap<string, number>;
+  /**
+   * Puts the listed items first, in the order of `itemIds`; the rest keep their order after them.
+   * One write (no write when the order is already right), so a reorder is one change event. Fails
+   * with `NOT_FOUND` and writes nothing when an id is not on the canvas. Store-only for now (the MCP
+   * `reorder_stories` tool uses it); the browser moves one item at a time with `moveItem`.
+   */
+  reorderItems(args: { canvasId: string; itemIds: string[] }): Promise<{ canvas: CanvasFile }>;
 }
 
 export interface CanvasStoreOptions {
@@ -581,6 +589,18 @@ export function createCanvasStore(options: CanvasStoreOptions): CanvasStore {
         return { canvas: next, result: item, unchanged };
       });
       return { canvas, item: result };
+    },
+
+    async reorderItems({ canvasId, itemIds }) {
+      const order = parseInput(z.array(z.string()).min(1).max(MAX_ITEMS), itemIds, 'itemIds');
+      for (const itemId of order) assertItemId(itemId, 'itemIds');
+      // Decided under the canvas lock, so an order that is already right never writes.
+      const { canvas } = await mutate(canvasId, (current) => {
+        const next = reorderStoryItems(current, order);
+        const unchanged = next.items.every((i, n) => i.id === current.items[n]!.id);
+        return { canvas: next, result: null, unchanged };
+      });
+      return { canvas };
     },
 
     async setItemNote({ canvasId, itemId, note }) {

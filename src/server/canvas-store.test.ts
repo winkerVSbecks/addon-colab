@@ -319,6 +319,34 @@ describe('story items', () => {
     await expectStoreError(store.moveItem({ canvasId: 'board', itemId: '', index: 0 }), 'INVALID_INPUT');
   });
 
+  it('reorders several items in one write, and writes nothing when the order is already right', async () => {
+    const a = await addOne('s--a');
+    const b = await addOne('s--b');
+    const c = await addOne('s--c');
+    const d = await addOne('s--d');
+    const writes: CanvasChangeEvent[] = [];
+    const unsubscribe = store.subscribe((event) => writes.push(event));
+    tick();
+    const reordered = await store.reorderItems({ canvasId: 'board', itemIds: [d.id, b.id, d.id] });
+    // Listed first (duplicates ignored), the rest after in their order.
+    expect(ids(reordered.canvas)).toEqual([d.id, b.id, a.id, c.id]);
+    expect(reordered.canvas.updatedAt).toBe(clock.toISOString());
+    expect(writes).toHaveLength(1);
+
+    tick();
+    const before = await readCanvasText('board');
+    const again = await store.reorderItems({ canvasId: 'board', itemIds: [d.id, b.id, a.id] });
+    expect(again.canvas.updatedAt).toBe(reordered.canvas.updatedAt);
+    expect(await readCanvasText('board')).toBe(before);
+    expect(writes).toHaveLength(1);
+    unsubscribe();
+
+    await expectStoreError(store.reorderItems({ canvasId: 'board', itemIds: [a.id, 'item-x'] }), 'NOT_FOUND');
+    await expectStoreError(store.reorderItems({ canvasId: 'board', itemIds: [] }), 'INVALID_INPUT');
+    await expectStoreError(store.reorderItems({ canvasId: 'board', itemIds: [''] }), 'INVALID_INPUT');
+    expect(await readCanvasText('board')).toBe(before);
+  });
+
   it('keeps one order when the same item is moved many times at once', async () => {
     const a = await addOne('s--a');
     const b = await addOne('s--b');

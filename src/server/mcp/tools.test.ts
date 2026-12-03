@@ -465,20 +465,24 @@ describe('remove_story, set_story_note, reorder_stories, update_canvas', () => {
   });
 
   it('reorders: listed stories first, the rest after in their order', async () => {
+    const events: CanvasChangeEvent[] = [];
+    store.subscribe((event) => events.push(event));
     const result = await callJson('reorder_stories', {
       canvasId: 'design-review',
-      itemIds: ['item-page01', 'item-header01'],
+      itemIds: ['item-page01', 'item-button01'],
     });
     expect(result.stories.map((s: { itemId: string }) => s.itemId)).toEqual([
       'item-page01',
-      'item-header01',
       'item-button01',
+      'item-header01',
     ]);
     expect((await readCanvas('design-review')).items.map((item) => item.id)).toEqual([
       'item-page01',
-      'item-header01',
       'item-button01',
+      'item-header01',
     ]);
+    // One write for the whole reorder, so an open page updates once.
+    expect(events.filter((event) => event.type === 'changed')).toHaveLength(1);
   });
 
   it('does not write when the order is already right, and names unknown items', async () => {
