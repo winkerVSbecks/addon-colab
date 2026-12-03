@@ -388,7 +388,14 @@ function placeAnchor(anchor: Draft['anchor'], iframe: HTMLIFrameElement | null, 
   const measure: FrameMeasure = measureFrame(iframe, layer);
   if (anchor.type === 'story') {
     return {
-      point: storyPinPoint(anchor, measure.scroll, measure.iframeRect, measure.layerRect, measure.scale),
+      point: storyPinPoint(
+        anchor,
+        measure.scroll,
+        measure.iframeRect,
+        measure.layerRect,
+        measure.scale,
+        measure.layerScale,
+      ),
       state: 'attached',
     };
   }
@@ -399,7 +406,8 @@ function placeAnchor(anchor: Draft['anchor'], iframe: HTMLIFrameElement | null, 
   // An element that takes no space (display: none) has nowhere to be: its thread is detached.
   if (rect.width === 0 && rect.height === 0) return { point: { x: 0, y: PIN_SIZE }, state: 'detached', match };
   const storyClip = storyClipRect(resolved.element);
-  const clip = storyClip && storyRectToLayer(storyClip, measure.iframeRect, measure.layerRect, measure.scale);
+  const clip =
+    storyClip && storyRectToLayer(storyClip, measure.iframeRect, measure.layerRect, measure.scale, measure.layerScale);
   const { point, hidden } = clipPinPoint(elementPinPoint(rect), clip);
   return { point, state: hidden ? 'hidden' : 'attached', element: resolved.element, rect, match };
 }

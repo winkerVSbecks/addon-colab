@@ -431,11 +431,30 @@ export const CanvasSurface = forwardRef<CanvasHandle, CanvasSurfaceProps>(functi
   };
 
   // Shift+Tab from after the canvas lands on the last story in reading order, not the last in the DOM.
+  // Only for Shift+Tab itself: focus coming back from elsewhere (a closing popover) stays where it goes.
+  const shiftTabAt = useRef(0);
+  // A press focuses what it lands on; that must not pan the story away from under the pointer.
+  const pressedAt = useRef(-Infinity);
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Tab' && event.shiftKey) shiftTabAt.current = performance.now();
+    };
+    const onPointerDown = (event: PointerEvent) => {
+      if (rootRef.current?.contains(event.target as Node)) pressedAt.current = performance.now();
+    };
+    document.addEventListener('keydown', onKeyDown, true);
+    document.addEventListener('pointerdown', onPointerDown, true);
+    return () => {
+      document.removeEventListener('keydown', onKeyDown, true);
+      document.removeEventListener('pointerdown', onPointerDown, true);
+    };
+  }, []);
   const onFocus = (event: React.FocusEvent<HTMLDivElement>) => {
     const root = rootRef.current;
     const from = event.relatedTarget as Node | null;
     const target = event.target as HTMLElement;
-    if (root && from && !root.contains(from) && target !== root) {
+    const byShiftTab = performance.now() - shiftTabAt.current < 300;
+    if (root && from && byShiftTab && !root.contains(from) && target !== root) {
       const fromAfter = !!(root.compareDocumentPosition(from) & Node.DOCUMENT_POSITION_FOLLOWING);
       const order = latest.current.readingOrder();
       if (fromAfter && order.length) {
@@ -449,7 +468,9 @@ export const CanvasSurface = forwardRef<CanvasHandle, CanvasSurfaceProps>(functi
         }
       }
     }
-    // Whatever gets focus on the canvas is brought into view (by panning).
+    // Whatever gets focus on the canvas from the keyboard (or a script) is brought into view by
+    // panning; focus from a press is left where it is.
+    if (performance.now() - pressedAt.current < 500) return;
     const focused = document.activeElement;
     if (focused && focused !== root && root?.contains(focused)) reveal(focused.getBoundingClientRect());
   };

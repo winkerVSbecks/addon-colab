@@ -27,6 +27,8 @@ export interface FrameMeasure {
   iframeRect: Rect;
   layerRect: Rect;
   scale: number;
+  /** The layer's drawn scale: the canvas zoom on the Canvas view, else 1. */
+  layerScale: number;
   /** The story's visible size in its own pixels (the iframe's viewport). */
   viewport: { width: number; height: number };
   /** The story document's scroll position. */
@@ -64,10 +66,12 @@ export function measureFrame(iframe: HTMLIFrameElement, layer: Element): FrameMe
   const iframeRect = rectOf(iframe);
   const scale = frameScale(iframeRect, iframe.offsetWidth);
   const win = iframe.contentWindow;
+  const layerRect = rectOf(layer);
   return {
     iframeRect,
-    layerRect: rectOf(layer),
+    layerRect,
     scale,
+    layerScale: frameScale(layerRect, (layer as HTMLElement).offsetWidth ?? 0),
     viewport: { width: iframe.clientWidth, height: iframe.clientHeight },
     scroll: { x: win?.scrollX ?? 0, y: win?.scrollY ?? 0 },
   };
@@ -120,7 +124,7 @@ export function hitStory(
 
 /** An element of the story, in layer pixels. */
 export function elementLayerRect(element: Element, measure: FrameMeasure): Rect {
-  return storyRectToLayer(rectOf(element), measure.iframeRect, measure.layerRect, measure.scale);
+  return storyRectToLayer(rectOf(element), measure.iframeRect, measure.layerRect, measure.scale, measure.layerScale);
 }
 
 /**
@@ -130,7 +134,11 @@ export function elementLayerRect(element: Element, measure: FrameMeasure): Rect 
 export function visibleLayerRect(element: Element, measure: FrameMeasure, layer: HTMLElement): Rect {
   let rect = elementLayerRect(element, measure);
   const clip = storyClipRect(element);
-  if (clip) rect = intersectRects(rect, storyRectToLayer(clip, measure.iframeRect, measure.layerRect, measure.scale));
+  if (clip)
+    rect = intersectRects(
+      rect,
+      storyRectToLayer(clip, measure.iframeRect, measure.layerRect, measure.scale, measure.layerScale),
+    );
   return intersectRects(rect, { left: 0, top: 0, width: layer.clientWidth, height: layer.clientHeight });
 }
 

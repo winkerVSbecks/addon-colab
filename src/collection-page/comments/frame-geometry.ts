@@ -41,18 +41,23 @@ export function pageToStory(point: Point, iframeRect: Pick<Rect, 'left' | 'top'>
   return { x: (point.x - iframeRect.left) / scale, y: (point.y - iframeRect.top) / scale };
 }
 
-/** A rect measured inside the story (its client pixels), in layer pixels. */
+/**
+ * A rect measured inside the story (its client pixels), in layer pixels. `layerScale` is the layer's
+ * own drawn scale (its page width over its layout width): 1 except on the Canvas view, where the
+ * whole card, layer included, is drawn at the canvas zoom, so page pixels are divided by it.
+ */
 export function storyRectToLayer(
   rect: Rect,
   iframeRect: Pick<Rect, 'left' | 'top'>,
   layerRect: Pick<Rect, 'left' | 'top'>,
   scale: number,
+  layerScale = 1,
 ): Rect {
   return {
-    left: iframeRect.left - layerRect.left + rect.left * scale,
-    top: iframeRect.top - layerRect.top + rect.top * scale,
-    width: rect.width * scale,
-    height: rect.height * scale,
+    left: (iframeRect.left - layerRect.left + rect.left * scale) / layerScale,
+    top: (iframeRect.top - layerRect.top + rect.top * scale) / layerScale,
+    width: (rect.width * scale) / layerScale,
+    height: (rect.height * scale) / layerScale,
   };
 }
 
@@ -119,11 +124,12 @@ export function storyPinPoint(
   iframeRect: Pick<Rect, 'left' | 'top'>,
   layerRect: Pick<Rect, 'left' | 'top'>,
   scale: number,
+  layerScale = 1,
 ): Point {
   if (offset.x === undefined || offset.y === undefined) return { x: 0, y: PIN_SIZE };
   return {
-    x: iframeRect.left - layerRect.left + (offset.x - scroll.x) * scale,
-    y: iframeRect.top - layerRect.top + (offset.y - scroll.y) * scale,
+    x: (iframeRect.left - layerRect.left + (offset.x - scroll.x) * scale) / layerScale,
+    y: (iframeRect.top - layerRect.top + (offset.y - scroll.y) * scale) / layerScale,
   };
 }
 

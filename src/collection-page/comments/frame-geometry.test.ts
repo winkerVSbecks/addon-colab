@@ -57,6 +57,24 @@ describe('page and story pixels', () => {
     expect(storyPinPoint(offset, { x: 0, y: 300 }, iframe, layer, 0.25)).toEqual({ x: 40, y: 25 });
   });
 
+  it("divides by the layer's own scale when the whole card is drawn zoomed (the Canvas view)", () => {
+    // A card on a canvas at 50%: iframe and layer both drawn at half size, the iframe 20 page px in.
+    const zoomedIframe = { left: 120, top: 240, width: 240, height: 150 };
+    const zoomedLayer = { left: 100, top: 240 };
+    expect(
+      storyRectToLayer({ left: 100, top: 50, width: 80, height: 40 }, zoomedIframe, zoomedLayer, 0.5, 0.5),
+    ).toEqual({
+      left: 140,
+      top: 50,
+      width: 80,
+      height: 40,
+    });
+    expect(storyPinPoint({ x: 100, y: 50 }, { x: 0, y: 0 }, zoomedIframe, zoomedLayer, 0.5, 0.5)).toEqual({
+      x: 140,
+      y: 50,
+    });
+  });
+
   it('puts a whole-story pin without an offset in the corner', () => {
     expect(storyPinPoint({}, { x: 0, y: 0 }, iframe, layer, 0.25)).toEqual({ x: 0, y: PIN_SIZE });
   });
