@@ -9,10 +9,14 @@
  * Space chooses one. The trigger shows the active viewport's name or width when one is chosen, and
  * only an icon for the default.
  *
- * In the toolbar the menu also says which stories the setting skips (`others`): those with their own
- * viewport in this collection, with "Apply to all stories" to clear those in one write, and those
- * that set one in their story file, which keep it. It also offers "Reset temporary widths" while
- * stories have a temporary width from the Canvas view's width handle (`temporary`).
+ * In the toolbar, choosing any entry (even the checked one) sets the collection's viewport and
+ * clears every story's own viewport in this collection, in one write: the page does that in its
+ * `onChange`. The menu names the stories that set a viewport in their story file (`fromStoryFile`),
+ * which keep it. It also offers "Reset temporary widths" while stories have a temporary width from
+ * the Canvas view's width handle (`temporary`).
+ *
+ * In a frame's header, `own` says the story has its own viewport in this collection: the menu says
+ * so at the top, and its default entry is the way back ("Use collection viewport").
  */
 import React, { useEffect, useId, useRef, useState } from 'react';
 
@@ -53,8 +57,10 @@ interface ViewportMenuProps {
   ariaLabel: string;
   /** `data-colab-viewport-menu` on the trigger: `collection` or `item`. */
   scope: 'collection' | 'item';
-  /** The collection menu only: the stories the setting does not reach. */
-  others?: ViewportOthers;
+  /** The collection menu only: stories that set a viewport in their story file, which keep it. */
+  fromStoryFile?: number;
+  /** The story menu only: what the story's own viewport in this collection is, when it has one. */
+  own?: string;
   /** The collection menu only: stories at a temporary width (Canvas view, this tab only). */
   temporary?: TemporaryWidthsSummary;
 }
@@ -66,18 +72,6 @@ export interface TemporaryWidthsSummary {
   onReset: () => void;
 }
 
-/** The stories a collection-wide viewport skips. */
-export interface ViewportOthers {
-  /** Stories in the collection. */
-  total: number;
-  /** Stories with their own viewport in this collection (frame header menu, or an agent). */
-  kept: number;
-  /** Stories without one here that set a viewport in their story file. */
-  fromStoryFile: number;
-  /** Clears every story's own viewport in this collection, in one write. */
-  onApplyToAll: () => void;
-}
-
 function storiesText(count: number): string {
   return count === 1 ? '1 story' : `${count} stories`;
 }
@@ -87,16 +81,14 @@ export function temporaryText(count: number): string {
   return `${storiesText(count)} ${count === 1 ? 'has a temporary width' : 'have a temporary width'} on the canvas, in this tab only. Choosing a viewport here resets ${count === 1 ? 'it' : 'them'}.`;
 }
 
-/** What the toolbar menu says about the stories it skips (`ViewportOthers`), as plain text. */
-export function othersText(others: ViewportOthers): { kept?: string; fromStoryFile?: string } {
-  return {
-    kept: others.kept
-      ? `${others.kept} of ${storiesText(others.total)} ${others.kept === 1 ? 'has its' : 'have their'} own viewport here, so this setting skips ${others.kept === 1 ? 'it' : 'them'}.`
-      : undefined,
-    fromStoryFile: others.fromStoryFile
-      ? `${storiesText(others.fromStoryFile)} ${others.fromStoryFile === 1 ? 'sets a viewport in its' : 'set a viewport in their'} story file and ${others.fromStoryFile === 1 ? 'keeps it' : 'keep it'}.`
-      : undefined,
-  };
+/** What the toolbar menu says about stories that set a viewport in their story file. */
+export function storyFileText(count: number): string {
+  return `${storiesText(count)} ${count === 1 ? 'sets a viewport in its' : 'set a viewport in their'} story file and ${count === 1 ? 'keeps it' : 'keep it'}.`;
+}
+
+/** What a story's menu says at the top while the story has its own viewport in this collection. */
+export function ownText(label: string): string {
+  return `Its own viewport in this collection: ${label}. The next choice in the toolbar clears it.`;
 }
 
 const Others = styled.div(({ theme }) => ({
@@ -160,7 +152,8 @@ export function ViewportPanel({
   defaultLabel,
   defaultHint,
   onHide,
-  others,
+  fromStoryFile,
+  own,
   temporary,
 }: Omit<ViewportMenuProps, 'label' | 'type' | 'ariaLabel' | 'scope'> & { onHide: () => void }) {
   const inputId = useId();
@@ -197,6 +190,14 @@ export function ViewportPanel({
 
   return (
     <Panel data-colab-viewport-panel="">
+      {own && (
+        <>
+          <Others>
+            <p data-colab-viewport-own="">{ownText(own)}</p>
+          </Others>
+          <Divider />
+        </>
+      )}
       <div role="menu" aria-label="Viewports" ref={menuRef} onKeyDown={onKeyDown}>
         <Option
           type="button"
@@ -264,29 +265,11 @@ export function ViewportPanel({
         </Button>
         {error && <ErrorText role="alert">{error}</ErrorText>}
       </Custom>
-      {others && (others.kept > 0 || others.fromStoryFile > 0) && (
+      {!!fromStoryFile && (
         <>
           <Divider />
           <Others>
-            {others.kept > 0 && (
-              <>
-                <p data-colab-viewport-overrides="">{othersText(others).kept}</p>
-                <Button
-                  variant="outline"
-                  size="small"
-                  ariaLabel={false}
-                  tooltip="Clears their own viewports, so this setting reaches every story"
-                  data-colab-viewport-apply-all=""
-                  onClick={() => {
-                    others.onApplyToAll();
-                    onHide();
-                  }}
-                >
-                  Apply to all stories
-                </Button>
-              </>
-            )}
-            {others.fromStoryFile > 0 && <p data-colab-viewport-story-own="">{othersText(others).fromStoryFile}</p>}
+            <p data-colab-viewport-story-own="">{storyFileText(fromStoryFile)}</p>
           </Others>
         </>
       )}
@@ -316,6 +299,7 @@ export function ViewportPanel({
 }
 
 export function ViewportMenu({ label, type, ariaLabel, scope, ...panel }: ViewportMenuProps) {
+  const shown = label ? (panel.own ? `${label}, its own` : label) : panel.defaultLabel;
   return (
     <PopoverProvider
       ariaLabel={ariaLabel}
@@ -327,10 +311,11 @@ export function ViewportMenu({ label, type, ariaLabel, scope, ...panel }: Viewpo
         variant="ghost"
         padding="small"
         size="small"
-        ariaLabel={label ? `${ariaLabel}: ${label}` : `${ariaLabel}: ${panel.defaultLabel}`}
-        tooltip={label ? `${ariaLabel}: ${label}` : ariaLabel}
+        ariaLabel={`${ariaLabel}: ${shown}`}
+        tooltip={label ? `${ariaLabel}: ${shown}` : ariaLabel}
         data-colab-viewport-menu={scope}
         data-colab-viewport-label={label}
+        data-colab-viewport-own={panel.own ? '' : undefined}
       >
         <ViewportIcon type={label ? type : undefined} />
         {label && <span>{label}</span>}

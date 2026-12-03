@@ -2,10 +2,12 @@
 // - in every view (Grid, Rows, Columns, Canvas) the menu opens; a named viewport, a custom width and
 //   Default are saved in the file, and every story without a viewport of its own renders at once at
 //   the chosen width (its iframe's width);
-// - when stories keep their own viewport (a per-story choice from the frame header or an agent's
-//   set_story_viewport), the menu says how many, and the collection setting skips them; "Apply to all
-//   stories" clears those choices in one write, and every story then renders at the collection's
-//   viewport;
+// - starting from a collection where every story has its own viewport (a per-story choice from the
+//   frame header or an agent's set_story_viewport), choosing in the toolbar in every view sets the
+//   collection viewport and clears every per-story choice in one write, and every story then renders
+//   at the chosen width; re-choosing the checked entry clears them too; nothing is said about skipped
+//   stories and there is no "Apply to all stories" any more;
+// - a story's own menu marks its own viewport and "Use collection viewport" puts it back;
 // - a story that sets a viewport in its story file is named in the menu as keeping it, and does.
 // The viewport check (check-collection-viewports) covers widths in detail on a collection where no
 // story has a per-story choice; a collection where every story had one made the menu look broken
@@ -143,46 +145,105 @@ for (const view of ['grid', 'rows', 'columns', 'canvas']) {
   check(`${view}: Default removes it from the file`, await waitFor(() => !('viewport' in readCollection())));
 }
 
-// --- Stories that keep their own viewport -----------------------------------------------------------
-await writeTest({ view: 'rows', viewports: { 0: { name: 'mobile2' }, 1: { width: 600 } } });
+// --- Every story with its own viewport: a toolbar choice reaches them all, in every view ----------
+const EVERY_OWN = { 0: { name: 'mobile1' }, 1: { name: 'mobile2' }, 2: { width: 600 } };
+const noPerStory = () => readCollection().items.every((item) => !item.viewport);
+const note = preview.locator('[data-colab-viewport-overrides]');
+const applyAll = preview.locator('[data-colab-viewport-apply-all]');
+for (const view of ['rows', 'grid', 'columns', 'canvas']) {
+  await writeTest({ view, viewports: EVERY_OWN });
+  await page.goto(COLLECTION_URL);
+  await waitForCollection(page, 3);
+  await preview.locator(`[data-colab-collection-view="${view}"]`).waitFor();
+  await page.waitForTimeout(800);
+  // Columns keeps far columns unloaded; the first two are near.
+  const ids = view === 'columns' ? ['item-0', 'item-1'] : ['item-0', 'item-1', 'item-2'];
+  let w = await widths();
+  check(
+    `${view}: every story starts at its own viewport (320, 414, 600)`,
+    w['item-0'] === 320 && w['item-1'] === 414 && (view === 'columns' || w['item-2'] === 600),
+    w,
+  );
+  await openMenu();
+  check(
+    `${view}: the menu names no skipped stories and offers no "Apply to all stories"`,
+    (await note.count()) === 0 && (await applyAll.count()) === 0,
+  );
+  await page.keyboard.press('Escape');
+  await panel.waitFor({ state: 'detached' });
+  const updatedBefore = readCollection().updatedAt;
+  await choose('tablet');
+  check(
+    `${view}: Tablet is saved and every per-story viewport is cleared, in one write`,
+    await waitFor(() => {
+      const c = readCollection();
+      return c.viewport?.name === 'tablet' && noPerStory() && c.updatedAt !== updatedBefore;
+    }),
+    readCollection(),
+  );
+  check(`${view}: … and every story renders at 834`, await allAt(834, ids), await widths());
+}
+
+// Re-choosing the checked entry, and a custom width, clear per-story viewports too.
+await writeTest({ view: 'rows', viewport: { name: 'tablet' }, viewports: EVERY_OWN });
 await page.goto(COLLECTION_URL);
 await waitForCollection(page, 3);
 await page.waitForTimeout(800);
 await openMenu();
-const note = preview.locator('[data-colab-viewport-overrides]');
 check(
-  'the menu says how many stories keep their own viewport',
-  (await note.count()) === 1 && /2 of 3 stories/.test(await note.innerText()),
-  (await note.count()) ? await note.innerText() : null,
+  'Tablet is checked',
+  (await panel.locator('[data-colab-viewport-option="tablet"]').getAttribute('aria-checked')) === 'true',
 );
 await page.keyboard.press('Escape');
 await panel.waitFor({ state: 'detached' });
 await choose('tablet');
-check('the collection viewport is saved', await waitFor(() => readCollection().viewport?.name === 'tablet'));
-let w = await widths();
-check(
-  'it applies to the story without its own (834), the others keep theirs (414, 600)',
-  (await allAt(834, ['item-2'])) && w['item-0'] === 414 && w['item-1'] === 600,
-  w,
-);
-const updatedBefore = readCollection().updatedAt;
-await mark();
+check('choosing the checked entry clears every per-story viewport', await waitFor(noPerStory), readCollection());
+check('… and every story renders at 834', await allAt(834), await widths());
+await writeTest({ view: 'rows', viewports: EVERY_OWN });
+await page.waitForTimeout(800);
 await openMenu();
-await preview.locator('[data-colab-viewport-apply-all]').click();
+await preview.locator('[data-colab-viewport-width]').fill('700');
+await preview.locator('[data-colab-viewport-apply]').click();
 await panel.waitFor({ state: 'detached' });
 check(
-  '"Apply to all stories" clears every per-story choice and keeps the collection viewport',
-  await waitFor(() => {
-    const c = readCollection();
-    return c.viewport?.name === 'tablet' && c.items.every((item) => !item.viewport) && c.updatedAt !== updatedBefore;
-  }),
+  'a custom width clears every per-story viewport',
+  await waitFor(() => readCollection().viewport?.width === 700 && noPerStory()),
   readCollection(),
 );
-check('… and every story renders at 834', await allAt(834), await widths());
-check('… and the story that kept its size was not reloaded', await marked(['item-2']));
-await openMenu();
-check('with no per-story choices left, the menu says nothing about them', (await note.count()) === 0);
-await page.keyboard.press('Escape');
+check('… and every story renders at 700', await allAt(700), await widths());
+
+// A story's own menu marks its own viewport, and "Use collection viewport" puts it back.
+const itemTrigger = preview.locator('[data-colab-item="item-0"] [data-colab-viewport-menu="item"]');
+await itemTrigger.click();
+await panel.locator('[data-colab-viewport-option="mobile1"]').click();
+await panel.waitFor({ state: 'detached' });
+check(
+  'a story menu choice is saved for that story',
+  await waitFor(() => readCollection().items[0].viewport?.name === 'mobile1'),
+);
+check(
+  '… and only it renders at 320',
+  (await allAt(320, ['item-0'])) && (await allAt(700, ['item-1', 'item-2'])),
+  await widths(),
+);
+check('… and its trigger is marked as its own', (await itemTrigger.getAttribute('data-colab-viewport-own')) === '');
+await itemTrigger.click();
+const ownLine = panel.locator('[data-colab-viewport-own]');
+check(
+  'its menu says it has its own viewport',
+  (await ownLine.count()) === 1 && /Its own viewport in this collection: Small mobile/.test(await ownLine.innerText()),
+);
+const back = panel.locator('[data-colab-viewport-option="default"]');
+check(
+  '… and offers "Use collection viewport"',
+  /Use collection viewport/.test(await back.innerText()),
+  await back.innerText(),
+);
+await back.click();
+await panel.waitFor({ state: 'detached' });
+check('"Use collection viewport" clears its own', await waitFor(noPerStory), readCollection());
+check('… and it renders at 700 again', await allAt(700), await widths());
+check('… and its trigger is no longer marked', (await itemTrigger.getAttribute('data-colab-viewport-own')) === null);
 
 // --- A story with its own viewport in its story file -------------------------------------------------
 await writeTest({ storyIds: [OWN, STORIES[0]], view: 'columns' });
@@ -196,15 +257,12 @@ check(
   (await own.count()) === 1 && /1 story/.test(await own.innerText()),
   (await own.count()) ? await own.innerText() : null,
 );
-check(
-  '… and offers no "Apply to all stories" for it',
-  (await preview.locator('[data-colab-viewport-apply-all]').count()) === 0,
-);
+check('… and offers no "Apply to all stories" for it', (await applyAll.count()) === 0);
 await page.screenshot({ path: `${OUT}/collection-viewport-menu.png` });
 await page.keyboard.press('Escape');
 await choose('tablet');
 await page.waitForTimeout(800);
-w = await widths();
+const w = await widths();
 check(
   'the story with its own viewport keeps it (320); the other takes the collection one (834)',
   w['item-0'] === 320 && w['item-1'] === 834,

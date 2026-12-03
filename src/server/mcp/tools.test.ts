@@ -670,6 +670,42 @@ describe('viewports', () => {
     }
   });
 
+  it('update_collection { viewport } leaves per-story viewports alone; applyToAll clears them in the same write', async () => {
+    await callJson('set_story_viewport', {
+      collectionId: 'design-review',
+      itemId: 'item-button01',
+      viewport: 'tablet',
+    });
+    await callJson('set_story_viewport', { collectionId: 'design-review', itemId: 'item-header01', viewport: 390 });
+    const kept = await callJson('update_collection', { collectionId: 'design-review', viewport: 'mobile1' });
+    expect(kept.stories[1].viewport).toBe('tablet');
+    expect(kept.stories[0].viewport).toBe(390);
+    const all = await callJson('update_collection', {
+      collectionId: 'design-review',
+      viewport: 'desktop',
+      applyToAll: true,
+    });
+    expect(all.viewport).toBe('desktop');
+    for (const story of all.stories) expect(story).not.toHaveProperty('viewport');
+    const onDisk = await readCollection('design-review');
+    expect(onDisk.viewport).toEqual({ name: 'desktop' });
+    expect(onDisk.items.every((item) => item.viewport === undefined)).toBe(true);
+    // Without a viewport, applyToAll keeps the collection's and only clears the stories'.
+    await callJson('set_story_viewport', {
+      collectionId: 'design-review',
+      itemId: 'item-button01',
+      viewport: 'tablet',
+    });
+    const only = await callJson('update_collection', { collectionId: 'design-review', applyToAll: true });
+    expect(only.viewport).toBe('desktop');
+    expect(only.stories[1]).not.toHaveProperty('viewport');
+    // applyToAll: false is the same as leaving it out.
+    expect((await call('update_collection', { collectionId: 'design-review', applyToAll: false })).text).toMatch(
+      /at least one/,
+    );
+    expect((await call('update_collection', { collectionId: 'design-review', applyToAll: 'yes' })).isError).toBe(true);
+  });
+
   it("sets and resets one story's viewport", async () => {
     const set = await callJson('set_story_viewport', {
       collectionId: 'design-review',

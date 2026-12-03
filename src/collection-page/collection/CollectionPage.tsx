@@ -377,7 +377,12 @@ interface ItemViewport {
   /** Shown in the header when a viewport applies. */
   label?: string;
   type?: string;
-  /** What "Default" means for this story. */
+  /**
+   * The header menu's way back from a viewport chosen for this story: "Use collection viewport", or
+   * "Use story's viewport" when its story file sets one (that wins over the collection's).
+   */
+  defaultLabel: string;
+  /** What that entry gives the story. */
   defaultHint: string;
   /** Waiting to know the story's own viewport. */
   pending: boolean;
@@ -523,8 +528,9 @@ const CollectionItem = memo(function CollectionItem({
               options={options}
               value={item.viewport}
               onChange={(choice) => actions.current?.setViewport(item.id, choice)}
-              defaultLabel="Default"
+              defaultLabel={frame.defaultLabel}
               defaultHint={frame.defaultHint}
+              own={item.viewport ? frame.label : undefined}
               label={frame.label}
               type={frame.type}
               ariaLabel={`Viewport for ${title}`}
@@ -691,12 +697,13 @@ export function CollectionPage({ collection, channel, viewports }: CollectionPag
       global: resolved.global,
       label: resolved.source === 'view' ? undefined : resolved.label,
       type: resolved.key ? typeOf(resolved.key) : resolved.source === 'view' ? undefined : 'custom',
+      defaultLabel: fallback.source === 'story' ? "Use story's viewport" : 'Use collection viewport',
       defaultHint:
         fallback.source === 'story'
-          ? `Its own: ${fallback.label}`
+          ? `Story file: ${fallback.label}`
           : fallback.source === 'collection'
-            ? `Collection: ${fallback.label}`
-            : 'View size',
+            ? (fallback.label ?? 'Collection')
+            : 'Auto: view size',
       pending: story === undefined,
     };
   }
@@ -768,15 +775,14 @@ export function CollectionPage({ collection, channel, viewports }: CollectionPag
     setNotice({ tone: 'error', message: `${what}: ${errorMessage(error)}` });
   }, []);
 
-  const changeViewport = (choice: ViewportChoice | null, applyToAll = false) => {
-    // A menu choice always visibly takes effect: no story stays at a temporary width.
+  // A toolbar choice (even the checked one) reaches every story, in one write: it sets the collection
+  // viewport and clears each story's own viewport in this collection. Only a viewport set in a story
+  // file still wins. It also resets temporary widths, so the choice always visibly takes effect.
+  const changeViewport = (choice: ViewportChoice | null) => {
     temporary.clear();
-    apply((current) => {
-      const next = setCollectionViewport(current, choice);
-      return applyToAll ? clearStoryItemViewports(next) : next;
-    });
-    requestCollection(channel, 'setViewport', { id: collection.id, viewport: choice, applyToAll }).catch((error) =>
-      fail("Couldn't change the viewport", error),
+    apply((current) => clearStoryItemViewports(setCollectionViewport(current, choice)));
+    requestCollection(channel, 'setViewport', { id: collection.id, viewport: choice, applyToAll: true }).catch(
+      (error) => fail("Couldn't change the viewport", error),
     );
   };
 
@@ -1193,13 +1199,8 @@ export function CollectionPage({ collection, channel, viewports }: CollectionPag
             defaultHint="Each view's size"
             label={collectionViewport?.label}
             type={collectionViewport ? (collectionViewport.key ? typeOf(collectionViewport.key) : 'custom') : undefined}
-            ariaLabel="Viewport for stories without their own"
-            others={{
-              total: items.length,
-              kept: items.filter((item) => item.viewport).length,
-              fromStoryFile: items.filter((item) => !item.viewport && own.get(item.storyId)).length,
-              onApplyToAll: () => changeViewport(shown.viewport ?? null, true),
-            }}
+            ariaLabel="Viewport for every story"
+            fromStoryFile={items.filter((item) => own.get(item.storyId)).length}
             temporary={{ count: temporary.widths.size, onReset: temporary.clear }}
           />
         }

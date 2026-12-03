@@ -505,17 +505,37 @@ check(
 );
 await waitReady(page, 'item-b');
 check(
-  'stories are at their saved viewports again',
-  (await frameFacts(page, 'item-b')).width === 320 && (await frameFacts(page, 'item-h')).width === 414,
+  '… and clears every per-story viewport, so both stories show the toolbar choice',
+  readCollection().items.every((item) => !item.viewport) &&
+    (await frameFacts(page, 'item-b')).width === 834 &&
+    (await frameFacts(page, 'item-h')).width === 834,
+  readCollection().items,
 );
 await handleBox(page);
 
-// --- Default in the menu removes it ------------------------------------------------------------------------
+// Per-story viewports chosen afterwards still win over the toolbar's.
+for (const [itemId, key] of [
+  ['item-b', 'mobile1'],
+  ['item-h', 'mobile2'],
+]) {
+  // From the keyboard: at 834 the stories overlap, and item-b's frame covers item-h's menu button.
+  await preview.locator(`[data-colab-item="${itemId}"] [data-colab-viewport-menu="item"]`).focus();
+  await page.keyboard.press('Enter');
+  await preview.locator(`[data-colab-viewport-panel] [data-colab-viewport-option="${key}"]`).click();
+  await settle(page, 1000);
+}
+await waitReady(page, 'item-b');
+check(
+  'stories chosen their own viewport afterwards show it',
+  (await frameFacts(page, 'item-b')).width === 320 && (await frameFacts(page, 'item-h')).width === 414,
+);
+
+// --- Use collection viewport removes it ------------------------------------------------------------------------
 await preview.locator('[data-colab-item="item-b"] [data-colab-viewport-menu="item"]').click();
 await preview.locator('[data-colab-viewport-option="default"]').click();
 await settle(page, 1000);
 check(
-  '"Default" in the viewport menu removes the per-story width',
+  '"Use collection viewport" in the story\'s menu removes the per-story width',
   !('viewport' in itemOf('item-b')),
   itemOf('item-b'),
 );

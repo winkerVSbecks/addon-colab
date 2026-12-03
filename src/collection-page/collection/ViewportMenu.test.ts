@@ -10,10 +10,10 @@ import { StorybookThemeProvider } from '../../ui-theme';
 import { DEFAULT_VIEWPORT_OPTIONS } from '../../viewports';
 import {
   type TemporaryWidthsSummary,
-  type ViewportOthers,
   ViewportMenu,
   ViewportPanel,
-  othersText,
+  ownText,
+  storyFileText,
   temporaryText,
 } from './ViewportMenu';
 
@@ -34,7 +34,7 @@ afterEach(() => {
   host.remove();
 });
 
-function renderPanel(value?: ViewportChoice, others?: ViewportOthers, temporary?: TemporaryWidthsSummary) {
+function renderPanel(value?: ViewportChoice, fromStoryFile?: number, temporary?: TemporaryWidthsSummary, own?: string) {
   const onChange = vi.fn();
   const onHide = vi.fn();
   act(() =>
@@ -49,7 +49,8 @@ function renderPanel(value?: ViewportChoice, others?: ViewportOthers, temporary?
           onHide,
           defaultLabel: 'Auto',
           defaultHint: "Each view's own size",
-          others,
+          fromStoryFile,
+          own,
           temporary,
         }),
       ),
@@ -144,30 +145,43 @@ describe('ViewportPanel', () => {
     expect(onChange).toHaveBeenCalledWith({ width: 390 });
   });
 
-  it('says nothing about other stories when the setting reaches them all', () => {
-    renderPanel(undefined, { total: 3, kept: 0, fromStoryFile: 0, onApplyToAll: vi.fn() });
-    expect(host.querySelector('[data-colab-viewport-overrides]')).toBeNull();
-    expect(host.querySelector('[data-colab-viewport-apply-all]')).toBeNull();
-    expect(host.querySelector('[data-colab-viewport-story-own]')).toBeNull();
+  it('chooses the checked option again: the page clears per-story viewports even then', () => {
+    const { items, onChange } = renderPanel({ name: 'tablet' });
+    expect(items[3]!.getAttribute('aria-checked')).toBe('true');
+    act(() => items[3]!.click());
+    expect(onChange).toHaveBeenCalledWith({ name: 'tablet' });
   });
 
-  it('says how many stories keep their own viewport and applies the setting to all of them', () => {
-    const onApplyToAll = vi.fn();
-    const { onHide } = renderPanel({ name: 'tablet' }, { total: 4, kept: 4, fromStoryFile: 0, onApplyToAll });
-    expect(host.querySelector('[data-colab-viewport-overrides]')?.textContent).toBe(
-      '4 of 4 stories have their own viewport here, so this setting skips them.',
-    );
-    act(() => host.querySelector<HTMLButtonElement>('[data-colab-viewport-apply-all]')!.click());
-    expect(onApplyToAll).toHaveBeenCalledTimes(1);
-    expect(onHide).toHaveBeenCalled();
+  it('says nothing about other stories when none sets a viewport in its story file', () => {
+    renderPanel(undefined, 0);
+    expect(host.querySelector('[data-colab-viewport-story-own]')).toBeNull();
+    expect(host.querySelector('[data-colab-viewport-overrides]')).toBeNull();
+    expect(host.querySelector('[data-colab-viewport-apply-all]')).toBeNull();
   });
 
   it('names stories whose story file sets a viewport, without offering to change them', () => {
-    renderPanel(undefined, { total: 2, kept: 0, fromStoryFile: 1, onApplyToAll: vi.fn() });
+    renderPanel(undefined, 1);
     expect(host.querySelector('[data-colab-viewport-story-own]')?.textContent).toBe(
       '1 story sets a viewport in its story file and keeps it.',
     );
     expect(host.querySelector('[data-colab-viewport-apply-all]')).toBeNull();
+    expect(storyFileText(2)).toBe('2 stories set a viewport in their story file and keep it.');
+  });
+
+  it("in a story's header, says when the story has its own viewport, above the way back", () => {
+    renderPanel({ name: 'tablet' }, undefined, undefined, 'Tablet');
+    const line = host.querySelector('[data-colab-viewport-own]')!;
+    expect(line.textContent).toBe(ownText('Tablet'));
+    expect(line.textContent).toBe(
+      'Its own viewport in this collection: Tablet. The next choice in the toolbar clears it.',
+    );
+    expect(
+      line.compareDocumentPosition(host.querySelector('[role="menu"]')!) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    act(() => root.unmount());
+    root = createRoot(host);
+    renderPanel();
+    expect(host.querySelector('[data-colab-viewport-own]')).toBeNull();
   });
 });
 
@@ -199,15 +213,6 @@ describe('temporary widths in the toolbar menu', () => {
   });
 });
 
-describe('othersText', () => {
-  it('reads well for one and for several', () => {
-    expect(othersText({ total: 3, kept: 1, fromStoryFile: 2, onApplyToAll: () => {} })).toEqual({
-      kept: '1 of 3 stories has its own viewport here, so this setting skips it.',
-      fromStoryFile: '2 stories set a viewport in their story file and keep it.',
-    });
-  });
-});
-
 describe('ViewportMenu trigger', () => {
   it('says it opens a dialog: the popover holds the menu and also a width form and buttons', () => {
     act(() =>
@@ -229,5 +234,31 @@ describe('ViewportMenu trigger', () => {
     );
     const button = host.querySelector<HTMLButtonElement>('[data-colab-viewport-menu]')!;
     expect(button.getAttribute('aria-haspopup')).toBe('dialog');
+  });
+
+  it("marks a story's own viewport on the trigger and in its name", () => {
+    act(() =>
+      root.render(
+        createElement(
+          LightTheme,
+          null,
+          createElement(ViewportMenu, {
+            options: DEFAULT_VIEWPORT_OPTIONS,
+            value: { name: 'tablet' },
+            onChange: vi.fn(),
+            defaultLabel: 'Use collection viewport',
+            defaultHint: 'Small mobile',
+            label: 'Tablet',
+            type: 'tablet',
+            ariaLabel: 'Viewport for Button',
+            scope: 'item',
+            own: 'Tablet',
+          }),
+        ),
+      ),
+    );
+    const button = host.querySelector<HTMLButtonElement>('[data-colab-viewport-menu]')!;
+    expect(button.hasAttribute('data-colab-viewport-own')).toBe(true);
+    expect(button.getAttribute('aria-label')).toBe('Viewport for Button: Tablet, its own');
   });
 });

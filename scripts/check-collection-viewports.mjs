@@ -1,11 +1,12 @@
 // Viewports and widths on the collection page (src/viewports.ts, src/collection-page/collection):
 // - a story with its own viewport (Checks/Viewports › Own Mobile sets "Small mobile", 320 × 568)
 //   renders at that width in grid, rows and columns, with no URL global (its preview applies it);
-// - the toolbar's collection-wide viewport sets the render width of the other stories: the column
+// - the toolbar's collection-wide viewport sets the render width of every story without a viewport
+//   in its story file (it also clears per-story choices, checked in collection-viewport-menu): the column
 //   width, the row width (centred), and the width (and height) grid lays them out at before scaling;
 //   frames whose viewport does not change are not reloaded; "Auto" goes back to each view's size;
 // - a per-story viewport from the frame header wins over the story's own and the collection's, and
-//   "Default" resets it; a custom width works;
+//   "Use story's viewport" / "Use collection viewport" resets it; a custom width works;
 // - the frame's URL carries Storybook's viewport global, and the story sees the same value;
 // - a media query in the story responds to the width;
 // - both settings are saved in the file and survive a reload;
@@ -305,9 +306,14 @@ check('Auto removes the collection viewport from the file', await waitForFile((c
 await settle();
 s = await state();
 check(
-  'Auto: back to the column width; the per-story width stays',
-  s[BUTTON].innerWidth === 480 && s[MQ].innerWidth === 390,
-  [s[BUTTON].innerWidth, s[MQ].innerWidth],
+  'Auto: every story back to the column width; the toolbar choice also clears the per-story width',
+  s[BUTTON].innerWidth === 480 && s[MQ].innerWidth === 480 && s[OWN].innerWidth === 320,
+  [s[BUTTON].innerWidth, s[MQ].innerWidth, s[OWN].innerWidth],
+);
+check(
+  'Auto: no per-story viewport left in the file',
+  readCollection().items.every((item) => !item.viewport),
+  readCollection().items,
 );
 check(
   'Auto: the toolbar shows only its icon',

@@ -3,7 +3,7 @@ import React from 'react';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, userEvent, waitFor, within } from 'storybook/test';
 
-import { COLLECTION_REQUEST, decodeCollectionMessage } from '../channel';
+import { COLLECTION_REQUEST, COLLECTION_RESPONSE, decodeCollectionMessage, encodeCollectionMessage } from '../channel';
 import { type CollectionFile, type CollectionView as View, createCollectionFile } from '../collection-file';
 import { withLightAndDark } from '../stories-support';
 import { CollectionRouteView } from './CollectionRouteView';
@@ -49,6 +49,28 @@ const recording = {
   on() {},
   off() {},
 };
+/**
+ * Answers every request with success (and no result), like a collection server whose file change has
+ * not come back yet: the page keeps showing its changes. Records each request's operation and args.
+ */
+const sent: { op: string; args: Record<string, unknown> }[] = [];
+const answerListeners = new Set<(response: { id: string; payload: string }) => void>();
+const answering = {
+  emit(event: string, request?: { id: string; payload?: string }) {
+    if (event !== COLLECTION_REQUEST || !request?.payload) return;
+    const body = decodeCollectionMessage<{ op: string; args: Record<string, unknown> }>(request.payload);
+    if (body) sent.push(body);
+    const payload = encodeCollectionMessage({ success: true, result: null });
+    setTimeout(() => answerListeners.forEach((listener) => listener({ id: request.id, payload })));
+  },
+  on(event: string, listener: (response: { id: string; payload: string }) => void) {
+    if (event === COLLECTION_RESPONSE) answerListeners.add(listener);
+  },
+  off(event: string, listener: (response: { id: string; payload: string }) => void) {
+    if (event === COLLECTION_RESPONSE) answerListeners.delete(listener);
+  },
+};
+
 /** Requests that change the collection: everything but reads and the page's reports. */
 const writes = () => requests.filter((op) => !['list', 'get'].includes(op) && !op.startsWith('report'));
 
@@ -241,6 +263,85 @@ export const CanvasPlaced: Story = {
     await waitFor(() => expect(marker()).toBeNull());
     await expect(handle.getAttribute('aria-valuetext')).toContain('414 pixels');
     await expect(writes().length).toBe(before);
+  },
+};
+
+/**
+ * Every story has its own viewport in the collection. Choosing in the toolbar's viewport menu sets
+ * the collection's viewport and clears each story's own, in one write, so every story follows it. A
+ * story's own menu marks a viewport of its own and offers "Use collection viewport"; the next
+ * toolbar choice (even the checked one) clears it again.
+ */
+export const ViewportForEveryStory: Story = {
+  name: 'Viewport for every story',
+  beforeEach: () => {
+    sent.length = 0;
+  },
+  args: {
+    renderCollection: (collection) => <CollectionPage collection={collection} channel={answering} />,
+    state: {
+      kind: 'ready',
+      collection: {
+        ...collectionWith('rows'),
+        items: [
+          { id: 'item_0', storyId: 'example-button--primary', viewport: { name: 'mobile1' } },
+          { id: 'item_1', storyId: 'example-header--logged-in', viewport: { name: 'mobile2' } },
+          { id: 'item_2', storyId: 'example-button--secondary', viewport: { width: 600 } },
+        ],
+      },
+    },
+  },
+  parameters: { paneHeight: 560 },
+  play: async ({ canvasElement }) => {
+    const body = within(canvasElement.ownerDocument.body);
+    const item = (id: string) => canvasElement.querySelector<HTMLElement>(`[data-colab-item="${id}"]`)!;
+    const width = (id: string) => item(id).querySelector('iframe')!.offsetWidth;
+    const ids = ['item_0', 'item_1', 'item_2'];
+    const itemMenu = (id: string) => item(id).querySelector<HTMLElement>('[data-colab-viewport-menu="item"]')!;
+    const toolbarMenu = () => canvasElement.querySelector<HTMLElement>('[data-colab-viewport-menu="collection"]')!;
+    const setViewports = () => sent.filter((request) => request.op === 'setViewport');
+
+    await waitFor(() => expect(ids.map(width)).toEqual([320, 414, 600]));
+    for (const id of ids) await expect(itemMenu(id)).toHaveAttribute('data-colab-viewport-own');
+
+    // The toolbar names no skipped stories and offers no "Apply to all stories".
+    await userEvent.click(toolbarMenu());
+    await body.findByRole('menu', { name: 'Viewports' });
+    await expect(body.queryByText(/so this setting skips/)).toBeNull();
+    await expect(body.queryByRole('button', { name: 'Apply to all stories' })).toBeNull();
+
+    // Tablet reaches every story, in one write that clears their own viewports.
+    await userEvent.click(body.getByRole('menuitemradio', { name: /Tablet/ }));
+    await waitFor(() => expect(ids.map(width)).toEqual([834, 834, 834]));
+    for (const id of ids) await expect(itemMenu(id)).not.toHaveAttribute('data-colab-viewport-own');
+    await expect(setViewports()).toEqual([
+      { op: 'setViewport', args: { id: 'checkout-review', viewport: { name: 'tablet' }, applyToAll: true } },
+    ]);
+
+    // A story's own menu still sets that story apart, and says so.
+    await userEvent.click(itemMenu('item_0'));
+    await userEvent.click(await body.findByRole('menuitemradio', { name: /Small mobile/ }));
+    await waitFor(() => expect(width('item_0')).toBe(320));
+    await expect(itemMenu('item_0')).toHaveAttribute('data-colab-viewport-own');
+    await expect(itemMenu('item_0')).toHaveAccessibleName(/Small mobile, its own/);
+    await userEvent.click(itemMenu('item_0'));
+    await expect(await body.findByText(/Its own viewport in this collection: Small mobile/)).toBeVisible();
+    // "Use collection viewport" puts it back on the toolbar's choice.
+    await userEvent.click(body.getByRole('menuitemradio', { name: /Use collection viewport/ }));
+    await waitFor(() => expect(width('item_0')).toBe(834));
+    await expect(itemMenu('item_0')).not.toHaveAttribute('data-colab-viewport-own');
+
+    // Choosing the checked toolbar entry again clears a story's own viewport too.
+    await userEvent.click(itemMenu('item_1'));
+    await userEvent.click(await body.findByRole('menuitemradio', { name: /Large mobile/ }));
+    await waitFor(() => expect(width('item_1')).toBe(414));
+    await userEvent.click(toolbarMenu());
+    const tablet = await body.findByRole('menuitemradio', { name: /Tablet/ });
+    await expect(tablet).toHaveAttribute('aria-checked', 'true');
+    await userEvent.click(tablet);
+    await waitFor(() => expect(ids.map(width)).toEqual([834, 834, 834]));
+    await expect(setViewports().at(-1)!.args).toMatchObject({ viewport: { name: 'tablet' }, applyToAll: true });
+    await waitFor(() => expect(body.queryByRole('menu', { name: 'Viewports' })).toBeNull());
   },
 };
 

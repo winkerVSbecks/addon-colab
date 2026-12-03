@@ -80,7 +80,7 @@ Edit with add_stories, remove_story, set_story_note, reorder_stories and update_
 
 Canvas view: update_collection { view: "canvas" } switches a collection to the canvas view. set_story_positions places stories in the canvas view ({ itemId, position: { x, y } }: the top-left corner of the story's frame, in pixels at 100% zoom; null lets the page place it). Stories without a position are laid out automatically below the placed ones. Each story is full size at its viewport's width (480px wide when no viewport applies) and its own height, so leave room between them. Positions are kept in every view; the other views ignore them.
 
-Viewports: stories render at their own Storybook viewport when they set one. update_collection { viewport } sets one for every other story (a viewport name from the project's Storybook viewport list, or a width in pixels; null = each view's default), and set_story_viewport sets one for a single story, ahead of its own. Use them when the user wants stories at a device size or a breakpoint.
+Viewports: stories render at their own Storybook viewport when they set one. update_collection { viewport } sets one for every other story (a viewport name from the project's Storybook viewport list, or a width in pixels; null = each view's default), and set_story_viewport sets one for a single story, ahead of its own. update_collection { viewport, applyToAll: true } also clears every story's set_story_viewport choice in the same write, so the viewport reaches every story except those whose story file sets one (this is what the collection toolbar's viewport menu does). Use them when the user wants stories at a device size or a breakpoint.
 
 Ask the user something about a story or an element: start_thread anchored to the story ({ type: "story", itemId }) or an element ({ type: "element", itemId, target: { selector, ... } }). The user answers in the thread on the collection page. An element thread is pinned only to the one element its selector matches: check location.match with list_threads once the collection is open (matched, ambiguous with the number of matches, missing, or unchecked), and if it is not "matched", start a new thread with a more specific selector.
 
@@ -521,7 +521,7 @@ export function createColabMcpServer({
     {
       title: 'Rename, describe or change the view or viewport of a collection',
       description:
-        'Changes a collection\'s name, description (null removes it), view ("grid", "rows", "columns" or "canvas") or viewport (the viewport every story without its own renders at; null = each view\'s default). Give only what changes. Returns the collection.',
+        'Changes a collection\'s name, description (null removes it), view ("grid", "rows", "columns" or "canvas") or viewport (the viewport every story without its own renders at; null = each view\'s default). With applyToAll: true, every story\'s own viewport in the collection (set_story_viewport) is cleared in the same write, so the viewport reaches every story except those whose story file sets one; without viewport, it keeps the collection\'s viewport and only clears those. Give only what changes. Returns the collection.',
       inputSchema: {
         collectionId,
         name: collectionNameSchema.optional(),
@@ -533,13 +533,25 @@ export function createColabMcpServer({
           .describe(
             `The viewport for every story that sets none of its own, or null for each view's default. ${viewportChoices()}`,
           ),
+        applyToAll: z
+          .boolean()
+          .optional()
+          .describe(
+            "true: also clear every story's own viewport in this collection (set_story_viewport), in the same write, so the collection viewport reaches every story (a viewport set in a story file still wins). Omitted or false: stories with their own viewport keep it.",
+          ),
       },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
-    ({ collectionId: id, name, description, view, viewport }) =>
+    ({ collectionId: id, name, description, view, viewport, applyToAll }) =>
       run(async () => {
-        if (name === undefined && description === undefined && view === undefined && viewport === undefined) {
-          throw new ToolInputError('give at least one of name, description, view or viewport');
+        if (
+          name === undefined &&
+          description === undefined &&
+          view === undefined &&
+          viewport === undefined &&
+          !applyToAll
+        ) {
+          throw new ToolInputError('give at least one of name, description, view, viewport or applyToAll');
         }
         // Checked before anything is written, so a bad viewport changes nothing.
         const choice = viewport === undefined || viewport === null ? viewport : toViewport(viewport);
@@ -547,7 +559,12 @@ export function createColabMcpServer({
         if (name !== undefined) collection = await store.rename({ id, name });
         if (description !== undefined) collection = await store.setDescription({ id, description });
         if (view !== undefined) collection = await store.setView({ id, view });
-        if (choice !== undefined) collection = await store.setViewport({ id, viewport: choice });
+        if (applyToAll) {
+          const target = choice === undefined ? (collection.viewport ?? null) : choice;
+          collection = await store.setViewport({ id, viewport: target, applyToAll: true });
+        } else if (choice !== undefined) {
+          collection = await store.setViewport({ id, viewport: choice });
+        }
         return overview(collection);
       }),
   );
