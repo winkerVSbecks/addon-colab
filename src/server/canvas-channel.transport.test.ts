@@ -106,7 +106,7 @@ describe('the canvas channel over Storybook’s WebSocket transport', () => {
     const off = onCanvasChanged(browser, (event) => events.push(event));
     const { thread } = await requestCanvas(browser, 'addThread', {
       canvasId: 'board',
-      thread: { author: 'user', body: ISO, anchor: { type: 'position', x: 0, y: 0 } },
+      thread: { author: 'user', body: ISO, anchor: { type: 'canvas' } },
     });
     const { reply } = await requestCanvas(browser, 'addReply', {
       canvasId: 'board',

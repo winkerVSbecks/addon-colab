@@ -1,13 +1,25 @@
 // The collection page's views (src/canvas-page/collection):
 // - Grid: stories laid out at a desktop width (1280) and scaled down into equal cards that wrap;
 // - Rows: one story per row at the page's full width and the story's own size, stacked;
-// - Canvas: the free layout (checked in detail by check-collection-canvas), the stories kept in the file;
+// - there is no Canvas view: a file saved with view "canvas", positions and drawings (0.1.0, or this
+//   branch before the canvas view was removed) opens in Grid with its stories, and is not rewritten;
 // - the toolbar shows the canvas description; the view switcher is a radio group whose arrow keys
 //   select the next or previous view;
 // - the chosen view is saved in the canvas file and is there after a reload;
 // - an empty canvas explains how to add stories; no Chrome-version gate.
 // Run with `pnpm check:browser collection-views`.
-import { CANVAS_URL, check, done, launch, readCanvas, waitForCollection, writeCanvas } from './collection-lib.mjs';
+import { readFileSync, writeFileSync } from 'node:fs';
+
+import {
+  CANVAS_URL,
+  COLLECTION_FILE,
+  check,
+  done,
+  launch,
+  readCanvas,
+  waitForCollection,
+  writeCanvas,
+} from './collection-lib.mjs';
 
 const NOTE = 'Avatar spacing looks off next to the new logo, and the menu wraps too early at tablet widths.';
 const DESCRIPTION = 'Header and page states to review before the navigation change ships.';
@@ -145,20 +157,15 @@ await waitForCollection(page, 4);
 state = await layout();
 check('after a reload the page opens in Rows', state.view === 'rows' && state.checked === 'rows', state.view);
 
-// Canvas: the free layout; the stories stay in the file.
-await page.frameLocator('#storybook-preview-iframe').locator('[data-colab-view="canvas"]').click();
-await page.waitForTimeout(800);
-check('switching to Canvas saves view "canvas"', readCanvas().view === 'canvas', readCanvas().view);
-const canvasFrames = await inPage(
-  (doc) => doc.querySelectorAll('[data-colab-canvas-view] [data-colab-item] [data-story-frame]').length,
-);
-check('Canvas shows the stories on the pan-and-zoom surface', canvasFrames === 4, canvasFrames);
-check('… and keeps the stories in the file', readCanvas().items.length === 4, readCanvas().items.length);
-
 // Back to Grid.
 await page.frameLocator('#storybook-preview-iframe').locator('[data-colab-view="grid"]').click();
 await waitForCollection(page, 4);
 check('switching back to Grid saves view "grid"', readCanvas().view === 'grid', readCanvas().view);
+check(
+  'the view switcher offers Grid, Rows and Columns only',
+  (await inPage((doc) => [...doc.querySelectorAll('[data-colab-view]')].map((el) => el.textContent).join())) ===
+    'Grid,Rows,Columns',
+);
 
 // The view switcher's arrow keys select a view (ARIA radio group), wrapping at the ends.
 const preview = page.frameLocator('#storybook-preview-iframe');
@@ -176,12 +183,57 @@ await page.waitForTimeout(400);
 await page.keyboard.press('ArrowLeft');
 await page.waitForTimeout(800);
 check(
-  'ArrowLeft twice from Rows wraps round to Canvas',
-  readCanvas().view === 'canvas' && (await focused()) === 'canvas',
+  'ArrowLeft twice from Rows wraps round to Columns',
+  readCanvas().view === 'columns' && (await focused()) === 'columns',
   { view: readCanvas().view, focused: await focused() },
 );
 await preview.locator('[data-colab-view="grid"]').click();
 await waitForCollection(page, 4);
+
+// A file saved while the canvas view existed: view "canvas", placements, strokes and a thread at a
+// spot. It opens in Grid with its stories in order, without an error, and the file is left as it is.
+{
+  const canvas = readCanvas();
+  const legacy = {
+    ...canvas,
+    view: 'canvas',
+    items: canvas.items.map((item, i) => ({ ...item, placement: { x: i * 500, y: 0, width: 480 } })),
+    threads: [
+      {
+        id: 'thread-spot',
+        author: 'user',
+        body: 'Too much space here.',
+        status: 'open',
+        anchor: { type: 'position', x: 120, y: 40 },
+        createdAt: '2026-12-01T10:00:00.000Z',
+        replies: [],
+      },
+    ],
+    strokes: [{ id: 'stroke-1', color: '#ff4785', width: 3, points: [[0, 0], [100, 100]] }],
+  };
+  const text = JSON.stringify(legacy, null, 2) + '\n';
+  writeFileSync(COLLECTION_FILE, text);
+  await page.waitForTimeout(600);
+  await page.reload();
+  await waitForCollection(page, 4);
+  const legacyState = await layout();
+  check(
+    'a file saved with view "canvas" opens in Grid, with its stories in order',
+    legacyState.view === 'grid' &&
+      legacyState.checked === 'grid' &&
+      legacyState.items.map((item) => item.id).join() === canvas.items.map((item) => item.id).join(),
+    legacyState,
+  );
+  check(
+    '… and the page shows it as a valid canvas, not an error',
+    (await inPage((doc) => doc.querySelector('[data-colab-canvas-state]')?.getAttribute('data-colab-canvas-state'))) ===
+      'ready',
+  );
+  check('… and opening it did not rewrite the file', readFileSync(COLLECTION_FILE, 'utf8') === text);
+  await writeCanvas({ view: 'grid', notes: { 1: NOTE }, description: DESCRIPTION });
+  await page.reload();
+  await waitForCollection(page, 4);
+}
 
 // Empty canvas.
 await writeCanvas({ storyIds: [] });

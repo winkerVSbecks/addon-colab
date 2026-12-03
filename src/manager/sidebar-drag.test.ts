@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { STORY_DRAG_TYPE } from '../board/frame-defaults';
+import { STORY_DRAG_TYPE } from '../constants';
 import { DRAGGABLE_MARK, draggableStoryId, installSidebarDrag } from './sidebar-drag';
 
 /** A stand-in for a sidebar row: only `dataset` is read. */

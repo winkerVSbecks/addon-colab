@@ -10,22 +10,11 @@
     {
       "id": "item-header01",
       "storyId": "example-header--logged-out",
-      "note": "Check the Log in button weight.",
-      "placement": {
-        "x": 0,
-        "y": 0,
-        "width": 800
-      }
+      "note": "Check the Log in button weight."
     },
     {
       "id": "item-button01",
-      "storyId": "example-button--primary",
-      "placement": {
-        "x": 0,
-        "y": 160,
-        "width": 240,
-        "height": 80
-      }
+      "storyId": "example-button--primary"
     },
     {
       "id": "item-page01",
@@ -68,9 +57,7 @@
       "body": "Should the button sit closer to the header?",
       "status": "resolved",
       "anchor": {
-        "type": "position",
-        "x": 120,
-        "y": 140
+        "type": "canvas"
       },
       "createdAt": "2026-11-25T15:25:00.000Z",
       "resolvedAt": "2026-11-25T15:30:00.000Z",
@@ -90,14 +77,6 @@
       },
       "createdAt": "2026-11-25T15:28:00.000Z",
       "replies": []
-    }
-  ],
-  "strokes": [
-    {
-      "id": "stroke-circle01",
-      "color": "#ff4785",
-      "width": 3,
-      "points": [[-10,150],[250,150],[250,250],[-10,250],[-10,150]]
     }
   ]
 }

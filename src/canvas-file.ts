@@ -6,16 +6,15 @@
  * `validateCanvasFile` / `parseCanvasFile` and `serializeCanvasFile`.
  *
  * Version 2 (this version). A canvas is an ordered collection of stories (`items`), shown as a
- * grid, as full-size rows, as full-size columns side by side or on a free canvas (`view`), with
- * discussion `threads` and freehand `strokes`. List order is the order in grid, rows and columns views. An item's optional `placement` is where
- * it sits in the canvas view.
+ * grid, as full-size rows or as full-size columns side by side (`view`), with discussion `threads`.
+ * List order is the order in every view. Story anchor offsets are CSS pixels from the story's
+ * top-left corner.
  *
- * Version 1 files (0.1.0: `frames`, `comments`) are upgraded on read by `upgradeCanvasFileV1`, so they
- * never show as broken; the store writes them back as version 2 on the next change.
- *
- * Coordinates (placements, position anchors, stroke points) are world coordinates of the canvas
- * view in CSS pixels at zoom 1, independent of pan and zoom. Story anchor offsets are CSS pixels from
- * the story's top-left corner.
+ * Older files are read without error and are only rewritten by their next real change:
+ * - version 1 files (0.1.0: `frames`, `comments`) are upgraded on read by `upgradeCanvasFileV1`;
+ * - version 2 files saved while the addon had a free canvas view (`view: "canvas"`, item
+ *   `placement`, `strokes`, threads anchored to a `position`) are read by `dropRetiredFields`.
+ * Positions and drawings are dropped; a thread at a spot becomes a thread on the canvas as a whole.
  */
 import { z } from 'zod';
 
@@ -34,14 +33,12 @@ export const MAX_VIEWPORT_WIDTH = 4000;
 
 const id = z.string().min(1).max(100).regex(ID_PATTERN, 'must contain only letters, digits, "-" and "_"');
 const timestamp = z.iso.datetime();
-const coordinate = z.number();
-const length = z.number().positive();
 
 export const authorSchema = z.enum(['user', 'agent']);
 export const threadStatusSchema = z.enum(['open', 'resolved']);
 
 /** How the canvas page shows the stories. */
-export const canvasViewSchema = z.enum(['grid', 'rows', 'columns', 'canvas']);
+export const canvasViewSchema = z.enum(['grid', 'rows', 'columns']);
 export const DEFAULT_CANVAS_VIEW = 'grid' satisfies z.infer<typeof canvasViewSchema>;
 
 export const canvasNameSchema = z.string().trim().min(1).max(MAX_CANVAS_NAME_LENGTH);
@@ -61,21 +58,11 @@ export const viewportChoiceSchema = z.union([
   }),
 ]);
 
-/** Where a story sits in the canvas view. `height` absent means the story sizes to its content. */
-export const placementSchema = z.object({
-  x: coordinate,
-  y: coordinate,
-  width: length,
-  height: length.optional(),
-});
-
 /** One story in the collection. */
 export const storyItemSchema = z.object({
   id,
   storyId: z.string().min(1),
   note: itemNoteSchema.optional(),
-  /** Absent until the story is placed in the canvas view; the view lays it out automatically. */
-  placement: placementSchema.optional(),
   /** This story's viewport, overriding its own and the canvas's. Absent: the story's default. */
   viewport: viewportChoiceSchema.optional(),
 });
@@ -144,18 +131,10 @@ export const storyAnchorSchema = z
     }
   });
 
-/** A thread about a spot in the canvas view (world coordinates). */
-export const positionAnchorSchema = z.object({
-  type: z.literal('position'),
-  x: coordinate,
-  y: coordinate,
-});
+/** A thread about the canvas as a whole, not one story (also what a thread at a spot on the 0.1.0 board became). */
+export const canvasAnchorSchema = z.object({ type: z.literal('canvas') });
 
-export const anchorSchema = z.discriminatedUnion('type', [
-  elementAnchorSchema,
-  storyAnchorSchema,
-  positionAnchorSchema,
-]);
+export const anchorSchema = z.discriminatedUnion('type', [elementAnchorSchema, storyAnchorSchema, canvasAnchorSchema]);
 
 export const replySchema = z.object({
   id,
@@ -187,16 +166,6 @@ export const threadSchema = z
     }
   });
 
-export const pointSchema = z.tuple([coordinate, coordinate]);
-
-/** A freehand stroke in the canvas view: world-coordinate points, a CSS color and a line width in world pixels. */
-export const strokeSchema = z.object({
-  id,
-  color: z.string().min(1),
-  width: length,
-  points: z.array(pointSchema).min(1),
-});
-
 export const canvasFileSchema = z
   .object({
     schemaVersion: z.literal(CANVAS_SCHEMA_VERSION),
@@ -211,7 +180,6 @@ export const canvasFileSchema = z
     /** The stories, in grid, rows and columns order. */
     items: z.array(storyItemSchema),
     threads: z.array(threadSchema),
-    strokes: z.array(strokeSchema),
   })
   .superRefine((canvas, ctx) => {
     const seen = new Map<string, string>();
@@ -228,31 +196,30 @@ export const canvasFileSchema = z
       check(thread.id, ['threads', i, 'id']);
       thread.replies.forEach((reply, j) => check(reply.id, ['threads', i, 'replies', j, 'id']));
     });
-    canvas.strokes.forEach((stroke, i) => check(stroke.id, ['strokes', i, 'id']));
   });
 
 export type Author = z.infer<typeof authorSchema>;
 export type ThreadStatus = z.infer<typeof threadStatusSchema>;
 export type CanvasView = z.infer<typeof canvasViewSchema>;
-export type Placement = z.infer<typeof placementSchema>;
 export type ViewportChoice = z.infer<typeof viewportChoiceSchema>;
 export type StoryItem = z.infer<typeof storyItemSchema>;
 export type ElementTarget = z.infer<typeof elementTargetSchema>;
 export type ElementAnchor = z.infer<typeof elementAnchorSchema>;
 export type StoryAnchor = z.infer<typeof storyAnchorSchema>;
-export type PositionAnchor = z.infer<typeof positionAnchorSchema>;
+export type CanvasAnchor = z.infer<typeof canvasAnchorSchema>;
 export type Anchor = z.infer<typeof anchorSchema>;
 export type Reply = z.infer<typeof replySchema>;
 export type Thread = z.infer<typeof threadSchema>;
-export type Point = z.infer<typeof pointSchema>;
-export type Stroke = z.infer<typeof strokeSchema>;
 export type CanvasFile = z.infer<typeof canvasFileSchema>;
 
 // ---------------------------------------------------------------------------------------------
 // Version 1 (0.1.0), read only. Kept to upgrade old files; nothing writes version 1.
 // ---------------------------------------------------------------------------------------------
 
-const v1FrameSchema = z.object({ id, storyId: z.string().min(1), ...placementSchema.shape });
+/** A 0.1.0 frame. Its position and size (`x`, `y`, `width`, `height`) are not read: they are dropped. */
+const v1FrameSchema = z.object({ id, storyId: z.string().min(1) });
+/** A 0.1.0 comment at a spot on the board; it becomes a thread on the canvas as a whole. */
+const positionAnchorSchema = z.object({ type: z.literal('position'), x: z.number(), y: z.number() });
 
 const v1AnchorSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('element'), frameId: id, target: elementTargetSchema }),
@@ -287,31 +254,48 @@ export type CanvasFileV1 = z.infer<typeof canvasFileV1Schema>;
 
 /**
  * Turns a version 1 file into version 2 (unvalidated; pass the result to `validateCanvasFile`).
- * Frames become story items in their existing order, keeping their ids and placement; comments
- * become threads with `frameId` renamed to `itemId` and frame anchors becoming story anchors; strokes
- * are kept. The view is `canvas`, the only layout 0.1.0 had, so strokes and placements show as before.
+ * Frames become story items in their existing order (the 0.1.0 stacking order), keeping their ids;
+ * their positions and sizes are dropped. Comments become threads with `frameId` renamed to `itemId`,
+ * frame anchors becoming story anchors and spot (`position`) anchors becoming canvas anchors.
+ * Strokes are dropped. The view is the default (grid).
  */
 export function upgradeCanvasFileV1(v1: CanvasFileV1): Record<string, unknown> {
   return {
     schemaVersion: CANVAS_SCHEMA_VERSION,
     id: v1.id,
     name: v1.name,
-    view: 'canvas',
     createdAt: v1.createdAt,
     updatedAt: v1.updatedAt,
-    items: v1.frames.map(({ id: itemId, storyId, x, y, width, height }) => ({
-      id: itemId,
-      storyId,
-      placement: { x, y, width, height },
-    })),
+    items: v1.frames.map(({ id: itemId, storyId }) => ({ id: itemId, storyId })),
     threads: v1.comments.map((comment) => {
       const { anchor } = comment;
-      if (anchor.type === 'position') return comment;
+      if (anchor.type === 'position') return { ...comment, anchor: { type: 'canvas' } };
       const { frameId, type, ...rest } = anchor;
       return { ...comment, anchor: { type: type === 'frame' ? 'story' : type, itemId: frameId, ...rest } };
     }),
-    strokes: v1.strokes,
   };
+}
+
+/**
+ * Reads a version 2 file saved while the addon had a free canvas view (unvalidated; returns the input
+ * itself when there is nothing to drop). View `canvas` becomes the default view (grid); a thread
+ * anchored to a `position` becomes a thread on the canvas as a whole, keeping its messages and
+ * status. Item `placement` and `strokes` need nothing here: validation leaves out keys the format
+ * does not have.
+ */
+function dropRetiredFields(value: Record<string, unknown>): Record<string, unknown> {
+  const retiredView = value.view === 'canvas';
+  const threads = Array.isArray(value.threads) ? value.threads : undefined;
+  const atSpot = (thread: unknown) => isRecord(thread) && isRecord(thread.anchor) && thread.anchor.type === 'position';
+  if (!retiredView && !threads?.some(atSpot)) return value;
+  const next: Record<string, unknown> = { ...value };
+  if (retiredView) delete next.view;
+  if (threads) {
+    next.threads = threads.map((thread) =>
+      atSpot(thread) ? { ...(thread as Record<string, unknown>), anchor: { type: 'canvas' } } : thread,
+    );
+  }
+  return next;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -348,7 +332,7 @@ export function validateCanvasFile(value: unknown): CanvasValidationResult {
       ],
     };
   }
-  const result = canvasFileSchema.safeParse(value);
+  const result = canvasFileSchema.safeParse(isRecord(value) ? dropRetiredFields(value) : value);
   if (result.success) {
     return { ok: true, canvas: result.data };
   }
@@ -368,8 +352,8 @@ export function parseCanvasFile(text: string): CanvasValidationResult {
 
 /**
  * Serializes a canvas for writing to disk as version 2: validated, keys in schema order, two-space
- * indent, one line per scalar field, and number arrays (stroke points) kept on a single line so diffs
- * stay readable. Ends with a newline. Throws if the canvas is invalid.
+ * indent, one line per scalar field, so diffs stay readable. Ends with a newline. Throws if the
+ * canvas is invalid.
  */
 export function serializeCanvasFile(canvas: CanvasFile): string {
   const result = validateCanvasFile(canvas);
@@ -407,7 +391,6 @@ export function createCanvasFile({
     updatedAt: at,
     items: [],
     threads: [],
-    strokes: [],
   });
   if (!result.ok) {
     throw new Error(`Invalid canvas:\n${result.errors.join('\n')}`);
@@ -442,8 +425,8 @@ export function addStoryItems(
   inputs: readonly StoryItemInput[],
   index?: number,
 ): { canvas: CanvasFile; items: StoryItem[] } {
-  const items = inputs.map(({ id: itemId, storyId, note, placement, viewport }) =>
-    dropUndefined({ id: itemId ?? createId('item'), storyId, note, placement, viewport }),
+  const items = inputs.map(({ id: itemId, storyId, note, viewport }) =>
+    dropUndefined({ id: itemId ?? createId('item'), storyId, note, viewport }),
   );
   const taken = new Set(canvas.items.map((item) => item.id));
   for (const item of items) {
@@ -503,14 +486,6 @@ export function setStoryItemNote(canvas: CanvasFile, itemId: string, note: strin
   return updateItem(canvas, itemId, (item) => ({ ...item, note: note?.trim() || undefined }));
 }
 
-/** Sets or (with `null`) removes a story item's canvas-view placement. */
-export function setStoryItemPlacement(canvas: CanvasFile, itemId: string, placement: Placement | null): CanvasFile {
-  return updateItem(canvas, itemId, (item) => ({
-    ...item,
-    placement: placement === null ? undefined : dropUndefined(placement),
-  }));
-}
-
 /** Sets or (with `null`) removes the canvas-wide viewport ("Auto"). */
 export function setCanvasViewport(canvas: CanvasFile, viewport: ViewportChoice | null): CanvasFile {
   return dropUndefined({ ...canvas, viewport: viewport ?? undefined }) as CanvasFile;
@@ -541,7 +516,7 @@ export function reopenThread(thread: Thread): Thread {
 
 /** The story item a thread's anchor refers to, if it is still on the canvas. */
 export function anchoredItem(canvas: CanvasFile, anchor: Anchor): StoryItem | undefined {
-  return anchor.type === 'position' ? undefined : canvas.items.find((item) => item.id === anchor.itemId);
+  return anchor.type === 'canvas' ? undefined : canvas.items.find((item) => item.id === anchor.itemId);
 }
 
 export function isCanvasId(value: string): boolean {
@@ -560,8 +535,8 @@ export function canvasIdFromName(name: string): string {
     .replace(/-+$/, '');
 }
 
-/** Creates an id for a story item, thread, reply or stroke, e.g. `thread-1f3a9c0b2e4d`. */
-export function createId(prefix: 'item' | 'thread' | 'reply' | 'stroke'): string {
+/** Creates an id for a story item, thread or reply, e.g. `thread-1f3a9c0b2e4d`. */
+export function createId(prefix: 'item' | 'thread' | 'reply'): string {
   return `${prefix}-${globalThis.crypto.randomUUID().replace(/-/g, '').slice(0, 12)}`;
 }
 
@@ -597,16 +572,9 @@ function formatIssues(issues: readonly { path: readonly PropertyKey[]; message: 
   return issues.map((issue) => `${prefix}${formatPath(issue.path) || '(root)'}: ${issue.message}`);
 }
 
-function isFlatNumberArray(value: unknown[]): boolean {
-  return value.every((item) => typeof item === 'number');
-}
-
 function formatJson(value: unknown, indent: string): string {
   if (Array.isArray(value)) {
     if (value.length === 0) return '[]';
-    if (isFlatNumberArray(value) || value.every((item) => Array.isArray(item) && isFlatNumberArray(item))) {
-      return JSON.stringify(value);
-    }
     const inner = indent + '  ';
     return `[\n${value.map((item) => inner + formatJson(item, inner)).join(',\n')}\n${indent}]`;
   }

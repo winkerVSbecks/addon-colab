@@ -1,7 +1,7 @@
 /**
  * The bar at the top of the canvas page: the canvas name, its description (when it has one) and how
  * many stories it holds, the viewport menu (the viewport every story without its own renders at),
- * and the view switcher (Grid, Rows, Columns, Canvas).
+ * and the view switcher (Grid, Rows, Columns).
  *
  * Built from Storybook's `ToggleButton`, as the manager's toolbar tools are. The switcher follows the
  * ARIA radio group pattern (exactly one view is on): a `radiogroup` of `radio`s with one tab stop,
@@ -11,7 +11,7 @@
 import React, { useRef } from 'react';
 
 import { ToggleButton } from 'storybook/internal/components';
-import { CategoryIcon, GridIcon, ListUnorderedIcon, SideBySideIcon } from '@storybook/icons';
+import { GridIcon, ListUnorderedIcon, SideBySideIcon } from '@storybook/icons';
 import { styled } from 'storybook/theming/emotion';
 
 import type { CanvasView } from '../../canvas-file';
@@ -20,21 +20,18 @@ export const VIEW_LABELS: Record<CanvasView, string> = {
   grid: 'Grid',
   rows: 'Rows',
   columns: 'Columns',
-  canvas: 'Canvas',
 };
 const VIEW_HINTS: Record<CanvasView, string> = {
   grid: 'Grid: every story as an equal card',
   rows: 'Rows: one story per row, full size',
   columns: 'Columns: stories side by side, full size',
-  canvas: 'Canvas: lay stories out freely, pan and zoom',
 };
 const VIEW_ICONS: Record<CanvasView, React.ReactNode> = {
   grid: <GridIcon />,
   rows: <ListUnorderedIcon />,
   columns: <SideBySideIcon />,
-  canvas: <CategoryIcon />,
 };
-export const VIEWS: readonly CanvasView[] = ['grid', 'rows', 'columns', 'canvas'];
+export const VIEWS: readonly CanvasView[] = ['grid', 'rows', 'columns'];
 
 export interface CollectionToolbarProps {
   name: string;
@@ -133,7 +130,7 @@ export function CollectionToolbar({
       <Count data-colab-collection-count="">{storyCount(count)}</Count>
       <Right>
         {viewportMenu}
-        <Group role="radiogroup" aria-label="Canvas view" ref={groupRef} onKeyDown={onKeyDown}>
+        <Group role="radiogroup" aria-label="View" ref={groupRef} onKeyDown={onKeyDown}>
           {VIEWS.map((option) => (
             <ToggleButton
               key={option}

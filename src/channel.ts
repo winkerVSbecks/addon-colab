@@ -12,16 +12,7 @@
  */
 import type { Channel } from 'storybook/internal/channels';
 
-import type {
-  CanvasFile,
-  CanvasView,
-  Placement,
-  Reply,
-  StoryItem,
-  Stroke,
-  Thread,
-  ViewportChoice,
-} from './canvas-file';
+import type { CanvasFile, CanvasView, Reply, StoryItem, Thread, ViewportChoice } from './canvas-file';
 import { ADDON_ID } from './constants';
 import type { ViewportOption } from './viewports';
 
@@ -73,7 +64,6 @@ export type CanvasChangeEvent =
 export type StoryItemInput = Omit<StoryItem, 'id'>;
 export type ThreadInput = Pick<Thread, 'author' | 'body' | 'anchor'>;
 export type ReplyInput = Pick<Reply, 'author' | 'body'>;
-export type StrokeInput = Omit<Stroke, 'id'>;
 
 /**
  * Every store operation: its arguments and its result. The store (`src/server/canvas-store.ts`)
@@ -137,11 +127,6 @@ export interface CanvasOperations {
     args: { canvasId: string; itemId: string; note: string | null };
     result: { canvas: CanvasFile; item: StoryItem };
   };
-  /** Where the item sits in the canvas view; `null` removes it so the view places it automatically. */
-  setItemPlacement: {
-    args: { canvasId: string; itemId: string; placement: Placement | null };
-    result: { canvas: CanvasFile; item: StoryItem };
-  };
   /** One story's viewport, ahead of its own and the canvas's; `null` goes back to its default. */
   setItemViewport: {
     args: { canvasId: string; itemId: string; viewport: ViewportChoice | null };
@@ -163,38 +148,6 @@ export interface CanvasOperations {
   restoreThread: {
     args: { canvasId: string; thread: Thread; index?: number };
     result: { canvas: CanvasFile; thread: Thread };
-  };
-  addStroke: { args: { canvasId: string; stroke: StrokeInput }; result: { canvas: CanvasFile; stroke: Stroke } };
-  removeStroke: { args: { canvasId: string; strokeId: string }; result: { canvas: CanvasFile } };
-  /**
-   * Removes several strokes in one write (an eraser swipe). Ids not on the canvas are skipped;
-   * `strokes` in the result are the removed ones, in drawing order. No write when none are present.
-   */
-  removeStrokes: { args: { canvasId: string; strokeIds: string[] }; result: { canvas: CanvasFile; strokes: Stroke[] } };
-  /**
-   * Puts removed strokes back with their ids (undo of `removeStroke` / `clearStrokes`, redo of
-   * `addStroke`), inserted together at `index` in the drawing order (clamped; the end when absent).
-   * Strokes whose id is already on the canvas are skipped, so a repeated undo is harmless;
-   * `strokes` in the result are the ones actually put back.
-   */
-  restoreStrokes: {
-    args: { canvasId: string; strokes: Stroke[]; index?: number };
-    result: { canvas: CanvasFile; strokes: Stroke[] };
-  };
-  /** Removes every stroke. `strokes` in the result are the removed ones (for undo). */
-  clearStrokes: { args: { canvasId: string }; result: { canvas: CanvasFile; strokes: Stroke[] } };
-  /**
-   * The page says how tall it draws each story item (CSS pixels), so the agent's view uses real
-   * sizes. Kept in the dev server's memory only: never written to the canvas file and no change
-   * event. `null` forgets an item's height (its story is missing or failed to render). Heights for
-   * items not in `heights` are kept, unless `replace` is true (a page's first report after it
-   * mounts), which forgets every height reported before. Fails with `NOT_FOUND` when the canvas has
-   * no file; item ids that are not on the canvas are ignored. Heights are dropped when their item
-   * is removed or the canvas is deleted (also by hand).
-   */
-  reportRenderedHeights: {
-    args: { canvasId: string; heights: Record<string, number | null>; replace?: boolean };
-    result: { canvasId: string };
   };
   /**
    * The page says which viewports the project's Storybook offers (its `parameters.viewport.options`,
@@ -222,7 +175,6 @@ export const CANVAS_OPERATIONS = [
   'restoreItem',
   'moveItem',
   'setItemNote',
-  'setItemPlacement',
   'setItemViewport',
   'addThread',
   'addReply',
@@ -230,18 +182,12 @@ export const CANVAS_OPERATIONS = [
   'reopenThread',
   'deleteThread',
   'restoreThread',
-  'addStroke',
-  'removeStroke',
-  'removeStrokes',
-  'restoreStrokes',
-  'clearStrokes',
-  'reportRenderedHeights',
   'reportViewportOptions',
 ] as const satisfies readonly CanvasOperation[];
 
 /**
  * Why an operation failed.
- * - `NOT_FOUND`: no such canvas, story item, thread or stroke.
+ * - `NOT_FOUND`: no such canvas, story item or thread.
  * - `ALREADY_EXISTS`: `create` with an explicit id that is taken, or a restore of an id that is on the canvas.
  * - `INVALID_INPUT`: the arguments are malformed or would produce an invalid canvas; `errors` says why.
  * - `INVALID_FILE`: the canvas file on disk does not validate; it is left untouched.

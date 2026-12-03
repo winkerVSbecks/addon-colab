@@ -72,7 +72,7 @@ describe('MCP over HTTP', () => {
 
     const added = await client.callTool({
       name: 'start_thread',
-      arguments: { canvasId: 'design-review', body: 'Over HTTP', anchor: { type: 'position', x: 5, y: 5 } },
+      arguments: { canvasId: 'design-review', body: 'Over HTTP', anchor: { type: 'canvas' } },
     });
     expect(added.isError).toBeFalsy();
     const canvas = await store.get({ id: 'design-review' });

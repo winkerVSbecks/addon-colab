@@ -78,14 +78,6 @@ export const Columns: Story = {
   parameters: { paneHeight: 560 },
 };
 
-/** The canvas view is not built yet; the stories stay in the file. */
-export const CanvasView: Story = {
-  args: { state: { kind: 'ready', canvas: canvasWith('canvas') } },
-  play: async ({ canvasElement }) => {
-    await expect(within(canvasElement).getAllByText('The canvas view is coming next')).toHaveLength(2);
-  },
-};
-
 export const Loading: Story = { args: { state: { kind: 'loading' } } };
 
 /** The canvas was deleted while open (another tab or an agent). */

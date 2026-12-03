@@ -1,17 +1,23 @@
 /**
  * Where comment pins go and how comments are listed. Pure, so it runs in Node tests; the DOM side
- * (finding an element's offset in its frame) is in `src/canvas-page/board/comment-dom.ts`.
+ * (finding an element's offset in its frame) is left to the page.
  *
- * A pin's world point comes from its anchor:
- * - `position`: the point itself (negative coordinates are fine; the board is unbounded);
+ * A pin's point comes from its anchor:
  * - `story`: the frame's top-left corner plus the anchor's `x`/`y` offset (the corner without one);
  * - `element`: the element's top-right corner inside its frame. When the element cannot be found
  *   the pin falls back to the frame's corner and is `detached`.
- * An anchor whose frame is no longer on the canvas has no place on the board (`orphan`); the comment
- * still shows in the list.
+ * An anchor whose frame is no longer on the canvas has no place on the page (`orphan`); the comment
+ * still shows in the list. A `canvas` anchor (about the canvas as a whole) has no pin at all.
  */
 import type { Anchor, ElementTarget, Thread as Comment } from '../canvas-file';
-import type { Point, Rect } from './viewport';
+
+export interface Point {
+  x: number;
+  y: number;
+}
+
+/** An anchor that can have a pin: on a story or an element in it. */
+export type PinnedAnchor = Exclude<Anchor, { type: 'canvas' }>;
 
 export interface PinFrame {
   id: string;
@@ -21,7 +27,7 @@ export interface PinFrame {
 }
 
 /**
- * How an element anchor resolved in its frame: an offset (world units, from the frame's top-left),
+ * How an element anchor resolved in its frame: an offset (CSS px, from the frame's top-left),
  * `detached` (the element is not there), or `pending` (the story has not rendered yet).
  */
 export type ElementOffset = { kind: 'offset'; offset: Point } | { kind: 'detached' } | { kind: 'pending' };
@@ -32,7 +38,7 @@ export type PinPlacement =
 
 /** The frame an anchor belongs to, if any. */
 export function anchorFrameId(anchor: Anchor): string | undefined {
-  return anchor.type === 'position' ? undefined : anchor.itemId;
+  return anchor.type === 'canvas' ? undefined : anchor.itemId;
 }
 
 /** The story an anchor is about, if any (it survives the frame's removal). */
@@ -43,11 +49,10 @@ export function anchorStoryId(anchor: Anchor): string | undefined {
 }
 
 export function pinPlacement(
-  anchor: Anchor,
+  anchor: PinnedAnchor,
   frames: ReadonlyMap<string, PinFrame>,
   elementOffset: (anchor: Extract<Anchor, { type: 'element' }>) => ElementOffset,
 ): PinPlacement {
-  if (anchor.type === 'position') return { state: 'attached', point: { x: anchor.x, y: anchor.y } };
   const frame = frames.get(anchor.itemId);
   if (!frame) return { state: 'orphan', frameId: anchor.itemId };
   if (anchor.type === 'story') {
@@ -69,29 +74,8 @@ export function pinPlacement(
 }
 
 /**
- * World boxes of the open comments' pins that can lie outside every frame, for zoom to fit:
- * `position` anchors and `frame` anchors with an offset (an element pin sits on its element, inside
- * its frame, and a pin at a frame's corner is inside it too). A pin is drawn above and to the right
- * of its point, `pinSize` world units square (zoom 1); fitting at a smaller zoom only adds margin.
- */
-export function pinBounds(
-  comments: readonly Comment[],
-  frames: ReadonlyMap<string, PinFrame>,
-  pinSize: number,
-): Rect[] {
-  return comments.flatMap((comment) => {
-    if (comment.status !== 'open') return [];
-    const { anchor } = comment;
-    if (anchor.type === 'element' || (anchor.type === 'story' && anchor.x === undefined)) return [];
-    const placement = pinPlacement(anchor, frames, () => ({ kind: 'pending' }));
-    if (placement.state === 'orphan') return [];
-    return [{ x: placement.point.x, y: placement.point.y - pinSize, width: pinSize, height: pinSize }];
-  });
-}
-
-/**
  * Pins that land on the same spot (several comments on one anchor, or on one element) stack: each
- * gets its index within its spot, so the board can fan them out. Keys are rounded world points.
+ * gets its index within its spot, so the page can fan them out. Keys are rounded points.
  */
 export function stackIndexes(pins: readonly { id: string; point: Point }[]): Map<string, number> {
   const counts = new Map<string, number>();
@@ -128,7 +112,7 @@ export function describeTarget(target: Pick<ElementTarget, 'html' | 'role' | 'na
 
 /** What a comment is about, in a few words, for the list and the thread header. */
 export function describeAnchor(anchor: Anchor, storyName: (storyId: string) => string): string {
-  if (anchor.type === 'position') return 'On the canvas';
+  if (anchor.type === 'canvas') return 'On the canvas';
   if (anchor.type === 'story') return storyName(anchor.storyId);
   return `${describeTarget(anchor.target)} in ${storyName(anchor.target.storyId)}`;
 }

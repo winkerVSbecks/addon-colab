@@ -7,7 +7,6 @@ import {
   anchorStoryId,
   describeAnchor,
   describeTarget,
-  pinBounds,
   pinPlacement,
   sortComments,
   stackIndexes,
@@ -29,13 +28,6 @@ const elementAnchor: Anchor = { type: 'element', itemId: 'frame_hdr', target };
 const at = (offset: ElementOffset) => () => offset;
 
 describe('pinPlacement', () => {
-  it('puts a position pin at its point, negative coordinates included', () => {
-    expect(pinPlacement({ type: 'position', x: -120, y: -40 }, frames, at({ kind: 'pending' }))).toEqual({
-      state: 'attached',
-      point: { x: -120, y: -40 },
-    });
-  });
-
   it('puts a frame pin at the corner, or at its offset from the corner', () => {
     const corner = pinPlacement({ type: 'story', itemId: 'frame_hdr', storyId: 's' }, frames, at({ kind: 'pending' }));
     expect(corner).toEqual({ state: 'attached', point: { x: 420, y: 10 }, frameId: 'frame_hdr' });
@@ -98,7 +90,8 @@ describe('anchors and descriptions', () => {
     expect(anchorFrameId(elementAnchor)).toBe('frame_hdr');
     expect(anchorStoryId(elementAnchor)).toBe('example-header--logged-out');
     expect(anchorStoryId({ type: 'story', itemId: 'f', storyId: 's' })).toBe('s');
-    expect(anchorFrameId({ type: 'position', x: 0, y: 0 })).toBeUndefined();
+    expect(anchorFrameId({ type: 'canvas' })).toBeUndefined();
+    expect(anchorStoryId({ type: 'canvas' })).toBeUndefined();
   });
 
   it('describes targets and anchors in a few words', () => {
@@ -109,7 +102,7 @@ describe('anchors and descriptions', () => {
     const name = () => 'Header';
     expect(describeAnchor(elementAnchor, name)).toBe('button “Log in” in Header');
     expect(describeAnchor({ type: 'story', itemId: 'f', storyId: 's' }, name)).toBe('Header');
-    expect(describeAnchor({ type: 'position', x: 0, y: 0 }, name)).toBe('On the canvas');
+    expect(describeAnchor({ type: 'canvas' }, name)).toBe('On the canvas');
   });
 });
 
@@ -119,7 +112,7 @@ describe('sortComments', () => {
     author: 'user',
     body: id,
     status,
-    anchor: { type: 'position', x: 0, y: 0 },
+    anchor: { type: 'canvas' },
     createdAt,
     ...(status === 'resolved' ? { resolvedAt: createdAt } : {}),
     replies: [],
@@ -145,36 +138,4 @@ describe('timeAgo', () => {
     ['2026-10-01T12:00:00.000Z', '2026-10-01'],
     ['2026-11-25T12:05:00.000Z', 'just now'],
   ])('%s is %s', (iso, text) => expect(timeAgo(iso, now)).toBe(text));
-});
-
-describe('pinBounds', () => {
-  const comment = (id: string, anchor: Anchor, status: 'open' | 'resolved' = 'open'): Comment => ({
-    id,
-    author: 'user',
-    body: id,
-    status,
-    ...(status === 'resolved' ? { resolvedAt: '2026-11-25T12:00:00.000Z' } : {}),
-    anchor,
-    createdAt: '2026-11-25T12:00:00.000Z',
-    replies: [],
-  });
-
-  it('boxes open position pins and frame pins with an offset, drawn above their point', () => {
-    const boxes = pinBounds(
-      [
-        comment('comment-pos', { type: 'position', x: -200, y: -150 }),
-        comment('comment-frame', { type: 'story', itemId: 'frame_hdr', storyId: 's', x: 1200, y: 40 }),
-        comment('comment-corner', { type: 'story', itemId: 'frame_hdr', storyId: 's' }),
-        comment('comment-el', elementAnchor),
-        comment('comment-gone', { type: 'story', itemId: 'frame_gone', storyId: 's', x: 5, y: 5 }),
-        comment('comment-done', { type: 'position', x: 5000, y: 5000 }, 'resolved'),
-      ],
-      frames,
-      28,
-    );
-    expect(boxes).toEqual([
-      { x: -200, y: -178, width: 28, height: 28 },
-      { x: 1620, y: 22, width: 28, height: 28 },
-    ]);
-  });
 });

@@ -21,7 +21,6 @@ import {
   setCanvasDescription,
   setCanvasView,
   setStoryItemNote,
-  setStoryItemPlacement,
   sameViewport,
   setCanvasViewport,
   setStoryItemViewport,
@@ -33,6 +32,10 @@ const fixtureText = read('./__fixtures__/example-canvas.json');
 const fixture = (): CanvasFile => JSON.parse(fixtureText);
 const v1Text = read('./__fixtures__/v1/example-canvas.json');
 const v1 = () => JSON.parse(v1Text);
+/** The same canvas as saved on this branch while it had a free canvas view: positions, drawings, a spot thread. */
+const canvasViewText = read('./__fixtures__/v2-canvas-view.json');
+/** What a file written before the canvas view was removed can hold that the format no longer has. */
+const RETIRED = ['"placement"', '"strokes"', '"position"', '"view": "canvas"'];
 
 /** The two example canvases committed in `.storybook/canvases/`, as 0.1.0 wrote them. */
 const V1_EXAMPLES = ['component-review', 'testing'] as const;
@@ -58,7 +61,7 @@ function expectCanvas(value: unknown): CanvasFile {
 }
 
 describe('validateCanvasFile: valid files', () => {
-  it('accepts the example file with items, notes, placements, all anchor types, replies and strokes', () => {
+  it('accepts the example file with items, notes, all anchor types and replies', () => {
     const result = parseCanvasFile(fixtureText);
     expect(result.ok).toBe(true);
     if (!result.ok) return;
@@ -69,10 +72,9 @@ describe('validateCanvasFile: valid files', () => {
     expect(canvas.description).toMatch(/Header and button/);
     expect(canvas.items.map((item) => item.id)).toEqual(['item-header01', 'item-button01', 'item-page01']);
     expect(canvas.items[0]?.note).toBe('Check the Log in button weight.');
-    expect(canvas.items[2]?.placement).toBeUndefined();
-    const [elementThread, positionThread, storyThread] = canvas.threads;
+    const [elementThread, canvasThread, storyThread] = canvas.threads;
     expect(elementThread?.anchor).toMatchObject({ type: 'element', itemId: 'item-header01' });
-    expect(positionThread?.anchor).toEqual({ type: 'position', x: 120, y: 140 });
+    expect(canvasThread?.anchor).toEqual({ type: 'canvas' });
     expect(storyThread?.anchor).toEqual({
       type: 'story',
       itemId: 'item-button01',
@@ -80,7 +82,6 @@ describe('validateCanvasFile: valid files', () => {
       x: 24,
       y: 12,
     });
-    expect(canvas.strokes[0]?.points).toHaveLength(5);
   });
 
   it('accepts an empty canvas', () => {
@@ -92,17 +93,15 @@ describe('validateCanvasFile: valid files', () => {
   });
 
   it('accepts each view', () => {
-    for (const view of ['grid', 'rows', 'columns', 'canvas'] as const) {
+    for (const view of ['grid', 'rows', 'columns'] as const) {
       expect(expectCanvas({ ...fixture(), view }).view).toBe(view);
     }
   });
 
-  it('accepts optional fields being absent (description, note, placement, height, role, name, offset)', () => {
+  it('accepts optional fields being absent (description, note, role, name, offset)', () => {
     const canvas = fixture();
     delete canvas.description;
     delete canvas.items[0]!.note;
-    delete canvas.items[0]!.placement;
-    delete canvas.items[1]!.placement!.height;
     const anchor = canvas.threads[0]!.anchor;
     if (anchor.type === 'element') {
       delete anchor.target.role;
@@ -186,6 +185,7 @@ describe('validateCanvasFile: invalid files', () => {
     expect(expectErrors({ ...fixture(), description: ' ' })[0]).toMatch(/^description:/);
     expect(expectErrors({ ...fixture(), description: 'x'.repeat(2001) })[0]).toMatch(/^description:/);
     expect(expectErrors({ ...fixture(), view: 'board' })[0]).toMatch(/^view:/);
+    expect(expectErrors({ ...fixture(), view: 'canvases' })[0]).toMatch(/^view:/);
     expect(expectErrors({ ...fixture(), updatedAt: 'yesterday' })[0]).toMatch(/^updatedAt:/);
   });
 
@@ -198,18 +198,6 @@ describe('validateCanvasFile: invalid files', () => {
       expect.stringMatching(/^items\[0\]\.storyId:/),
       expect.stringMatching(/^items\[1\]\.note:/),
       expect.stringMatching(/^items\[2\]\.note:/),
-    ]);
-  });
-
-  it('rejects placements without a positive width, with non-numeric positions, or a height of zero or below', () => {
-    const canvas = fixture();
-    canvas.items[0]!.placement!.width = 0;
-    (canvas.items[1]!.placement as unknown as { x: string }).x = '10';
-    canvas.items[2]!.placement = { x: 0, y: 0, width: 10, height: -1 };
-    expect(expectErrors(canvas)).toEqual([
-      expect.stringMatching(/^items\[0\]\.placement\.width:/),
-      expect.stringMatching(/^items\[1\]\.placement\.x:/),
-      expect.stringMatching(/^items\[2\]\.placement\.height:/),
     ]);
   });
 
@@ -287,33 +275,55 @@ describe('validateCanvasFile: invalid files', () => {
     expect(errors).toContainEqual(expect.stringMatching(/^threads\[1\]\.anchor\.type:/));
   });
 
-  it('rejects strokes with no points, malformed points, or a non-positive width', () => {
-    const base = fixture().strokes[0]!;
-    const strokes = [
-      { ...base, id: 'stroke-a', points: [] },
-      { ...base, id: 'stroke-b', points: [[1, 2, 3]] },
-      { ...base, id: 'stroke-c', width: -1 },
-    ];
-    expect(expectErrors({ ...fixture(), strokes })).toEqual([
-      expect.stringMatching(/^strokes\[0\]\.points:/),
-      expect.stringMatching(/^strokes\[1\]\.points\[0\]:/),
-      expect.stringMatching(/^strokes\[2\]\.width:/),
-    ]);
-  });
-
-  it('rejects duplicate ids across items, threads, replies and strokes', () => {
+  it('rejects duplicate ids across items, threads and replies', () => {
     const canvas = fixture();
-    canvas.strokes[0]!.id = 'item-header01';
+    canvas.threads[2]!.id = 'item-header01';
     canvas.threads[0]!.replies[0]!.id = 'thread-login01';
     expect(expectErrors(canvas)).toEqual([
       'threads[0].replies[0].id: duplicate id "thread-login01" (first used at threads[0].id)',
-      'strokes[0].id: duplicate id "item-header01" (first used at items[0].id)',
+      'threads[2].id: duplicate id "item-header01" (first used at items[0].id)',
     ]);
   });
 });
 
+describe('version 2 files saved with the free canvas view', () => {
+  it('reads one in Grid: no view "canvas", no positions or drawings, the spot thread on the canvas as a whole', () => {
+    const old = JSON.parse(canvasViewText);
+    const result = parseCanvasFile(canvasViewText);
+    if (!result.ok) throw new Error(result.errors.join('\n'));
+    expect(result.upgradedFrom).toBeUndefined();
+    const canvas = result.canvas;
+    expect(canvas.view).toBe('grid');
+    expect('strokes' in canvas).toBe(false);
+    expect(canvas.items.map((item) => item.id)).toEqual(old.items.map((item: { id: string }) => item.id));
+    expect(canvas.items.some((item) => 'placement' in item)).toBe(false);
+    expect(canvas.items[0]?.note).toBe(old.items[0].note);
+    expect(canvas.threads.map((thread) => thread.anchor)).toEqual([
+      old.threads[0].anchor,
+      { type: 'canvas' },
+      old.threads[2].anchor,
+    ]);
+    // Everything but the anchor (messages, replies, status, timestamps) is kept.
+    canvas.threads.forEach((thread, i) => expect(without(thread, 'anchor')).toEqual(without(old.threads[i], 'anchor')));
+  });
+
+  it('is the current example once written: same stories, threads and replies, nothing retired', () => {
+    const result = parseCanvasFile(canvasViewText);
+    if (!result.ok) throw new Error(result.errors.join('\n'));
+    const written = serializeCanvasFile(result.canvas);
+    expect(written).toBe(fixtureText);
+    for (const field of RETIRED) expect(written).not.toContain(field);
+  });
+
+  it('turns any old spot thread into a thread on the canvas as a whole', () => {
+    const old = JSON.parse(canvasViewText);
+    old.threads[1].anchor = { type: 'position' };
+    expect(expectCanvas(old).threads[1]?.anchor).toEqual({ type: 'canvas' });
+  });
+});
+
 describe('version 1 files', () => {
-  it('upgrades the 0.1.0 example: frames become items in order with placement, comments become threads', () => {
+  it('upgrades the 0.1.0 example: frames become items in order, comments become threads, positions and strokes go', () => {
     const result = parseCanvasFile(v1Text);
     if (!result.ok) throw new Error(result.errors.join('\n'));
     expect(result.upgradedFrom).toBe(1);
@@ -323,29 +333,25 @@ describe('version 1 files', () => {
       schemaVersion: 2,
       id: old.id,
       name: old.name,
-      view: 'canvas',
+      view: 'grid',
       createdAt: old.createdAt,
       updatedAt: old.updatedAt,
     });
     expect(canvas.description).toBeUndefined();
     expect(canvas.items).toEqual([
-      { id: 'frame-header01', storyId: 'example-header--logged-out', placement: { x: 0, y: 0, width: 800 } },
-      {
-        id: 'frame-button01',
-        storyId: 'example-button--primary',
-        placement: { x: 0, y: 160, width: 240, height: 80 },
-      },
+      { id: 'frame-header01', storyId: 'example-header--logged-out' },
+      { id: 'frame-button01', storyId: 'example-button--primary' },
     ]);
     expect(canvas.threads.map((thread) => thread.anchor)).toEqual([
       { type: 'element', itemId: 'frame-header01', target: old.comments[0].anchor.target },
-      { type: 'position', x: 120, y: 140 },
+      { type: 'canvas' },
       { type: 'story', itemId: 'frame-button01', storyId: 'example-button--primary', x: 24, y: 12 },
     ]);
     // Everything but the anchor is the 0.1.0 comment, unchanged.
     canvas.threads.forEach((thread, i) => {
       expect(without(thread, 'anchor')).toEqual(without(old.comments[i], 'anchor'));
     });
-    expect(canvas.strokes).toEqual(old.strokes);
+    expect('strokes' in canvas).toBe(false);
   });
 
   it('writes an upgraded file back as version 2, and that file reads the same', () => {
@@ -355,6 +361,9 @@ describe('version 1 files', () => {
     expect(JSON.parse(written).schemaVersion).toBe(2);
     expect(written).not.toContain('"frames"');
     expect(written).not.toContain('"comments"');
+    expect(written).not.toContain('"strokes"');
+    expect(written).not.toContain('"placement"');
+    expect(written).not.toContain('"position"');
     const reread = parseCanvasFile(written);
     expect(reread).toEqual({ ok: true, canvas: result.canvas });
     expect(serializeCanvasFile(result.canvas)).toBe(written);
@@ -369,19 +378,18 @@ describe('version 1 files', () => {
     expect(result.canvas.items.map((item) => [item.id, item.storyId])).toEqual(
       old.frames.map((frame: { id: string; storyId: string }) => [frame.id, frame.storyId]),
     );
-    expect(result.canvas.items.map((item) => item.placement)).toEqual(
-      old.frames.map(({ x, y, width, height }: Record<string, number>) => ({ x, y, width, height })),
+    expect(result.canvas.view).toBe('grid');
+    expect(result.canvas.threads.map((thread) => [thread.id, thread.status, thread.replies.length])).toEqual(
+      old.comments.map((c: { id: string; status: string; replies: unknown[] }) => [c.id, c.status, c.replies.length]),
     );
-    expect(result.canvas.threads.map((thread) => thread.id)).toEqual(old.comments.map((c: { id: string }) => c.id));
-    expect(result.canvas.strokes).toEqual(old.strokes);
     const written = serializeCanvasFile(result.canvas);
     expect(parseCanvasFile(written)).toEqual({ ok: true, canvas: result.canvas });
   });
 
   it('reports an invalid version 1 file as invalid, naming the version', () => {
     const old = v1();
-    old.frames[0].width = 0;
-    expect(expectErrors(old)).toEqual([expect.stringMatching(/^version 1 file: frames\[0\]\.width:/)]);
+    old.frames[0].storyId = '';
+    expect(expectErrors(old)).toEqual([expect.stringMatching(/^version 1 file: frames\[0\]\.storyId:/)]);
     const broken = v1();
     broken.comments[1].status = 'done';
     expect(expectErrors(broken)).toEqual([
@@ -396,7 +404,10 @@ describe('the example canvases committed in .storybook/canvases', () => {
     if (!result.ok) throw new Error(result.errors.join('\n'));
     const written = serializeCanvasFile(result.canvas);
     expect(parseCanvasFile(written)).toEqual({ ok: true, canvas: result.canvas });
-    if (!result.upgradedFrom) expect(written).toBe(text);
+    // A file written while the canvas view existed is cleaned up when it is next written; any other is kept as is.
+    const retired = RETIRED.filter((field) => text.includes(field));
+    if (!result.upgradedFrom && retired.length === 0) expect(written).toBe(text);
+    for (const field of RETIRED) expect(written).not.toContain(field);
   });
 });
 
@@ -406,18 +417,14 @@ describe('serializeCanvasFile', () => {
   });
 
   it('writes keys in schema order regardless of input order, and drops undefined fields', () => {
-    const { strokes, threads, items, ...rest } = fixture();
-    const reordered = { strokes, ...rest, threads, items } as CanvasFile;
+    const { threads, items, ...rest } = fixture();
+    const reordered = { threads, ...rest, items } as CanvasFile;
     reordered.items[2]!.note = undefined;
     expect(serializeCanvasFile(reordered)).toBe(fixtureText);
   });
 
   it('always writes the view, even when the input left it out', () => {
     expect(serializeCanvasFile(without(fixture(), 'view') as CanvasFile)).toBe(fixtureText);
-  });
-
-  it('keeps stroke points on one line', () => {
-    expect(serializeCanvasFile(fixture())).toContain('"points": [[-10,150],[250,150],[250,250],[-10,250],[-10,150]]');
   });
 
   it('throws on an invalid canvas instead of writing it', () => {
@@ -451,18 +458,14 @@ describe('story item edits', () => {
     const before = fixture();
     const { canvas, items } = addStoryItems(before, [
       { storyId: 'example-button--secondary', note: 'Compare with primary' },
-      { id: 'item-mine', storyId: 'example-button--large', placement: { x: 1, y: 2, width: 3 } },
+      { id: 'item-mine', storyId: 'example-button--large' },
     ]);
     expect(items[0]).toEqual({
       id: expect.stringMatching(/^item-[0-9a-f]{12}$/),
       storyId: 'example-button--secondary',
       note: 'Compare with primary',
     });
-    expect(items[1]).toEqual({
-      id: 'item-mine',
-      storyId: 'example-button--large',
-      placement: { x: 1, y: 2, width: 3 },
-    });
+    expect(items[1]).toEqual({ id: 'item-mine', storyId: 'example-button--large' });
     expect(ids(canvas)).toEqual(['item-header01', 'item-button01', 'item-page01', items[0]!.id, 'item-mine']);
     expect(ids(before)).toHaveLength(3);
     expect(validateCanvasFile(canvas).ok).toBe(true);
@@ -541,18 +544,6 @@ describe('story item edits', () => {
     expect(() => setStoryItemNote(fixture(), 'nope', 'x')).toThrow(CanvasEditError);
   });
 
-  it('setStoryItemPlacement sets and removes a placement without touching other items', () => {
-    const placed = setStoryItemPlacement(fixture(), 'item-page01', { x: 10, y: 20, width: 300, height: undefined });
-    expect(placed.items[2]).toEqual({
-      id: 'item-page01',
-      storyId: 'example-page--logged-in',
-      placement: { x: 10, y: 20, width: 300 },
-    });
-    expect(placed.items.slice(0, 2)).toEqual(fixture().items.slice(0, 2));
-    expect('placement' in setStoryItemPlacement(fixture(), 'item-header01', null).items[0]!).toBe(false);
-    expect(() => setStoryItemPlacement(fixture(), 'nope', null)).toThrow(CanvasEditError);
-  });
-
   it('edits never mutate their input', () => {
     const canvas = fixture();
     const frozen = structuredClone(canvas);
@@ -561,7 +552,6 @@ describe('story item edits', () => {
     moveStoryItem(canvas, 'item-header01', 2);
     reorderStoryItems(canvas, ['item-page01']);
     setStoryItemNote(canvas, 'item-header01', null);
-    setStoryItemPlacement(canvas, 'item-header01', null);
     setCanvasDescription(canvas, null);
     expect(canvas).toEqual(frozen);
   });
@@ -579,7 +569,6 @@ describe('helpers', () => {
       updatedAt: '2026-11-25T12:00:00.000Z',
       items: [],
       threads: [],
-      strokes: [],
     });
     expect(createCanvasFile({ id: 'a', name: 'A', description: 'About', view: 'rows' })).toMatchObject({
       description: 'About',

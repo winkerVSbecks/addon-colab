@@ -11,8 +11,9 @@
  *   else changed it in between, the operation re-runs on the new contents.
  * - Files are replaced atomically (write a temp file, then rename), so readers never see half a file.
  * - A file that does not validate is reported and never overwritten.
- * - Version 1 files are read as their version 2 upgrade and written as version 2 on their next
- *   change; reading never rewrites a file.
+ * - Version 1 files, and version 2 files with fields the format no longer has (the free canvas
+ *   view's positions and drawings), are read as their current form and written that way on their
+ *   next change; reading never rewrites a file.
  * Use `getCanvasStore` so every caller in the process shares one instance (and one lock per canvas).
  */
 import { type FSWatcher, watch as watchDirectory } from 'node:fs';
@@ -37,9 +38,6 @@ import {
   itemNoteSchema,
   moveStoryItem,
   parseCanvasFile,
-  type Placement,
-  placementSchema,
-  pointSchema,
   removeStoryItem,
   reopenThread,
   reorderStoryItems,
@@ -49,10 +47,8 @@ import {
   setCanvasDescription,
   setCanvasViewport,
   setStoryItemNote,
-  setStoryItemPlacement,
   setStoryItemViewport,
   storyItemSchema,
-  strokeSchema,
   threadSchema,
   validateCanvasFile,
   viewportChoiceSchema,
@@ -88,11 +84,6 @@ export interface CanvasStore extends CanvasStoreOperations {
   watch(): Promise<void>;
   /** Stops watching. Operations keep working. */
   close(): Promise<void>;
-  /**
-   * The heights the page last reported drawing this canvas's story items at (`reportRenderedHeights`),
-   * by item id. In memory only: empty until a browser has had the canvas open since the server started.
-   */
-  renderedHeights(canvasId: string): ReadonlyMap<string, number>;
   /**
    * Puts the listed items first, in the order of `itemIds`; the rest keep their order after them.
    * One write (no write when the order is already right), so a reorder is one change event. Fails
@@ -151,14 +142,8 @@ export function getCanvasStore(options: CanvasStoreOptions): CanvasStore {
 }
 
 const itemInputSchema = storyItemSchema.omit({ id: true }).strict();
-/** Items per call and per report; a canvas with more stories than this is not realistic. */
+/** Items per call; a canvas with more stories than this is not realistic. */
 const MAX_ITEMS = 1000;
-const MAX_RENDERED_HEIGHTS = MAX_ITEMS;
-const renderedHeightsSchema = z
-  .record(z.string().min(1).max(200), z.number().positive().max(100_000).nullable())
-  .refine((heights) => Object.keys(heights).length <= MAX_RENDERED_HEIGHTS, {
-    message: `at most ${MAX_RENDERED_HEIGHTS} items per report`,
-  });
 const viewportOptionsSchema = z
   .array(
     z.strictObject({
@@ -174,11 +159,6 @@ const bodySchema = z.string().trim().min(1);
 const threadInputSchema = z.object({ author: authorSchema, body: bodySchema, anchor: anchorSchema });
 const indexSchema = z.number().int().min(0);
 const replyInputSchema = z.object({ author: authorSchema, body: bodySchema });
-const strokeInputSchema = z.object({
-  color: z.string().min(1),
-  width: z.number().positive(),
-  points: z.array(pointSchema).min(1),
-});
 
 /** Creates a store. Prefer `getCanvasStore`; two stores on one directory do not share locks. */
 export function createCanvasStore(options: CanvasStoreOptions): CanvasStore {
@@ -193,8 +173,6 @@ export function createCanvasStore(options: CanvasStoreOptions): CanvasStore {
    * for one edit, are not broadcast again.
    */
   const known = new Map<string, string | null>();
-  /** Rendered item heights by canvas id, then item id (see `renderedHeights`). Never written to disk. */
-  const rendered = new Map<string, Map<string, number>>();
   /** The project's viewport list, once a page has reported it. Never written to disk. */
   let reportedViewports: ViewportOption[] | undefined;
   let watcher: FSWatcher | undefined;
@@ -203,7 +181,6 @@ export function createCanvasStore(options: CanvasStoreOptions): CanvasStore {
   const pathOf = (id: string) => join(dir, `${id}${FILE_SUFFIX}`);
 
   function emit(event: CanvasChangeEvent) {
-    pruneRendered(event);
     for (const listener of listeners) {
       try {
         listener(event);
@@ -211,22 +188,6 @@ export function createCanvasStore(options: CanvasStoreOptions): CanvasStore {
         console.error('[addon-colab] canvas change listener failed', error);
       }
     }
-  }
-
-  /**
-   * Keeps rendered heights to items that exist: a deleted or invalid canvas forgets all of them,
-   * a changed one forgets items it no longer has.
-   */
-  function pruneRendered(event: CanvasChangeEvent) {
-    const heights = rendered.get(event.id);
-    if (!heights) return;
-    if (event.type !== 'changed') {
-      rendered.delete(event.id);
-      return;
-    }
-    const itemIds = new Set(event.canvas.items.map((item) => item.id));
-    for (const itemId of heights.keys()) if (!itemIds.has(itemId)) heights.delete(itemId);
-    if (heights.size === 0) rendered.delete(event.id);
   }
 
   /** Runs `task` after every earlier task for the same canvas has finished. */
@@ -250,7 +211,7 @@ export function createCanvasStore(options: CanvasStoreOptions): CanvasStore {
     }
   }
 
-  /** An item, thread or stroke id argument: missing or not a string is the caller's mistake. */
+  /** An item or thread id argument: missing or not a string is the caller's mistake. */
   function assertItemId(id: unknown, what: string): asserts id is string {
     if (typeof id !== 'string' || id.length === 0) {
       throw new CanvasStoreError('INVALID_INPUT', `${what} must be a non-empty string`);
@@ -579,7 +540,6 @@ export function createCanvasStore(options: CanvasStoreOptions): CanvasStore {
           throw error;
         }
         known.set(id, null);
-        rendered.delete(id);
         emit({ type: 'deleted', id, source: 'store' });
         return { id };
       });
@@ -648,18 +608,6 @@ export function createCanvasStore(options: CanvasStoreOptions): CanvasStore {
         const item = next.items.find((i) => i.id === itemId)!;
         const before = current.items.find((i) => i.id === itemId)!;
         return { canvas: next, result: item, unchanged: before.note === item.note };
-      });
-      return { canvas, item: result };
-    },
-
-    async setItemPlacement({ canvasId, itemId, placement }) {
-      assertItemId(itemId, 'itemId');
-      const input = parseInput(placementSchema.nullable(), placement, 'placement');
-      const { canvas, result } = await mutate(canvasId, (current) => {
-        const next = setStoryItemPlacement(current, itemId, input);
-        const item = next.items.find((i) => i.id === itemId)!;
-        const before = current.items.find((i) => i.id === itemId)!;
-        return { canvas: next, result: item, unchanged: samePlacement(before.placement, item.placement) };
       });
       return { canvas, item: result };
     },
@@ -751,97 +699,6 @@ export function createCanvasStore(options: CanvasStoreOptions): CanvasStore {
       return { canvas, thread: input };
     },
 
-    async addStroke({ canvasId, stroke }) {
-      const input = parseInput(strokeInputSchema, stroke, 'stroke');
-      const { canvas, result } = await mutate(canvasId, (current) => {
-        const added = { id: createId('stroke'), ...input };
-        return { canvas: { ...current, strokes: [...current.strokes, added] }, result: added };
-      });
-      return { canvas, stroke: result };
-    },
-
-    async removeStroke({ canvasId, strokeId }) {
-      const { canvas } = await mutate(canvasId, (current) => {
-        findIndex(current.strokes, strokeId, 'stroke', canvasId);
-        return { canvas: { ...current, strokes: current.strokes.filter((s) => s.id !== strokeId) }, result: null };
-      });
-      return { canvas };
-    },
-
-    async removeStrokes({ canvasId, strokeIds }) {
-      const ids = new Set(parseInput(z.array(z.string()), strokeIds, 'strokeIds'));
-      assertCanvasId(canvasId);
-      // None of them on the canvas (erased elsewhere): answer without a write.
-      const existing = (await load(canvasId)).canvas;
-      if (!existing.strokes.some((s) => ids.has(s.id))) return { canvas: existing, strokes: [] };
-      const { canvas, result } = await mutate(canvasId, (current) => ({
-        canvas: { ...current, strokes: current.strokes.filter((s) => !ids.has(s.id)) },
-        result: current.strokes.filter((s) => ids.has(s.id)),
-      }));
-      return { canvas, strokes: result };
-    },
-
-    async restoreStrokes({ canvasId, strokes, index }) {
-      const input = parseInput(z.array(strokeSchema), strokes, 'strokes');
-      const at = index === undefined ? undefined : parseInput(indexSchema, index, 'index');
-      assertCanvasId(canvasId);
-      // Nothing to put back (a repeated undo): answer without a write.
-      const existing = (await load(canvasId)).canvas;
-      const missing = (canvas: CanvasFile) => {
-        const present = new Set(canvas.strokes.map((s) => s.id));
-        return input.filter((s) => {
-          if (present.has(s.id)) return false;
-          present.add(s.id);
-          return true;
-        });
-      };
-      if (missing(existing).length === 0) return { canvas: existing, strokes: [] };
-      const { canvas, result } = await mutate(canvasId, (current) => {
-        const restored = missing(current);
-        const position = Math.min(at ?? current.strokes.length, current.strokes.length);
-        return {
-          canvas: { ...current, strokes: current.strokes.toSpliced(position, 0, ...restored) },
-          result: restored,
-        };
-      });
-      return { canvas, strokes: result };
-    },
-
-    async clearStrokes({ canvasId }) {
-      assertCanvasId(canvasId);
-      const existing = (await load(canvasId)).canvas;
-      if (existing.strokes.length === 0) return { canvas: existing, strokes: [] };
-      const { canvas, result } = await mutate(canvasId, (current) => ({
-        canvas: { ...current, strokes: [] },
-        result: current.strokes,
-      }));
-      return { canvas, strokes: result };
-    },
-
-    async reportRenderedHeights({ canvasId, heights, replace }) {
-      assertCanvasId(canvasId);
-      const input = parseInput(renderedHeightsSchema, heights, 'heights');
-      // Under the canvas lock, so a delete or item removal cannot slip in between the read and the update.
-      return withLock(canvasId, async () => {
-        // Only canvases that have a valid file, and only their items: made-up ids store nothing.
-        const { canvas } = await load(canvasId);
-        const itemIds = new Set(canvas.items.map((item) => item.id));
-        const current = (replace === true ? undefined : rendered.get(canvasId)) ?? new Map<string, number>();
-        for (const itemId of current.keys()) if (!itemIds.has(itemId)) current.delete(itemId);
-        for (const [itemId, height] of Object.entries(input)) {
-          if (height === null) current.delete(itemId);
-          else if (itemIds.has(itemId)) current.set(itemId, Math.round(height));
-        }
-        if (current.size) rendered.set(canvasId, current);
-        else rendered.delete(canvasId);
-        return { canvasId };
-      });
-    },
-
-    renderedHeights(canvasId) {
-      return new Map(rendered.get(canvasId));
-    },
-
     async reportViewportOptions({ options }) {
       const input = parseInput(viewportOptionsSchema, options, 'viewport options');
       reportedViewports = input.length ? input : undefined;
@@ -856,11 +713,6 @@ export function createCanvasStore(options: CanvasStoreOptions): CanvasStore {
   };
 
   return store;
-}
-
-function samePlacement(a: Placement | undefined, b: Placement | undefined): boolean {
-  if (!a || !b) return a === b;
-  return a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
 }
 
 /** `design-review.json`, not temp files (`.design-review.json.123.tmp`) or other files. */

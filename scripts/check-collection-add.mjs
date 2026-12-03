@@ -1,8 +1,8 @@
 // Adding stories to the collection page:
 // - by dragging a story row from Storybook's sidebar onto the page (real native drag, manager →
 //   preview iframe): it lands where it is dropped, in grid and in rows, without navigating;
-// - by "Add to canvas" in the manager toolbar: appended at the end, without a placement, and the
-//   notification opens the canvas, which shows it;
+// - by "Add to canvas" in the manager toolbar: appended at the end, and the notification opens the
+//   canvas, which shows it;
 // - a canvas cannot be added to a canvas.
 // Run with `pnpm check:browser collection-add`.
 import {
@@ -50,7 +50,6 @@ check(
   after[1]?.id === added?.id,
   after.map((i) => i.storyId),
 );
-check('… without a placement', added && !('placement' in added), added);
 check('… and dragging did not navigate', page.url().includes('colab-canvas-collection--canvas'), page.url());
 await waitForIds(
   page,
@@ -128,7 +127,6 @@ check(
   after.at(-1)?.id === added?.id,
   after.map((i) => i.storyId),
 );
-check('… without a placement', added && !('placement' in added), added);
 const notification = page.getByText('Added to Collection');
 check('a confirmation notification is shown', await notification.isVisible());
 await notification.click();

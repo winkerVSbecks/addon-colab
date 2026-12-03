@@ -14,7 +14,7 @@
  * with rows that appear later (expanding a component, filtering, search) and with collapsed
  * components (a component row is not a story, so it keeps expanding on click).
  */
-import { STORY_DRAG_TYPE } from '../board/frame-defaults';
+import { STORY_DRAG_TYPE } from '../constants';
 import { isCanvasEntry, isCanvasStoryId } from '../canvas-entry';
 
 /** What this module needs from the manager API. */

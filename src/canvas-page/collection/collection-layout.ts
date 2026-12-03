@@ -4,6 +4,7 @@
  * - where a dragged story lands among the cards, rows or columns (the insertion index under the pointer);
  * - the index a reordered item moves to.
  */
+import type { CanvasView } from '../../canvas-file';
 
 /** Grid cards show each story laid out at this desktop size, then scaled down to the card. */
 export const DESKTOP_WIDTH = 1280;
@@ -15,8 +16,7 @@ export const GAP = 24;
 /** A story frame's body has a 1px border on each side. */
 export const FRAME_BORDER = 2;
 /**
- * Width of a story in the columns view (CSS px, border excluded): the canvas view's default width,
- * Storybook's padded layout, so two or three stories fit side by side on a laptop screen.
+ * Width of a story in the columns view (CSS px, border excluded): Storybook's padded layout, so two or three stories fit side by side on a laptop screen.
  */
 export const COLUMN_WIDTH = 480;
 
@@ -36,9 +36,6 @@ export function gridLayout(available: number, minCard = MIN_CARD_WIDTH, gap = GA
   return { columns, cardWidth, scale: (cardWidth - FRAME_BORDER) / DESKTOP_WIDTH };
 }
 
-/** The views the collection page lays out as a list (the canvas view lays out freely). */
-export type ListView = 'grid' | 'rows' | 'columns';
-
 export interface Box {
   left: number;
   top: number;
@@ -52,7 +49,7 @@ export interface Box {
  * its middle is above it; in columns, when its middle is left of it. In the grid, when its row is
  * above the point, or it is in the point's row and its middle is left of it.
  */
-export function dropIndex(view: ListView, boxes: readonly Box[], point: { x: number; y: number }): number {
+export function dropIndex(view: CanvasView, boxes: readonly Box[], point: { x: number; y: number }): number {
   let index = 0;
   for (const box of boxes) {
     const before =

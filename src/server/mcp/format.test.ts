@@ -1,22 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
 import { createCanvasFile } from '../../canvas-file';
-import {
-  ASSUMED_STORY_HEIGHT,
-  describeAnchor,
-  lastMessage,
-  storiesFromIndex,
-  storyRect,
-  summarizeCanvas,
-  summarizeThread,
-} from './format';
+import { describeAnchor, lastMessage, storiesFromIndex, summarizeCanvas, summarizeThread } from './format';
 
-const context = (heights?: Map<string, number>) => ({
+const context = {
   lookup: () => undefined,
   indexAvailable: false,
-  heights,
   canvasUrl: (id: string) => `/?path=/story/colab-canvas-${id}--canvas`,
-});
+};
 
 describe('describeAnchor', () => {
   const canvas = createCanvasFile({ id: 'rows', name: 'Rows', now: new Date('2026-11-25T00:00:00.000Z') });
@@ -46,72 +37,30 @@ describe('describeAnchor', () => {
     const location = describeAnchor({ type: 'element', itemId: 'frame-a', target }, canvas, () => undefined);
     expect(location).not.toHaveProperty('context');
   });
+
+  it('describes a thread about the canvas as a whole', () => {
+    expect(describeAnchor({ type: 'canvas' }, canvas, () => undefined)).toEqual({ type: 'canvas' });
+  });
 });
 
-describe('story heights', () => {
-  const base = createCanvasFile({ id: 'heights', name: 'Heights', now: new Date('2026-11-25T00:00:00.000Z') });
+describe('summarizeCanvas', () => {
+  const base = createCanvasFile({ id: 'stories', name: 'Stories', now: new Date('2026-11-25T00:00:00.000Z') });
   const canvas = {
     ...base,
     items: [
-      { id: 'frame-button', storyId: 'example-button--primary', placement: { x: 0, y: 0, width: 240 } },
-      { id: 'frame-header', storyId: 'example-header--logged-in', placement: { x: 0, y: 100, width: 960 } },
-      // Not placed in the canvas view: left out of stroke and position checks.
-      { id: 'item-unplaced', storyId: 'example-page--logged-in' },
-    ],
-    // A circle around the header only.
-    strokes: [
-      {
-        id: 'stroke-1',
-        color: 'red',
-        width: 2,
-        points: [
-          [-20, 90],
-          [980, 90],
-          [980, 190],
-          [-20, 190],
-        ] as [number, number][],
-      },
+      { id: 'item-button', storyId: 'example-button--primary', viewport: { name: 'mobile1' } },
+      { id: 'item-header', storyId: 'example-header--logged-in', note: 'Spacing' },
     ],
   };
 
-  it('assumes a height for stories the page has not reported, and says so', () => {
-    const details = summarizeCanvas(canvas, context());
-    expect(details.note).toContain(`${ASSUMED_STORY_HEIGHT}px`);
-    expect(details.stories.map((s) => s.itemId)).toEqual(['frame-button', 'frame-header', 'item-unplaced']);
-    expect(details.stories[0]).not.toHaveProperty('renderedHeight');
-    expect(details.stories[2]).not.toHaveProperty('placement');
-    // Without an index, a failed lookup does not mean the story is gone.
-    expect(details.stories[0]).not.toHaveProperty('missing');
-    // With 400px assumed, the button reaches into the circle.
-    expect(details.strokes[0]?.stories.map((s) => s.itemId)).toContain('frame-button');
-  });
-
-  it('uses the heights the page drew the stories at', () => {
-    const heights = new Map([
-      ['frame-button', 68],
-      ['frame-header', 63],
+  it('lists the stories in order with their notes and viewports, and nothing about positions or drawings', () => {
+    const details = summarizeCanvas(canvas, context);
+    expect(details.stories).toEqual([
+      { itemId: 'item-button', storyId: 'example-button--primary', viewport: 'mobile1' },
+      { itemId: 'item-header', storyId: 'example-header--logged-in', note: 'Spacing' },
     ]);
-    const details = summarizeCanvas(canvas, context(heights));
-    expect(details.note).toBeUndefined();
-    expect(details.stories[0]).toMatchObject({ itemId: 'frame-button', renderedHeight: 68 });
-    expect(details.stories[0]?.placement).not.toHaveProperty('height');
-    expect(details.strokes[0]?.stories).toEqual([
-      { itemId: 'frame-header', storyId: 'example-header--logged-in', relation: 'surrounds' },
-    ]);
-  });
-
-  it('says nothing about heights when no stroke or position thread depends on them', () => {
-    expect(summarizeCanvas({ ...canvas, strokes: [] }, context()).note).toBeUndefined();
-  });
-
-  it('prefers the rendered height over a stored minimum, and the stored one over the assumption', () => {
-    const story = { id: 'f', storyId: 's', placement: { x: 0, y: 0, width: 100, height: 50 } };
-    expect(storyRect(story)).toMatchObject({ height: 50, heightAssumed: false });
-    expect(storyRect(story, new Map([['f', 80]]))).toMatchObject({ height: 80, heightAssumed: false });
-    expect(storyRect({ ...story, placement: { x: 0, y: 0, width: 100 } })).toMatchObject({
-      height: ASSUMED_STORY_HEIGHT,
-      heightAssumed: true,
-    });
+    expect(details).not.toHaveProperty('strokes');
+    expect(details).not.toHaveProperty('note');
   });
 });
 
@@ -122,7 +71,7 @@ describe('who spoke last', () => {
     author: 'agent' as const,
     body: 'Should the empty state show an illustration?',
     status: 'open' as const,
-    anchor: { type: 'position' as const, x: 0, y: 0 },
+    anchor: { type: 'canvas' as const },
     createdAt: '2026-11-25T10:00:00.000Z',
     replies: [],
   };

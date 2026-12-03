@@ -46,7 +46,7 @@ addons.register(ADDON_ID, (api) => {
   });
   channel.on(STORY_INDEX_INVALIDATED, () => void leaveRemovedCanvas(api));
 
-  // One zoom control on canvas pages (the board's): Storybook's is hidden there and reset to 100%.
+  // Storybook's toolbar zoom would scale the whole canvas page: it is hidden there and reset to 100%.
   hideZoomOnCanvases(api, addons, [STORY_CHANGED, STORY_SPECIFIED]);
 
   // Adding stories: drag them from the sidebar onto a canvas page, or "Add to canvas" in the toolbar.

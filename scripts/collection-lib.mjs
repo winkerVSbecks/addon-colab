@@ -5,7 +5,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-export { CHROME, SB, check, done, previewFrame } from './board-lib.mjs';
+export { SB, check, done } from './board-lib.mjs';
 import { SB, launch as launchBrowser } from './board-lib.mjs';
 
 /**
@@ -73,7 +73,6 @@ export async function writeCanvas({ storyIds = STORIES.slice(0, 4), view = 'grid
       ...(notes[index] ? { note: notes[index] } : {}),
     })),
     threads: [],
-    strokes: [],
   };
   writeFileSync(COLLECTION_FILE, JSON.stringify(canvas, null, 2) + '\n');
   await new Promise((done) => setTimeout(done, 600));

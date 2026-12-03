@@ -12,7 +12,6 @@
  * card (with the viewport's height); in Rows the frame's width, centred when narrower than the page;
  * in Columns the column's width. A frame loads with the matching viewport global in its URL, so only
  * frames whose viewport changes reload.
- * - Canvas: free layout on a surface that pans and zooms (`../canvas-view`).
  *
  * Stories are added by dragging them from Storybook's sidebar onto the page (they land where they
  * are dropped) or with "Add to canvas" in the manager toolbar; removed from a frame's header (with
@@ -27,7 +26,7 @@ import { SELECT_STORY } from 'storybook/internal/core-events';
 import { DragIcon } from '@storybook/icons';
 import { styled } from 'storybook/theming/emotion';
 
-import { STORY_DRAG_TYPE } from '../../board/frame-defaults';
+import { STORY_DRAG_TYPE } from '../../constants';
 import {
   DEFAULT_VIEWPORT_OPTIONS,
   type ViewportOption,
@@ -49,7 +48,6 @@ import {
 } from '../../canvas-file';
 import { type ChannelLike, requestCanvas } from '../../channel';
 import { BoardNotice, type BoardNoticeContent } from '../board/BoardNotice';
-import { FreeCanvas } from '../canvas-view/FreeCanvas';
 import { StoryFrame, storyFrameTitles } from '../frame/StoryFrame';
 import { storyFrameQueue } from '../frame/load-queue';
 import { CollectionToolbar } from './CollectionToolbar';
@@ -63,7 +61,6 @@ import {
   DESKTOP_WIDTH,
   FRAME_BORDER,
   GAP,
-  type ListView,
   dropIndex,
   gridLayout,
   moveTarget,
@@ -193,18 +190,18 @@ function useShiftWheelSideways(ref: React.RefObject<HTMLElement | null>, on: boo
   }, [ref, on]);
 }
 
-/** The element's content width, kept up to date. `mounted` changes when the element comes and goes. */
-function useContentWidth(ref: React.RefObject<HTMLElement | null>, mounted: boolean): number {
+/** The element's content width, kept up to date. */
+function useContentWidth(ref: React.RefObject<HTMLElement | null>): number {
   const [width, setWidth] = useState(0);
   useEffect(() => {
     const element = ref.current;
-    if (!element || !mounted) return;
+    if (!element) return;
     const update = () => setWidth(element.clientWidth);
     update();
     const observer = new ResizeObserver(update);
     observer.observe(element);
     return () => observer.disconnect();
-  }, [ref, mounted]);
+  }, [ref]);
   return width;
 }
 
@@ -263,7 +260,7 @@ interface ItemViewport {
 interface CollectionItemProps {
   item: StoryItem;
   order: number;
-  view: ListView;
+  view: CanvasView;
   frame: ItemViewport;
   /** Grid: the card's body box the story is fitted into. */
   fit?: { width: number; height: number };
@@ -362,7 +359,7 @@ export function CollectionPage({ canvas, channel, viewports }: CollectionPagePro
 
   const pageRef = useRef<HTMLDivElement>(null);
   const scrollerRef = useRef<HTMLDivElement>(null);
-  const width = useContentWidth(scrollerRef, shown.view !== 'canvas');
+  const width = useContentWidth(scrollerRef);
   const contentWidth = Math.max(0, width - 2 * GAP);
   useShiftWheelSideways(scrollerRef, shown.view === 'columns');
   const grid = gridLayout(contentWidth);
@@ -393,12 +390,11 @@ export function CollectionPage({ canvas, channel, viewports }: CollectionPagePro
   // One object per item, kept while nothing it depends on changes, so items only re-render when theirs does.
   const frames = useMemo(() => {
     const next = new Map<string, ItemViewport>();
-    if (view === 'canvas') return next;
     for (const item of items) next.set(item.id, frameFor(item, view));
     return next;
     // frameFor reads exactly these.
   }, [items, own, canvasChoice, options, contentWidth, view]);
-  function frameFor(item: StoryItem, listView: ListView): ItemViewport {
+  function frameFor(item: StoryItem, listView: CanvasView): ItemViewport {
     const story = own.get(item.storyId);
     const resolved = resolveStoryViewport({
       item: item.viewport,
@@ -540,7 +536,6 @@ export function CollectionPage({ canvas, channel, viewports }: CollectionPagePro
 
     const indexAt = (event: DragEvent) => {
       const { view: current, items: list } = latest.current;
-      if (current === 'canvas') return null;
       const boxes: Box[] = [];
       for (const item of list) {
         const element = page.querySelector(`[data-colab-item="${CSS.escape(item.id)}"]`);
@@ -564,10 +559,6 @@ export function CollectionPage({ canvas, channel, viewports }: CollectionPagePro
       clearTimeout(leaveTimer);
       leaveTimer = setTimeout(reset, 150);
       setDragging(true);
-      if (index === null) {
-        setDrop(null);
-        return;
-      }
       event.preventDefault();
       event.dataTransfer!.dropEffect = story ? 'copy' : 'move';
       const { draggedItem: itemId, items: list } = latest.current;
@@ -582,7 +573,6 @@ export function CollectionPage({ canvas, channel, viewports }: CollectionPagePro
       event.preventDefault();
       const index = indexAt(event);
       reset();
-      if (index === null) return;
       if (story) {
         const storyId = event.dataTransfer!.getData(STORY_DRAG_TYPE).trim();
         if (storyId) void latest.current.addStory(storyId, index);
@@ -605,20 +595,16 @@ export function CollectionPage({ canvas, channel, viewports }: CollectionPagePro
 
   const dismissNotice = useCallback(() => setNotice(null), []);
 
-  const emptyMessage = (
-    <Message data-colab-collection-message="empty">
-      <EmptyTabContent
-        title={`${shown.name} has no stories yet`}
-        description="Drag stories from the sidebar onto this page, or open a story and use Add to canvas in the toolbar. You can also ask your coding agent to add stories to this canvas."
-      />
-    </Message>
-  );
-
   let body: React.ReactNode;
-  if (view === 'canvas') {
-    body = null;
-  } else if (items.length === 0) {
-    body = emptyMessage;
+  if (items.length === 0) {
+    body = (
+      <Message data-colab-collection-message="empty">
+        <EmptyTabContent
+          title={`${shown.name} has no stories yet`}
+          description="Drag stories from the sidebar onto this page, or open a story and use Add to canvas in the toolbar. You can also ask your coding agent to add stories to this canvas."
+        />
+      </Message>
+    );
   } else {
     body = (
       <List
@@ -661,45 +647,31 @@ export function CollectionPage({ canvas, channel, viewports }: CollectionPagePro
         view={view}
         onViewChange={changeView}
         viewportMenu={
-          view === 'canvas' ? undefined : (
-            <ViewportMenu
-              scope="canvas"
-              options={options}
-              value={shown.viewport}
-              onChange={changeViewport}
-              defaultLabel="Auto"
-              defaultHint="Each view's size"
-              label={canvasViewport?.label}
-              type={canvasViewport ? (canvasViewport.key ? typeOf(canvasViewport.key) : 'custom') : undefined}
-              ariaLabel="Viewport for stories without their own"
-            />
-          )
+          <ViewportMenu
+            scope="canvas"
+            options={options}
+            value={shown.viewport}
+            onChange={changeViewport}
+            defaultLabel="Auto"
+            defaultHint="Each view's size"
+            label={canvasViewport?.label}
+            type={canvasViewport ? (canvasViewport.key ? typeOf(canvasViewport.key) : 'custom') : undefined}
+            ariaLabel="Viewport for stories without their own"
+          />
         }
       />
-      {view === 'canvas' ? (
-        <FreeCanvas
-          key={canvas.id}
-          canvas={shown}
-          channel={channel}
-          live={live}
-          actions={actions}
-          onNotice={setNotice}
-          empty={emptyMessage}
-        />
-      ) : (
-        <Scroller
-          ref={scrollerRef}
-          data-colab-collection-scroller=""
-          tabIndex={0}
-          role="region"
-          aria-label={`Stories in ${shown.name}`}
-          data-drop-active={drop !== null ? '' : undefined}
-          data-dragging={dragging ? '' : undefined}
-          onScroll={() => storyFrameQueue.hold(SCROLL_SETTLE_MS)}
-        >
-          {body}
-        </Scroller>
-      )}
+      <Scroller
+        ref={scrollerRef}
+        data-colab-collection-scroller=""
+        tabIndex={0}
+        role="region"
+        aria-label={`Stories in ${shown.name}`}
+        data-drop-active={drop !== null ? '' : undefined}
+        data-dragging={dragging ? '' : undefined}
+        onScroll={() => storyFrameQueue.hold(SCROLL_SETTLE_MS)}
+      >
+        {body}
+      </Scroller>
       <BoardNotice notice={notice} onDismiss={dismissNotice} />
     </Page>
   );

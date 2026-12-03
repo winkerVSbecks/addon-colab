@@ -81,7 +81,8 @@ interface StoryChangeApi extends ZoomApi {
 }
 
 /**
- * One zoom control on canvas pages (the board's). While a canvas is open, Storybook's toolbar zoom
+ * No toolbar zoom on canvas pages: it would scale the whole page, toolbar included, while the page
+ * already lays each story out at its own size or viewport. While a canvas is open, Storybook's toolbar zoom
  * is hidden with the documented `toolbar.<id>.hidden` manager option
  * (https://storybook.js.org/docs/configure/user-interface/features-and-behavior) and its level is
  * reset to 100%; on leaving the canvas the option goes back to what it was. `events` are the

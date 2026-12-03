@@ -55,7 +55,7 @@ describe('requestCanvas over the channel', () => {
     expect(created).toMatchObject({ id: 'board', name: 'Board' });
     const { items } = await requestCanvas(channel, 'addItems', {
       canvasId: 'board',
-      items: [{ storyId: 'example-button--primary', note: 'Look', placement: { x: 1, y: 2, width: 3 } }],
+      items: [{ storyId: 'example-button--primary', note: 'Look' }],
     });
     expect(await requestCanvas(channel, 'get', { id: 'board' })).toMatchObject({ items });
     expect(await requestCanvas(channel, 'setView', { id: 'board', view: 'rows' })).toMatchObject({ view: 'rows' });
@@ -108,7 +108,7 @@ describe('change broadcasts', () => {
     await requestCanvas(channel, 'create', { name: 'Board' }); // the browser
     await store.addThread({
       canvasId: 'board',
-      thread: { author: 'agent', body: 'From MCP', anchor: { type: 'position', x: 0, y: 0 } },
+      thread: { author: 'agent', body: 'From MCP', anchor: { type: 'canvas' } },
     }); // the agent, in process
     expect(events.map((e) => [e.type, e.source])).toEqual([
       ['changed', 'store'],
