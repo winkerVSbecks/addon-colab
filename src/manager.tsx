@@ -20,7 +20,7 @@ const CANVAS_TOOL_ID = `${ADDON_ID}/canvases`;
  */
 const hasCanvasServer = (globalThis as { CONFIG_TYPE?: string }).CONFIG_TYPE !== 'PRODUCTION';
 
-// No addon panel on canvas pages: the board fills the preview.
+// No addon panel on canvas pages: the canvas page fills the preview.
 if (hasCanvasServer) installCanvasLayout(addons);
 
 addons.register(ADDON_ID, (api) => {
@@ -49,6 +49,6 @@ addons.register(ADDON_ID, (api) => {
   // One zoom control on canvas pages (the board's): Storybook's is hidden there and reset to 100%.
   hideZoomOnCanvases(api, addons, [STORY_CHANGED, STORY_SPECIFIED]);
 
-  // Canvas board: drag stories from the sidebar, and "Add to canvas" in the toolbar.
+  // Adding stories: drag them from the sidebar onto a canvas page, or "Add to canvas" in the toolbar.
   registerBoard(api);
 });
