@@ -121,6 +121,26 @@ const Layer = styled.div({
   '&[data-mode]': { pointerEvents: 'auto', cursor: 'crosshair' },
 });
 
+/**
+ * In comment mode, the frame body as a button: a tab stop ("Comment on Button › Primary") where
+ * Enter or Space starts a thread on the story as a whole. The pointer reaches it too (it fills the
+ * body under the pins), and a press there goes on to the layer's own hit testing.
+ */
+const CommentSurface = styled.button(({ theme }) => ({
+  position: 'absolute',
+  inset: 0,
+  width: '100%',
+  height: '100%',
+  margin: 0,
+  padding: 0,
+  border: 0,
+  background: 'transparent',
+  appearance: 'none',
+  cursor: 'inherit',
+  '&:focus': { outline: 'none' },
+  '&:focus-visible': { outline: `2px solid ${theme.color.secondary}`, outlineOffset: -2 },
+}));
+
 const Highlight = styled.div(({ theme }) => ({
   position: 'absolute',
   boxSizing: 'border-box',
@@ -512,8 +532,15 @@ export const FrameComments = memo(function FrameComments({
     hoverFrame.current = requestAnimationFrame(() => setHover(describeHit(page, exact)?.box ?? null));
   };
 
+  /** Starts a thread on the story as a whole, from the keyboard. */
+  const startStoryThread = () => {
+    if (!mode || !ready) return;
+    actions.current?.startDraft({ type: 'story', itemId, storyId }, storyName);
+  };
+
   const onClick = (event: React.MouseEvent) => {
-    if (!mode || !ready || event.button !== 0 || !onSurface(event)) return;
+    // A click from the keyboard (Enter/Space on the surface, detail 0) is handled on key down.
+    if (!mode || !ready || event.button !== 0 || event.detail === 0 || !onSurface(event)) return;
     event.preventDefault();
     const found = describeHit({ x: event.clientX, y: event.clientY }, event.altKey);
     if (!found) return;
@@ -602,6 +629,31 @@ export const FrameComments = memo(function FrameComments({
       }}
       onClick={onClick}
     >
+      {mode && ready && (
+        <CommentSurface
+          type="button"
+          aria-label={`Comment on ${storyName}`}
+          data-colab-comment-surface={itemId}
+          onKeyDown={(event) => {
+            if (event.key !== 'Enter' && event.key !== ' ') return;
+            event.preventDefault();
+            event.stopPropagation();
+            startStoryThread();
+          }}
+          onFocus={(event) => {
+            if (!layer || !event.currentTarget.matches(':focus-visible')) return;
+            setHover({
+              left: 0,
+              top: 0,
+              width: layer.clientWidth,
+              height: layer.clientHeight,
+              kind: 'story',
+              label: storyName,
+            });
+          }}
+          onBlur={() => setHover(null)}
+        />
+      )}
       {hover && !draft && (
         <Highlight
           data-colab-hover={hover.kind}

@@ -2,9 +2,12 @@
 // - a thread an agent starts on an element with a selector only (start_thread writes empty html and
 //   text) gets its pin on that element when the selector matches exactly one, and the page fills in
 //   the element's html, text, role and name in the file; with several matches the pin is detached
-//   and nothing is filled in.
+//   and nothing is filled in;
+// - keyboard: in comment mode each story body is a tab stop ("Comment on <story>"); Enter or Space
+//   opens the composer for a whole-story thread, which is saved like one made with the pointer.
 // Run with `pnpm check:browser collection-comments-fixes`.
 import { CANVAS_URL, check, done, launch, readCanvas, waitForCollection } from './collection-lib.mjs';
+import { waitForThreads } from './comments-lib.mjs';
 import { elementPinCheck, pins, showItem, waitForFramesReady, waitForPinState, writeCommentCanvas } from './comments-lib.mjs';
 
 const TALL = 'checks-comment-targets--tall-list';
@@ -115,6 +118,66 @@ try {
   await waitForPinState(page, 'thread-unique', 'attached').catch(() => undefined);
   const again = await elementPinCheck(page, 'thread-unique', 'button', { selector: 'button', text: 'Button' });
   check('after a reload, the filled-in thread is still on its element', again.ok, again);
+
+  // ---- Keyboard: a whole-story thread without the pointer ------------------------------------------
+  const preview = page.frameLocator('#storybook-preview-iframe');
+  const active = () =>
+    page.evaluate(() => {
+      const element = document.querySelector('#storybook-preview-iframe')?.contentDocument?.activeElement;
+      return {
+        surface: element?.getAttribute('data-colab-comment-surface') ?? null,
+        label: element?.getAttribute('aria-label') ?? null,
+        visible: element?.matches(':focus-visible') ?? false,
+      };
+    });
+  await preview.locator('[data-colab-comment-mode-toggle]').click();
+  await page.waitForFunction(() =>
+    document.querySelector('#storybook-preview-iframe')?.contentDocument?.querySelector('[data-colab-comment-surface]'),
+  );
+  const surfaces = await preview.locator('[data-colab-comment-surface]').count();
+  check('in comment mode every loaded story body is a tab stop', surfaces === ITEMS.length, surfaces);
+  let reached = null;
+  for (let step = 0; step < 40 && !reached; step += 1) {
+    await page.keyboard.press('Tab');
+    const now = await active();
+    if (now.surface === 'button') reached = now;
+  }
+  check(
+    'Tab reaches the story body, labelled "Comment on <story>", with a focus ring',
+    /^Comment on .*Primary$/.test(reached?.label ?? '') && reached.visible,
+    reached,
+  );
+  const before = readCanvas().threads.length;
+  await page.keyboard.press('Enter');
+  const composer = preview.locator('[data-colab-composer="thread"]');
+  await composer.waitFor({ timeout: 5000 });
+  const focused = await page.evaluate(
+    () =>
+      document
+        .querySelector('#storybook-preview-iframe')
+        ?.contentDocument?.activeElement?.getAttribute('data-colab-composer') ?? null,
+  );
+  check('Enter opens the composer with the cursor in it', focused === 'thread', focused);
+  await page.keyboard.type('Whole story, from the keyboard');
+  await page.keyboard.press('Meta+Enter');
+  const threads = await waitForThreads(before + 1).catch(() => readCanvas().threads);
+  const made = threads[threads.length - 1];
+  check(
+    'it saves a thread on the story as a whole',
+    threads.length === before + 1 &&
+      made.anchor.type === 'story' &&
+      made.anchor.itemId === 'button' &&
+      made.anchor.x === undefined &&
+      made.body === 'Whole story, from the keyboard',
+    made,
+  );
+  await preview.locator('[data-colab-comment-surface="tall"]').focus();
+  await page.keyboard.press(' ');
+  await composer.waitFor({ timeout: 5000 });
+  const spaceLabel = await preview.locator('[data-colab-draft] > span').first().textContent();
+  check('Space starts one too, on that story', /Tall List$/.test(spaceLabel ?? ''), spaceLabel);
+  await preview.locator('[data-colab-cancel="thread"]').click();
+  await preview.locator('[data-colab-draft]').waitFor({ state: 'detached', timeout: 5000 });
 
   check('no page errors', errors.length === 0, errors.list?.() ?? errors);
 } finally {
