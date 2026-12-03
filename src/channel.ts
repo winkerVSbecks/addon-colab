@@ -1,194 +1,265 @@
 /**
- * The canvas channel: event names and payload types shared by the storage server (preset),
+ * The collection channel: event names and payload types shared by the storage server (preset),
  * the manager and the preview. Safe to import anywhere: no Node APIs and no runtime
  * dependencies beyond `./constants`.
  *
  * It follows the request/response pattern Storybook's own server channel features use
  * (`SAVE_STORY_REQUEST`/`SAVE_STORY_RESPONSE`, `experimental_requestResponse`): the browser emits
- * `CANVAS_REQUEST` with `{ id, payload }`, the server answers on `CANVAS_RESPONSE` with
+ * `COLLECTION_REQUEST` with `{ id, payload }`, the server answers on `COLLECTION_RESPONSE` with
  * `{ id, payload }`, and every client filters responses by `id`. The server also broadcasts
- * `CANVAS_CHANGED` whenever a canvas changes, whoever changed it. Payloads are JSON strings so the
- * transport cannot change them; use `requestCanvas` and `onCanvasChanged` rather than raw events.
+ * `COLLECTION_CHANGED` whenever a collection changes, whoever changed it. Payloads are JSON strings so the
+ * transport cannot change them; use `requestCollection` and `onCollectionChanged` rather than raw events.
  */
 import type { Channel } from 'storybook/internal/channels';
 
-import type { CanvasFile, Comment, Frame, Reply, Stroke } from './canvas-file';
+import type {
+  CollectionFile,
+  CollectionView,
+  Reply,
+  StoryItem,
+  TargetIdentityFacts,
+  Thread,
+  ThreadMatch,
+  ViewportChoice,
+  Position,
+} from './collection-file';
 import { ADDON_ID } from './constants';
+import type { ViewportOption } from './viewports';
 
-/** Browser → server. Payload: `CanvasRequest`. Send with `requestCanvas`. */
-export const CANVAS_REQUEST = `${ADDON_ID}/canvas-request`;
-/** Server → browser. Payload: `CanvasResponse`. */
-export const CANVAS_RESPONSE = `${ADDON_ID}/canvas-response`;
-/** Server → browser, broadcast on every change. Payload: an encoded `CanvasChangeEvent`; subscribe with `onCanvasChanged`. */
-export const CANVAS_CHANGED = `${ADDON_ID}/canvas-changed`;
+/** Browser → server. Payload: `CollectionRequest`. Send with `requestCollection`. */
+export const COLLECTION_REQUEST = `${ADDON_ID}/collection-request`;
+/** Server → browser. Payload: `CollectionResponse`. */
+export const COLLECTION_RESPONSE = `${ADDON_ID}/collection-response`;
+/** Server → browser, broadcast on every change. Payload: an encoded `CollectionChangeEvent`; subscribe with `onCollectionChanged`. */
+export const COLLECTION_CHANGED = `${ADDON_ID}/collection-changed`;
+/**
+ * Preview → manager: whether a collection page is showing the canvas view, which has its own zoom.
+ * Payload: `CanvasViewMessage`. While one is, the manager hides Storybook's own zoom buttons.
+ */
+export const CANVAS_VIEW = `${ADDON_ID}/canvas-view`;
 
-/** One row of the canvas list. */
-export interface CanvasSummary {
+export interface CanvasViewMessage {
+  collectionId: string;
+  active: boolean;
+}
+
+/** One row of the collection list. */
+export interface CollectionSummary {
   id: string;
   name: string;
   createdAt: string;
   updatedAt: string;
-  frameCount: number;
-  commentCount: number;
-  openCommentCount: number;
+  view: CollectionView;
+  itemCount: number;
+  threadCount: number;
+  openThreadCount: number;
 }
 
-/** A file in the canvas directory that could not be read as a canvas. It is never overwritten. */
-export interface InvalidCanvas {
-  /** The file name without `.json`. Not necessarily a valid canvas id. */
+/** A file in the collection directory that could not be read as a collection. It is never overwritten. */
+export interface InvalidCollection {
+  /** The file name without `.json`. Not necessarily a valid collection id. */
   id: string;
-  /** File name inside the canvas directory, e.g. `broken.json`. */
+  /** File name inside the collection directory, e.g. `broken.json`. */
   file: string;
   errors: string[];
 }
 
-export interface CanvasListing {
+export interface CollectionListing {
   /** Sorted by name, then id. */
-  canvases: CanvasSummary[];
-  invalid: InvalidCanvas[];
+  collections: CollectionSummary[];
+  invalid: InvalidCollection[];
 }
 
 /** Who caused a change: this store (browser, MCP agent) or something else writing the file (a person, git). */
-export type CanvasChangeSource = 'store' | 'external';
+export type CollectionChangeSource = 'store' | 'external';
 
-export type CanvasChangeEvent =
+export type CollectionChangeEvent =
   /** Created or updated. */
-  | { type: 'changed'; id: string; canvas: CanvasFile; source: CanvasChangeSource }
-  | { type: 'deleted'; id: string; source: CanvasChangeSource }
+  | { type: 'changed'; id: string; collection: CollectionFile; source: CollectionChangeSource }
+  | { type: 'deleted'; id: string; source: CollectionChangeSource }
   /** The file was edited on disk and no longer validates. Only external edits can cause this. */
   | { type: 'invalid'; id: string; errors: string[]; source: 'external' };
 
-export type FrameInput = Omit<Frame, 'id'>;
-/** `height: null` removes the height so the frame sizes to its content. */
-export type FrameChanges = Partial<Pick<Frame, 'x' | 'y' | 'width'>> & { height?: number | null };
-export type CommentInput = Pick<Comment, 'author' | 'body' | 'anchor'>;
-export type ReplyInput = Pick<Reply, 'author' | 'body'>;
-export type StrokeInput = Omit<Stroke, 'id'>;
+/** A story to add. The store gives it an id. */
+type StoryItemInput = Omit<StoryItem, 'id'>;
+type ThreadInput = Pick<Thread, 'author' | 'body' | 'anchor'>;
+type ReplyInput = Pick<Reply, 'author' | 'body'>;
 
 /**
- * Every store operation: its arguments and its result. The store (`src/server/canvas-store.ts`)
+ * Every store operation: its arguments and its result. The store (`src/server/collection-store.ts`)
  * implements one method per key with exactly this signature, and the channel forwards requests
  * to it unchanged, so the browser and in-process callers (MCP tools) share one API.
+ *
+ * Operations that would change nothing (moving an item to where it is, setting the view it already
+ * has) answer without writing the file, so `updatedAt` stays and no change event is sent.
  */
-export interface CanvasOperations {
-  list: { args: void; result: CanvasListing };
-  get: { args: { id: string }; result: CanvasFile };
-  /** `id` defaults to a slug of `name`, with `-2`, `-3`… appended if taken. An explicit `id` that is taken fails. */
-  create: { args: { name: string; id?: string }; result: CanvasFile };
+export interface CollectionOperations {
+  list: { args: void; result: CollectionListing };
+  /** Reads version 3 only: a file from an older version fails with `INVALID_FILE` and is never upgraded or rewritten. */
+  get: { args: { id: string }; result: CollectionFile };
+  /**
+   * `id` defaults to a slug of `name`, with `-2`, `-3`… appended if taken. An explicit `id` that is
+   * taken fails. `view` defaults to `grid`.
+   */
+  create: {
+    args: { name: string; id?: string; description?: string; view?: CollectionView; viewport?: ViewportChoice };
+    result: CollectionFile;
+  };
   /** Changes the display name only; the id and file name stay the same. */
-  rename: { args: { id: string; name: string }; result: CanvasFile };
+  rename: { args: { id: string; name: string }; result: CollectionFile };
+  /** `null` or blank text removes the description. */
+  setDescription: { args: { id: string; description: string | null }; result: CollectionFile };
+  setView: { args: { id: string; view: CollectionView }; result: CollectionFile };
+  /**
+   * The viewport for every story that has neither its own viewport nor a per-story one; `null` is
+   * "Auto" (each view's default). Names are not checked against the project's list here. With
+   * `applyToAll`, every per-story viewport is removed in the same write, so the setting reaches every
+   * story that does not set a viewport in its story file.
+   */
+  setViewport: {
+    args: { id: string; viewport: ViewportChoice | null; applyToAll?: boolean };
+    result: CollectionFile;
+  };
   delete: { args: { id: string }; result: { id: string } };
-  addFrame: { args: { canvasId: string; frame: FrameInput }; result: { canvas: CanvasFile; frame: Frame } };
-  updateFrame: {
-    args: { canvasId: string; frameId: string; changes: FrameChanges };
-    result: { canvas: CanvasFile; frame: Frame };
-  };
-  /** Comments anchored to the frame are kept; their anchors still name the story. */
-  removeFrame: { args: { canvasId: string; frameId: string }; result: { canvas: CanvasFile } };
   /**
-   * Puts a removed frame back with the same id (undo of `removeFrame`), at `index` in the stacking
-   * order (clamped; the top when absent). Fails with `ALREADY_EXISTS` when the id is on the canvas.
+   * Adds stories at `index` in the list (clamped; the end when absent), in the given order, in one
+   * write. The same story may be added more than once. `items` in the result are the added ones.
    */
-  restoreFrame: {
-    args: { canvasId: string; frame: Frame; index?: number };
-    result: { canvas: CanvasFile; frame: Frame };
+  addItems: {
+    args: { collectionId: string; items: StoryItemInput[]; index?: number };
+    result: { collection: CollectionFile; items: StoryItem[] };
+  };
+  /** Threads anchored to the item are kept; their anchors still name the story. `index` is where it was. */
+  removeItem: {
+    args: { collectionId: string; itemId: string };
+    result: { collection: CollectionFile; item: StoryItem; index: number };
   };
   /**
-   * Brings a frame to the front: moves it to the end of `frames`, whose order is the stacking order
-   * (last = on top). Writes nothing when it is already there.
+   * Puts a removed item back with the same id (undo of `removeItem`), at `index` in the list
+   * (clamped; the end when absent). Fails with `ALREADY_EXISTS` when the id is in the collection.
    */
-  raiseFrame: { args: { canvasId: string; frameId: string }; result: { canvas: CanvasFile; frame: Frame } };
-  addComment: { args: { canvasId: string; comment: CommentInput }; result: { canvas: CanvasFile; comment: Comment } };
+  restoreItem: {
+    args: { collectionId: string; item: StoryItem; index?: number };
+    result: { collection: CollectionFile; item: StoryItem };
+  };
+  /** Moves an item to `index` in the list (clamped), shifting the others. */
+  moveItem: {
+    args: { collectionId: string; itemId: string; index: number };
+    result: { collection: CollectionFile; item: StoryItem };
+  };
+  /** `null` or blank text removes the note. */
+  setItemNote: {
+    args: { collectionId: string; itemId: string; note: string | null };
+    result: { collection: CollectionFile; item: StoryItem };
+  };
+  /** One story's viewport, ahead of its own and the collection's; `null` goes back to its default. */
+  setItemViewport: {
+    args: { collectionId: string; itemId: string; viewport: ViewportChoice | null };
+    result: { collection: CollectionFile; item: StoryItem };
+  };
+  /**
+   * Places stories on the canvas view, in one write: each entry sets an item's position, or with
+   * `null` removes it (the canvas then lays the story out automatically). Entries that change nothing
+   * are skipped; when none changes anything, nothing is written.
+   */
+  setItemPositions: {
+    args: { collectionId: string; positions: { itemId: string; position: Position | null }[] };
+    result: { collection: CollectionFile; items: StoryItem[] };
+  };
+  addThread: {
+    args: { collectionId: string; thread: ThreadInput };
+    result: { collection: CollectionFile; thread: Thread };
+  };
   addReply: {
-    args: { canvasId: string; commentId: string; reply: ReplyInput };
-    result: { canvas: CanvasFile; comment: Comment; reply: Reply };
+    args: { collectionId: string; threadId: string; reply: ReplyInput };
+    result: { collection: CollectionFile; thread: Thread; reply: Reply };
   };
-  resolveComment: { args: { canvasId: string; commentId: string }; result: { canvas: CanvasFile; comment: Comment } };
-  reopenComment: { args: { canvasId: string; commentId: string }; result: { canvas: CanvasFile; comment: Comment } };
-  deleteComment: { args: { canvasId: string; commentId: string }; result: { canvas: CanvasFile } };
   /**
-   * Puts a deleted comment back with the same id, replies, status and timestamps (undo of
-   * `deleteComment`), at `index` in `comments` (clamped; the end when absent). Fails with
-   * `ALREADY_EXISTS` when the id is on the canvas.
+   * Fills in an element thread's target that came with a selector only (an agent's start_thread):
+   * the page found its element and says what it is (html, text, role, name, look-alikes). Writes
+   * nothing when the target already has those facts, so a fill never overwrites one.
    */
-  restoreComment: {
-    args: { canvasId: string; comment: Comment; index?: number };
-    result: { canvas: CanvasFile; comment: Comment };
+  fillThreadTarget: {
+    args: { collectionId: string; threadId: string; facts: TargetIdentityFacts };
+    result: { collection: CollectionFile; thread: Thread };
   };
-  addStroke: { args: { canvasId: string; stroke: StrokeInput }; result: { canvas: CanvasFile; stroke: Stroke } };
-  removeStroke: { args: { canvasId: string; strokeId: string }; result: { canvas: CanvasFile } };
   /**
-   * Removes several strokes in one write (an eraser swipe). Ids not on the canvas are skipped;
-   * `strokes` in the result are the removed ones, in drawing order. No write when none are present.
+   * The page says what an element thread's target matched when it placed the pin (see
+   * `ThreadMatch`), so the agent tools can tell an agent its selector matched several elements or
+   * none. Kept in the dev server's memory only; the latest report wins. Writes nothing to the file.
    */
-  removeStrokes: { args: { canvasId: string; strokeIds: string[] }; result: { canvas: CanvasFile; strokes: Stroke[] } };
-  /**
-   * Puts removed strokes back with their ids (undo of `removeStroke` / `clearStrokes`, redo of
-   * `addStroke`), inserted together at `index` in the drawing order (clamped; the end when absent).
-   * Strokes whose id is already on the canvas are skipped, so a repeated undo is harmless;
-   * `strokes` in the result are the ones actually put back.
-   */
-  restoreStrokes: {
-    args: { canvasId: string; strokes: Stroke[]; index?: number };
-    result: { canvas: CanvasFile; strokes: Stroke[] };
+  reportThreadMatch: {
+    args: { collectionId: string; threadId: string; match: ThreadMatch };
+    result: { match: ThreadMatch };
   };
-  /** Removes every stroke. `strokes` in the result are the removed ones (for undo). */
-  clearStrokes: { args: { canvasId: string }; result: { canvas: CanvasFile; strokes: Stroke[] } };
-  /**
-   * The board says how tall it draws each story frame (CSS pixels), so the agent's view uses real
-   * sizes. Kept in the dev server's memory only: never written to the canvas file and no change
-   * event. `null` forgets a frame's height (its story is missing or failed to render). Heights for
-   * frames not in `heights` are kept, unless `replace` is true (a board's first report after it
-   * mounts), which forgets every height reported before. Fails with `NOT_FOUND` when the canvas has
-   * no file; frame ids that are not on the canvas are ignored. Heights are dropped when their frame
-   * is removed or the canvas is deleted (also by hand).
-   */
-  reportRenderedHeights: {
-    args: { canvasId: string; heights: Record<string, number | null>; replace?: boolean };
-    result: { canvasId: string };
+  resolveThread: {
+    args: { collectionId: string; threadId: string };
+    result: { collection: CollectionFile; thread: Thread };
   };
+  reopenThread: {
+    args: { collectionId: string; threadId: string };
+    result: { collection: CollectionFile; thread: Thread };
+  };
+  deleteThread: { args: { collectionId: string; threadId: string }; result: { collection: CollectionFile } };
+  /**
+   * Puts a deleted thread back with the same id, replies, status and timestamps (undo of
+   * `deleteThread`), at `index` in `threads` (clamped; the end when absent). Fails with
+   * `ALREADY_EXISTS` when the id is in the collection.
+   */
+  restoreThread: {
+    args: { collectionId: string; thread: Thread; index?: number };
+    result: { collection: CollectionFile; thread: Thread };
+  };
+  /**
+   * The page says which viewports the project's Storybook offers (its `parameters.viewport.options`,
+   * or Storybook's defaults), so the agent tools can check viewport names. Kept in the dev server's
+   * memory only; the latest report wins. An empty list forgets it.
+   */
+  reportViewportOptions: { args: { options: ViewportOption[] }; result: { count: number } };
 }
 
-export type CanvasOperation = keyof CanvasOperations;
-export type CanvasOperationArgs<Op extends CanvasOperation> = CanvasOperations[Op]['args'];
-export type CanvasOperationResult<Op extends CanvasOperation> = CanvasOperations[Op]['result'];
+export type CollectionOperation = keyof CollectionOperations;
+export type CollectionOperationArgs<Op extends CollectionOperation> = CollectionOperations[Op]['args'];
+export type CollectionOperationResult<Op extends CollectionOperation> = CollectionOperations[Op]['result'];
 
-export const CANVAS_OPERATIONS = [
+export const COLLECTION_OPERATIONS = [
   'list',
   'get',
   'create',
   'rename',
+  'setDescription',
+  'setView',
+  'setViewport',
   'delete',
-  'addFrame',
-  'updateFrame',
-  'removeFrame',
-  'restoreFrame',
-  'raiseFrame',
-  'addComment',
+  'addItems',
+  'removeItem',
+  'restoreItem',
+  'moveItem',
+  'setItemNote',
+  'setItemViewport',
+  'setItemPositions',
+  'addThread',
   'addReply',
-  'resolveComment',
-  'reopenComment',
-  'deleteComment',
-  'restoreComment',
-  'addStroke',
-  'removeStroke',
-  'removeStrokes',
-  'restoreStrokes',
-  'clearStrokes',
-  'reportRenderedHeights',
-] as const satisfies readonly CanvasOperation[];
+  'fillThreadTarget',
+  'reportThreadMatch',
+  'resolveThread',
+  'reopenThread',
+  'deleteThread',
+  'restoreThread',
+  'reportViewportOptions',
+] as const satisfies readonly CollectionOperation[];
 
 /**
  * Why an operation failed.
- * - `NOT_FOUND`: no such canvas, frame, comment or stroke.
- * - `ALREADY_EXISTS`: `create` with an explicit id that is taken.
- * - `INVALID_INPUT`: the arguments are malformed or would produce an invalid canvas; `errors` says why.
- * - `INVALID_FILE`: the canvas file on disk does not validate; it is left untouched.
+ * - `NOT_FOUND`: no such collection, story item or thread.
+ * - `ALREADY_EXISTS`: `create` with an explicit id that is taken, or a restore of an id that is in the collection.
+ * - `INVALID_INPUT`: the arguments are malformed or would produce an invalid collection; `errors` says why.
+ * - `INVALID_FILE`: the collection file on disk does not validate; it is left untouched.
  * - `CONFLICT`: the file kept changing under the store; nothing was written.
- * - `UNKNOWN_OPERATION`: the channel received an operation name that is not in `CANVAS_OPERATIONS`.
+ * - `UNKNOWN_OPERATION`: the channel received an operation name that is not in `COLLECTION_OPERATIONS`.
  * - `INTERNAL`: an unexpected server error, or a response the helper could not decode.
  */
-export type CanvasErrorCode =
+export type CollectionErrorCode =
   | 'NOT_FOUND'
   | 'ALREADY_EXISTS'
   | 'INVALID_INPUT'
@@ -197,49 +268,44 @@ export type CanvasErrorCode =
   | 'UNKNOWN_OPERATION'
   | 'INTERNAL';
 
-export interface CanvasErrorPayload {
-  code: CanvasErrorCode;
-  errors?: string[];
-}
-
 /**
  * What travels on the channel. Everything except the request `id` is a JSON string (see
- * `encodeCanvasMessage`), so the transport's serialiser cannot alter it: Storybook's WebSocket
+ * `encodeCollectionMessage`), so the transport's serialiser cannot alter it: Storybook's WebSocket
  * transport (telejson) turns any string that looks like an ISO timestamp into a `Date`, in both
  * directions, and limits nesting depth. A JSON string is opaque to it.
  *
- * Browser → server on `CANVAS_REQUEST`. `payload` encodes `CanvasRequestBody`.
+ * Browser → server on `COLLECTION_REQUEST`. `payload` encodes `CollectionRequestBody`.
  */
-export interface CanvasRequest {
+export interface CollectionRequest {
   id: string;
   payload: string;
 }
 
-export interface CanvasRequestBody<Op extends CanvasOperation = CanvasOperation> {
+export interface CollectionRequestBody<Op extends CollectionOperation = CollectionOperation> {
   op: Op;
-  args: CanvasOperationArgs<Op>;
+  args: CollectionOperationArgs<Op>;
 }
 
-/** Server → browser on `CANVAS_RESPONSE`. `payload` encodes `CanvasResponseBody`. */
-export interface CanvasResponse {
+/** Server → browser on `COLLECTION_RESPONSE`. `payload` encodes `CollectionResponseBody`. */
+export interface CollectionResponse {
   id: string;
   payload: string;
 }
 
-export type CanvasResponseBody<Op extends CanvasOperation = CanvasOperation> =
-  | { success: true; result: CanvasOperationResult<Op> }
-  | { success: false; error: string; code: CanvasErrorCode; errors?: string[] };
+export type CollectionResponseBody<Op extends CollectionOperation = CollectionOperation> =
+  | { success: true; result: CollectionOperationResult<Op> }
+  | { success: false; error: string; code: CollectionErrorCode; errors?: string[] };
 
-/** Server → browser on `CANVAS_CHANGED`: an encoded `CanvasChangeEvent`. Decode with `onCanvasChanged`. */
-export type CanvasChangedMessage = string;
+/** Server → browser on `COLLECTION_CHANGED`: an encoded `CollectionChangeEvent`. Decode with `onCollectionChanged`. */
+export type CollectionChangedMessage = string;
 
 /** Encodes a channel payload. JSON keeps strings as strings and has no depth limit. */
-export function encodeCanvasMessage(value: unknown): string {
+export function encodeCollectionMessage(value: unknown): string {
   return JSON.stringify(value === undefined ? null : value);
 }
 
 /** Decodes a channel payload; `undefined` if it is not an encoded payload. */
-export function decodeCanvasMessage<T>(data: unknown): T | undefined {
+export function decodeCollectionMessage<T>(data: unknown): T | undefined {
   if (typeof data !== 'string') return undefined;
   try {
     return JSON.parse(data) as T;
@@ -251,14 +317,14 @@ export function decodeCanvasMessage<T>(data: unknown): T | undefined {
 /** The part of a Storybook channel this module needs; manager, preview and server channels all fit. */
 export type ChannelLike = Pick<Channel, 'emit' | 'on' | 'off'>;
 
-/** Rejection from `requestCanvas`: the server's message plus a `code` to branch on. */
-export class CanvasRequestError extends Error {
-  readonly code: CanvasErrorCode | 'TIMEOUT';
+/** Rejection from `requestCollection`: the server's message plus a `code` to branch on. */
+export class CollectionRequestError extends Error {
+  readonly code: CollectionErrorCode | 'TIMEOUT';
   readonly errors: string[];
 
-  constructor(message: string, code: CanvasErrorCode | 'TIMEOUT', errors: string[] = []) {
+  constructor(message: string, code: CollectionErrorCode | 'TIMEOUT', errors: string[] = []) {
     super(message);
-    this.name = 'CanvasRequestError';
+    this.name = 'CollectionRequestError';
     this.code = code;
     this.errors = errors;
   }
@@ -269,51 +335,59 @@ export class CanvasRequestError extends Error {
  * (`addons.getChannel()` from `storybook/manager-api`) and the preview channel (`addons.getChannel()`
  * from `storybook/preview-api`); mirrors `experimental_requestResponse`, which only exists in the manager.
  */
-export function requestCanvas<Op extends CanvasOperation>(
+export function requestCollection<Op extends CollectionOperation>(
   channel: ChannelLike,
   op: Op,
-  ...[args, options]: CanvasOperationArgs<Op> extends void
+  ...[args, options]: CollectionOperationArgs<Op> extends void
     ? [args?: undefined, options?: { timeout?: number }]
-    : [args: CanvasOperationArgs<Op>, options?: { timeout?: number }]
-): Promise<CanvasOperationResult<Op>> {
+    : [args: CollectionOperationArgs<Op>, options?: { timeout?: number }]
+): Promise<CollectionOperationResult<Op>> {
   const timeout = options?.timeout ?? 5000;
-  const body: CanvasRequestBody<Op> = { op, args: args as CanvasOperationArgs<Op> };
-  const request: CanvasRequest = {
+  const body: CollectionRequestBody<Op> = { op, args: args as CollectionOperationArgs<Op> };
+  const request: CollectionRequest = {
     id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`,
-    payload: encodeCanvasMessage(body),
+    payload: encodeCollectionMessage(body),
   };
   return new Promise((resolve, reject) => {
-    const onResponse = (response: CanvasResponse) => {
+    const onResponse = (response: CollectionResponse) => {
       if (response?.id !== request.id) return;
       clearTimeout(timer);
-      channel.off(CANVAS_RESPONSE, onResponse);
-      const decoded = decodeCanvasMessage<CanvasResponseBody<Op>>(response.payload);
+      channel.off(COLLECTION_RESPONSE, onResponse);
+      const decoded = decodeCollectionMessage<CollectionResponseBody<Op>>(response.payload);
       if (!decoded || typeof decoded !== 'object') {
-        reject(new CanvasRequestError(`Unreadable response from the canvas server (${op})`, 'INTERNAL'));
+        reject(new CollectionRequestError(`Unreadable response from the collection server (${op})`, 'INTERNAL'));
       } else if (decoded.success) {
         resolve(decoded.result);
       } else {
-        reject(new CanvasRequestError(decoded.error, decoded.code, decoded.errors));
+        reject(new CollectionRequestError(decoded.error, decoded.code, decoded.errors));
       }
     };
     const timer = setTimeout(() => {
-      channel.off(CANVAS_RESPONSE, onResponse);
-      reject(new CanvasRequestError(`Timed out waiting for the canvas server (${op})`, 'TIMEOUT'));
+      channel.off(COLLECTION_RESPONSE, onResponse);
+      reject(new CollectionRequestError(`Timed out waiting for the collection server (${op})`, 'TIMEOUT'));
     }, timeout);
-    channel.on(CANVAS_RESPONSE, onResponse);
-    channel.emit(CANVAS_REQUEST, request);
+    channel.on(COLLECTION_RESPONSE, onResponse);
+    channel.emit(COLLECTION_REQUEST, request);
   });
 }
 
+/** Tells the manager whether a collection page shows the canvas view (see `CANVAS_VIEW`). */
+export function emitCanvasView(channel: ChannelLike, message: CanvasViewMessage): void {
+  channel.emit(CANVAS_VIEW, message);
+}
+
 /**
- * Calls `listener` with every `CanvasChangeEvent` the server broadcasts, decoded. Returns a function
- * that unsubscribes. Use this instead of listening to `CANVAS_CHANGED` directly.
+ * Calls `listener` with every `CollectionChangeEvent` the server broadcasts, decoded. Returns a function
+ * that unsubscribes. Use this instead of listening to `COLLECTION_CHANGED` directly.
  */
-export function onCanvasChanged(channel: ChannelLike, listener: (event: CanvasChangeEvent) => void): () => void {
-  const handler = (message: CanvasChangedMessage) => {
-    const event = decodeCanvasMessage<CanvasChangeEvent>(message);
+export function onCollectionChanged(
+  channel: ChannelLike,
+  listener: (event: CollectionChangeEvent) => void,
+): () => void {
+  const handler = (message: CollectionChangedMessage) => {
+    const event = decodeCollectionMessage<CollectionChangeEvent>(message);
     if (event && typeof event === 'object') listener(event);
   };
-  channel.on(CANVAS_CHANGED, handler);
-  return () => channel.off(CANVAS_CHANGED, handler);
+  channel.on(COLLECTION_CHANGED, handler);
+  return () => channel.off(COLLECTION_CHANGED, handler);
 }

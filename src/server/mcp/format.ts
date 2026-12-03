@@ -1,12 +1,21 @@
 /**
- * Turns canvas data into what the MCP tools return to a coding agent: compact, self-contained
- * records. Every comment carries enough to find the code it is about (story id, story file,
- * selector, HTML snippet, text, role/name), and strokes are summarised by the story frames they
- * touch instead of raw point arrays. Pure functions; no Node or Storybook imports.
+ * Turns collection files into what the MCP tools return to a coding agent: compact, self-contained
+ * records in the terms of collection file version 3 (stories in a collection, discussion threads).
+ * Every thread carries enough to find the code it is about (story id, story file, selector, HTML
+ * snippet, text, role/name) and says who spoke last. Pure functions; no Node or Storybook imports.
  */
-import type { Anchor, CanvasFile, Comment, Frame, Point, Stroke } from '../../canvas-file';
+import { isCollectionEntry } from '../../collection-entry';
+import type {
+  Anchor,
+  Author,
+  CollectionFile,
+  CollectionView,
+  Thread,
+  ThreadMatch,
+  ViewportChoice,
+} from '../../collection-file';
 
-/** What the story index knows about a story id. `undefined` when the story no longer exists. */
+/** What the story index knows about a story id. */
 export interface StoryInfo {
   title: string;
   name: string;
@@ -14,56 +23,72 @@ export interface StoryInfo {
   importPath: string;
 }
 
-export type StoryLookup = (storyId: string) => StoryInfo | undefined;
-
-/**
- * Frames size to their rendered content, which the server cannot measure itself. An open board
- * reports the heights it draws frames at (`store.renderedHeights`); those are used when known.
- * Otherwise a frame's stored height (the minimum the user resized it to) is used, and failing
- * that it is assumed to be this tall. Results say when a height was assumed.
- */
-export const ASSUMED_FRAME_HEIGHT = 400;
-
-/** Heights the board last drew frames at, by frame id (`CanvasStore.renderedHeights`). */
-export type RenderedHeights = ReadonlyMap<string, number>;
-
-const NO_HEIGHTS: RenderedHeights = new Map();
-
-interface Rect {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
+/** The part of a Storybook index entry the tools read. */
+export interface IndexEntry {
+  type?: string;
+  title?: string;
+  name?: string;
+  importPath?: string;
+  tags?: string[];
 }
 
-export interface FrameSummary {
-  frameId: string;
+/** The renderable stories of an index, by id: no docs entries and no collections (a collection cannot hold a collection). */
+export function storiesFromIndex(entries: Record<string, IndexEntry>): Record<string, StoryInfo> {
+  const stories: Record<string, StoryInfo> = {};
+  for (const [storyId, entry] of Object.entries(entries)) {
+    if (entry.type !== undefined && entry.type !== 'story') continue;
+    if (!entry.title || !entry.importPath || isCollectionEntry(entry)) continue;
+    stories[storyId] = { title: entry.title, name: entry.name ?? storyId, importPath: entry.importPath };
+  }
+  return stories;
+}
+
+/** Story info by id. `undefined` when the story is not in the index (or the index could not be read). */
+export type StoryLookup = (storyId: string) => StoryInfo | undefined;
+
+/** Formatting context shared by every summary of one collection. */
+export interface FormatContext {
+  lookup: StoryLookup;
+  /** False when the story index could not be read, so a failed lookup says nothing about the story. */
+  indexAvailable?: boolean;
+  /** The collection page URL for a collection id. */
+  collectionUrl: (collectionId: string) => string;
+  /** What a collection page last reported an element thread's target matched (`CollectionStore.threadMatch`). */
+  matchOf?: MatchLookup;
+}
+
+export type MatchLookup = (collectionId: string, threadId: string) => ThreadMatch | undefined;
+
+/**
+ * Whether an element thread's pin is on its element, as a collection page last saw it: `matched`;
+ * `ambiguous` (its selector matches `matches` elements, so it is not pinned to any); `missing` (no
+ * element matches, or the one that does has another role, or the element is gone); `unchecked` (no
+ * collection page has shown the pin since Storybook started: the story is not open or not loaded yet).
+ */
+export type PinMatch = ThreadMatch | { state: 'unchecked' };
+
+interface StorySummary {
+  itemId: string;
   storyId: string;
-  /** From the story index; absent when the story no longer exists. */
+  /** From the story index; absent when the story is not in it. */
   title?: string;
   storyName?: string;
   storyFile?: string;
-  x: number;
-  y: number;
-  width: number;
-  /** The minimum height the user resized the frame to. Absent: the frame sizes to its content. */
-  height?: number;
-  /** How tall the board last drew the frame (content or `height`, whichever is taller), when known. */
-  renderedHeight?: number;
+  /** True when the story index was read and no longer has this story. */
+  missing?: true;
+  note?: string;
+  /** This story's own viewport choice in the collection (set_story_viewport): a viewport name or a width in px. */
+  viewport?: string | number;
+  /** Where it sits in the canvas view (set_story_positions); absent when the page places it. */
+  position?: { x: number; y: number };
 }
 
-export interface FrameRef {
-  frameId: string;
-  storyId: string;
-  storyFile?: string;
-}
-
-export type CommentLocation =
+export type ThreadLocation =
   | {
       type: 'element';
-      frameId: string;
-      /** False when the frame was removed from the canvas; the target still identifies the element. */
-      frameOnCanvas: boolean;
+      itemId: string;
+      /** False when the story was removed from the collection; the target still identifies the element. */
+      inCollection: boolean;
       storyId: string;
       title: string;
       storyFile: string;
@@ -74,132 +99,94 @@ export type CommentLocation =
       context?: string;
       text: string;
       html: string;
+      match: PinMatch;
     }
   | {
-      type: 'frame';
-      frameId: string;
-      frameOnCanvas: boolean;
+      type: 'story';
+      itemId: string;
+      inCollection: boolean;
       storyId: string;
       title?: string;
       storyFile?: string;
-      /** Pin position relative to the frame's top-left corner, when given. */
+      /** Pin position relative to the story's top-left corner, when given. */
       offset?: { x: number; y: number };
     }
-  | {
-      type: 'position';
-      x: number;
-      y: number;
-      /** Story frames this point lies in, if any. */
-      insideFrames: FrameRef[];
-    };
+  /** About the collection as a whole, not one story. */
+  | { type: 'collection' };
 
-export interface CommentSummary {
-  canvasId: string;
-  commentId: string;
-  status: Comment['status'];
-  author: Comment['author'];
+export interface ThreadSummary {
+  collectionId: string;
+  threadId: string;
+  status: Thread['status'];
+  /** Who started the thread. */
+  author: Author;
   body: string;
   createdAt: string;
   resolvedAt?: string;
-  location: CommentLocation;
-  replies: { replyId: string; author: Comment['author']; body: string; createdAt: string }[];
+  /** Who wrote the last message (the first message when there are no replies). */
+  lastAuthor: Author;
+  lastMessageAt: string;
+  /** For an open thread, who is expected to answer next: the other side from `lastAuthor`. */
+  waitingOn?: Author;
+  location: ThreadLocation;
+  replies: { replyId: string; author: Author; body: string; createdAt: string }[];
 }
 
-export type StrokeRelation = 'within' | 'crosses' | 'surrounds' | 'near';
-
-export interface StrokeSummary {
-  strokeId: string;
-  color: string;
-  width: number;
-  pointCount: number;
-  /** The box around the stroke's points. It leaves out the line width: the drawn line reaches `width / 2` further. */
-  bounds: Rect;
-  /**
-   * Story frames the stroke relates to: `within` (drawn entirely on the frame), `crosses` (partly on
-   * it), `surrounds` (circles or encloses it without touching it), `near` (only their bounding boxes
-   * overlap).
-   */
-  frames: (FrameRef & { relation: StrokeRelation })[];
-  /** Only when points were requested. */
-  points?: Point[];
+/** What every collection tool returns: the collection, its link and its stories in order. */
+interface CollectionOverview {
+  collectionId: string;
+  name: string;
+  description?: string;
+  view: CollectionView;
+  /** The viewport for stories without their own (update_collection): a viewport name or a width in px. */
+  viewport?: string | number;
+  /** The collection page in Storybook; give it to the user. */
+  url: string;
+  updatedAt: string;
+  stories: StorySummary[];
+  threadCount: number;
+  openThreadCount: number;
 }
 
-export function frameRect(frame: Frame, heights: RenderedHeights = NO_HEIGHTS): Rect & { heightAssumed: boolean } {
-  const rendered = heights.get(frame.id);
+interface CollectionDetails extends CollectionOverview {
+  createdAt: string;
+  threads: ThreadSummary[];
+}
+
+const inCollection = (collection: CollectionFile, itemId: string) =>
+  collection.items.some((item) => item.id === itemId);
+
+function summarizeStory(item: CollectionFile['items'][number], context: FormatContext): StorySummary {
+  const story = context.lookup(item.storyId);
   return {
-    x: frame.x,
-    y: frame.y,
-    width: frame.width,
-    height: rendered ?? frame.height ?? ASSUMED_FRAME_HEIGHT,
-    heightAssumed: rendered === undefined && frame.height === undefined,
-  };
-}
-
-function contains(rect: Rect, x: number, y: number, margin = 0): boolean {
-  return (
-    x >= rect.x - margin &&
-    x <= rect.x + rect.width + margin &&
-    y >= rect.y - margin &&
-    y <= rect.y + rect.height + margin
-  );
-}
-
-function intersects(a: Rect, b: Rect): boolean {
-  return a.x <= b.x + b.width && b.x <= a.x + a.width && a.y <= b.y + b.height && b.y <= a.y + a.height;
-}
-
-function boundsOf(points: Point[]): Rect {
-  let minX = Infinity;
-  let minY = Infinity;
-  let maxX = -Infinity;
-  let maxY = -Infinity;
-  for (const [x, y] of points) {
-    minX = Math.min(minX, x);
-    minY = Math.min(minY, y);
-    maxX = Math.max(maxX, x);
-    maxY = Math.max(maxY, y);
-  }
-  return { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
-}
-
-function round(rect: Rect): Rect {
-  const r = (n: number) => Math.round(n * 10) / 10;
-  return { x: r(rect.x), y: r(rect.y), width: r(rect.width), height: r(rect.height) };
-}
-
-function frameRef(frame: Frame, lookup: StoryLookup): FrameRef {
-  const storyFile = lookup(frame.storyId)?.importPath;
-  return { frameId: frame.id, storyId: frame.storyId, ...(storyFile ? { storyFile } : {}) };
-}
-
-export function summarizeFrame(frame: Frame, lookup: StoryLookup, heights: RenderedHeights = NO_HEIGHTS): FrameSummary {
-  const story = lookup(frame.storyId);
-  const renderedHeight = heights.get(frame.id);
-  return {
-    frameId: frame.id,
-    storyId: frame.storyId,
+    itemId: item.id,
+    storyId: item.storyId,
     ...(story ? { title: story.title, storyName: story.name, storyFile: story.importPath } : {}),
-    x: frame.x,
-    y: frame.y,
-    width: frame.width,
-    ...(frame.height !== undefined ? { height: frame.height } : {}),
-    ...(renderedHeight !== undefined ? { renderedHeight } : {}),
+    ...(!story && context.indexAvailable !== false ? { missing: true as const } : {}),
+    ...(item.note ? { note: item.note } : {}),
+    ...(item.viewport ? { viewport: viewportValue(item.viewport) } : {}),
+    ...(item.position ? { position: { x: item.position.x, y: item.position.y } } : {}),
   };
+}
+
+/** A stored viewport choice the way the tools take it: the viewport's name, or a width in px. */
+function viewportValue(choice: ViewportChoice): string | number {
+  return 'name' in choice ? choice.name : choice.width;
 }
 
 export function describeAnchor(
   anchor: Anchor,
-  canvas: CanvasFile,
+  collection: CollectionFile,
   lookup: StoryLookup,
-  heights: RenderedHeights = NO_HEIGHTS,
-): CommentLocation {
+  match: PinMatch = { state: 'unchecked' },
+): ThreadLocation {
   switch (anchor.type) {
     case 'element': {
       const { target } = anchor;
       return {
         type: 'element',
-        frameId: anchor.frameId,
-        frameOnCanvas: canvas.frames.some((frame) => frame.id === anchor.frameId),
+        itemId: anchor.itemId,
+        inCollection: inCollection(collection, anchor.itemId),
         storyId: target.storyId,
         title: target.title,
         storyFile: target.importPath,
@@ -209,47 +196,51 @@ export function describeAnchor(
         ...(target.context ? { context: target.context } : {}),
         text: target.text,
         html: target.html,
+        match,
       };
     }
-    case 'frame': {
+    case 'story': {
       const story = lookup(anchor.storyId);
       return {
-        type: 'frame',
-        frameId: anchor.frameId,
-        frameOnCanvas: canvas.frames.some((frame) => frame.id === anchor.frameId),
+        type: 'story',
+        itemId: anchor.itemId,
+        inCollection: inCollection(collection, anchor.itemId),
         storyId: anchor.storyId,
         ...(story ? { title: story.title, storyFile: story.importPath } : {}),
         ...(anchor.x !== undefined && anchor.y !== undefined ? { offset: { x: anchor.x, y: anchor.y } } : {}),
       };
     }
-    case 'position':
-      return {
-        type: 'position',
-        x: anchor.x,
-        y: anchor.y,
-        insideFrames: canvas.frames
-          .filter((frame) => contains(frameRect(frame, heights), anchor.x, anchor.y))
-          .map((frame) => frameRef(frame, lookup)),
-      };
+    case 'collection':
+      return { type: 'collection' };
   }
 }
 
-export function summarizeComment(
-  comment: Comment,
-  canvas: CanvasFile,
+/** Who wrote a thread's last message, and when. */
+export function lastMessage(thread: Thread): { author: Author; createdAt: string } {
+  const last = thread.replies.at(-1) ?? thread;
+  return { author: last.author, createdAt: last.createdAt };
+}
+
+export function summarizeThread(
+  thread: Thread,
+  collection: CollectionFile,
   lookup: StoryLookup,
-  heights: RenderedHeights = NO_HEIGHTS,
-): CommentSummary {
+  matchOf?: MatchLookup,
+): ThreadSummary {
+  const last = lastMessage(thread);
   return {
-    canvasId: canvas.id,
-    commentId: comment.id,
-    status: comment.status,
-    author: comment.author,
-    body: comment.body,
-    createdAt: comment.createdAt,
-    ...(comment.resolvedAt ? { resolvedAt: comment.resolvedAt } : {}),
-    location: describeAnchor(comment.anchor, canvas, lookup, heights),
-    replies: comment.replies.map((reply) => ({
+    collectionId: collection.id,
+    threadId: thread.id,
+    status: thread.status,
+    author: thread.author,
+    body: thread.body,
+    createdAt: thread.createdAt,
+    ...(thread.resolvedAt ? { resolvedAt: thread.resolvedAt } : {}),
+    lastAuthor: last.author,
+    lastMessageAt: last.createdAt,
+    ...(thread.status === 'open' ? { waitingOn: last.author === 'user' ? ('agent' as const) : ('user' as const) } : {}),
+    location: describeAnchor(thread.anchor, collection, lookup, matchOf?.(collection.id, thread.id)),
+    replies: thread.replies.map((reply) => ({
       replyId: reply.id,
       author: reply.author,
       body: reply.body,
@@ -258,78 +249,27 @@ export function summarizeComment(
   };
 }
 
-export function summarizeStroke(
-  stroke: Stroke,
-  canvas: CanvasFile,
-  lookup: StoryLookup,
-  { includePoints = false, heights = NO_HEIGHTS }: { includePoints?: boolean; heights?: RenderedHeights } = {},
-): StrokeSummary {
-  const bounds = boundsOf(stroke.points);
-  const margin = stroke.width / 2;
-  const frames: StrokeSummary['frames'] = [];
-  for (const frame of canvas.frames) {
-    const rect = frameRect(frame, heights);
-    const inside = stroke.points.filter(([x, y]) => contains(rect, x, y, margin)).length;
-    let relation: StrokeRelation | undefined;
-    if (inside === stroke.points.length) {
-      relation = 'within';
-    } else if (inside > 0) {
-      relation = 'crosses';
-    } else if (contains(bounds, rect.x + rect.width / 2, rect.y + rect.height / 2)) {
-      relation = 'surrounds';
-    } else if (intersects(bounds, rect)) {
-      relation = 'near';
-    }
-    if (relation) {
-      frames.push({ ...frameRef(frame, lookup), relation });
-    }
-  }
+export function summarizeOverview(collection: CollectionFile, context: FormatContext): CollectionOverview {
   return {
-    strokeId: stroke.id,
-    color: stroke.color,
-    width: stroke.width,
-    pointCount: stroke.points.length,
-    bounds: round(bounds),
-    frames,
-    ...(includePoints ? { points: stroke.points } : {}),
+    collectionId: collection.id,
+    name: collection.name,
+    ...(collection.description ? { description: collection.description } : {}),
+    view: collection.view,
+    ...(collection.viewport ? { viewport: viewportValue(collection.viewport) } : {}),
+    url: context.collectionUrl(collection.id),
+    updatedAt: collection.updatedAt,
+    stories: collection.items.map((item) => summarizeStory(item, context)),
+    threadCount: collection.threads.length,
+    openThreadCount: collection.threads.filter((thread) => thread.status === 'open').length,
   };
 }
 
-export interface CanvasDetails {
-  canvasId: string;
-  name: string;
-  createdAt: string;
-  updatedAt: string;
-  frames: FrameSummary[];
-  comments: CommentSummary[];
-  strokes: StrokeSummary[];
-  /** Present when some frame's height is not known, so overlap results for it are estimates. */
-  note?: string;
-}
-
-export function summarizeCanvas(
-  canvas: CanvasFile,
-  lookup: StoryLookup,
-  {
-    includeStrokePoints = false,
-    heights = NO_HEIGHTS,
-  }: { includeStrokePoints?: boolean; heights?: RenderedHeights } = {},
-): CanvasDetails {
-  const anyAssumed = canvas.frames.some((frame) => frameRect(frame, heights).heightAssumed);
+export function summarizeCollection(collection: CollectionFile, context: FormatContext): CollectionDetails {
+  const { updatedAt, ...overview } = summarizeOverview(collection, context);
   return {
-    canvasId: canvas.id,
-    name: canvas.name,
-    createdAt: canvas.createdAt,
-    updatedAt: canvas.updatedAt,
-    frames: canvas.frames.map((frame) => summarizeFrame(frame, lookup, heights)),
-    comments: canvas.comments.map((comment) => summarizeComment(comment, canvas, lookup, heights)),
-    strokes: canvas.strokes.map((stroke) =>
-      summarizeStroke(stroke, canvas, lookup, { includePoints: includeStrokePoints, heights }),
-    ),
-    ...(anyAssumed
-      ? {
-          note: `Some frames have no known height (open the canvas in Storybook to measure them); overlap checks assume they are ${ASSUMED_FRAME_HEIGHT}px tall.`,
-        }
-      : {}),
+    ...overview,
+    createdAt: collection.createdAt,
+    updatedAt,
+    threads: collection.threads.map((thread) => summarizeThread(thread, collection, context.lookup, context.matchOf)),
   };
 }

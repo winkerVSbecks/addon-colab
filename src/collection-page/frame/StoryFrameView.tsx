@@ -1,0 +1,316 @@
+/**
+ * How a story frame looks, without any loading logic: a header (the story's title, which opens the
+ * story in Storybook; a Live switch; a remove button), the item's note, and a body of a given size
+ * that holds the story's iframe or a message. `StoryFrame` drives it; stories render it directly to
+ * show every state.
+ */
+import React, { type ReactNode } from 'react';
+
+import { Button, ToggleButton } from 'storybook/internal/components';
+import { CloseIcon, LightningIcon, LightningOffIcon } from '@storybook/icons';
+import { styled } from 'storybook/theming/emotion';
+
+import type { FrameStatus } from './frame-status';
+
+interface StoryFrameViewProps {
+  storyId: string;
+  /** Shown in the header, e.g. "Button / Primary". */
+  title: string;
+  /** For the tooltip and labels, e.g. "Example/Button › Primary". */
+  fullTitle: string;
+  /** Link to the story's page in Storybook. */
+  href: string;
+  width: number;
+  /** Height of the body (the story, or the placeholder that stands in for it). */
+  bodyHeight: number;
+  note?: string;
+  live: boolean;
+  status: FrameStatus;
+  onLiveChange?: (live: boolean) => void;
+  onRemove?: () => void;
+  onRetry?: () => void;
+  /** Called for a plain click on the title instead of following the link. */
+  onOpenStory?: (storyId: string) => void;
+  /** The body is drawn at this scale (the story is laid out at `width` × `bodyHeight`). Defaults to 1. */
+  scale?: number;
+  /** Shown at the start of the header, before the title. */
+  headerStart?: ReactNode;
+  /**
+   * `full` (default): the whole note. `line`: one line, cut with an ellipsis (the full note in its
+   * tooltip), and the line is kept even without a note, so frames side by side line up (grid cards).
+   */
+  noteMode?: 'full' | 'line';
+  /**
+   * The body's size when the story (laid out at `width` × `bodyHeight`) is scaled to fit inside it,
+   * centred horizontally; `scale` is then ignored.
+   */
+  fit?: { width: number; height: number };
+  /** Shown in the header before the Live switch. */
+  headerActions?: ReactNode;
+  /** Drawn over the body, above the story and its status messages. */
+  overlay?: ReactNode;
+  /** The iframe, while there is one. */
+  children?: ReactNode;
+}
+
+/**
+ * Each frame is a size container with this name (its width is always set), so what is in its title
+ * bar can adapt to the frame's width.
+ */
+export const STORY_FRAME_CONTAINER = 'story-frame';
+
+const Root = styled.article(({ theme }) => ({
+  display: 'flex',
+  flexDirection: 'column',
+  containerType: 'inline-size',
+  containerName: STORY_FRAME_CONTAINER,
+  boxSizing: 'border-box',
+  fontFamily: theme.typography.fonts.base,
+  color: theme.color.defaultText,
+}));
+
+const Header = styled.header({
+  display: 'flex',
+  alignItems: 'center',
+  gap: 4,
+  minHeight: 28,
+  minWidth: 0,
+});
+
+const TitleLink = styled.a(({ theme }) => ({
+  flex: '0 1 auto',
+  minWidth: 0,
+  overflow: 'hidden',
+  textOverflow: 'ellipsis',
+  whiteSpace: 'nowrap',
+  padding: '2px 4px',
+  marginLeft: -4,
+  borderRadius: theme.appBorderRadius,
+  fontSize: theme.typography.size.s2,
+  fontWeight: theme.typography.weight.bold,
+  lineHeight: '20px',
+  color: theme.color.defaultText,
+  textDecoration: 'none',
+  '&:hover': { color: theme.color.secondary },
+  '&:focus-visible': { outline: `2px solid ${theme.color.secondary}`, outlineOffset: -2 },
+}));
+
+const Actions = styled.div({ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 2, flex: 'none' });
+
+const Note = styled.p(({ theme }) => ({
+  margin: '0 0 6px',
+  fontSize: theme.typography.size.s2,
+  lineHeight: '18px',
+  color: theme.textMutedColor,
+  whiteSpace: 'pre-wrap',
+  overflowWrap: 'anywhere',
+  '&[data-mode="line"]': { minHeight: 18, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' },
+}));
+
+const Body = styled.div(({ theme }) => ({
+  position: 'relative',
+  boxSizing: 'content-box',
+  overflow: 'hidden',
+  border: `1px solid ${theme.appBorderColor}`,
+  borderRadius: theme.appBorderRadius,
+  // Stories render on the preview's background (white unless a story sets one), as in Storybook's Canvas tab.
+  background: theme.background.preview ?? '#ffffff',
+  '&[data-status="idle"], &[data-status="queued"], &[data-fitted]': { background: theme.background.app },
+  '& iframe': { display: 'block', border: 0, width: '100%', height: '100%', background: 'transparent' },
+  '&[data-status="loading"] iframe': { visibility: 'hidden' },
+}));
+
+/** Holds the iframe at the story's own size, scaled to fit the body. */
+const Stage = styled.div(({ theme }) => ({
+  position: 'absolute',
+  top: 0,
+  left: 0,
+  transformOrigin: '0 0',
+  // Fitted into a larger body: the story's own area keeps the preview background, the rest is the app's.
+  '&[data-fitted]': { background: theme.background.preview ?? '#ffffff' },
+}));
+
+const Overlay = styled.div(({ theme }) => ({
+  position: 'absolute',
+  inset: 0,
+  display: 'flex',
+  flexDirection: 'column',
+  alignItems: 'flex-start',
+  justifyContent: 'flex-start',
+  gap: 4,
+  padding: 12,
+  boxSizing: 'border-box',
+  overflow: 'auto',
+  fontSize: theme.typography.size.s2,
+  lineHeight: '20px',
+  color: theme.color.defaultText,
+  background: theme.background.content,
+  '&[data-tone="quiet"]': {
+    alignItems: 'center',
+    justifyContent: 'center',
+    color: theme.textMutedColor,
+    background: theme.background.app,
+  },
+  // Same surface as the other messages, so its buttons and code read right in light and dark.
+  '&[data-tone="negative"]': { boxShadow: `inset 3px 0 0 ${theme.color.negative}` },
+  '& strong': { fontWeight: theme.typography.weight.bold },
+  '&[data-tone="negative"] strong': { color: theme.color.negativeText },
+  '& code, & pre': {
+    margin: '0 0 8px',
+    fontFamily: theme.typography.fonts.mono,
+    fontSize: theme.typography.size.s1,
+    whiteSpace: 'pre-wrap',
+    overflowWrap: 'anywhere',
+  },
+  '& code': { color: theme.textMutedColor },
+}));
+
+function StatusOverlay({
+  status,
+  storyId,
+  onRemove,
+  onRetry,
+}: Pick<StoryFrameViewProps, 'status' | 'storyId' | 'onRemove' | 'onRetry'>) {
+  switch (status.kind) {
+    case 'queued':
+    case 'loading':
+      return (
+        <Overlay data-tone="quiet" aria-live="polite">
+          Loading story…
+        </Overlay>
+      );
+    case 'missing':
+      return (
+        <Overlay data-story-frame-missing="">
+          <strong>This story no longer exists</strong>
+          <code>{storyId}</code>
+          {onRemove && (
+            <Button variant="outline" size="small" ariaLabel={false} onClick={onRemove}>
+              Remove
+            </Button>
+          )}
+        </Overlay>
+      );
+    case 'error':
+      return (
+        <Overlay data-tone="negative" role="alert" data-story-frame-error="">
+          <strong>{status.message}</strong>
+          {status.detail && <pre>{status.detail}</pre>}
+          {onRetry && (
+            <Button variant="outline" size="small" ariaLabel={false} onClick={onRetry}>
+              Retry
+            </Button>
+          )}
+        </Overlay>
+      );
+    default:
+      return null;
+  }
+}
+
+export function StoryFrameView({
+  storyId,
+  title,
+  fullTitle,
+  href,
+  width,
+  bodyHeight,
+  note,
+  live,
+  status,
+  onLiveChange,
+  onRemove,
+  onRetry,
+  onOpenStory,
+  scale = 1,
+  headerStart,
+  noteMode = 'full',
+  fit,
+  headerActions,
+  overlay,
+  children,
+}: StoryFrameViewProps) {
+  // Fitted: the story is scaled down (never up) to the box and centred across it.
+  const fitScale = fit ? Math.min(1, fit.width / width, fit.height / bodyHeight) : undefined;
+  const drawScale = fitScale ?? scale;
+  const bodyWidth = fit ? fit.width : Math.round(width * scale);
+  const bodyBoxHeight = fit ? fit.height : Math.round(bodyHeight * scale);
+  const stageLeft = fit ? Math.max(0, Math.round((fit.width - width * drawScale) / 2)) : 0;
+  const onTitleClick = (event: React.MouseEvent<HTMLAnchorElement>) => {
+    if (!onOpenStory || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    onOpenStory(storyId);
+  };
+
+  return (
+    <Root
+      data-story-frame={storyId}
+      data-story-frame-status={status.kind}
+      data-story-frame-live={live ? '' : undefined}
+      aria-label={fullTitle}
+      style={{ width: bodyWidth + 2 }}
+    >
+      <Header>
+        {headerStart}
+        <TitleLink
+          href={href}
+          target="_top"
+          title={`${fullTitle}. Open in Storybook`}
+          data-story-frame-title=""
+          onClick={onTitleClick}
+        >
+          {title}
+        </TitleLink>
+        <Actions>
+          {headerActions}
+          {onLiveChange && (
+            <ToggleButton
+              pressed={live}
+              variant="ghost"
+              padding="small"
+              size="small"
+              ariaLabel={live ? 'Live: interactive and hot-reloads. Press to freeze' : 'Frozen. Press to make live'}
+              tooltip={live ? 'Live' : 'Frozen'}
+              data-story-frame-live-toggle=""
+              onClick={() => onLiveChange(!live)}
+            >
+              {live ? <LightningIcon /> : <LightningOffIcon />}
+              Live
+            </ToggleButton>
+          )}
+          {onRemove && (
+            <Button variant="ghost" padding="small" size="small" ariaLabel="Remove" onClick={onRemove}>
+              <CloseIcon />
+            </Button>
+          )}
+        </Actions>
+      </Header>
+      {noteMode === 'line' ? (
+        <Note data-story-frame-note={note ? '' : undefined} data-mode="line" title={note}>
+          {note}
+        </Note>
+      ) : (
+        note && <Note data-story-frame-note="">{note}</Note>
+      )}
+      <Body
+        data-status={status.kind}
+        data-fitted={fit ? '' : undefined}
+        style={{ width: bodyWidth, height: bodyBoxHeight }}
+      >
+        <Stage
+          data-fitted={fit && status.kind !== 'idle' && status.kind !== 'queued' ? '' : undefined}
+          style={{
+            width,
+            height: bodyHeight,
+            left: stageLeft,
+            transform: drawScale === 1 ? undefined : `scale(${drawScale})`,
+          }}
+        >
+          {children}
+        </Stage>
+        <StatusOverlay status={status} storyId={storyId} onRemove={onRemove} onRetry={onRetry} />
+        {overlay}
+      </Body>
+    </Root>
+  );
+}

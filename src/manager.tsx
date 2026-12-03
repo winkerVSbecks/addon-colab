@@ -3,52 +3,52 @@ import React from 'react';
 import { STORY_CHANGED, STORY_INDEX_INVALIDATED, STORY_SPECIFIED } from 'storybook/internal/core-events';
 import { addons, types } from 'storybook/manager-api';
 
-import { type ChannelLike, onCanvasChanged } from './channel';
+import { CANVAS_VIEW, type ChannelLike, onCollectionChanged } from './channel';
 import { ADDON_ID } from './constants';
-import { CanvasTool } from './manager/CanvasTool';
-import { registerBoard } from './manager/board';
-import { trackBrokenCanvases } from './manager/broken-status';
-import { hideZoomOnCanvases, installCanvasLayout } from './manager/layout';
-import { leaveCanvas, leaveRemovedCanvas } from './manager/navigation';
+import { CollectionTool } from './manager/CollectionTool';
+import { registerAddStories } from './manager/add-stories';
+import { trackBrokenCollections } from './manager/broken-status';
+import { hideStorybookZoomOnCanvasView, installCollectionLayout } from './manager/layout';
+import { leaveCollection, leaveRemovedCollection } from './manager/navigation';
 import { installManagerTheme } from './manager/theme';
 
-const CANVAS_TOOL_ID = `${ADDON_ID}/canvases`;
+const COLLECTION_TOOL_ID = `${ADDON_ID}/collections`;
 
 /**
- * Canvases live on the dev server (`storybook dev`). A static build (`storybook build`) has no canvas
- * server and no canvas entries, so the addon adds nothing to its manager.
+ * Collections live on the dev server (`storybook dev`). A static build (`storybook build`) has no collection
+ * server and no collection entries, so the addon adds nothing to its manager.
  */
-const hasCanvasServer = (globalThis as { CONFIG_TYPE?: string }).CONFIG_TYPE !== 'PRODUCTION';
+const hasCollectionServer = (globalThis as { CONFIG_TYPE?: string }).CONFIG_TYPE !== 'PRODUCTION';
 
-// No addon panel on canvas pages: the board fills the preview.
-if (hasCanvasServer) installCanvasLayout(addons);
+// No addon panel on collection pages: the collection page fills the preview.
+if (hasCollectionServer) installCollectionLayout(addons);
 
 addons.register(ADDON_ID, (api) => {
-  if (!hasCanvasServer) return;
+  if (!hasCollectionServer) return;
 
-  // Canvases toolbar menu: new, rename, delete, and the list of canvases.
-  addons.add(CANVAS_TOOL_ID, {
+  // Collections toolbar menu: new, rename, delete, and the list of collections.
+  addons.add(COLLECTION_TOOL_ID, {
     type: types.TOOL,
-    title: 'Canvases',
+    title: 'Collections',
     match: ({ viewMode }) => viewMode === 'story' || viewMode === 'docs',
-    render: () => <CanvasTool />,
+    render: () => <CollectionTool />,
   });
 
-  // A canvas deleted elsewhere (another tab, an MCP agent, a hand edit) while it is open: leave its
+  // A collection deleted elsewhere (another tab, an MCP agent, a hand edit) while it is open: leave its
   // page. The store's event usually comes first; the index check catches deletes it does not see.
   const channel = addons.getChannel();
-  // Canvas pages follow the manager's theme, not the system colour scheme.
+  // Collection pages follow the manager's theme, not the system colour scheme.
   installManagerTheme(channel as ChannelLike);
-  // A warning icon on broken canvas files in the sidebar.
-  trackBrokenCanvases(channel as ChannelLike);
-  onCanvasChanged(channel as ChannelLike, (event) => {
-    if (event.type === 'deleted') void leaveCanvas(api, event.id);
+  // A warning icon on broken collection files in the sidebar.
+  trackBrokenCollections(channel as ChannelLike);
+  onCollectionChanged(channel as ChannelLike, (event) => {
+    if (event.type === 'deleted') void leaveCollection(api, event.id);
   });
-  channel.on(STORY_INDEX_INVALIDATED, () => void leaveRemovedCanvas(api));
+  channel.on(STORY_INDEX_INVALIDATED, () => void leaveRemovedCollection(api));
 
-  // One zoom control on canvas pages (the board's): Storybook's is hidden there and reset to 100%.
-  hideZoomOnCanvases(api, addons, [STORY_CHANGED, STORY_SPECIFIED]);
+  // The canvas view has its own zoom: Storybook's zoom buttons are hidden (and at 100%) while it shows.
+  hideStorybookZoomOnCanvasView(api, addons, CANVAS_VIEW, [STORY_CHANGED, STORY_SPECIFIED]);
 
-  // Canvas board: drag stories from the sidebar, and "Add to canvas" in the toolbar.
-  registerBoard(api);
+  // Adding stories: drag them from the sidebar onto a collection page, or "Add to collection" in the toolbar.
+  registerAddStories(api);
 });

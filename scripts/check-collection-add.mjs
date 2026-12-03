@@ -1,0 +1,149 @@
+// Adding stories to the collection page:
+// - by dragging a story row from Storybook's sidebar onto the page (real native drag, manager →
+//   preview iframe): it lands where it is dropped, in grid and in rows, without navigating;
+// - by "Add to collection" in the manager toolbar: appended at the end, and the notification opens the
+//   collection, which shows it;
+// - a collection cannot be added to a collection.
+// Run with `pnpm check:browser collection-add`.
+import {
+  boxInPage,
+  check,
+  chooseView,
+  COLLECTION_URL,
+  done,
+  itemIds,
+  launch,
+  mouseDrag,
+  readCollection,
+  SB,
+  sidebarGrab,
+  waitForCollection,
+  waitForIds,
+  writeCollection,
+} from './collection-lib.mjs';
+
+await writeCollection({ view: 'grid' });
+const { browser, page, errors } = await launch({ dpr: 1, width: 1440, height: 900 });
+await page.goto(COLLECTION_URL);
+await waitForCollection(page, 4);
+
+const row = (id) => page.locator(`[role="row"][data-item-id="${id}"]`);
+
+/** Drags a sidebar story to the left edge (grid) or top edge (rows) of the item at `index`. */
+async function dropStory(storyId, component, index, view) {
+  const source = await sidebarGrab(page, component, storyId);
+  const target = await boxInPage(page, `[data-colab-item="item-${index}"] [data-status]`);
+  const at =
+    view === 'grid'
+      ? { x: target.x + 10, y: target.y + target.height / 2 }
+      : { x: target.x + target.width / 2, y: target.y + 10 };
+  await mouseDrag(page, source, at);
+}
+
+// Grid: drop onto the left part of the second card → inserted before it (index 1).
+let before = itemIds();
+await dropStory('example-button--small', 'example-button', 1, 'grid');
+let after = readCollection().items;
+let added = after.find((item) => !before.includes(item.id));
+check('grid: a sidebar story dropped on the page is added', added?.storyId === 'example-button--small', after);
+check(
+  '… where it was dropped (before the second card)',
+  after[1]?.id === added?.id,
+  after.map((i) => i.storyId),
+);
+check('… and dragging did not navigate', page.url().includes('colab-collection-collection--collection'), page.url());
+await waitForIds(
+  page,
+  after.map((item) => item.id),
+  5000,
+).catch(() => undefined);
+let shown = await page.evaluate(
+  (id) =>
+    document
+      .querySelector('#storybook-preview-iframe')
+      .contentDocument.querySelector(`[data-colab-item="${id}"] [data-story-frame]`)
+      ?.getAttribute('data-story-frame') ?? null,
+  added?.id,
+);
+check('… and its frame shows on the page', shown === 'example-button--small', shown);
+
+// Rows: drop onto the top part of the third row → inserted before it.
+await chooseView(page.frameLocator('#storybook-preview-iframe'), 'rows');
+await page.waitForTimeout(1500);
+before = itemIds();
+const third = before[2];
+await dropStory('example-header--logged-out', 'example-header', Number(third.replace('item-', '')), 'rows');
+after = readCollection().items;
+added = after.find((item) => !before.includes(item.id));
+check('rows: a sidebar story dropped on the page is added', added?.storyId === 'example-header--logged-out', after);
+check(
+  '… before the row it was dropped on',
+  after[2]?.id === added?.id,
+  after.map((i) => i.storyId),
+);
+
+// A collection row is not a drag source, and a forged drop of one is refused with a message.
+check(
+  'a collection row in the sidebar is not draggable',
+  (await row('colab-collection-collection--collection').getAttribute('draggable')) !== 'true',
+);
+const count = readCollection().items.length;
+await page.evaluate(() => {
+  const doc = document.querySelector('#storybook-preview-iframe').contentDocument;
+  const target = doc.querySelector('[data-colab-collection-scroller]');
+  const data = new doc.defaultView.DataTransfer();
+  data.setData('application/x-storybook-story', 'colab-collection-collection--collection');
+  const r = target.getBoundingClientRect();
+  const init = { dataTransfer: data, bubbles: true, cancelable: true, clientX: r.left + 40, clientY: r.top + 40 };
+  target.dispatchEvent(new doc.defaultView.DragEvent('dragover', init));
+  target.dispatchEvent(new doc.defaultView.DragEvent('drop', init));
+});
+await page.waitForTimeout(600);
+const notice = await page.evaluate(
+  () =>
+    document.querySelector('#storybook-preview-iframe').contentDocument.querySelector('[data-colab-notice]')
+      ?.textContent ?? '',
+);
+check(
+  'dropping a collection shows a message and adds nothing',
+  notice.includes("can't be added") && readCollection().items.length === count,
+  notice,
+);
+
+// Add to collection, from the toolbar of an open story.
+check(
+  'no "Add to collection" button on a collection page',
+  (await page.getByRole('switch', { name: 'Add to collection' }).count()) === 0,
+);
+before = itemIds();
+await page.goto(`${SB}/?path=/story/example-page--logged-in`);
+await page.getByRole('switch', { name: 'Add to collection' }).click();
+await page.getByRole('button', { name: /^Collection/ }).click();
+await page.waitForTimeout(800);
+after = readCollection().items;
+added = after.find((item) => !before.includes(item.id));
+check('Add to collection adds the open story', added?.storyId === 'example-page--logged-in', after);
+check(
+  '… at the end of the list',
+  after.at(-1)?.id === added?.id,
+  after.map((i) => i.storyId),
+);
+const notification = page.getByText('Added to Collection');
+check('a confirmation notification is shown', await notification.isVisible());
+await notification.click();
+await page.waitForURL(/colab-collection-collection--collection/, { timeout: 5000 }).catch(() => undefined);
+check('clicking it opens the collection', page.url().includes('colab-collection-collection--collection'), page.url());
+await waitForCollection(page, after.length);
+const ids = await waitForIds(
+  page,
+  after.map((item) => item.id),
+  5000,
+).then(
+  () => true,
+  () => false,
+);
+check('… which shows the added story last', ids);
+
+check('no page errors', errors.length === 0, errors);
+await browser.close();
+done();

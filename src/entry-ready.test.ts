@@ -27,9 +27,9 @@ function fakeChannel() {
 describe('waitForEntryReady', () => {
   it('sends the story id and resolves with the answer to its own request only', async () => {
     const { channel, emitted, count } = fakeChannel();
-    const answer = waitForEntryReady(channel, 'colab-canvas-a--canvas');
+    const answer = waitForEntryReady(channel, 'colab-collection-a--collection');
     const request = emitted.find((e) => e.event === ENTRY_READY_REQUEST)!.args[0] as { id: string; storyId: string };
-    expect(request.storyId).toBe('colab-canvas-a--canvas');
+    expect(request.storyId).toBe('colab-collection-a--collection');
     channel.emit(ENTRY_READY_RESPONSE, { id: 'someone-else', ready: false });
     channel.emit(ENTRY_READY_RESPONSE, { id: request.id, ready: true });
     await expect(answer).resolves.toBe(true);
@@ -38,7 +38,7 @@ describe('waitForEntryReady', () => {
 
   it('resolves false when the preview gave up', async () => {
     const { channel, emitted } = fakeChannel();
-    const answer = waitForEntryReady(channel, 'colab-canvas-a--canvas');
+    const answer = waitForEntryReady(channel, 'colab-collection-a--collection');
     const { id } = emitted[0]!.args[0] as { id: string };
     channel.emit(ENTRY_READY_RESPONSE, { id, ready: false });
     await expect(answer).resolves.toBe(false);
@@ -48,7 +48,7 @@ describe('waitForEntryReady', () => {
     vi.useFakeTimers();
     try {
       const { channel, count } = fakeChannel();
-      const answer = waitForEntryReady(channel, 'colab-canvas-a--canvas', { timeoutMs: 1000 });
+      const answer = waitForEntryReady(channel, 'colab-collection-a--collection', { timeoutMs: 1000 });
       vi.advanceTimersByTime(1000);
       await expect(answer).resolves.toBeUndefined();
       expect(count(ENTRY_READY_RESPONSE)).toBe(0);
@@ -65,6 +65,6 @@ describe('waitForEntryReady', () => {
         throw new Error('no transport');
       },
     } as unknown as ChannelLike;
-    await expect(waitForEntryReady(broken, 'colab-canvas-a--canvas')).resolves.toBeUndefined();
+    await expect(waitForEntryReady(broken, 'colab-collection-a--collection')).resolves.toBeUndefined();
   });
 });

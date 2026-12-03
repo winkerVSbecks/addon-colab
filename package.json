@@ -1,13 +1,14 @@
 {
   "name": "storybook-addon-colab",
-  "version": "0.1.0",
-  "description": "Lay out live stories on a canvas, pin comments to DOM elements, draw on top, and let a coding agent read and reply over MCP",
+  "version": "0.2.0",
+  "description": "CoLab: collect stories in a collection, view them as a grid, rows, columns or a canvas at any viewport, discuss them in threads pinned to elements, and let a coding agent build collections and work through feedback over MCP",
   "keywords": [
     "storybook-addon",
     "storybook-addons",
-    "canvas",
+    "collections",
     "comments",
     "annotations",
+    "viewports",
     "design-review",
     "mcp",
     "ai-agent"
@@ -60,9 +61,9 @@
   },
   "devDependencies": {
     "@eslint/js": "^9.36.0",
-    "@storybook/addon-docs": "11.0.0-rc.0",
+    "@storybook/addon-docs": "11.0.1",
     "@storybook/icons": "2.2.0",
-    "@storybook/react-vite": "11.0.0-rc.0",
+    "@storybook/react-vite": "11.0.1",
     "@types/node": "^22.12.0",
     "@types/react": "^18.2.65",
     "@types/react-dom": "^18.2.21",
@@ -72,14 +73,14 @@
     "eslint-config-prettier": "^10.1.8",
     "eslint-plugin-prettier": "^5.5.4",
     "eslint-plugin-react": "^7.37.5",
-    "eslint-plugin-storybook": "11.0.0-rc.0",
+    "eslint-plugin-storybook": "11.0.1",
     "happy-dom": "^20.14.6",
     "npm-run-all2": "^8.0.4",
     "playwright-core": "1.65.1",
     "prettier": "^3.6.2",
     "react": "^18.2.0",
     "react-dom": "^18.2.0",
-    "storybook": "11.0.0-rc.0",
+    "storybook": "11.0.1",
     "tsup": "^8.5.0",
     "typescript": "^5.8.3",
     "typescript-eslint": "^8.44.1",
@@ -90,11 +91,10 @@
     "node": ">=22.12"
   },
   "peerDependencies": {
-    "storybook": "^11.0.0-rc.0"
+    "storybook": "^11.0.0"
   },
   "publishConfig": {
-    "access": "public",
-    "tag": "next"
+    "access": "public"
   },
   "bundler": {
     "managerEntries": [
@@ -109,7 +109,7 @@
     ]
   },
   "storybook": {
-    "displayName": "Colab Canvas",
+    "displayName": "CoLab",
     "supportedFrameworks": [
       "react-vite"
     ],

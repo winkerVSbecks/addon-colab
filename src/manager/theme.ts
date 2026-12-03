@@ -1,5 +1,5 @@
 /**
- * Manager side of `src/theme-sync.ts`: answers the canvas page's theme requests with the theme the
+ * Manager side of `src/theme-sync.ts`: answers the collection page's theme requests with the theme the
  * manager is showing.
  */
 import { useEffect } from 'react';
@@ -17,7 +17,7 @@ let send: ((theme: ThemeVars) => void) | undefined;
  * The manager's theme. Storybook sets it to `addons.setConfig({ theme })` or, without one, `create()`
  * (the system colour scheme); `live` is the state's theme once a manager component has seen it.
  */
-export function currentManagerTheme(): ThemeVars {
+function currentManagerTheme(): ThemeVars {
   return live ?? (addons.getConfig().theme as ThemeVars | undefined) ?? create();
 }
 
@@ -26,7 +26,7 @@ export function installManagerTheme(channel: ChannelLike): void {
   send = serveManagerTheme(channel, currentManagerTheme);
 }
 
-/** Keeps the canvas page in step when the manager's theme changes at runtime (`api.setOptions`). */
+/** Keeps the collection page in step when the manager's theme changes at runtime (`api.setOptions`). */
 export function useSyncManagerTheme(): void {
   const { theme } = useStorybookState();
   useEffect(() => {

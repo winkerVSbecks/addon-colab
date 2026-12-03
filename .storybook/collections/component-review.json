@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 3,
+  "id": "component-review",
+  "name": "Component review",
+  "view": "grid",
+  "createdAt": "2026-11-25T16:57:31.476Z",
+  "updatedAt": "2026-11-25T21:14:12.973Z",
+  "items": [
+    {
+      "id": "frame-a1c25d46ff54",
+      "storyId": "example-button--primary"
+    },
+    {
+      "id": "frame-60a9e17b15a9",
+      "storyId": "example-header--logged-in"
+    },
+    {
+      "id": "frame-881b9fbb9d4e",
+      "storyId": "example-page--logged-out"
+    },
+    {
+      "id": "frame-604e8c416200",
+      "storyId": "example-page--logged-in"
+    }
+  ],
+  "threads": []
+}

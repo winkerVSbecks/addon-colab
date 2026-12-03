@@ -1,8 +1,8 @@
 /**
- * Mounts the canvas MCP endpoint on the Storybook dev server. Called from the preset's
- * `experimental_devServer` hook, so it runs inside the dev server process and shares the canvas
- * store (and its per-canvas locks and change events) with the browser channel. Never opened by a
- * second process: two writers on one canvas directory lose writes.
+ * Mounts the collection MCP endpoint on the Storybook dev server. Called from the preset's
+ * `experimental_devServer` hook, so it runs inside the dev server process and shares the collection
+ * store (and its per-collection locks and change events) with the browser channel. Never opened by a
+ * second process: two writers in one collection directory lose writes.
  */
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
@@ -10,21 +10,19 @@ import { isValidHost } from 'storybook/internal/core-server';
 import type { Options } from 'storybook/internal/types';
 
 import packageJson from '../../../package.json' with { type: 'json' };
-import { getCanvasStore } from '../canvas-store';
-import type { StoryInfo, StoryLookup } from './format';
+import { getCollectionStore } from '../collection-store';
+import { collectionStoryId } from '../../collection-entry';
+import { storiesFromIndex } from './format';
+import { waitForIndexEntry } from './index-wait';
 import { COLAB_MCP_ENDPOINT, createMcpRequestHandler } from './http';
+import type { StoryIndex } from './tools';
 
 /** The part of Storybook's polka app this needs. */
 export interface DevServerApp {
   all(path: string, handler: (req: IncomingMessage, res: ServerResponse) => unknown): unknown;
 }
 
-interface IndexEntry {
-  type?: string;
-  title?: string;
-  name?: string;
-  importPath?: string;
-}
+import type { IndexEntry } from './format';
 
 interface StoryIndexGeneratorLike {
   getIndex(): Promise<{ entries: Record<string, IndexEntry> }>;
@@ -38,16 +36,18 @@ export async function registerColabMcp(app: DevServerApp, options: Options, { di
     localAddress: options.localAddress,
     networkAddress: options.networkAddress,
   };
-  const store = getCanvasStore({ dir });
+  const store = getCollectionStore({ dir });
 
-  const stories = async (): Promise<StoryLookup> => {
+  const index = async () => {
     const generator = (await options.presets.apply<unknown>('storyIndexGenerator')) as StoryIndexGeneratorLike;
-    const { entries } = await generator.getIndex();
-    return (storyId: string): StoryInfo | undefined => {
-      const entry = entries[storyId];
-      if (!entry?.title || !entry.importPath) return undefined;
-      return { title: entry.title, name: entry.name ?? storyId, importPath: entry.importPath };
-    };
+    return (await generator.getIndex()).entries;
+  };
+  const stories = async (): Promise<StoryIndex> => storiesFromIndex(await index());
+  // Storybook picks a new collection file up through its file watcher; wait until the index has it.
+  const waitForCollection = async (collectionId: string) => {
+    const listed = await waitForIndexEntry(async () => Object.keys(await index()), collectionStoryId(collectionId));
+    if (!listed) console.warn(`[addon-colab] MCP: collection "${collectionId}" is not in Storybook's index yet`);
+    return listed;
   };
 
   app.all(
@@ -55,6 +55,7 @@ export async function registerColabMcp(app: DevServerApp, options: Options, { di
     createMcpRequestHandler({
       store,
       stories,
+      waitForCollection,
       version: packageJson.version,
       isAllowedOriginHost: (host) => isValidHost(host, hostOptions),
     }),

@@ -1,0 +1,178 @@
+import { describe, expect, it } from 'vitest';
+
+import { readPreviewStatus } from './frame-status';
+import { measureStoryHeight, storyFrameUrl, storyManagerUrl } from './frame-url';
+import { createLoadQueue } from './load-queue';
+
+function fakeTimers() {
+  const timers = new Map<number, () => void>();
+  let next = 1;
+  return {
+    setTimer: (callback: () => void) => {
+      timers.set(next, callback);
+      return next++;
+    },
+    clearTimer: (id: unknown) => void timers.delete(id as number),
+    fireAll: () => {
+      const pending = [...timers.values()];
+      timers.clear();
+      pending.forEach((callback) => callback());
+    },
+    count: () => timers.size,
+  };
+}
+
+describe('createLoadQueue', () => {
+  it('starts nothing while held, then catches up', () => {
+    const timers = fakeTimers();
+    const queue = createLoadQueue({ concurrency: 2, ...timers });
+    const started: number[] = [];
+    queue.hold(150);
+    queue.hold(150);
+    [0, 1, 2].forEach((i) => queue.enqueue(() => started.push(i)));
+    expect(started).toEqual([]);
+    expect(queue.stats()).toEqual({ active: 0, queued: 3 });
+    // Only the latest hold's timer is pending.
+    expect(timers.count()).toBe(1);
+    timers.fireAll();
+    expect(started).toEqual([0, 1]);
+  });
+
+  it('starts at most `concurrency` tasks and starts the next when one is released', () => {
+    const timers = fakeTimers();
+    const queue = createLoadQueue({ concurrency: 2, ...timers });
+    const started: number[] = [];
+    const handles = [0, 1, 2, 3].map((i) => queue.enqueue(() => started.push(i)));
+    expect(started).toEqual([0, 1]);
+    expect(queue.stats()).toEqual({ active: 2, queued: 2 });
+    handles[0]!.release();
+    expect(started).toEqual([0, 1, 2]);
+    handles[0]!.release();
+    expect(queue.stats()).toEqual({ active: 2, queued: 1 });
+  });
+
+  it('leaves the queue when a queued task is released, without starting it', () => {
+    const queue = createLoadQueue({ concurrency: 1, ...fakeTimers() });
+    const started: string[] = [];
+    queue.enqueue(() => started.push('a'));
+    const b = queue.enqueue(() => started.push('b'));
+    queue.enqueue(() => started.push('c'));
+    b.release();
+    expect(queue.stats()).toEqual({ active: 1, queued: 1 });
+    expect(started).toEqual(['a']);
+  });
+
+  it('frees a slot when a started task never settles', () => {
+    const timers = fakeTimers();
+    const queue = createLoadQueue({ concurrency: 1, ...timers });
+    const started: string[] = [];
+    queue.enqueue(() => started.push('a'));
+    queue.enqueue(() => started.push('b'));
+    timers.fireAll();
+    expect(started).toEqual(['a', 'b']);
+  });
+
+  it('forceStart starts a queued task past the limit', () => {
+    const queue = createLoadQueue({ concurrency: 1, ...fakeTimers() });
+    const started: string[] = [];
+    queue.enqueue(() => started.push('a'));
+    const b = queue.enqueue(() => started.push('b'));
+    b.forceStart();
+    b.forceStart();
+    expect(started).toEqual(['a', 'b']);
+    expect(queue.stats()).toEqual({ active: 2, queued: 0 });
+  });
+});
+
+describe('storyFrameUrl', () => {
+  it("adds Storybook's viewport global when a viewport applies", () => {
+    expect(storyFrameUrl('a--b', { viewport: 'mobile1' })).toBe(
+      'iframe.html?id=a--b&viewMode=story&embed=true&freeze=finished&globals=viewport.value%3Amobile1',
+    );
+    expect(storyFrameUrl('a--b', { live: true, viewport: '390-100pct' })).toBe(
+      'iframe.html?id=a--b&viewMode=story&globals=viewport.value%3A390-100pct',
+    );
+  });
+  it('freezes by default and embeds so the preview reports its size', () => {
+    expect(storyFrameUrl('example-button--primary')).toBe(
+      'iframe.html?id=example-button--primary&viewMode=story&embed=true&freeze=finished',
+    );
+  });
+  it('drops freeze and embed when live, so the story is interactive and its play function runs', () => {
+    expect(storyFrameUrl('a--b', { live: true })).toBe('iframe.html?id=a--b&viewMode=story');
+  });
+  it('resolves against a base', () => {
+    expect(storyFrameUrl('a--b', { base: 'http://localhost:6006/sb/iframe.html?id=x' })).toBe(
+      'http://localhost:6006/sb/iframe.html?id=a--b&viewMode=story&embed=true&freeze=finished',
+    );
+  });
+});
+
+describe('storyManagerUrl', () => {
+  it('points at the manager next to the preview', () => {
+    expect(storyManagerUrl('example-button--primary', 'http://localhost:6006/iframe.html?id=x')).toBe(
+      'http://localhost:6006/?path=/story/example-button--primary',
+    );
+  });
+});
+
+describe('measureStoryHeight', () => {
+  const rect = (top: number, bottom: number) => ({ top, bottom }) as DOMRect;
+  const element = (top: number, bottom: number, children: Element[] = [], marginBottom = '0px') =>
+    ({ getBoundingClientRect: () => rect(top, bottom), children, marginBottom }) as unknown as Element;
+  const doc = (root: Element | null, padding = '16px') => {
+    const body = { padding } as unknown as Element;
+    return {
+      body,
+      getElementById: (id: string) => (id === 'storybook-root' ? root : null),
+      defaultView: {
+        getComputedStyle: (el: Element) => {
+          if (el === body) return { paddingTop: padding, paddingBottom: padding } as CSSStyleDeclaration;
+          return { marginBottom: (el as unknown as { marginBottom: string }).marginBottom } as CSSStyleDeclaration;
+        },
+      },
+    };
+  };
+
+  it('is the root plus the body padding', () => {
+    expect(measureStoryHeight(doc(element(16, 52, [element(16, 52)])))).toBe(68);
+  });
+  it('includes children that stick out below the root, with their margins', () => {
+    expect(measureStoryHeight(doc(element(0, 40, [element(0, 60, [], '8px')]), '0px'))).toBe(68);
+  });
+  it('is null without a story root or with nothing rendered', () => {
+    expect(measureStoryHeight(doc(null))).toBeNull();
+    expect(measureStoryHeight(doc(element(0, 0), '0px'))).toBeNull();
+  });
+});
+
+describe('readPreviewStatus', () => {
+  const doc = (classes: string[], message = '', stack = '') => ({
+    body: { classList: { contains: (name: string) => classes.includes(name) } },
+    getElementById: (id: string) =>
+      id === 'error-message' ? { textContent: message } : id === 'error-stack' ? { textContent: stack } : null,
+  });
+
+  it('is loading with no document or no mode yet', () => {
+    expect(readPreviewStatus(null)).toEqual({ kind: 'loading' });
+    expect(readPreviewStatus(doc([]))).toEqual({ kind: 'loading' });
+    expect(readPreviewStatus(doc(['sb-show-preparing-story']))).toEqual({ kind: 'loading' });
+  });
+  it('is ready when the story shows', () => {
+    expect(readPreviewStatus(doc(['sb-show-main', 'sb-main-padded']))).toEqual({ kind: 'ready' });
+  });
+  it('is missing for no preview, or an error about an unknown story', () => {
+    expect(readPreviewStatus(doc(['sb-show-nopreview']))).toEqual({ kind: 'missing' });
+    expect(readPreviewStatus(doc(['sb-show-errordisplay'], "Couldn't find story matching 'x--y'.", 'stack'))).toEqual({
+      kind: 'missing',
+    });
+  });
+  it('is an error with the message and detail otherwise', () => {
+    expect(readPreviewStatus(doc(['sb-show-errordisplay'], 'Boom', '  at Story  '))).toEqual({
+      kind: 'error',
+      message: 'Boom',
+      detail: 'at Story',
+    });
+    expect(readPreviewStatus(doc(['sb-show-errordisplay']))).toMatchObject({ message: 'The story failed to render' });
+  });
+});

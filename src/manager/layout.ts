@@ -1,31 +1,33 @@
 /**
- * Manager layout on canvas pages: no addon panel, and Storybook's own zoom out of the way.
+ * Manager layout on collection pages: no addon panel. Storybook's own toolbar zoom stays available and
+ * scales the collection page like any story (the page lays out and places comment pins at any zoom),
+ * except in the canvas view, which has its own zoom (`hideStorybookZoomOnCanvasView`).
  *
- * Hides the addon panel on canvas pages. Uses Storybook's documented `layoutCustomisations.showPanel`
+ * Hides the addon panel on collection pages. Uses Storybook's documented `layoutCustomisations.showPanel`
  * manager option (https://storybook.js.org/docs/configure/user-interface/features-and-behavior),
  * which Storybook asks on every render with the manager state, and keeps any `showPanel` already set.
  *
  * A project that sets `layoutCustomisations` in its own `.storybook/manager` (loaded after addons)
- * replaces this; the canvas stub's parameters still disable Controls and Actions there.
+ * replaces this; the collection stub's parameters still disable Controls and Actions there.
  */
 import type { API_LayoutCustomisations } from 'storybook/internal/types';
 
-import { isCanvasEntry, isCanvasStoryId } from '../canvas-entry';
+import { collectionStoryId, isCollectionEntry, isCollectionStoryId } from '../collection-entry';
 
 type ShowPanel = NonNullable<API_LayoutCustomisations['showPanel']>;
 type LayoutState = Parameters<ShowPanel>[0];
 
-/** Whether the manager is showing a canvas page. */
-export function isShowingCanvas(state: Pick<LayoutState, 'storyId' | 'index'>): boolean {
+/** Whether the manager is showing a collection page. */
+export function isShowingCollection(state: Pick<LayoutState, 'storyId' | 'index'>): boolean {
   const { storyId, index } = state;
   if (!storyId) return false;
   const entry = index?.[storyId];
-  return entry ? isCanvasEntry(entry as { tags?: string[] }) : isCanvasStoryId(storyId);
+  return entry ? isCollectionEntry(entry as { tags?: string[] }) : isCollectionStoryId(storyId);
 }
 
-/** `showPanel` that hides the panel on canvas pages and otherwise defers to `previous`. */
-export function hidePanelOnCanvases(previous?: ShowPanel): ShowPanel {
-  return (state, defaultValue) => (isShowingCanvas(state) ? false : previous?.(state, defaultValue));
+/** `showPanel` that hides the panel on collection pages and otherwise defers to `previous`. */
+export function hidePanelOnCollections(previous?: ShowPanel): ShowPanel {
+  return (state, defaultValue) => (isShowingCollection(state) ? false : previous?.(state, defaultValue));
 }
 
 interface ConfigApi {
@@ -33,10 +35,10 @@ interface ConfigApi {
   setConfig: (config: { layoutCustomisations: API_LayoutCustomisations }) => void;
 }
 
-/** Installs `hidePanelOnCanvases` into the manager config, keeping other layout customisations. */
-export function installCanvasLayout(addons: ConfigApi): void {
+/** Installs `hidePanelOnCollections` into the manager config, keeping other layout customisations. */
+export function installCollectionLayout(addons: ConfigApi): void {
   const current = addons.getConfig().layoutCustomisations ?? {};
-  addons.setConfig({ layoutCustomisations: { ...current, showPanel: hidePanelOnCanvases(current.showPanel) } });
+  addons.setConfig({ layoutCustomisations: { ...current, showPanel: hidePanelOnCollections(current.showPanel) } });
 }
 
 /** The id of Storybook's toolbar zoom tool, and the key of its "Zoom to 100%" shortcut. */
@@ -48,10 +50,8 @@ interface ZoomApi {
 }
 
 /**
- * Sets Storybook's toolbar zoom back to 100%. The zoom level is kept across pages and scales the
- * preview iframe, so a canvas opened after zooming a story would stay scaled with no control to
- * undo it. The level has no API of its own; the zoom tool registers its reset as an addon shortcut,
- * which is called here. Does nothing if that shortcut is not there.
+ * Sets Storybook's toolbar zoom back to 100%. The level has no API of its own; the zoom tool registers
+ * its reset as an addon shortcut, which is called here. Does nothing if that shortcut is not there.
  */
 export function resetStorybookZoom(api: ZoomApi): boolean {
   let action: (() => unknown) | undefined;
@@ -75,39 +75,62 @@ interface ToolbarConfigApi {
   setConfig: (config: { toolbar: ToolbarConfig }) => void;
 }
 
-interface StoryChangeApi extends ZoomApi {
-  on: (event: string, listener: (storyId?: unknown) => void) => unknown;
+interface CanvasZoomApi extends ZoomApi {
+  on: (event: string, listener: (payload?: unknown) => void) => unknown;
   getUrlState: () => { storyId?: string };
 }
 
 /**
- * One zoom control on canvas pages (the board's). While a canvas is open, Storybook's toolbar zoom
- * is hidden with the documented `toolbar.<id>.hidden` manager option
- * (https://storybook.js.org/docs/configure/user-interface/features-and-behavior) and its level is
- * reset to 100%; on leaving the canvas the option goes back to what it was. `events` are the
- * manager events after which the open page may have changed. Returns the sync function.
- *
- * (The same option as a story parameter of the canvas entry was tried first: Storybook 11.0.0-rc.0
- * applies it on a full page load but not after navigating from the sidebar.)
+ * One zoom on the canvas view. Storybook's toolbar zoom scales the whole preview (the collection's
+ * toolbar and thread sidebar too), while the canvas view pans and zooms its stories itself. So while a
+ * collection page shows the canvas view (the page says so with `CANVAS_VIEW`), Storybook's zoom
+ * buttons are hidden with the documented `toolbar.<id>.hidden` manager option
+ * (https://storybook.js.org/docs/configure/user-interface/features-and-behavior) and its level is set
+ * back to 100%; in the grid, rows and columns views, and on stories, it is shown and works as usual.
+ * `canvasEvent` is the page's event; `storyEvents` are the manager events after which another page may
+ * be open. Returns a function to apply a message by hand (tests).
  */
-export function hideZoomOnCanvases(api: StoryChangeApi, addons: ToolbarConfigApi, events: string[]): () => void {
+export function hideStorybookZoomOnCanvasView(
+  api: CanvasZoomApi,
+  addons: ToolbarConfigApi,
+  canvasEvent: string,
+  storyEvents: string[],
+): (message: { collectionId: string; active: boolean }) => void {
   let hiding = false;
+  let activeFor: string | null = null;
   let previous: ToolbarItemConfig | undefined;
-  const sync = (eventStoryId?: unknown) => {
-    const storyId = typeof eventStoryId === 'string' ? eventStoryId : api.getUrlState().storyId;
-    const onCanvas = !!storyId && isCanvasStoryId(storyId);
-    if (onCanvas) resetStorybookZoom(api);
-    if (onCanvas === hiding) return;
-    hiding = onCanvas;
+  const apply = (hide: boolean) => {
+    if (hide) resetStorybookZoom(api);
+    if (hide === hiding) return;
+    hiding = hide;
     const toolbar = addons.getConfig().toolbar ?? {};
-    if (onCanvas) {
-      previous = toolbar[ZOOM_TOOL_ID] as ToolbarItemConfig | undefined;
+    if (hide) {
+      previous = toolbar[ZOOM_TOOL_ID];
       addons.setConfig({ toolbar: { ...toolbar, [ZOOM_TOOL_ID]: { ...previous, hidden: true } } });
     } else {
       addons.setConfig({ toolbar: { ...toolbar, [ZOOM_TOOL_ID]: { ...previous, hidden: previous?.hidden ?? false } } });
     }
   };
-  for (const event of events) api.on(event, sync);
-  sync();
-  return sync;
+  const onCanvasView = (message: { collectionId: string; active: boolean }) => {
+    if (message.active) activeFor = message.collectionId;
+    else if (activeFor === message.collectionId) activeFor = null;
+    else return;
+    apply(activeFor !== null);
+  };
+  api.on(canvasEvent, (payload) => {
+    if (!payload || typeof payload !== 'object') return;
+    const { collectionId, active } = payload as { collectionId?: unknown; active?: unknown };
+    if (typeof collectionId !== 'string' || typeof active !== 'boolean') return;
+    onCanvasView({ collectionId, active });
+  });
+  // Another page: the canvas is not showing any more, whatever the page said last.
+  const onStory = (eventStoryId?: unknown) => {
+    const storyId = typeof eventStoryId === 'string' ? eventStoryId : api.getUrlState().storyId;
+    if (activeFor && storyId !== collectionStoryId(activeFor)) {
+      activeFor = null;
+      apply(false);
+    }
+  };
+  for (const event of storyEvents) api.on(event, onStory);
+  return onCanvasView;
 }

@@ -1,5 +1,5 @@
 import { copyFile, mkdtemp, rm } from 'node:fs/promises';
-import { createServer, type Server } from 'node:http';
+import { createServer, type IncomingMessage, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -8,21 +8,21 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { type CanvasStore, createCanvasStore } from '../canvas-store';
-import { COLAB_MCP_ENDPOINT, createMcpRequestHandler, MAX_BODY_BYTES, originAllowed } from './http';
+import { type CollectionStore, createCollectionStore } from '../collection-store';
+import { COLAB_MCP_ENDPOINT, createMcpRequestHandler, MAX_BODY_BYTES, originAllowed, requestOrigin } from './http';
 
-const FIXTURE = join(__dirname, '../../__fixtures__/example-canvas.json');
+const FIXTURE = join(__dirname, '../../__fixtures__/example-collection.json');
 const LOOPBACK = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/;
 
 let dir: string;
-let store: CanvasStore;
+let store: CollectionStore;
 let server: Server;
 let url: string;
 
 beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), 'colab-mcp-http-'));
   await copyFile(FIXTURE, join(dir, 'design-review.json'));
-  store = createCanvasStore({ dir });
+  store = createCollectionStore({ dir });
   const handler = createMcpRequestHandler({ store, isAllowedOriginHost: (host) => LOOPBACK.test(host) });
   server = createServer((req, res) => {
     if (new URL(req.url ?? '/', 'http://x').pathname === COLAB_MCP_ENDPOINT) {
@@ -57,23 +57,54 @@ function post(body: string, headers: Record<string, string> = {}) {
   });
 }
 
+/** Every property name in a JSON value, at any depth. */
+function propertyNames(value: unknown): string[] {
+  if (Array.isArray(value)) return value.flatMap(propertyNames);
+  if (!value || typeof value !== 'object') return [];
+  return Object.entries(value).flatMap(([key, inner]) => [key, ...propertyNames(inner)]);
+}
+
+/** Text with the ways it may name the canvas view removed: the view value and "canvas view". */
+function withoutCanvasView(text: string): string {
+  return text
+    .replace(/\\?"canvas\\?"/g, '')
+    .replace(/\bcanvas view\b/gi, '')
+    .replace(/\bon a canvas where\b/gi, '');
+}
+
 describe('MCP over HTTP', () => {
   it('serves every tool to an SDK client and writes through the store', async () => {
     const client = new Client({ name: 'http-test', version: '0' });
     await client.connect(new StreamableHTTPClientTransport(new URL(url)));
     const { tools } = await client.listTools();
-    expect(tools).toHaveLength(7);
+    expect(tools).toHaveLength(16);
+    expect(tools.map((tool) => tool.name)).toEqual(
+      expect.arrayContaining(['list_collections', 'get_collection', 'create_collection', 'update_collection']),
+    );
+    // Clean break: the thing agents build is a collection. "canvas" names only the canvas view (a
+    // value of `view`, and text about that view), never a tool, an argument, an id or an anchor type.
+    expect(tools.map((tool) => tool.name).join(' ')).not.toMatch(/canvas/i);
+    expect(propertyNames(tools).filter((name) => /canvas/i.test(name))).toEqual([]);
+    const anchorTypes = JSON.stringify(tools.find((tool) => tool.name === 'start_thread')?.inputSchema);
+    expect(anchorTypes).toContain('"collection"');
+    expect(anchorTypes).not.toMatch(/canvas/i);
+    expect(withoutCanvasView(JSON.stringify(tools))).not.toMatch(/canvas/i);
+    expect(client.getInstructions()).toMatch(/collection/);
+    expect(withoutCanvasView(client.getInstructions() ?? '')).not.toMatch(/canvas/i);
 
-    const listed = await client.callTool({ name: 'list_canvases', arguments: {} });
-    expect((listed.content as { text: string }[])[0]!.text).toContain('"canvasId":"design-review"');
+    const listed = await client.callTool({ name: 'list_collections', arguments: {} });
+    const { collections } = JSON.parse((listed.content as { text: string }[])[0]!.text);
+    expect(collections[0].collectionId).toBe('design-review');
+    // Links use the host the agent reached.
+    expect(collections[0].url).toBe(`${new URL(url).origin}/?path=/story/colab-collection-design-review--collection`);
 
     const added = await client.callTool({
-      name: 'add_canvas_comment',
-      arguments: { canvasId: 'design-review', body: 'Over HTTP', anchor: { type: 'position', x: 5, y: 5 } },
+      name: 'start_thread',
+      arguments: { collectionId: 'design-review', body: 'Over HTTP', anchor: { type: 'collection' } },
     });
     expect(added.isError).toBeFalsy();
-    const canvas = await store.get({ id: 'design-review' });
-    expect(canvas.comments.at(-1)).toMatchObject({ author: 'agent', body: 'Over HTTP' });
+    const collection = await store.get({ id: 'design-review' });
+    expect(collection.threads.at(-1)).toMatchObject({ author: 'agent', body: 'Over HTTP' });
     await client.close();
   });
 
@@ -84,6 +115,7 @@ describe('MCP over HTTP', () => {
     expect(response.headers.get('mcp-session-id')).toBeNull();
     const body = await response.json();
     expect(body.result.serverInfo.name).toBe('storybook-addon-colab');
+    expect(body.result.serverInfo.title).toBe('CoLab');
   });
 
   it('accepts requests from the same loopback origin', async () => {
@@ -127,5 +159,21 @@ describe('originAllowed', () => {
     expect(originAllowed('http://localhost:6007', allow)).toBe(false);
     expect(originAllowed('null', allow)).toBe(false);
     expect(originAllowed('chrome-extension://abc', () => true)).toBe(false);
+  });
+});
+
+describe('requestOrigin', () => {
+  const request = (host: string | undefined, encrypted = false) =>
+    ({ headers: host === undefined ? {} : { host }, socket: { encrypted } }) as unknown as IncomingMessage;
+
+  it('is the host the request reached, on http or https', () => {
+    expect(requestOrigin(request('localhost:6006'))).toBe('http://localhost:6006');
+    expect(requestOrigin(request('sb.local:443', true))).toBe('https://sb.local:443');
+  });
+
+  it('is undefined without a usable Host header', () => {
+    expect(requestOrigin(request(undefined))).toBeUndefined();
+    expect(requestOrigin(request('evil.example/x'))).toBeUndefined();
+    expect(requestOrigin(request('user@host'))).toBeUndefined();
   });
 });

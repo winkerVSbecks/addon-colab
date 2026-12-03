@@ -1,24 +1,34 @@
 // Regenerates the README screenshots in assets/screenshots/ from the real addon in a real Storybook.
 //
-//   pnpm screenshots                    # starts its own Storybook, writes assets/screenshots/*.png and commenting.gif
-//   ONLY=commenting pnpm screenshots    # only some of them (comma-separated names)
-//   SB=http://127.0.0.1:6247 CANVAS_DIR=<its canvas dir> node scripts/readme-screenshots.mjs
+//   pnpm screenshots                    # starts its own Storybook, writes assets/screenshots/*.png
+//   ONLY=hero,thread pnpm screenshots   # only some of them (comma-separated names)
+//   SB=http://127.0.0.1:6247 node scripts/readme-screenshots.mjs   # against a running Storybook
 //
 // Without $SB it starts `storybook dev` with scripts/screenshot-storybook (the addon loaded from
-// src/, only the example stories) on $PORT (default 6197), with canvases in .sb-screenshots/canvases,
-// a git-ignored folder it empties before and deletes after the run. It never reads or writes
-// .storybook/canvases. Needs the installed Google Chrome 157+ ($CHROME to override its path).
+// src/, only the example stories) on $PORT (default 6197), with collections in .sb-screenshots/collections
+// ($WORK_DIR/collections when $WORK_DIR is set), a folder it empties before and deletes after the run. It never reads or writes
+// .storybook/collections. Needs an installed Google Chrome ($CHROME to override its path).
 //
-// The scene is built the way a person and an agent would build it: the canvas is created from the
-// Canvases menu, the stories are placed through the addon's store channel, the user's comment is
-// pinned and the annotation drawn with the mouse, and the agent's reply arrives over MCP
-// (/colab/mcp). Screenshots are taken at 1440×900, device scale factor 2, then scaled to 1600 px
-// wide. Optimise them afterwards, for example with `npx -y pngquant-bin` and `npx -y oxipng`
-// (see the README's Development section).
-import { execFileSync, spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+// The scene is built the way a person and an agent would build it: the agent creates the collection
+// over MCP (/colab/mcp), the user comments on the Header's Sign up button in comment mode, and the
+// agent replies and asks a question of its own over MCP. Then every shot is taken twice, in
+// Storybook's light theme (<name>.png) and its dark theme (<name>-dark.png):
+//   hero              the collection in the Grid view with the thread sidebar
+//   threads           the thread sidebar's list, close up
+//   thread            a conversation open in the sidebar
+//   commenting        comment mode in the Rows view: the new-thread box on the Page story's heading
+//   view-menu         the view menu, open on Rows
+//   viewport-menu     the collection-wide viewport menu, open
+//   columns           the Columns view, every story at the Small mobile viewport
+//   canvas            the Canvas view, with the Button story's width handle snapping to Large mobile
+//   collections-menu  the Collections menu in Storybook's toolbar
+// Screenshots are taken at 1440×900, device scale factor 2, then scaled to 1600 px wide (close-ups
+// keep their 2x pixels). Optimise
+// them afterwards, for example with `npx -y pngquant-bin` and `npx -y oxipng` (see the README's
+// Development section).
+import { spawn } from 'node:child_process';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -29,18 +39,11 @@ const CHROME = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/M
 const OUT = process.env.OUT ?? join(ROOT, 'assets/screenshots');
 const ONLY = process.env.ONLY?.split(',');
 const VIEWPORT = { width: 1440, height: 900 };
-const CANVAS_NAME = 'Design review';
-const CANVAS_ID = 'design-review';
-const VIEW = { x: 40, y: 100, zoom: 0.8 };
-/** Detail shots show this part of the window (CSS pixels); every image is scaled to 1600×1000. */
-const DETAIL = { x: 300, y: 40, width: 1120, height: 700 };
 const OUTPUT_WIDTH = 1600;
-/** The stories on the canvas, in world pixels. */
-const FRAMES = {
-  header: { storyId: 'example-header--logged-out', x: 0, y: 0, width: 960 },
-  button: { storyId: 'example-button--primary', x: 1020, y: 0, width: 300 },
-  page: { storyId: 'example-page--logged-in', x: 0, y: 170, width: 960 },
-};
+const COLLECTION_ID = 'design-review';
+const HEADER = 'example-header--logged-out';
+const BUTTON = 'example-button--primary';
+const PAGE = 'example-page--logged-in';
 
 // ---------------------------------------------------------------------------------------------
 // Storybook
@@ -50,23 +53,23 @@ let stopServer = () => {};
 if (!SB) {
   const PORT = Number(process.env.PORT ?? 6197);
   SB = `http://127.0.0.1:${PORT}`;
-  const workDir = join(ROOT, '.sb-screenshots');
-  const canvasDir = join(workDir, 'canvases');
+  const workDir = process.env.WORK_DIR ?? join(ROOT, '.sb-screenshots');
+  const collectionDir = join(workDir, 'collections');
   await new Promise((resolve, reject) => {
     const probe = createServer();
     probe.once('error', () => reject(new Error(`Port ${PORT} is in use; set PORT to a free one`)));
     probe.listen(PORT, '127.0.0.1', () => probe.close(resolve));
   });
   rmSync(workDir, { recursive: true, force: true });
-  mkdirSync(canvasDir, { recursive: true });
-  console.log(`Starting Storybook on ${SB} (canvases in .sb-screenshots/canvases)…`);
+  mkdirSync(collectionDir, { recursive: true });
+  console.log(`Starting Storybook on ${SB} (collections in ${collectionDir})…`);
   const server = spawn(
     join(ROOT, 'node_modules/.bin/storybook'),
     ['dev', '-p', String(PORT), '--host', '127.0.0.1', '-c', 'scripts/screenshot-storybook', '--ci', '--quiet'],
     {
       cwd: ROOT,
       detached: true,
-      env: { ...process.env, COLAB_CHECK_CANVAS_DIR: canvasDir },
+      env: { ...process.env, COLAB_CHECK_COLLECTION_DIR: collectionDir },
       stdio: ['ignore', 'pipe', 'pipe'],
     },
   );
@@ -108,38 +111,14 @@ if (!SB) {
 // Helpers
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const COLLECTION_URL = `${SB}/?path=/story/colab-collection-${COLLECTION_ID}--collection`;
 
 async function launch(colorScheme) {
   const browser = await chromium.launch({ executablePath: CHROME, headless: true });
   const context = await browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: 2, colorScheme });
   const page = await context.newPage();
   page.on('pageerror', (error) => console.warn('page error:', error.message));
-  return { browser, page };
-}
-
-const preview = (page) => page.frames().find((frame) => frame.url().includes('/iframe.html'));
-
-/** Runs a canvas store operation through the addon's channel, from the manager. */
-async function storeOp(page, op, args) {
-  const response = await page.evaluate(
-    ({ op, args }) =>
-      new Promise((resolve, reject) => {
-        const channel = globalThis.__STORYBOOK_ADDONS_CHANNEL__;
-        const id = `readme-${Math.random().toString(36).slice(2)}`;
-        const timer = setTimeout(() => reject(new Error(`${op} timed out`)), 10_000);
-        const listener = (message) => {
-          if (message?.id !== id) return;
-          clearTimeout(timer);
-          channel.off('addon-colab/canvas-response', listener);
-          resolve(JSON.parse(message.payload));
-        };
-        channel.on('addon-colab/canvas-response', listener);
-        channel.emit('addon-colab/canvas-request', { id, payload: JSON.stringify({ op, args }) });
-      }),
-    { op, args },
-  );
-  if (!response.success) throw new Error(`${op} failed: ${response.error}`);
-  return response.result;
+  return { browser, page, preview: page.frameLocator('#storybook-preview-iframe') };
 }
 
 /** Calls a tool on the addon's MCP endpoint, as a coding agent would. */
@@ -159,86 +138,51 @@ async function mcp(name, args) {
   }
 }
 
-/** Waits for the board and every frame's story to have rendered, then for fonts and paint. */
-async function waitForBoard(page, frameCount) {
+/** Opens the collection and waits until every story on it has rendered, then for fonts and paint. */
+async function openCollection(page, count) {
+  await page.goto(COLLECTION_URL);
   await page.waitForFunction(
-    (count) => {
+    (n) => {
       const doc = document.querySelector('#storybook-preview-iframe')?.contentDocument;
-      const board = doc?.querySelector('[data-colab-board]');
-      if (!board || board.style.visibility === 'hidden') return false;
-      const frames = [...doc.querySelectorAll('[data-colab-frame]')];
-      return frames.length === count && frames.every((frame) => frame.textContent.trim().length > 0);
+      if (!doc?.querySelector('[data-colab-collection]')) return false;
+      const frames = [...doc.querySelectorAll('[data-colab-item] [data-story-frame]')];
+      return frames.length === n && frames.every((frame) => frame.getAttribute('data-story-frame-status') === 'ready');
     },
-    frameCount,
-    { timeout: 30_000 },
+    count,
+    { timeout: 60_000, polling: 100 },
   );
-  await preview(page).evaluate(() => document.fonts.ready);
+  await page.evaluate(() => document.fonts.ready);
   await wait(800);
 }
 
-async function setView(page, view) {
-  await page.evaluate(({ key, view }) => localStorage.setItem(key, JSON.stringify(view)), {
-    key: `addon-colab:board-view:${CANVAS_ID}`,
-    view,
-  });
-}
-
-/** Page coordinates of a world point on the board. */
-async function worldToPage(page, x, y) {
-  const iframe = await (await page.$('#storybook-preview-iframe')).boundingBox();
-  const local = await preview(page).evaluate(
-    ({ x, y }) => {
-      const board = document.querySelector('[data-colab-board]');
-      const { view } = JSON.parse(board.dataset.colabBoardState);
-      const rect = board.getBoundingClientRect();
-      return { x: rect.left + view.x + x * view.zoom, y: rect.top + view.y + y * view.zoom };
+/** Page rectangle of an element inside a story, from the nested iframes' own rects. */
+function elementRect(page, storyId, selector) {
+  return page.evaluate(
+    ({ storyId, selector }) => {
+      const outer = document.querySelector('#storybook-preview-iframe');
+      const o = outer.getBoundingClientRect();
+      const doc = outer.contentDocument;
+      const iframe = doc.querySelector(`[data-colab-item-story="${storyId}"] iframe[data-story-frame-iframe]`);
+      const i = iframe.getBoundingClientRect();
+      const scale = i.width / iframe.offsetWidth;
+      const r = iframe.contentDocument.querySelector(selector).getBoundingClientRect();
+      return {
+        x: o.left + i.left + r.left * scale,
+        y: o.top + i.top + r.top * scale,
+        width: r.width * scale,
+        height: r.height * scale,
+      };
     },
-    { x, y },
+    { storyId, selector },
   );
-  return { x: iframe.x + local.x, y: iframe.y + local.y };
-}
-
-/** Page rectangle of an element inside a frame's story, as drawn on the board. */
-async function elementRect(page, frameId, selector) {
-  const iframe = await (await page.$('#storybook-preview-iframe')).boundingBox();
-  const rect = await preview(page).evaluate(
-    ({ frameId, selector }) => {
-      const el = document.querySelector(`[data-colab-frame="${frameId}"] ${selector}`);
-      const r = el.getBoundingClientRect();
-      return { x: r.x, y: r.y, width: r.width, height: r.height };
-    },
-    { frameId, selector },
-  );
-  return { ...rect, x: iframe.x + rect.x, y: iframe.y + rect.y };
-}
-
-/** Page rectangle of the text inside an element (not its block box), as drawn on the board. */
-async function textRect(page, frameId, selector) {
-  const iframe = await (await page.$('#storybook-preview-iframe')).boundingBox();
-  const rect = await preview(page).evaluate(
-    ({ frameId, selector }) => {
-      const range = document.createRange();
-      range.selectNodeContents(document.querySelector(`[data-colab-frame="${frameId}"] ${selector}`));
-      const r = range.getBoundingClientRect();
-      return { x: r.x, y: r.y, width: r.width, height: r.height };
-    },
-    { frameId, selector },
-  );
-  return { ...rect, x: iframe.x + rect.x, y: iframe.y + rect.y };
 }
 
 async function moveMouseAway(page) {
   await page.mouse.move(VIEWPORT.width - 4, VIEWPORT.height - 4);
 }
 
-/** Clicks an empty part of the board (deselects any story) and moves the pointer out of the way. */
-async function clearSelection(page) {
-  await page.mouse.click(VIEWPORT.width - 120, VIEWPORT.height - 160);
-  await moveMouseAway(page);
-}
-
 /** Scales a screenshot to OUTPUT_WIDTH in the browser (high-quality resampling), returns PNG bytes. */
-async function scale(page, png) {
+async function scale(page, png, width) {
   const data = await page.evaluate(
     async ({ base64, width }) => {
       const blob = await (await fetch(`data:image/png;base64,${base64}`)).blob();
@@ -257,369 +201,253 @@ async function scale(page, png) {
       for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
       return btoa(binary);
     },
-    { base64: png.toString('base64'), width: OUTPUT_WIDTH },
+    { base64: png.toString('base64'), width },
   );
   return Buffer.from(data, 'base64');
 }
 
 const shots = [];
+let theme = 'light';
+const wanted = (name) => !ONLY || ONLY.includes(name);
 async function shot(page, name, clip) {
-  if (ONLY && !ONLY.includes(name)) return;
+  if (!wanted(name)) return;
   await wait(400);
-  const path = join(OUT, `${name}.png`);
+  const path = join(OUT, `${name}${theme === 'dark' ? '-dark' : ''}.png`);
   const png = await page.screenshot({ clip, animations: 'disabled', caret: 'hide' });
-  writeFileSync(path, await scale(page, png));
+  // Full-window shots are scaled to OUTPUT_WIDTH; a close-up keeps its 2x pixels (never scaled up).
+  writeFileSync(path, await scale(page, png, Math.min(OUTPUT_WIDTH, (clip?.width ?? VIEWPORT.width) * 2)));
   shots.push(path);
-  console.log(`  ${name}.png`);
+  console.log(`  ${path.slice(OUT.length + 1)}`);
+}
+
+/** Page rectangle of an element in the collection page (the preview iframe); `index` picks one of several. */
+function previewRect(page, selector, index = 0) {
+  return page.evaluate(
+    ({ selector, index }) => {
+      const outer = document.querySelector('#storybook-preview-iframe');
+      const o = outer.getBoundingClientRect();
+      const r = [...outer.contentDocument.querySelectorAll(selector)].at(index).getBoundingClientRect();
+      return { x: o.left + r.left, y: o.top + r.top, width: r.width, height: r.height };
+    },
+    { selector, index },
+  );
+}
+
+/** An 800 × `height` clip (1600 px wide once scaled) centred on `rect` horizontally, kept on screen. */
+function clipAround(rect, height) {
+  const width = 800;
+  const x = Math.round(Math.min(Math.max(0, rect.x + rect.width / 2 - width / 2), VIEWPORT.width - width));
+  return { x, y: 0, width, height: Math.min(height, VIEWPORT.height) };
 }
 
 // ---------------------------------------------------------------------------------------------
-// The commenting GIF (assets/screenshots/commenting.gif)
-//
-// Recorded with Chrome's screencast (CDP Page.startScreencast, PNG frames with timestamps) while the
-// pointer and keyboard move at a human pace. Headless Chrome draws no pointer, so the recording page
-// gets a cursor overlay in Storybook's top document (never in the addon). ffmpeg (on $PATH, or
-// $FFMPEG) turns the frames into a looping GIF; the command is in `encodeGif` below.
-
-const GIF_VIEWPORT = { width: 1280, height: 800 };
-const GIF_VIEW = { x: 6, y: 90, zoom: 0.72 };
-const GIF_WIDTH = 1040;
-const GIF_FPS = 14;
-
-/** Puts an arrow cursor (and a click ring) in Storybook's top document; returns its controller. */
-async function addCursor(page) {
-  await page.evaluate(() => {
-    const cursor = document.createElement('div');
-    cursor.id = 'readme-cursor';
-    cursor.innerHTML =
-      '<svg width="22" height="28" viewBox="0 0 22 28"><path d="M2 2 L2 22 L7.5 17 L11 25.5 L14.5 24 L11 15.8 L18.5 15.8 Z" fill="#111" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg>' +
-      '<span></span>';
-    Object.assign(cursor.style, {
-      position: 'fixed',
-      left: '0',
-      top: '0',
-      zIndex: '2147483647',
-      pointerEvents: 'none',
-      filter: 'drop-shadow(0 1px 1.5px rgba(0,0,0,.35))',
-    });
-    const ring = cursor.querySelector('span');
-    Object.assign(ring.style, {
-      position: 'absolute',
-      left: '-14px',
-      top: '-14px',
-      width: '28px',
-      height: '28px',
-      borderRadius: '50%',
-      background: 'rgba(2,156,253,.28)',
-      transform: 'scale(0)',
-      transition: 'transform 180ms ease-out, opacity 260ms ease-out',
-      opacity: '0',
-    });
-    cursor.querySelector('svg').style.position = 'relative';
-    document.body.append(cursor);
-  });
-  let at = { x: GIF_VIEWPORT.width / 2, y: GIF_VIEWPORT.height / 2 };
-  const place = (x, y) =>
-    page.evaluate(
-      ({ x, y }) => (document.getElementById('readme-cursor').style.transform = `translate(${x - 2}px, ${y - 2}px)`),
-      { x, y },
-    );
-  await page.mouse.move(at.x, at.y);
-  await place(at.x, at.y);
-  return {
-    /** Moves the pointer to (x, y) over `ms`, eased, with real mouse events all the way. */
-    async glide(x, y, ms) {
-      const from = at;
-      const start = Date.now();
-      for (;;) {
-        const t = Math.min(1, (Date.now() - start) / ms);
-        const e = t < 0.5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2;
-        const px = from.x + (x - from.x) * e;
-        const py = from.y + (y - from.y) * e;
-        await page.mouse.move(px, py);
-        await place(px, py);
-        if (t === 1) break;
-        await wait(12);
-      }
-      at = { x, y };
-    },
-    async click() {
-      await page.evaluate(() => {
-        const ring = document.querySelector('#readme-cursor span');
-        ring.style.transition = 'none';
-        ring.style.transform = 'scale(0.3)';
-        ring.style.opacity = '1';
-        ring.getBoundingClientRect();
-        ring.style.transition = 'transform 220ms ease-out, opacity 320ms ease-out 120ms';
-        ring.style.transform = 'scale(1)';
-        ring.style.opacity = '0';
-      });
-      await page.mouse.down();
-      await wait(70);
-      await page.mouse.up();
-    },
-  };
-}
-
-async function boxCentre(locator) {
-  const box = await locator.boundingBox();
-  return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
-}
-
-/** Writes the frames to a temporary folder and encodes them into a looping GIF with ffmpeg. */
-function encodeGif(frames, path, holdLast) {
-  const dir = mkdtempSync(join(tmpdir(), 'readme-gif-'));
-  try {
-    const lines = [];
-    frames.forEach((frame, i) => {
-      const file = join(dir, `f${String(i).padStart(4, '0')}.png`);
-      writeFileSync(file, frame.data);
-      const next = frames[i + 1]?.time ?? frame.time + holdLast;
-      lines.push(`file '${file}'`, `duration ${Math.max(0.001, next - frame.time).toFixed(4)}`);
-    });
-    lines.push(`file '${join(dir, `f${String(frames.length - 1).padStart(4, '0')}.png`)}'`);
-    writeFileSync(join(dir, 'frames.txt'), lines.join('\n') + '\n');
-    // Constant frame rate, Lanczos downscale, then one palette for the whole clip (stats_mode=diff
-    // favours what changes: highlight, pins, text) with light ordered dithering, and only changed
-    // rectangles re-dithered so the static UI does not shimmer.
-    execFileSync(
-      process.env.FFMPEG ?? 'ffmpeg',
-      [
-        '-y',
-        '-loglevel',
-        'error',
-        '-f',
-        'concat',
-        '-safe',
-        '0',
-        '-i',
-        join(dir, 'frames.txt'),
-        '-vf',
-        `fps=${GIF_FPS},scale=${GIF_WIDTH}:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=160:stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle`,
-        '-loop',
-        '0',
-        path,
-      ],
-      { stdio: 'inherit' },
-    );
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-}
-
-async function recordCommenting() {
-  const browser = await chromium.launch({ executablePath: CHROME, headless: true });
-  try {
-    const context = await browser.newContext({ viewport: GIF_VIEWPORT, deviceScaleFactor: 2, colorScheme: 'light' });
-    const page = await context.newPage();
-    // A fresh canvas with the three stories and no comments.
-    await page.goto(`${SB}/?path=/story/example-button--primary`);
-    await page.waitForSelector('button[aria-label="Canvases"]');
-    const existing = await storeOp(page, 'list', {});
-    if (existing.canvases?.some((canvas) => canvas.id === CANVAS_ID)) await storeOp(page, 'delete', { id: CANVAS_ID });
-    await storeOp(page, 'create', { name: CANVAS_NAME, id: CANVAS_ID });
-    const placed = {};
-    for (const [key, frame] of Object.entries(FRAMES))
-      placed[key] = (await storeOp(page, 'addFrame', { canvasId: CANVAS_ID, frame })).frame.id;
-    await setView(page, GIF_VIEW);
-    await page.goto(`${SB}/?path=/story/colab-canvas-${CANVAS_ID}--canvas`);
-    await waitForBoard(page, 3);
-    const board = preview(page);
-    await page.mouse.click(GIF_VIEWPORT.width - 100, GIF_VIEWPORT.height - 160);
-    await wait(500);
-    const cursor = await addCursor(page);
-
-    const frames = [];
-    const t0 = Date.now();
-    const mark = (label) =>
-      process.env.GIF_DEBUG && console.log(`    ${((Date.now() - t0) / 1000).toFixed(2)}s ${label}`);
-    const cdp = await context.newCDPSession(page);
-    cdp.on('Page.screencastFrame', ({ data, metadata, sessionId }) => {
-      frames.push({ data: Buffer.from(data, 'base64'), time: metadata.timestamp });
-      cdp.send('Page.screencastFrameAck', { sessionId }).catch(() => {});
-    });
-    await cdp.send('Page.startScreencast', { format: 'png', everyNthFrame: 1 });
-    await wait(400);
-
-    // Comment mode from the board's toolbar.
-    await cursor.glide(...Object.values(await boxCentre(board.locator('button[data-colab-mode="comment"]'))), 750);
-    await cursor.click();
-    mark('comment mode');
-    await wait(250);
-    // Sweep across the stories: the highlight and its label follow the pointer.
-    const logo = await elementRect(page, placed.header, 'h1');
-    await cursor.glide(logo.x + logo.width / 2, logo.y + logo.height / 2, 600);
-    await wait(200);
-    const logIn = await elementRect(page, placed.header, 'button.storybook-button--secondary');
-    await cursor.glide(logIn.x + logIn.width / 2, logIn.y + logIn.height / 2, 600);
-    await wait(200);
-    const signUp = await elementRect(page, placed.header, 'button.storybook-button--primary');
-    await cursor.glide(signUp.x + signUp.width / 2, signUp.y + signUp.height / 2, 350);
-    await wait(350);
-    // Pin a comment to Sign up.
-    await cursor.click();
-    mark('click sign up');
-    const draft = board.locator('[data-colab-draft] textarea');
-    await draft.waitFor();
-    await wait(250);
-    await draft.pressSequentially('Brand purple here?', { delay: 45 });
-    await wait(300);
-    await cursor.glide(...Object.values(await boxCentre(board.locator('[data-colab-draft] [data-colab-submit]'))), 550);
-    await cursor.click();
-    await board.locator('[data-colab-draft]').waitFor({ state: 'detached' });
-    mark('submitted');
-    await wait(350);
-    // Open the new pin's thread; the agent's reply arrives over MCP.
-    const { comments } = await mcp('list_canvas_comments', { canvasId: CANVAS_ID, status: 'open' });
-    const pin = board.locator(`[data-colab-pin="${comments[0].commentId}"]`);
-    await cursor.glide(...Object.values(await boxCentre(pin)), 450);
-    await cursor.click();
-    await board.locator('[data-colab-thread]').waitFor();
-    mark('thread open');
-    // The thread shows the comment alone for a moment, then the reply arrives.
-    await cursor.glide(GIF_VIEWPORT.width - 140, GIF_VIEWPORT.height - 260, 500);
-    await wait(150);
-    await mcp('reply_to_canvas_comment', {
-      canvasId: CANVAS_ID,
-      commentId: comments[0].commentId,
-      body: 'Sure: I’ll add a brand variant to Button and use it in Header.tsx.',
-    });
-    mark('reply sent');
-    await wait(900);
-    await cdp.send('Page.stopScreencast');
-    encodeGif(frames, join(OUT, 'commenting.gif'), 1.2);
-    console.log(`  commenting.gif (${frames.length} frames captured)`);
-  } finally {
-    await browser.close();
-  }
-}
-
-// ---------------------------------------------------------------------------------------------
-// Scene
+// The scene
 
 mkdirSync(OUT, { recursive: true });
-const wants = (name) => !ONLY || ONLY.includes(name);
-const STILLS = ['hero', 'hero-dark', 'canvases-menu', 'draw-mode', 'comment-thread'];
-if (!STILLS.some(wants)) {
-  try {
-    if (wants('commenting')) await recordCommenting();
-  } finally {
-    stopServer();
-  }
-  process.exit(0);
-}
-const { browser, page } = await launch('light');
+let { browser, page, preview } = await launch('light');
+let created;
+let userThread;
+const itemOf = (storyId) => created.stories.find((story) => story.storyId === storyId).itemId;
 try {
-  await page.goto(`${SB}/?path=/story/example-button--primary`);
-  await preview(page)?.waitForSelector('#storybook-root *', { timeout: 30_000 });
-  await page.waitForSelector('button[aria-label="Canvases"]');
+  // Storybook's manager must be up (it reports the viewport list and serves the index).
+  await page.goto(`${SB}/?path=/story/${BUTTON}`);
+  await page.waitForSelector('button[aria-label="Collections"]', { timeout: 60_000 });
 
-  // 1. Create the canvas from the Canvases menu.
-  const existing = await storeOp(page, 'list', {});
-  if (existing.canvases?.some((canvas) => canvas.id === CANVAS_ID)) await storeOp(page, 'delete', { id: CANVAS_ID });
-  await page.locator('button[aria-label="Canvases"]').click();
-  await page.getByText('New canvas…', { exact: true }).click();
-  await page.getByLabel('Canvas name').fill(CANVAS_NAME);
-  await page.getByRole('button', { name: 'Create', exact: true }).click();
-  await page.waitForFunction(() =>
-    document.querySelector('#storybook-preview-iframe')?.contentDocument?.querySelector('[data-colab-board]'),
-  );
-
-  // 2. Place the stories.
-  const placed = {};
-  for (const [key, frame] of Object.entries(FRAMES))
-    placed[key] = (await storeOp(page, 'addFrame', { canvasId: CANVAS_ID, frame })).frame.id;
-  await setView(page, VIEW);
-  await page.reload();
-  await waitForBoard(page, 3);
-  const board = preview(page);
-
-  // 3. Comment mode: hover the Header's "Sign up" button, then pin a comment to it.
-  await board.locator('button[data-colab-mode="comment"]').click();
-  const target = await elementRect(page, placed.header, 'button.storybook-button--primary');
-  await page.mouse.move(target.x + target.width / 2, target.y + target.height / 2, { steps: 8 });
-  await board.locator('[data-colab-hover]').waitFor();
-  await page.mouse.click(target.x + target.width / 2, target.y + target.height / 2);
-  const draft = board.locator('[data-colab-draft] textarea');
-  await draft.waitFor();
-  await draft.pressSequentially('Sign up should use our brand purple, like the logo.', { delay: 5 });
-  await board.locator('[data-colab-draft] [data-colab-submit]').click();
-  await board.locator('[data-colab-draft]').waitFor({ state: 'detached' });
-
-  // 4. The agent answers over MCP, and leaves a comment of its own on the Button story.
-  const { comments } = await mcp('list_canvas_comments', { canvasId: CANVAS_ID, status: 'open' });
-  const userComment = comments.find((comment) => comment.author === 'user');
-  await mcp('reply_to_canvas_comment', {
-    canvasId: CANVAS_ID,
-    commentId: userComment.commentId,
-    body: 'Header.tsx renders it as the primary Button, so its colour comes from .storybook-button--primary in button.css. Changing it there recolours every primary button. Shall I do that, or add a brand variant?',
+  // 1. The agent builds the collection.
+  const { collections } = await mcp('list_collections', {});
+  if (collections.some((collection) => collection.collectionId === COLLECTION_ID || collection.id === COLLECTION_ID)) {
+    throw new Error(`A collection "${COLLECTION_ID}" already exists in this Storybook; use a fresh collection folder`);
+  }
+  created = await mcp('create_collection', {
+    name: 'Design review',
+    id: COLLECTION_ID,
+    description: 'Header and button polish before the 0.2 release.',
+    view: 'rows',
+    stories: [
+      { storyId: HEADER, note: 'Check the Sign up button against the brand colours.' },
+      BUTTON,
+      { storyId: PAGE, note: 'Logged-in page: does the header still fit?' },
+    ],
   });
-  await mcp('add_canvas_comment', {
-    canvasId: CANVAS_ID,
+  await openCollection(page, 3);
+
+  // 2. The user comments on the Header's Sign up button.
+  await preview.locator('[data-colab-comment-mode-toggle]').click();
+  await preview.locator('[data-colab-collection][data-colab-comment-mode]').waitFor();
+  await wait(300);
+  const signUp = await elementRect(page, HEADER, 'button.storybook-button--primary');
+  await page.mouse.click(signUp.x + signUp.width / 2, signUp.y + signUp.height / 2);
+  const composer = preview.locator('[data-colab-composer="thread"]');
+  await composer.waitFor();
+  await composer.pressSequentially('Brand purple here?', { delay: 5 });
+  await preview.locator('[data-colab-submit="thread"]').click();
+  await preview.locator('[data-colab-draft]').waitFor({ state: 'detached' });
+  await page.keyboard.press('Escape');
+
+  // 3. The agent answers, and asks a question of its own on the Button story.
+  const { threads } = await mcp('list_threads', { collectionId: COLLECTION_ID, waitingOn: 'agent' });
+  userThread = threads[0];
+  await mcp('reply_to_thread', {
+    collectionId: COLLECTION_ID,
+    threadId: userThread.threadId,
+    body: 'Header.tsx renders Sign up as the primary Button, so its colour comes from .storybook-button--primary in button.css. I added a brand variant to Button and used it in Header.tsx; the other primary buttons keep their blue.',
+  });
+  await mcp('start_thread', {
+    collectionId: COLLECTION_ID,
     body: 'There is no disabled story for Button yet. Shall I add one?',
-    anchor: { type: 'frame', frameId: placed.button, x: 180, y: 24 },
+    // Pinned beside the button rather than on the story's corner, where it would cover the button.
+    anchor: { type: 'story', itemId: itemOf(BUTTON), x: 160, y: 12 },
   });
-  await board.locator('[data-colab-pin]').nth(1).waitFor();
+  await preview.locator('[data-colab-pin]').nth(1).waitFor();
 
-  // 5. Draw mode: circle the page heading in red.
-  await board.locator('button[data-colab-mode="draw"]').click();
-  await board.locator('[data-colab-draw-options]').waitFor();
-  await board.locator('[data-colab-draw-color]').nth(1).click();
-  await board.locator('[data-colab-draw-width="4"]').click();
-  // A rounded loop (superellipse) around the heading's words, clear of the paragraph below.
-  const heading = await textRect(page, placed.page, 'h2');
-  const cx = heading.x + heading.width / 2;
-  const cy = heading.y + heading.height / 2 - 3;
-  const rx = heading.width / 2 + 22;
-  const ry = heading.height / 2 + 5;
-  const steps = 90;
-  const curve = (v) => Math.sign(v) * Math.abs(v) ** (2 / 3);
-  const point = (i) => {
-    const t = -Math.PI * 0.95 + (i / steps) * Math.PI * 2.06;
-    return [cx + rx * curve(Math.cos(t)), cy + ry * curve(Math.sin(t))];
-  };
-  await page.mouse.move(...point(0));
-  await page.mouse.down();
-  for (let i = 1; i <= steps; i++) await page.mouse.move(...point(i));
-  await page.mouse.up();
-  await wait(600);
-  await moveMouseAway(page);
-  await shot(page, 'draw-mode', DETAIL);
-
-  // 6. Back to select mode: the hero shot, then the open thread.
-  await page.keyboard.press('Escape');
-  await board.locator('[data-colab-draw-options]').waitFor({ state: 'detached' });
-  await clearSelection(page);
-  await wait(3000); // let any "new comment" highlight settle
-  await shot(page, 'hero');
-  await board.locator(`[data-colab-pin="${userComment.commentId}"]`).click();
-  await board.locator('[data-colab-thread]').waitFor();
-  await moveMouseAway(page);
-  await shot(page, 'comment-thread', DETAIL);
-  await page.keyboard.press('Escape');
-
-  // 7. The Canvases menu.
-  await page.locator('button[aria-label="Canvases"]').click();
-  await page.getByText('New canvas…', { exact: true }).waitFor();
-  await shot(page, 'canvases-menu', { x: 0, y: 0, width: 800, height: 500 });
-  await page.keyboard.press('Escape');
-  await browser.close();
-
-  // 8. The same board in the dark theme.
-  const dark = await launch('dark');
-  await dark.page.goto(`${SB}/`);
-  await setView(dark.page, VIEW);
-  await dark.page.goto(`${SB}/?path=/story/colab-canvas-${CANVAS_ID}--canvas`);
-  await waitForBoard(dark.page, 3);
-  await clearSelection(dark.page);
-  await wait(1500);
-  await shot(dark.page, 'hero-dark');
-  await dark.browser.close();
-
-  // 9. The commenting GIF, on a fresh copy of the canvas.
-  if (wants('commenting')) await recordCommenting();
+  for (const scheme of ['light', 'dark']) {
+    theme = scheme;
+    if (scheme === 'dark') {
+      await browser.close();
+      ({ browser, page, preview } = await launch('dark'));
+    }
+    console.log(`${scheme}:`);
+    await shoot();
+  }
+} catch (error) {
+  const path = join(process.env.TMPDIR ?? '/tmp', 'readme-screenshots-failure.png');
+  await page.screenshot({ path }).catch(() => {});
+  console.error(`Failed; the page at that moment: ${path}`);
+  throw error;
 } finally {
   await browser.close().catch(() => {});
   stopServer();
 }
 console.log(`Wrote ${shots.length} screenshot(s) to ${OUT}`);
+
+/** Takes every shot in the current theme, starting from (and leaving) the same collection state. */
+async function shoot() {
+  await mcp('set_story_viewport', { collectionId: COLLECTION_ID, itemId: itemOf(PAGE), viewport: null });
+  await mcp('set_story_viewport', { collectionId: COLLECTION_ID, itemId: itemOf(BUTTON), viewport: null });
+  await mcp('update_collection', { collectionId: COLLECTION_ID, view: 'grid', viewport: null });
+
+  // The hero: the Grid view with the thread list.
+  await openCollection(page, 3);
+  await preview.locator('[data-colab-thread-sidebar]').waitFor();
+  await moveMouseAway(page);
+  await wait(1500);
+  await shot(page, 'hero');
+
+  // The thread list, close up.
+  const sidebar = await previewRect(page, '[data-colab-thread-sidebar]');
+  const lastRow = await previewRect(page, '[data-colab-thread-list] [data-colab-thread-row]', -1);
+  await shot(page, 'threads', {
+    x: Math.floor(sidebar.x) - 1,
+    y: Math.floor(sidebar.y) - 1,
+    width: VIEWPORT.width - Math.floor(sidebar.x) + 1,
+    height: Math.round(lastRow.y + lastRow.height - sidebar.y) + 16,
+  });
+
+  // The conversation, open in the sidebar.
+  await preview.locator(`[data-colab-thread-row="${userThread.threadId}"]`).click();
+  await preview.locator('[data-colab-composer="reply"]').waitFor();
+  await moveMouseAway(page);
+  await wait(1500);
+  await shot(page, 'thread');
+  await page.keyboard.press('Escape');
+
+  // Comment mode in Rows: a new comment on the Page story's heading (cancelled afterwards). The
+  // sidebar is hidden from here on (the page remembers it), so the stories get the whole width.
+  await mcp('update_collection', { collectionId: COLLECTION_ID, view: 'rows' });
+  await openCollection(page, 3);
+  await preview.locator('[data-colab-threads-toggle]').click();
+  await preview.locator('[data-colab-thread-sidebar]').waitFor({ state: 'detached' });
+  await preview.locator('[data-colab-comment-mode-toggle]').click();
+  await preview.locator('[data-colab-collection][data-colab-comment-mode]').waitFor();
+  await wait(300);
+  const heading = await elementRect(page, PAGE, 'h2');
+  const at = { x: heading.x + 120, y: heading.y + heading.height / 2 };
+  await page.mouse.move(at.x - 40, at.y + 30);
+  await page.mouse.move(at.x, at.y, { steps: 8 });
+  await preview.locator('[data-colab-hover]').waitFor();
+  await page.mouse.click(at.x, at.y);
+  const composer = preview.locator('[data-colab-composer="thread"]');
+  await composer.waitFor();
+  await composer.pressSequentially('Shorter heading? It wraps on phones.', { delay: 5 });
+  await shot(page, 'commenting');
+  await preview.locator('[data-colab-cancel="thread"]').click();
+  await preview.locator('[data-colab-draft]').waitFor({ state: 'detached' });
+  await page.keyboard.press('Escape');
+  await preview.locator('[data-colab-collection][data-colab-comment-mode]').waitFor({ state: 'detached' });
+
+  // The view menu, open.
+  await preview.locator('[data-colab-view-menu]').click();
+  await preview.locator('[data-colab-view-panel]').waitFor();
+  await moveMouseAway(page);
+  const views = await previewRect(page, '[data-colab-view-panel]');
+  await shot(page, 'view-menu', clipAround(views, Math.round(views.y + views.height + 48)));
+  await page.keyboard.press('Escape');
+  await preview.locator('[data-colab-view-panel]').waitFor({ state: 'detached' });
+
+  // The collection-wide viewport menu, open.
+  await preview.locator('[data-colab-viewport-menu="collection"]').click();
+  await preview.locator('[data-colab-viewport-panel]').waitFor();
+  await moveMouseAway(page);
+  const panel = await previewRect(page, '[data-colab-viewport-panel]');
+  await shot(page, 'viewport-menu', clipAround(panel, Math.round(panel.y + panel.height + 48)));
+  await page.keyboard.press('Escape');
+  await preview.locator('[data-colab-viewport-panel]').waitFor({ state: 'detached' });
+
+  // Columns, every story at a phone viewport (set for the whole collection), so all three fit.
+  await mcp('update_collection', { collectionId: COLLECTION_ID, view: 'columns', viewport: 'mobile1' });
+  await openCollection(page, 3);
+  await moveMouseAway(page);
+  await wait(800);
+  await shot(page, 'columns');
+
+  // The Canvas view, with only the Page story at a phone viewport: stories placed by the agent, then the Button's width handle dragged until it
+  // snaps to Large mobile (414 px). Released after the shot: the width handle saves nothing.
+  await mcp('update_collection', { collectionId: COLLECTION_ID, viewport: null });
+  await mcp('set_story_viewport', { collectionId: COLLECTION_ID, itemId: itemOf(PAGE), viewport: 'mobile1' });
+  await mcp('set_story_positions', {
+    collectionId: COLLECTION_ID,
+    positions: [
+      { itemId: itemOf(HEADER), position: { x: 0, y: 0 } },
+      { itemId: itemOf(BUTTON), position: { x: 0, y: 200 } },
+      { itemId: itemOf(PAGE), position: { x: 560, y: 0 } },
+    ],
+  });
+  await mcp('update_collection', { collectionId: COLLECTION_ID, view: 'canvas' });
+  await openCollection(page, 3);
+  await preview.locator('[data-colab-canvas]').waitFor();
+  await wait(800);
+  const handleSelector = `[data-colab-item="${itemOf(BUTTON)}"] [data-colab-width-handle]`;
+  const handle = await previewRect(page, handleSelector);
+  const facts = await page.evaluate(
+    ({ handleSelector }) => {
+      const doc = document.querySelector('#storybook-preview-iframe').contentDocument;
+      return {
+        width: Number(doc.querySelector(handleSelector).getAttribute('aria-valuenow')),
+        zoom: Number(doc.querySelector('[data-colab-zoom-level]').getAttribute('data-colab-zoom-level')),
+      };
+    },
+    { handleSelector },
+  );
+  const grab = { x: handle.x + handle.width / 2, y: handle.y + handle.height / 2 };
+  // 2 px wider than Large mobile, so the drag ends inside the snap distance.
+  const dx = (416 - facts.width) * facts.zoom;
+  await page.mouse.move(grab.x, grab.y);
+  await page.mouse.down();
+  await page.mouse.move(grab.x + dx / 2, grab.y, { steps: 4 });
+  await page.mouse.move(grab.x + dx, grab.y, { steps: 4 });
+  await preview.locator('[data-colab-width-label]').waitFor();
+  await wait(400);
+  await shot(page, 'canvas');
+  await page.mouse.up();
+  await wait(800);
+
+  // The Collections menu, opened on the Button story: Storybook's menus are slightly see-through, and
+  // the story's empty background keeps the menu easy to read.
+  await page.goto(`${SB}/?path=/story/${BUTTON}`);
+  await page.waitForSelector('button[aria-label="Collections"]', { timeout: 60_000 });
+  await wait(800);
+  await page.locator('button[aria-label="Collections"]').click();
+  await page.getByText('New collection…', { exact: true }).waitFor();
+  await shot(page, 'collections-menu', { x: 0, y: 0, width: 800, height: 500 });
+  await page.keyboard.press('Escape');
+}

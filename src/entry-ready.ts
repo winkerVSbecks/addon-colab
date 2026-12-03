@@ -1,11 +1,11 @@
 /**
- * "Can the preview load this entry yet?", asked by the manager before it opens a canvas it just
+ * "Can the preview load this entry yet?", asked by the manager before it opens a collection it just
  * created. Safe in manager, preview and Node (only `ADDON_ID` and type imports).
  *
- * Why: a new canvas file reaches Storybook's index (which the manager reads) a moment before it
+ * Why: a new collection file reaches Storybook's index (which the manager reads) a moment before it
  * reaches the preview's map of story files (the builder's stories module). Navigating in between made
  * the preview show Storybook's own error page, "importers[path] is not a function", until the page
- * was reloaded. The preview's answer comes from `src/canvas-page/entry-ready.ts`, which loads the
+ * was reloaded. The preview's answer comes from `src/collection-page/entry-ready.ts`, which loads the
  * entry the way Storybook will and refreshes a stale map first.
  *
  * The answer is a hint, never a gate: with no answer in time (or `false`), the manager navigates
@@ -24,7 +24,7 @@ export interface EntryReadyRequest {
   storyId: string;
 }
 
-export interface EntryReadyResponse {
+interface EntryReadyResponse {
   id: string;
   /** `true` when the preview loaded the entry; `false` when it gave up (the manager navigates anyway). */
   ready: boolean;

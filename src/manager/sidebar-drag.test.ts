@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { STORY_DRAG_TYPE } from '../board/frame-defaults';
+import { STORY_DRAG_TYPE } from '../constants';
 import { DRAGGABLE_MARK, draggableStoryId, installSidebarDrag } from './sidebar-drag';
 
 /** A stand-in for a sidebar row: only `dataset` is read. */
@@ -11,8 +11,8 @@ function row(dataset: Record<string, string>) {
 const entries: Record<string, { type: string; tags?: string[] }> = {
   'example-button--primary': { type: 'story', tags: ['dev'] },
   'example-button--docs': { type: 'docs' },
-  'colab-canvas-board--canvas': { type: 'story', tags: ['colab-canvas'] },
-  'odd-canvas--story': { type: 'story', tags: ['colab-canvas'] },
+  'colab-collection-board--collection': { type: 'story', tags: ['colab-collection'] },
+  'odd-collection--story': { type: 'story', tags: ['colab-collection'] },
 };
 const api = { getData: (id: string) => entries[id] };
 
@@ -33,9 +33,11 @@ describe('draggableStoryId', () => {
     expect(draggableStoryId(row({ nodetype: 'story', itemId: 'example-button--docs' }), api)).toBeUndefined();
   });
 
-  it('rejects canvases, by id or by tag', () => {
-    expect(draggableStoryId(row({ nodetype: 'story', itemId: 'colab-canvas-board--canvas' }), api)).toBeUndefined();
-    expect(draggableStoryId(row({ nodetype: 'story', itemId: 'odd-canvas--story' }), api)).toBeUndefined();
+  it('rejects collections, by id or by tag', () => {
+    expect(
+      draggableStoryId(row({ nodetype: 'story', itemId: 'colab-collection-board--collection' }), api),
+    ).toBeUndefined();
+    expect(draggableStoryId(row({ nodetype: 'story', itemId: 'odd-collection--story' }), api)).toBeUndefined();
   });
 
   it('rejects stories of composed Storybooks and unknown ids', () => {

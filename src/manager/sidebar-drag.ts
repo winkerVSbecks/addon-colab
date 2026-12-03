@@ -1,9 +1,9 @@
 /**
- * Makes story rows in Storybook's sidebar draggable onto a canvas, without taking over
+ * Makes story rows in Storybook's sidebar draggable in a collection, without taking over
  * `sidebar.renderLabel` (a single slot that projects use for their own labels).
  *
  * Storybook 11's sidebar is a react-aria tree whose rows select (and so navigate) on pointerdown.
- * A drag that starts on a row would navigate away from the canvas before the drop. So, for a
+ * A drag that starts on a row would navigate away from the collection before the drop. So, for a
  * primary mouse press on a story row, this module:
  * - marks the row `draggable` (the whole row is the handle, not just its label);
  * - stops the press from reaching the tree (as Storybook's own row buttons do with `stopRowPress`);
@@ -14,11 +14,11 @@
  * with rows that appear later (expanding a component, filtering, search) and with collapsed
  * components (a component row is not a story, so it keeps expanding on click).
  */
-import { STORY_DRAG_TYPE } from '../board/frame-defaults';
-import { isCanvasEntry, isCanvasStoryId } from '../canvas-entry';
+import { STORY_DRAG_TYPE } from '../constants';
+import { isCollectionEntry, isCollectionStoryId } from '../collection-entry';
 
 /** What this module needs from the manager API. */
-export interface SidebarDragApi {
+interface SidebarDragApi {
   selectStory: (storyId: string) => void;
   getData: (storyId: string) => { type?: string; tags?: string[] } | undefined;
 }
@@ -36,14 +36,14 @@ export function draggableStoryId(row: Element, api: Pick<SidebarDragApi, 'getDat
   if (html.dataset.nodetype !== 'story') return undefined;
   if ((html.dataset.refId ?? INTERNAL_REF) !== INTERNAL_REF) return undefined;
   const id = html.dataset.itemId;
-  if (!id || isCanvasStoryId(id)) return undefined;
+  if (!id || isCollectionStoryId(id)) return undefined;
   let entry: ReturnType<SidebarDragApi['getData']>;
   try {
     entry = api.getData(id);
   } catch {
     return undefined;
   }
-  if (!entry || entry.type !== 'story' || isCanvasEntry(entry)) return undefined;
+  if (!entry || entry.type !== 'story' || isCollectionEntry(entry)) return undefined;
   return id;
 }
 

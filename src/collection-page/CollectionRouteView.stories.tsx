@@ -1,0 +1,381 @@
+import React from 'react';
+
+import type { Meta, StoryObj } from '@storybook/react-vite';
+import { expect, userEvent, waitFor, within } from 'storybook/test';
+
+import { COLLECTION_REQUEST, COLLECTION_RESPONSE, decodeCollectionMessage, encodeCollectionMessage } from '../channel';
+import { type CollectionFile, type CollectionView as View, createCollectionFile } from '../collection-file';
+import { withLightAndDark } from '../stories-support';
+import { CollectionRouteView } from './CollectionRouteView';
+import { CollectionPage } from './collection/CollectionPage';
+
+const emptyCollection = createCollectionFile({
+  id: 'checkout-review',
+  name: 'Checkout review',
+  now: new Date('2026-11-25T09:00:00Z'),
+});
+
+const STORIES = [
+  'example-button--primary',
+  'example-header--logged-in',
+  'example-page--logged-out',
+  'example-button--secondary',
+  'example-header--logged-out',
+];
+
+function collectionWith(view: View): CollectionFile {
+  return {
+    ...emptyCollection,
+    view,
+    items: STORIES.map((storyId, index) => ({
+      id: `item_${index}`,
+      storyId,
+      ...(index === 1 ? { note: 'Avatar spacing looks off next to the new logo.' } : {}),
+    })),
+  };
+}
+
+/** No collection server in a story: changes show at once, then report that they could not be saved. */
+const offline = { emit() {}, on() {}, off() {} };
+
+/** Like `offline`, and records the operation of every request the page sends. */
+const requests: string[] = [];
+const recording = {
+  emit(event: string, request?: { payload?: string }) {
+    if (event !== COLLECTION_REQUEST || !request?.payload) return;
+    const body = decodeCollectionMessage<{ op?: string }>(request.payload);
+    requests.push(body?.op ?? '?');
+  },
+  on() {},
+  off() {},
+};
+/**
+ * Answers every request with success (and no result), like a collection server whose file change has
+ * not come back yet: the page keeps showing its changes. Records each request's operation and args.
+ */
+const sent: { op: string; args: Record<string, unknown> }[] = [];
+const answerListeners = new Set<(response: { id: string; payload: string }) => void>();
+const answering = {
+  emit(event: string, request?: { id: string; payload?: string }) {
+    if (event !== COLLECTION_REQUEST || !request?.payload) return;
+    const body = decodeCollectionMessage<{ op: string; args: Record<string, unknown> }>(request.payload);
+    if (body) sent.push(body);
+    const payload = encodeCollectionMessage({ success: true, result: null });
+    setTimeout(() => answerListeners.forEach((listener) => listener({ id: request.id, payload })));
+  },
+  on(event: string, listener: (response: { id: string; payload: string }) => void) {
+    if (event === COLLECTION_RESPONSE) answerListeners.add(listener);
+  },
+  off(event: string, listener: (response: { id: string; payload: string }) => void) {
+    if (event === COLLECTION_RESPONSE) answerListeners.delete(listener);
+  },
+};
+
+/** Requests that change the collection: everything but reads and the page's reports. */
+const writes = () => requests.filter((op) => !['list', 'get'].includes(op) && !op.startsWith('report'));
+
+const meta = {
+  title: 'Addon/Collection page',
+  component: CollectionRouteView,
+  decorators: [withLightAndDark],
+  parameters: { layout: 'fullscreen', paneHeight: 360 },
+  args: {
+    state: { kind: 'ready', collection: emptyCollection },
+    renderCollection: (collection) => <CollectionPage collection={collection} channel={offline} />,
+  },
+} satisfies Meta<typeof CollectionRouteView>;
+
+export default meta;
+type Story = StoryObj<typeof meta>;
+
+/**
+ * A new collection: the toolbar, and how to add stories. The play function opens the view menu from
+ * the keyboard: the current view is checked and focused, the arrow keys move, and Escape closes the
+ * menu with focus back on its button.
+ */
+export const Empty: Story = {
+  play: async ({ canvasElement }) => {
+    const page = within(canvasElement);
+    await expect(page.getAllByText('Checkout review has no stories yet')).toHaveLength(2);
+    const button = page.getAllByRole('button', { name: 'View: Grid' })[0]!;
+    // Left to right (and in Tab order): view controls, a divider, then Comment and Threads.
+    const bar = button.closest<HTMLElement>('[data-colab-collection-toolbar]')!;
+    const order = [
+      ...bar.querySelectorAll(
+        '[data-colab-view-menu], [data-colab-viewport-menu], [data-colab-toolbar-divider], [data-colab-comment-mode-toggle], [data-colab-threads-toggle]',
+      ),
+    ].map((el) => [...el.attributes].find((attr) => attr.name.startsWith('data-colab-'))!.name);
+    await expect(order).toEqual([
+      'data-colab-view-menu',
+      'data-colab-viewport-menu',
+      'data-colab-toolbar-divider',
+      'data-colab-comment-mode-toggle',
+      'data-colab-threads-toggle',
+    ]);
+    button.focus();
+    await userEvent.keyboard('{ArrowDown}');
+    const body = within(canvasElement.ownerDocument.body);
+    const menu = await body.findByRole('menu', { name: 'Views' });
+    const items = within(menu).getAllByRole('menuitemradio');
+    await expect(items.map((item) => item.textContent)).toEqual([
+      expect.stringContaining('Grid'),
+      expect.stringContaining('Rows'),
+      expect.stringContaining('Columns'),
+      expect.stringContaining('Canvas'),
+    ]);
+    await expect(items[0]).toHaveAttribute('aria-checked', 'true');
+    await waitFor(() => expect(items[0]).toHaveFocus());
+    await userEvent.keyboard('{ArrowDown}');
+    await expect(items[1]).toHaveFocus();
+    await userEvent.keyboard('{End}');
+    await expect(items[3]).toHaveFocus();
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(body.queryByRole('menu', { name: 'Views' })).toBeNull());
+    await waitFor(() => expect(button).toHaveFocus());
+  },
+};
+
+/** Grid: each story laid out at a desktop width and scaled down into equal cards. */
+export const Grid: Story = {
+  args: { state: { kind: 'ready', collection: collectionWith('grid') } },
+  parameters: { paneHeight: 560 },
+};
+
+/** Rows: one story per row at full width and full size. */
+export const Rows: Story = {
+  args: { state: { kind: 'ready', collection: collectionWith('rows') } },
+  parameters: { paneHeight: 560 },
+};
+
+/** Columns: stories side by side at full size, in one row that scrolls sideways. */
+export const Columns: Story = {
+  args: { state: { kind: 'ready', collection: collectionWith('columns') } },
+  parameters: { paneHeight: 560 },
+};
+
+/**
+ * Canvas: stories at full size on a surface that pans and zooms. Stories without a position are laid
+ * out in rows from the top-left; nothing is written until a story is moved.
+ */
+export const Canvas: Story = {
+  args: { state: { kind: 'ready', collection: collectionWith('canvas') } },
+  parameters: { paneHeight: 560 },
+  play: async ({ canvasElement }) => {
+    const root = canvasElement.querySelector<HTMLElement>('[data-colab-canvas]')!;
+    const page = within(root.closest('[data-colab-collection-view]') as HTMLElement);
+    await expect(page.getByRole('button', { name: 'View: Canvas' })).toBeVisible();
+    // The zoom floats on the canvas (bottom-right), outside the part that pans and zooms; the
+    // toolbar has the same controls as in every other view.
+    const zoom = page.getByRole('group', { name: 'Canvas zoom' });
+    await expect(zoom).toBeVisible();
+    await expect(root.contains(zoom)).toBe(true);
+    await expect(zoom.closest('[data-view="canvas"]')).toBeNull();
+    await expect(zoom.closest('[data-colab-collection-toolbar]')).toBeNull();
+    const items = [...root.querySelectorAll<HTMLElement>('[data-colab-item]')];
+    await expect(items).toHaveLength(STORIES.length);
+    // Every story has a place, and no two overlap.
+    await waitFor(() => expect(items.every((item) => item.dataset.colabPosition)).toBe(true));
+    const boxes = items.map((item) => item.getBoundingClientRect());
+    const overlap = boxes.some((a, i) =>
+      boxes.some((b, j) => i < j && a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom),
+    );
+    await expect(overlap).toBe(false);
+  },
+};
+
+/**
+ * Canvas with stories placed by hand, one of them at a phone width. The title bar's grip moves a
+ * story with the arrow keys (Shift for larger steps); the handle on its right edge tries it at another
+ * width, in this tab only: nothing is saved, the title bar marks the temporary width, and its button
+ * (or "Reset temporary widths" in the toolbar's viewport menu) puts the story back.
+ */
+export const CanvasPlaced: Story = {
+  name: 'Canvas, placed',
+  beforeEach: () => {
+    sessionStorage.removeItem('addon-colab/canvas-widths/checkout-review');
+    requests.length = 0;
+  },
+  args: {
+    renderCollection: (collection) => <CollectionPage collection={collection} channel={recording} />,
+    state: {
+      kind: 'ready',
+      collection: {
+        ...collectionWith('canvas'),
+        items: [
+          { id: 'item_0', storyId: 'example-button--primary', position: { x: 0, y: 0 } },
+          {
+            id: 'item_1',
+            storyId: 'example-header--logged-in',
+            position: { x: 0, y: 200 },
+            viewport: { name: 'mobile2' },
+          },
+          { id: 'item_2', storyId: 'example-button--secondary', position: { x: 560, y: 0 } },
+        ],
+      },
+    },
+  },
+  parameters: { paneHeight: 560 },
+  play: async ({ canvasElement }) => {
+    const root = canvasElement.querySelector<HTMLElement>('[data-colab-canvas]')!;
+    const item = (id: string) => root.querySelector<HTMLElement>(`[data-colab-item="${id}"]`)!;
+    await expect(item('item_0').dataset.colabPosition).toBe('0,0');
+    await expect(item('item_2').dataset.colabPosition).toBe('560,0');
+
+    // Arrow keys on the grip move the story, and say where it is.
+    const grip = item('item_0').querySelector<HTMLElement>('[data-colab-item-grip]')!;
+    grip.focus();
+    await userEvent.keyboard('{ArrowRight}');
+    await userEvent.keyboard('{Shift>}{ArrowDown}{/Shift}');
+    await waitFor(() => expect(item('item_0').dataset.colabPosition).toBe('10,50'));
+    await expect(grip.ownerDocument.activeElement).toBe(grip);
+
+    // The width handle shows the story's viewport, and Page Up goes to the next larger one: a
+    // temporary width, marked in the title bar, and nothing saved.
+    const handle = item('item_1').querySelector<HTMLElement>('[data-colab-width-handle]')!;
+    await expect(handle).toHaveAttribute('role', 'slider');
+    await expect(handle.getAttribute('aria-valuetext')).toContain('414 pixels');
+    await expect(item('item_1').querySelector('[data-colab-temporary-width]')).toBeNull();
+    const before = writes().length;
+    handle.focus();
+    await userEvent.keyboard('{PageUp}');
+    await waitFor(() => expect(handle.getAttribute('aria-valuetext')).toContain('834 pixels'));
+    const marker = () => item('item_1').querySelector<HTMLElement>('[data-colab-temporary-width]');
+    await waitFor(() => expect(marker()).toHaveAttribute('data-colab-temporary-width', '834'));
+    // 834 is a viewport's width, and the story is wide enough to name it.
+    await expect(marker()!.textContent).toBe('834 px · Tablet');
+    await expect(writes().length).toBe(before);
+
+    // The marker's button resets it to the saved viewport.
+    await userEvent.click(within(marker()!).getByRole('button', { name: /Reset .* to its saved viewport/ }));
+    await waitFor(() => expect(marker()).toBeNull());
+    await expect(handle.getAttribute('aria-valuetext')).toContain('414 pixels');
+
+    // "Reset temporary widths" in the toolbar's viewport menu resets every story.
+    handle.focus();
+    await userEvent.keyboard('{ArrowRight}');
+    await waitFor(() => expect(marker()).toHaveAttribute('data-colab-temporary-width', '424'));
+    // 424 is no viewport's width, so the marker shows only the width.
+    await expect(marker()!.textContent).toBe('424 px');
+    await userEvent.click(canvasElement.querySelector<HTMLElement>('[data-colab-viewport-menu="collection"]')!);
+    const body = within(canvasElement.ownerDocument.body);
+    await expect(await body.findByText(/1 story has a temporary width on the canvas/)).toBeVisible();
+    await userEvent.click(body.getByRole('button', { name: 'Reset temporary widths' }));
+    await waitFor(() => expect(marker()).toBeNull());
+    await expect(handle.getAttribute('aria-valuetext')).toContain('414 pixels');
+    await expect(writes().length).toBe(before);
+  },
+};
+
+/**
+ * Every story has its own viewport in the collection. Choosing in the toolbar's viewport menu sets
+ * the collection's viewport and clears each story's own, in one write, so every story follows it. A
+ * story's own menu marks a viewport of its own and offers "Use collection viewport"; the next
+ * toolbar choice (even the checked one) clears it again.
+ */
+export const ViewportForEveryStory: Story = {
+  name: 'Viewport for every story',
+  beforeEach: () => {
+    sent.length = 0;
+  },
+  args: {
+    renderCollection: (collection) => <CollectionPage collection={collection} channel={answering} />,
+    state: {
+      kind: 'ready',
+      collection: {
+        ...collectionWith('rows'),
+        items: [
+          { id: 'item_0', storyId: 'example-button--primary', viewport: { name: 'mobile1' } },
+          { id: 'item_1', storyId: 'example-header--logged-in', viewport: { name: 'mobile2' } },
+          { id: 'item_2', storyId: 'example-button--secondary', viewport: { width: 600 } },
+        ],
+      },
+    },
+  },
+  parameters: { paneHeight: 560 },
+  play: async ({ canvasElement }) => {
+    const body = within(canvasElement.ownerDocument.body);
+    const item = (id: string) => canvasElement.querySelector<HTMLElement>(`[data-colab-item="${id}"]`)!;
+    const width = (id: string) => item(id).querySelector('iframe')!.offsetWidth;
+    const ids = ['item_0', 'item_1', 'item_2'];
+    const itemMenu = (id: string) => item(id).querySelector<HTMLElement>('[data-colab-viewport-menu="item"]')!;
+    const toolbarMenu = () => canvasElement.querySelector<HTMLElement>('[data-colab-viewport-menu="collection"]')!;
+    const setViewports = () => sent.filter((request) => request.op === 'setViewport');
+
+    await waitFor(() => expect(ids.map(width)).toEqual([320, 414, 600]));
+    for (const id of ids) await expect(itemMenu(id)).toHaveAttribute('data-colab-viewport-own');
+
+    // The toolbar names no skipped stories and offers no "Apply to all stories".
+    await userEvent.click(toolbarMenu());
+    await body.findByRole('menu', { name: 'Viewports' });
+    await expect(body.queryByText(/so this setting skips/)).toBeNull();
+    await expect(body.queryByRole('button', { name: 'Apply to all stories' })).toBeNull();
+
+    // Tablet reaches every story, in one write that clears their own viewports.
+    await userEvent.click(body.getByRole('menuitemradio', { name: /Tablet/ }));
+    await waitFor(() => expect(ids.map(width)).toEqual([834, 834, 834]));
+    for (const id of ids) await expect(itemMenu(id)).not.toHaveAttribute('data-colab-viewport-own');
+    await expect(setViewports()).toEqual([
+      { op: 'setViewport', args: { id: 'checkout-review', viewport: { name: 'tablet' }, applyToAll: true } },
+    ]);
+
+    // A story's own menu still sets that story apart, and says so.
+    await userEvent.click(itemMenu('item_0'));
+    await userEvent.click(await body.findByRole('menuitemradio', { name: /Small mobile/ }));
+    await waitFor(() => expect(width('item_0')).toBe(320));
+    await expect(itemMenu('item_0')).toHaveAttribute('data-colab-viewport-own');
+    await expect(itemMenu('item_0')).toHaveAccessibleName(/Small mobile, its own/);
+    await userEvent.click(itemMenu('item_0'));
+    await expect(await body.findByText(/Its own viewport in this collection: Small mobile/)).toBeVisible();
+    // "Use collection viewport" puts it back on the toolbar's choice.
+    await userEvent.click(body.getByRole('menuitemradio', { name: /Use collection viewport/ }));
+    await waitFor(() => expect(width('item_0')).toBe(834));
+    await expect(itemMenu('item_0')).not.toHaveAttribute('data-colab-viewport-own');
+
+    // Choosing the checked toolbar entry again clears a story's own viewport too.
+    await userEvent.click(itemMenu('item_1'));
+    await userEvent.click(await body.findByRole('menuitemradio', { name: /Large mobile/ }));
+    await waitFor(() => expect(width('item_1')).toBe(414));
+    await userEvent.click(toolbarMenu());
+    const tablet = await body.findByRole('menuitemradio', { name: /Tablet/ });
+    await expect(tablet).toHaveAttribute('aria-checked', 'true');
+    await userEvent.click(tablet);
+    await waitFor(() => expect(ids.map(width)).toEqual([834, 834, 834]));
+    await expect(setViewports().at(-1)!.args).toMatchObject({ viewport: { name: 'tablet' }, applyToAll: true });
+    await waitFor(() => expect(body.queryByRole('menu', { name: 'Viewports' })).toBeNull());
+  },
+};
+
+export const Loading: Story = { args: { state: { kind: 'loading' } } };
+
+/** The collection was deleted while open (another tab or an agent). */
+export const Deleted: Story = { args: { state: { kind: 'missing', fileId: 'checkout-review' } } };
+
+/** The file exists but does not validate. */
+export const InvalidFile: Story = {
+  args: {
+    state: {
+      kind: 'invalid',
+      fileId: 'broken',
+      errors: [
+        'frames[0].width: expected a positive number',
+        'comments[2].resolvedAt: required when status is "resolved"',
+      ],
+    },
+  },
+};
+
+/** A file whose name is not a collection id, so it cannot be opened or deleted from Storybook. */
+export const BadFileName: Story = {
+  args: {
+    state: {
+      kind: 'invalid',
+      fileId: 'My Board',
+      errors: ['file name: "My Board" is not a collection id (a lowercase slug such as "design-review")'],
+    },
+  },
+};
+
+/** The collection server did not answer, e.g. in a static build. */
+export const ServerUnavailable: Story = {
+  args: { state: { kind: 'error', message: 'Timed out waiting for the collection server (get)' } },
+};
