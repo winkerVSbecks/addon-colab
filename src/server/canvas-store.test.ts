@@ -364,7 +364,22 @@ describe('story items', () => {
       placement: { x: -5, y: 7, width: 300 },
     });
     expect(auto.item.placement).not.toHaveProperty('height');
+    // The same placement again (keys in another order) writes nothing.
+    const writes: unknown[] = [];
+    const unsubscribe = store.subscribe((event) => writes.push(event));
+    tick();
+    const same = await store.setItemPlacement({
+      canvasId: 'board',
+      itemId: a.id,
+      placement: { width: 300, y: 7, x: -5 },
+    });
+    expect(same.canvas.updatedAt).toBe(auto.canvas.updatedAt);
+    expect(writes).toEqual([]);
+    unsubscribe();
     expect((await store.setItemPlacement({ canvasId: 'board', itemId: a.id, placement: null })).item).toEqual(a);
+    tick();
+    const stillNone = await store.setItemPlacement({ canvasId: 'board', itemId: a.id, placement: null });
+    expect(stillNone.canvas.updatedAt).not.toBe(clock.toISOString());
     await expectStoreError(
       store.setItemPlacement({ canvasId: 'board', itemId: a.id, placement: { x: 0, y: 0, width: 0 } }),
       'INVALID_INPUT',

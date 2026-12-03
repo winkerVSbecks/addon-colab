@@ -37,6 +37,7 @@ import {
   itemNoteSchema,
   moveStoryItem,
   parseCanvasFile,
+  type Placement,
   placementSchema,
   pointSchema,
   removeStoryItem,
@@ -600,7 +601,9 @@ export function createCanvasStore(options: CanvasStoreOptions): CanvasStore {
       const input = parseInput(placementSchema.nullable(), placement, 'placement');
       const { canvas, result } = await mutate(canvasId, (current) => {
         const next = setStoryItemPlacement(current, itemId, input);
-        return { canvas: next, result: next.items.find((i) => i.id === itemId)! };
+        const item = next.items.find((i) => i.id === itemId)!;
+        const before = current.items.find((i) => i.id === itemId)!;
+        return { canvas: next, result: item, unchanged: samePlacement(before.placement, item.placement) };
       });
       return { canvas, item: result };
     },
@@ -773,6 +776,11 @@ export function createCanvasStore(options: CanvasStoreOptions): CanvasStore {
   };
 
   return store;
+}
+
+function samePlacement(a: Placement | undefined, b: Placement | undefined): boolean {
+  if (!a || !b) return a === b;
+  return a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
 }
 
 /** `design-review.json`, not temp files (`.design-review.json.123.tmp`) or other files. */
