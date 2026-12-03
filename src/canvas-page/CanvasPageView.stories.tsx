@@ -72,6 +72,12 @@ export const Rows: Story = {
   parameters: { paneHeight: 560 },
 };
 
+/** Columns: stories side by side at full size, in one row that scrolls sideways. */
+export const Columns: Story = {
+  args: { state: { kind: 'ready', canvas: canvasWith('columns') } },
+  parameters: { paneHeight: 560 },
+};
+
 /** The canvas view is not built yet; the stories stay in the file. */
 export const CanvasView: Story = {
   args: { state: { kind: 'ready', canvas: canvasWith('canvas') } },

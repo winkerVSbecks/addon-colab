@@ -3,6 +3,8 @@
  * the canvas file's views:
  * - Grid: every story laid out at a desktop size and scaled down into equal cards that wrap;
  * - Rows: one story per row, at the page's full width and the story's own height;
+ * - Columns: stories side by side at full size (`COLUMN_WIDTH` wide, their own height, tops aligned)
+ *   in one row that scrolls sideways; the page also scrolls down when a story is taller than it;
  * - Canvas: free layout on a surface that pans and zooms (`../canvas-view`).
  *
  * Stories are added by dragging them from Storybook's sidebar onto the page (they land where they
@@ -36,6 +38,7 @@ import { storyFrameQueue } from '../frame/load-queue';
 import { CollectionToolbar } from './CollectionToolbar';
 import {
   type Box,
+  COLUMN_WIDTH,
   DESKTOP_HEIGHT,
   DESKTOP_WIDTH,
   FRAME_BORDER,
@@ -74,7 +77,8 @@ const Scroller = styled.div(({ theme }) => ({
   padding: GAP,
   boxSizing: 'border-box',
   outline: 'none',
-  '&[data-drop-active]': { boxShadow: `inset 0 0 0 2px ${theme.color.secondary}` },
+  // Focusable so the arrow keys and Page Up/Down scroll it (sideways too, in columns).
+  '&:focus-visible, &[data-drop-active]': { boxShadow: `inset 0 0 0 2px ${theme.color.secondary}` },
   // Frozen stories take no input: the pointer scrolls the page and drops land on it. While anything
   // is dragged over the page, live stories let the drag through too.
   '& [data-story-frame]:not([data-story-frame-live]) iframe': { pointerEvents: 'none' },
@@ -84,6 +88,9 @@ const Scroller = styled.div(({ theme }) => ({
 const List = styled.div({
   '&[data-view="grid"]': { display: 'grid', gap: GAP, alignItems: 'start' },
   '&[data-view="rows"]': { display: 'flex', flexDirection: 'column', gap: GAP },
+  // One row as wide as its columns, so the scroller scrolls sideways (and keeps its end padding).
+  '&[data-view="columns"]': { display: 'flex', alignItems: 'flex-start', gap: GAP, width: 'max-content' },
+  '&[data-view="columns"] > *': { flex: 'none' },
 });
 
 const Item = styled.div(({ theme }) => ({
@@ -99,8 +106,16 @@ const Item = styled.div(({ theme }) => ({
     background: theme.color.secondary,
     pointerEvents: 'none',
   },
-  '[data-view="grid"] > &[data-drop]::before': { top: 0, bottom: 0, width: 4, left: -GAP / 2 - 2 },
-  '[data-view="grid"] > &[data-drop="after"]::before': { left: 'auto', right: -GAP / 2 - 2 },
+  '[data-view="grid"] > &[data-drop]::before, [data-view="columns"] > &[data-drop]::before': {
+    top: 0,
+    bottom: 0,
+    width: 4,
+    left: -GAP / 2 - 2,
+  },
+  '[data-view="grid"] > &[data-drop="after"]::before, [data-view="columns"] > &[data-drop="after"]::before': {
+    left: 'auto',
+    right: -GAP / 2 - 2,
+  },
   '[data-view="rows"] > &[data-drop]::before': { left: 0, right: 0, height: 4, top: -GAP / 2 - 2 },
   '[data-view="rows"] > &[data-drop="after"]::before': { top: 'auto', bottom: -GAP / 2 - 2 },
 }));
@@ -132,6 +147,27 @@ const Message = styled.div({
   pointerEvents: 'none',
   '& > div': { background: 'transparent' },
 });
+
+/**
+ * Shift+wheel scrolls `element` sideways where the system has not already done so (macOS turns it
+ * into a horizontal wheel itself; other systems and synthetic events send a vertical one with Shift).
+ */
+function useShiftWheelSideways(ref: React.RefObject<HTMLElement | null>, on: boolean) {
+  useEffect(() => {
+    const element = ref.current;
+    if (!element || !on) return;
+    const onWheel = (event: WheelEvent) => {
+      if (!event.shiftKey || event.ctrlKey || event.metaKey || event.deltaX !== 0 || event.deltaY === 0) return;
+      // Lines and pages, as Firefox sends them, in CSS px.
+      const unit = event.deltaMode === 1 ? 40 : event.deltaMode === 2 ? element.clientWidth : 1;
+      event.preventDefault();
+      element.scrollLeft += event.deltaY * unit;
+    };
+    // Not passive, so the vertical scroll can be cancelled.
+    element.addEventListener('wheel', onWheel, { passive: false });
+    return () => element.removeEventListener('wheel', onWheel);
+  }, [ref, on]);
+}
 
 /** The element's content width, kept up to date. `mounted` changes when the element comes and goes. */
 function useContentWidth(ref: React.RefObject<HTMLElement | null>, mounted: boolean): number {
@@ -265,6 +301,7 @@ export function CollectionPage({ canvas, channel }: CollectionPageProps) {
   const scrollerRef = useRef<HTMLDivElement>(null);
   const width = useContentWidth(scrollerRef, shown.view !== 'canvas');
   const contentWidth = Math.max(0, width - 2 * GAP);
+  useShiftWheelSideways(scrollerRef, shown.view === 'columns');
   const grid = gridLayout(contentWidth);
 
   const view = shown.view;
@@ -471,7 +508,7 @@ export function CollectionPage({ canvas, channel }: CollectionPageProps) {
                 item={item}
                 order={index}
                 view={view}
-                width={contentWidth - FRAME_BORDER}
+                width={view === 'columns' ? COLUMN_WIDTH : contentWidth - FRAME_BORDER}
                 scale={grid.scale}
                 notes={hasNotes}
                 live={live[id] ?? false}
@@ -508,6 +545,9 @@ export function CollectionPage({ canvas, channel }: CollectionPageProps) {
         <Scroller
           ref={scrollerRef}
           data-colab-collection-scroller=""
+          tabIndex={0}
+          role="region"
+          aria-label={`Stories in ${shown.name}`}
           data-drop-active={drop !== null ? '' : undefined}
           data-dragging={dragging ? '' : undefined}
           onScroll={() => storyFrameQueue.hold(SCROLL_SETTLE_MS)}
