@@ -177,11 +177,18 @@ const menuState = () =>
       doc.activeElement?.getAttribute('data-colab-view') ??
       (doc.activeElement?.hasAttribute('data-colab-view-menu') ? 'button' : null),
     button: doc.querySelector('[data-colab-view-menu]')?.getAttribute('aria-label'),
+    haspopup: doc.querySelector('[data-colab-view-menu]')?.getAttribute('aria-haspopup'),
+    viewportHaspopup: doc.querySelector('[data-colab-viewport-menu="collection"]')?.getAttribute('aria-haspopup'),
   }));
 check(
   'the view menu button names the current view',
   (await menuState()).button === 'View: Grid',
   (await menuState()).button,
+);
+check(
+  'the view menu button says it opens a menu; the viewport menu (menu + width form) a dialog',
+  (await menuState()).haspopup === 'menu' && (await menuState()).viewportHaspopup === 'dialog',
+  await menuState(),
 );
 await menuButton.focus();
 await page.keyboard.press('ArrowDown');

@@ -7,6 +7,7 @@
  * items (`role="menuitemradio"`, `aria-checked`): the current view is focused when the menu opens,
  * the arrow keys and Home/End move between views, Enter or Space chooses one and closes the menu, and
  * Escape closes it with focus back on the button. Enter, Space or ArrowDown on the button opens it.
+ * The popover holds only the menu, so the button says `aria-haspopup="menu"` (`MenuOnlyTrigger`).
  * In a narrow toolbar the button shows only its icon; its accessible name and tooltip keep the view's
  * name. The button is as wide as the longest view name (`ViewName`), so changing the view never moves
  * it or anything else in the toolbar.
@@ -25,7 +26,7 @@ import {
 import { styled } from 'storybook/theming/emotion';
 
 import type { CollectionView } from '../../collection-file';
-import { MenuHint, MenuName, MenuOption, MenuPanel, MenuTrigger, menuIndexForKey } from './menu-parts';
+import { MenuHint, MenuName, MenuOnlyTrigger, MenuOption, MenuPanel, menuIndexForKey } from './menu-parts';
 
 export const VIEWS: readonly CollectionView[] = ['grid', 'rows', 'columns', 'canvas'];
 
@@ -148,7 +149,7 @@ export function ViewMenu({
       onVisibleChange={setOpen}
       popover={({ onHide }) => <ViewPanel view={view} onChange={onChange} onHide={onHide} />}
     >
-      <MenuTrigger
+      <MenuOnlyTrigger
         variant="ghost"
         padding="small"
         size="small"
@@ -170,7 +171,7 @@ export function ViewMenu({
           </ViewName>
         </Label>
         <Chevron />
-      </MenuTrigger>
+      </MenuOnlyTrigger>
     </PopoverProvider>
   );
 }

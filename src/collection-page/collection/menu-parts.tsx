@@ -3,6 +3,8 @@
  * and behave alike: the trigger, the panel, its option rows (radio menu items: check, icon, name, hint)
  * and the keys that move between options.
  */
+import React, { forwardRef } from 'react';
+
 import { Button } from 'storybook/internal/components';
 import { styled } from 'storybook/theming/emotion';
 
@@ -11,6 +13,18 @@ export const MenuTrigger = styled(Button)({
   maxWidth: 180,
   '& > span': { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
 });
+
+/**
+ * A `MenuTrigger` whose popup is only a menu. Storybook's `PopoverProvider` clones its child with
+ * `aria-haspopup="dialog"`; this wrapper receives that prop and says `menu` instead. Use it only when
+ * the popover holds nothing but the menu: a popover that also holds a form or buttons (the viewport
+ * menu) is a dialog, and keeps `MenuTrigger` and `dialog`.
+ */
+export const MenuOnlyTrigger = forwardRef<HTMLButtonElement, React.ComponentPropsWithoutRef<typeof MenuTrigger>>(
+  function MenuOnlyTrigger(props, ref) {
+    return <MenuTrigger {...props} ref={ref} aria-haspopup="menu" />;
+  },
+);
 
 /** The popover's content box. */
 export const MenuPanel = styled.div(({ theme }) => ({

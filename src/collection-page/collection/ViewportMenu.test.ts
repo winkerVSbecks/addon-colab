@@ -11,6 +11,7 @@ import { DEFAULT_VIEWPORT_OPTIONS } from '../../viewports';
 import {
   type TemporaryWidthsSummary,
   type ViewportOthers,
+  ViewportMenu,
   ViewportPanel,
   othersText,
   temporaryText,
@@ -204,5 +205,29 @@ describe('othersText', () => {
       kept: '1 of 3 stories has its own viewport here, so this setting skips it.',
       fromStoryFile: '2 stories set a viewport in their story file and keep it.',
     });
+  });
+});
+
+describe('ViewportMenu trigger', () => {
+  it('says it opens a dialog: the popover holds the menu and also a width form and buttons', () => {
+    act(() =>
+      root.render(
+        createElement(
+          LightTheme,
+          null,
+          createElement(ViewportMenu, {
+            options: DEFAULT_VIEWPORT_OPTIONS,
+            value: undefined,
+            onChange: vi.fn(),
+            defaultLabel: 'Auto',
+            defaultHint: "Each view's own size",
+            ariaLabel: 'Viewport for every story',
+            scope: 'collection',
+          }),
+        ),
+      ),
+    );
+    const button = host.querySelector<HTMLButtonElement>('[data-colab-viewport-menu]')!;
+    expect(button.getAttribute('aria-haspopup')).toBe('dialog');
   });
 });

@@ -92,8 +92,8 @@ describe('ViewMenu', () => {
   it('names the current view and says it opens a menu', () => {
     const button = renderMenu('rows');
     expect(button.getAttribute('aria-label')).toBe('View: Rows');
-    // Storybook's PopoverProvider opens a dialog, which holds the menu (as in the viewport menu).
-    expect(button.getAttribute('aria-haspopup')).toBe('dialog');
+    // The popover holds only the menu, so the button says menu, not PopoverProvider's dialog.
+    expect(button.getAttribute('aria-haspopup')).toBe('menu');
     expect(button.getAttribute('aria-expanded')).toBe('false');
     expect(button.dataset.colabViewCurrent).toBe('rows');
     expect(button.textContent).toBe('Rows');
