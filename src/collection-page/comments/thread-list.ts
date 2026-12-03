@@ -31,6 +31,16 @@ export function waitingOnUser(thread: Thread): boolean {
   return thread.status === 'open' && lastAuthor(thread) === 'agent';
 }
 
+/**
+ * The badge on a thread waiting on the user: "Agent asked" when the agent started it and the user has
+ * not written in it yet, "Agent replied" when the agent answered the user; undefined when nothing waits.
+ */
+export function waitingBadge(thread: Thread): 'Agent asked' | 'Agent replied' | undefined {
+  if (!waitingOnUser(thread)) return undefined;
+  const userWrote = thread.author === 'user' || thread.replies.some((reply) => reply.author === 'user');
+  return userWrote ? 'Agent replied' : 'Agent asked';
+}
+
 export function matchesFilter(thread: Thread, filter: ThreadFilter): boolean {
   if (filter === 'all') return true;
   if (filter === 'resolved') return thread.status === 'resolved';

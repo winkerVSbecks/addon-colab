@@ -42,7 +42,7 @@ Each collection is a JSON file in your repository, so collections can be committ
 
 5. **Ask the agent to work through your comments**, for example "fix the open threads on the design-review collection". It lists the threads waiting on it, finds each element in the code, makes the change, replies to say what it changed and resolves the thread. Its replies appear in the open collection at once, and live stories re-render with the change.
 
-6. **Follow the conversation in the thread sidebar.** **Threads** in the collection toolbar shows every thread, grouped by story. Threads where the agent replied last are marked **Agent replied**. Click one to read and answer it; its story and element scroll into view.
+6. **Follow the conversation in the thread sidebar.** **Threads** in the collection toolbar shows every thread, grouped by story. Threads waiting on you are marked: **Agent replied** when the agent answered you, **Agent asked** when the agent started the thread and you haven't answered yet. Click one to read and answer it; its story and element scroll into view.
 
    <picture>
      <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/winkerVSbecks/addon-colab/main/assets/screenshots/thread-dark.png">
@@ -202,11 +202,11 @@ Press <kbd>C</kbd> or <kbd>Esc</kbd> to leave comment mode. Outside comment mode
 
 ### The thread sidebar
 
-**Threads** in the collection toolbar shows or hides the sidebar (it opens by itself in a collection that has threads, and remembers your choice). It lists threads grouped by **Whole collection**, then each story in collection order, then **Removed stories**, with open threads first. Filters: **Open**, **Waiting on me** (the agent spoke last), **Resolved** and **All**, each with its count.
+**Threads** in the collection toolbar shows or hides the sidebar (it opens by itself in a collection that has threads, and remembers your choice). It lists threads grouped by **Whole collection**, then each story in collection order, then **Removed stories**, with open threads first. Filters: **Open**, **Waiting on me** (the agent spoke last: marked **Agent replied**, or **Agent asked** on a thread the agent started), **Resolved** and **All**, each with its count.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/winkerVSbecks/addon-colab/main/assets/screenshots/threads-dark.png">
-  <img src="https://raw.githubusercontent.com/winkerVSbecks/addon-colab/main/assets/screenshots/threads.png" alt="The thread sidebar: the Open filter selected, the thread on the Header's Sign up button marked Agent replied, and the agent's question on the Button story." width="600">
+  <img src="https://raw.githubusercontent.com/winkerVSbecks/addon-colab/main/assets/screenshots/threads.png" alt="The thread sidebar: the Open filter selected, the thread on the Header's Sign up button marked Agent replied, and the agent's question on the Button story marked Agent asked." width="600">
 </picture>
 
 Click a thread, or a pin on the page, to open the conversation: every message with its author and time (the agent's are marked in purple), a reply box, and **Resolve** or **Reopen**. Opening a thread scrolls its story into view (loading it if needed), scrolls the element into view inside the story, and flashes its pin.

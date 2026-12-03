@@ -8,6 +8,7 @@ import {
   openThreadOrder,
   stepThread,
   threadGroups,
+  waitingBadge,
   waitingOnUser,
   spokenExcerpt,
 } from './thread-list';
@@ -68,6 +69,23 @@ describe('who is waiting', () => {
     expect(waitingOnUser(threads[3]!)).toBe(true);
     expect(waitingOnUser(threads[5]!)).toBe(false);
     expect(waitingOnUser(thread('x', onA, { status: 'resolved', replies: ['agent'] }))).toBe(false);
+  });
+
+  it('says the agent asked when it started the thread and the user has not answered', () => {
+    expect(waitingBadge(threads[3]!)).toBe('Agent asked');
+    expect(waitingBadge(thread('x', onA, { author: 'agent', replies: ['agent'] }))).toBe('Agent asked');
+  });
+
+  it('says the agent replied when it answered the user', () => {
+    expect(waitingBadge(threads[2]!)).toBe('Agent replied');
+    expect(waitingBadge(thread('x', onA, { author: 'agent', replies: ['user', 'agent'] }))).toBe('Agent replied');
+  });
+
+  it('has no badge when nothing waits on the user', () => {
+    expect(waitingBadge(threads[0]!)).toBeUndefined();
+    expect(waitingBadge(threads[5]!)).toBeUndefined();
+    expect(waitingBadge(thread('x', onA, { author: 'agent', status: 'resolved' }))).toBeUndefined();
+    expect(waitingBadge(thread('x', onA, { author: 'agent', replies: ['user'] }))).toBeUndefined();
   });
 
   it('filters', () => {

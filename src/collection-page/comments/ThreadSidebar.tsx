@@ -38,6 +38,7 @@ import {
   openCountLabel,
   repliesLabel,
   threadGroups,
+  waitingBadge,
   waitingOnUser,
   spokenExcerpt,
 } from './thread-list';
@@ -399,6 +400,7 @@ function ThreadRowButton({
   onJump: (threadId: string) => void;
 }) {
   const waiting = waitingOnUser(thread);
+  const badge = waitingBadge(thread);
   const last = lastAuthor(thread);
   const replies = thread.replies.length;
   return (
@@ -419,7 +421,7 @@ function ThreadRowButton({
           <Muted title={fullTime(lastMessageAt(thread))}>{timeAgo(lastMessageAt(thread))}</Muted>
           <Spacer />
           {thread.status === 'resolved' && <Badge status="positive">Resolved</Badge>}
-          {waiting && <Badge status="neutral">Agent replied</Badge>}
+          {badge && <Badge status="neutral">{badge}</Badge>}
         </RowTop>
         <Excerpt data-colab-thread-excerpt="">{thread.body}</Excerpt>
         <RowTop>
