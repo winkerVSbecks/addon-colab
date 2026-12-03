@@ -12,6 +12,10 @@
  * It applies in the Canvas view only, ahead of every saved viewport: temporary width > per-story
  * viewport > the story file's viewport > collection viewport > view default. The other views show
  * each story at its saved viewport.
+ *
+ * Only the frame's width changes. The story's `viewport` global stays the saved one (its frame URL is
+ * unchanged, so a width step never reloads it; a story file's own viewport would beat a URL global
+ * anyway), so a story that reads that global sees the saved viewport. The README says so.
  */
 import { useCallback, useMemo, useState } from 'react';
 
