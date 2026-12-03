@@ -2,7 +2,9 @@
 // - a thread an agent starts on an element with a selector only (start_thread writes empty html and
 //   text) gets its pin on that element when the selector matches exactly one, and the page fills in
 //   the element's html, text, role and name in the file; with several matches the pin is detached
-//   and nothing is filled in;
+//   and nothing is filled in; the pin says the selector matches several elements (not that the
+//   element is gone, which is said only when nothing matches), and the agent tools (list_threads,
+//   get_canvas over /colab/mcp) report each thread's match: matched, ambiguous with the count, missing;
 // - keyboard: in comment mode each story body is a tab stop ("Comment on <story>"); Enter or Space
 //   opens the composer for a whole-story thread, which is saved like one made with the pointer;
 // - wheel: in comment mode the wheel over a list that scrolls inside the story scrolls that list (on a
@@ -17,7 +19,7 @@
 //   composer back, focused, with its pin flashing (it used to do nothing);
 // - the new-thread composer and the sidebar's reply box are in the UI font, not monospace.
 // Run with `pnpm check:browser collection-comments-fixes`.
-import { CANVAS_URL, check, done, launch, readCanvas, waitForCollection } from './collection-lib.mjs';
+import { CANVAS_ID, CANVAS_URL, SB, check, done, launch, readCanvas, waitForCollection } from './collection-lib.mjs';
 import {
   commentMode,
   elementPinCheck,
@@ -102,6 +104,11 @@ await writeCommentCanvas({
         name: 'Reply to message 2',
       },
     }),
+    thread('thread-none', {
+      type: 'element',
+      itemId: 'tall',
+      target: bareTarget(TALL, 'Checks/Comment targets', './scripts/fixtures/CommentTargets.stories.tsx', 'table td'),
+    }),
     thread('thread-one-row', {
       type: 'element',
       itemId: 'tall',
@@ -117,6 +124,32 @@ await writeCommentCanvas({
 
 const { browser, page, errors } = await launch({ dpr: 1, width: 1440, height: 900 });
 
+/** Calls a tool on the addon's MCP endpoint, as a coding agent would. */
+async function mcp(name, args) {
+  const response = await fetch(`${SB}/colab/mcp`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }),
+  });
+  const body = await response.json();
+  if (body.error || body.result?.isError) throw new Error(`${name}: ${JSON.stringify(body.error ?? body.result)}`);
+  return JSON.parse(body.result.content.map((part) => part.text ?? '').join('\n'));
+}
+/** Each thread's `location.match` as list_threads reports it, by thread id. */
+async function agentMatches() {
+  const { threads } = await mcp('list_threads', { canvasId: CANVAS_ID });
+  return Object.fromEntries(threads.map((entry) => [entry.threadId, entry.location.match]));
+}
+async function waitForAgentMatch(id, state, timeout = 10000) {
+  const started = Date.now();
+  let matches = await agentMatches();
+  while (matches[id]?.state !== state && Date.now() - started < timeout) {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    matches = await agentMatches();
+  }
+  return matches;
+}
+
 const targetOf = (id) => readCanvas().threads.find((entry) => entry.id === id)?.anchor.target;
 async function waitForFill(id, timeout = 10000) {
   const started = Date.now();
@@ -128,6 +161,14 @@ async function waitForFill(id, timeout = 10000) {
 }
 
 try {
+  // Before any page has shown the pins, the agent is told they are unchecked.
+  const unchecked = await agentMatches();
+  check(
+    'before a canvas page shows the pins, list_threads says each element thread is unchecked',
+    unchecked['thread-several']?.state === 'unchecked' && unchecked['thread-unique']?.state === 'unchecked',
+    unchecked,
+  );
+
   await page.goto(CANVAS_URL);
   await waitForCollection(page, ITEMS.length);
   await waitForFramesReady(page);
@@ -159,9 +200,53 @@ try {
     rowFilled,
   );
   const [several] = await pins(page, 'thread-several');
-  check('a selector matching several elements is never attached to one of them', several?.state === 'detached', several);
+  check(
+    'a selector matching several elements is never attached to one of them',
+    several?.state === 'detached',
+    several,
+  );
   await page.waitForTimeout(500);
   check('and nothing is filled in for it', targetOf('thread-several')?.html === '', targetOf('thread-several'));
+  check(
+    'its pin says the selector matches several elements, not that its element is gone',
+    /its selector matches 30 elements/.test(several?.label ?? '') && !/gone/.test(several?.label ?? ''),
+    several,
+  );
+  const [none] = await pins(page, 'thread-none');
+  check(
+    'a selector matching nothing is detached and says its element is gone',
+    none?.state === 'detached' && /its element is gone/.test(none.label ?? ''),
+    none,
+  );
+  const reported = await waitForAgentMatch('thread-none', 'missing');
+  check(
+    'list_threads tells the agent: ambiguous with the count, missing, matched',
+    reported['thread-several']?.state === 'ambiguous' &&
+      reported['thread-several'].matches === 30 &&
+      reported['thread-none']?.state === 'missing' &&
+      reported['thread-unique']?.state === 'matched' &&
+      reported['thread-one-row']?.state === 'matched',
+    reported,
+  );
+  const details = await mcp('get_canvas', { canvasId: CANVAS_ID });
+  const inDetails = details.threads.find((entry) => entry.threadId === 'thread-several')?.location.match;
+  check('get_canvas reports the same', inDetails?.state === 'ambiguous' && inDetails.matches === 30, inDetails);
+  const { tools } = await (
+    await fetch(`${SB}/colab/mcp`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }),
+    })
+  )
+    .json()
+    .then((body) => body.result);
+  const startThread = tools.find((tool) => tool.name === 'start_thread');
+  check(
+    'start_thread tells the agent to check location.match and re-anchor with a more specific selector',
+    /location\.match/.test(startThread?.description ?? '') &&
+      /more specific selector/.test(startThread?.description ?? ''),
+    startThread?.description,
+  );
 
   await page.reload();
   await waitForCollection(page, ITEMS.length);
@@ -409,9 +494,7 @@ try {
   await composer.fill('Half a thought');
   const threadsBefore = readCanvas().threads.length;
   // Something else takes focus, then another story element is pressed.
-  await page.evaluate(() =>
-    document.querySelector('#storybook-preview-iframe').contentDocument.activeElement?.blur(),
-  );
+  await page.evaluate(() => document.querySelector('#storybook-preview-iframe').contentDocument.activeElement?.blur());
   await showItem(page, 'tall');
   const other = await storyElement(page, 'tall', { selector: 'button', text: 'Open item 1' });
   await page.mouse.move(other.element.x, other.element.y);
@@ -443,7 +526,11 @@ try {
   await page.mouse.click(otherAgain.element.x, otherAgain.element.y);
   await composer.waitFor({ timeout: 5000 });
   const afterCancel = await preview.locator('[data-colab-draft] > span').first().textContent();
-  check('once it is cancelled, the press starts a thread on the other element', /Open item 1/.test(afterCancel ?? ''), afterCancel);
+  check(
+    'once it is cancelled, the press starts a thread on the other element',
+    /Open item 1/.test(afterCancel ?? ''),
+    afterCancel,
+  );
   // ---- Fonts: the text boxes use the UI font ----------------------------------------------------------
   const fonts = await page.evaluate(() => {
     const doc = document.querySelector('#storybook-preview-iframe').contentDocument;
@@ -465,10 +552,7 @@ try {
   });
   check(
     'the composer and the reply box use the UI font, not monospace',
-    !!fonts.composer &&
-      fonts.composer === fonts.label &&
-      fonts.reply === fonts.label &&
-      !/mono/i.test(fonts.composer),
+    !!fonts.composer && fonts.composer === fonts.label && fonts.reply === fonts.label && !/mono/i.test(fonts.composer),
     fonts,
   );
   await page.keyboard.press('Escape');

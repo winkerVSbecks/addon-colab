@@ -74,7 +74,7 @@ Edit with add_stories, remove_story, set_story_note, reorder_stories and update_
 
 Viewports: stories render at their own Storybook viewport when they set one. update_canvas { viewport } sets one for every other story (a viewport name from the project's Storybook viewport list, or a width in pixels; null = each view's default), and set_story_viewport sets one for a single story, ahead of its own. Use them when the user wants stories at a device size or a breakpoint.
 
-Ask the user something about a story or an element: start_thread anchored to the story ({ type: "story", itemId }) or an element ({ type: "element", itemId, target: { selector, ... } }). The user answers in the thread on the canvas.
+Ask the user something about a story or an element: start_thread anchored to the story ({ type: "story", itemId }) or an element ({ type: "element", itemId, target: { selector, ... } }). The user answers in the thread on the canvas. An element thread is pinned only to the one element its selector matches: check location.match with list_threads once the canvas is open (matched, ambiguous with the number of matches, missing, or unchecked), and if it is not "matched", start a new thread with a more specific selector.
 
 Work through feedback: list_threads with waitingOn "agent" (open threads whose last message is from the user) → find the code from each thread's location (storyFile, storyId, selector, html, text, role/name, context) → fix it → reply_to_thread to say what changed → resolve_thread when done. waitingOn "user" lists the threads where you are waiting for an answer.
 
@@ -129,7 +129,7 @@ const elementAnchorInput = z
       })
       .omit({ lookAlikes: true })
       .describe(
-        "The element: a CSS selector relative to the story root that matches exactly it, plus what you know of its html, text, role and accessible name. A selector alone is enough when it matches exactly one element: the canvas pins the thread there and fills in the rest. With several matches the pin shows as detached. Copy the whole location of an existing element thread to pin to the same element. storyId, title and importPath default to the item's story.",
+        'The element: a CSS selector relative to the story root that matches exactly it, plus what you know of its html, text, role and accessible name. A selector alone is enough when it matches exactly one element: the canvas pins the thread there and fills in the rest. With several matches (or none) the thread is pinned to no element and shows on its story. The canvas page cannot be checked from here: once the canvas is open, check the thread\'s location.match with list_threads or get_canvas, and if it is "ambiguous" (location.match.matches elements) or "missing", start a new thread with a selector that matches only the element you mean (add a class, attribute, :nth-child or a parent). Copy the whole location of an existing element thread to pin to the same element. storyId, title and importPath default to the item\'s story.',
       ),
   })
   .describe('Pin to one DOM element inside a story.');
@@ -186,10 +186,12 @@ export function createColabMcpServer({
     return { lookup: (id) => (Object.hasOwn(known, id) ? known[id] : undefined), entries: known, available: !!entries };
   };
   const canvasUrl = (id: string) => `${(baseUrl ?? '').replace(/\/+$/, '')}/?path=/story/${canvasStoryId(id)}`;
+  const matchOf = (canvasId: string, threadId: string) => store.threadMatch(canvasId, threadId);
   const contextFor = (index: IndexSnapshot): FormatContext => ({
     lookup: index.lookup,
     indexAvailable: index.available,
     canvasUrl,
+    matchOf,
   });
   const overview = async (canvas: CanvasFile, index?: IndexSnapshot) =>
     summarizeOverview(canvas, contextFor(index ?? (await readIndex())));
@@ -221,7 +223,7 @@ export function createColabMcpServer({
     }`;
   };
   const threadResult = async (thread: CanvasFile['threads'][number], canvas: CanvasFile) => ({
-    ...summarizeThread(thread, canvas, (await readIndex()).lookup),
+    ...summarizeThread(thread, canvas, (await readIndex()).lookup, matchOf),
     url: canvasUrl(canvas.id),
   });
 
@@ -265,7 +267,7 @@ export function createColabMcpServer({
     {
       title: 'Get a canvas',
       description:
-        'Returns one canvas: name, description, view, viewport, link (url), its stories in order (item id, story id, title, story file, note, viewport), and every thread with its location, replies and who spoke last.',
+        "Returns one canvas: name, description, view, viewport, link (url), its stories in order (item id, story id, title, story file, note, viewport), and every thread with its location, replies and who spoke last. An element thread's location.match says whether the canvas page found its element (matched, ambiguous with the number of matches, missing, or unchecked), as for list_threads.",
       inputSchema: { canvasId },
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
@@ -514,7 +516,7 @@ export function createColabMcpServer({
     {
       title: 'List threads',
       description:
-        'Lists discussion threads, oldest first, on one canvas or on all canvases. Each thread says who started it, who spoke last (lastAuthor) and, when open, who is expected to answer (waitingOn: the other side). Its location says what it is about: for an element, the story id, story file (storyFile), CSS selector relative to the story root, HTML snippet, text, role/name and, for an element in a repeated row or list, context (the text of its row), which is enough to find the code; for a story, the story id and story file; type "canvas" for a thread about the canvas as a whole. Replies are included.',
+        'Lists discussion threads, oldest first, on one canvas or on all canvases. Each thread says who started it, who spoke last (lastAuthor) and, when open, who is expected to answer (waitingOn: the other side). Its location says what it is about: for an element, the story id, story file (storyFile), CSS selector relative to the story root, HTML snippet, text, role/name and, for an element in a repeated row or list, context (the text of its row), which is enough to find the code, plus match: whether the canvas page found its element (matched; ambiguous with matches = how many elements the selector matches, so the pin is on none of them; missing = no element matches, its role differs or it is gone; unchecked = no canvas page has shown the pin since Storybook started); for a story, the story id and story file; type "canvas" for a thread about the canvas as a whole. Replies are included.',
       inputSchema: {
         canvasId: canvasId.optional().describe('Only this canvas. Omit for all canvases.'),
         status: threadStatusSchema.optional().describe('"open" or "resolved". Omit for both.'),
@@ -548,7 +550,7 @@ export function createColabMcpServer({
             if (author && thread.author !== author) continue;
             if (waitingOn && (thread.status !== 'open' || lastMessage(thread).author === waitingOn)) continue;
             threads.push({
-              ...summarizeThread(thread, canvas, lookup),
+              ...summarizeThread(thread, canvas, lookup, matchOf),
               url: canvasUrl(canvas.id),
             });
           }
@@ -563,7 +565,7 @@ export function createColabMcpServer({
     {
       title: 'Start a thread',
       description:
-        'Starts an open thread, written by the agent, on a canvas: a question for the user or a remark. It appears on the open canvas immediately and waits on the user. Anchor it to a whole story ({ type: "story", itemId, optional x/y offset }), an element inside a story ({ type: "element", itemId, target: { selector, html, text, role, name } }), the canvas as a whole ({ type: "canvas" }) or the same place as an existing thread ({ type: "sameAs", threadId }). Returns the thread and the canvas link (url).',
+        'Starts an open thread, written by the agent, on a canvas: a question for the user or a remark. It appears on the open canvas immediately and waits on the user. Anchor it to a whole story ({ type: "story", itemId, optional x/y offset }), an element inside a story ({ type: "element", itemId, target: { selector, html, text, role, name } }), the canvas as a whole ({ type: "canvas" }) or the same place as an existing thread ({ type: "sameAs", threadId }). Returns the thread and the canvas link (url). An element thread pins only to the one element its selector matches, never to one of several: its location.match is "unchecked" until a canvas page shows the story, then "matched", "ambiguous" (with matches) or "missing"; check it with list_threads and re-anchor with a more specific selector if it is not "matched".',
       inputSchema: {
         canvasId,
         body: body.describe('The message, e.g. a question for the user.'),

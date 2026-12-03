@@ -688,6 +688,7 @@ describe('list_threads', () => {
         name: 'Log in',
         text: 'Log in',
         html: '<button type="button" class="storybook-button storybook-button--small storybook-button--secondary">Log in</button>',
+        match: { state: 'unchecked' },
       },
       replies: [
         {
@@ -807,6 +808,51 @@ describe('start_thread', () => {
         name: 'Sign up',
       },
     });
+  });
+
+  it("says whether the canvas page found a selector's element: unchecked, then what the page reported", async () => {
+    const started = await callJson('start_thread', {
+      canvasId: 'design-review',
+      body: 'Which of these buttons is the main action?',
+      anchor: { type: 'element', itemId: 'item-header01', target: { selector: 'button' } },
+    });
+    expect(started.location.match).toEqual({ state: 'unchecked' });
+    const listed = async () =>
+      (await callJson<{ threads: ThreadSummary[] }>('list_threads', { canvasId: 'design-review' })).threads.find(
+        (thread) => thread.threadId === started.threadId,
+      )!.location;
+    await store.reportThreadMatch({
+      canvasId: 'design-review',
+      threadId: started.threadId,
+      match: { state: 'ambiguous', matches: 2 },
+    });
+    expect(await listed()).toMatchObject({ selector: 'button', match: { state: 'ambiguous', matches: 2 } });
+    const canvas = await callJson<{ threads: ThreadSummary[] }>('get_canvas', { canvasId: 'design-review' });
+    expect(canvas.threads.find((thread) => thread.threadId === started.threadId)!.location).toMatchObject({
+      match: { state: 'ambiguous', matches: 2 },
+    });
+    await store.reportThreadMatch({
+      canvasId: 'design-review',
+      threadId: started.threadId,
+      match: { state: 'missing' },
+    });
+    expect(await listed()).toMatchObject({ match: { state: 'missing' } });
+    // Story and canvas threads have no element to match.
+    const whole = await callJson('start_thread', {
+      canvasId: 'design-review',
+      body: 'Anything missing?',
+      anchor: { type: 'canvas' },
+    });
+    expect(whole.location).toEqual({ type: 'canvas' });
+  });
+
+  it('tells the agent to check the match and re-anchor with a more specific selector', async () => {
+    const { tools } = await client.listTools();
+    const startThread = tools.find((tool) => tool.name === 'start_thread')!;
+    expect(startThread.description).toMatch(/location\.match/);
+    expect(startThread.description).toMatch(/more specific selector/);
+    expect(JSON.stringify(startThread.inputSchema)).toMatch(/ambiguous/);
+    expect(tools.find((tool) => tool.name === 'list_threads')!.description).toMatch(/ambiguous/);
   });
 
   it('pins to an element copied from an existing thread location', async () => {

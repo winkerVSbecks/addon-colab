@@ -5,7 +5,7 @@
  * snippet, text, role/name) and says who spoke last. Pure functions; no Node or Storybook imports.
  */
 import { isCanvasEntry } from '../../canvas-entry';
-import type { Anchor, Author, CanvasFile, CanvasView, Thread, ViewportChoice } from '../../canvas-file';
+import type { Anchor, Author, CanvasFile, CanvasView, Thread, ThreadMatch, ViewportChoice } from '../../canvas-file';
 
 /** What the story index knows about a story id. */
 export interface StoryInfo {
@@ -45,7 +45,19 @@ export interface FormatContext {
   indexAvailable?: boolean;
   /** The canvas page URL for a canvas id. */
   canvasUrl: (canvasId: string) => string;
+  /** What a canvas page last reported an element thread's target matched (`CanvasStore.threadMatch`). */
+  matchOf?: MatchLookup;
 }
+
+export type MatchLookup = (canvasId: string, threadId: string) => ThreadMatch | undefined;
+
+/**
+ * Whether an element thread's pin is on its element, as a canvas page last saw it: `matched`;
+ * `ambiguous` (its selector matches `matches` elements, so it is not pinned to any); `missing` (no
+ * element matches, or the one that does has another role, or the element is gone); `unchecked` (no
+ * canvas page has shown the pin since Storybook started: the story is not open or not loaded yet).
+ */
+export type PinMatch = ThreadMatch | { state: 'unchecked' };
 
 interface StorySummary {
   itemId: string;
@@ -77,6 +89,7 @@ export type ThreadLocation =
       context?: string;
       text: string;
       html: string;
+      match: PinMatch;
     }
   | {
       type: 'story';
@@ -149,7 +162,12 @@ function viewportValue(choice: ViewportChoice): string | number {
   return 'name' in choice ? choice.name : choice.width;
 }
 
-export function describeAnchor(anchor: Anchor, canvas: CanvasFile, lookup: StoryLookup): ThreadLocation {
+export function describeAnchor(
+  anchor: Anchor,
+  canvas: CanvasFile,
+  lookup: StoryLookup,
+  match: PinMatch = { state: 'unchecked' },
+): ThreadLocation {
   switch (anchor.type) {
     case 'element': {
       const { target } = anchor;
@@ -166,6 +184,7 @@ export function describeAnchor(anchor: Anchor, canvas: CanvasFile, lookup: Story
         ...(target.context ? { context: target.context } : {}),
         text: target.text,
         html: target.html,
+        match,
       };
     }
     case 'story': {
@@ -190,7 +209,12 @@ export function lastMessage(thread: Thread): { author: Author; createdAt: string
   return { author: last.author, createdAt: last.createdAt };
 }
 
-export function summarizeThread(thread: Thread, canvas: CanvasFile, lookup: StoryLookup): ThreadSummary {
+export function summarizeThread(
+  thread: Thread,
+  canvas: CanvasFile,
+  lookup: StoryLookup,
+  matchOf?: MatchLookup,
+): ThreadSummary {
   const last = lastMessage(thread);
   return {
     canvasId: canvas.id,
@@ -203,7 +227,7 @@ export function summarizeThread(thread: Thread, canvas: CanvasFile, lookup: Stor
     lastAuthor: last.author,
     lastMessageAt: last.createdAt,
     ...(thread.status === 'open' ? { waitingOn: last.author === 'user' ? ('agent' as const) : ('user' as const) } : {}),
-    location: describeAnchor(thread.anchor, canvas, lookup),
+    location: describeAnchor(thread.anchor, canvas, lookup, matchOf?.(canvas.id, thread.id)),
     replies: thread.replies.map((reply) => ({
       replyId: reply.id,
       author: reply.author,
@@ -234,6 +258,6 @@ export function summarizeCanvas(canvas: CanvasFile, context: FormatContext): Can
     ...overview,
     createdAt: canvas.createdAt,
     updatedAt,
-    threads: canvas.threads.map((thread) => summarizeThread(thread, canvas, context.lookup)),
+    threads: canvas.threads.map((thread) => summarizeThread(thread, canvas, context.lookup, context.matchOf)),
   };
 }

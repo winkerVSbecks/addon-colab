@@ -39,6 +39,7 @@ function actionsMock() {
       setMode: vi.fn(),
       revealed: vi.fn(),
       fillTarget: vi.fn(),
+      reportMatch: vi.fn(),
       openThread: vi.fn(),
     } satisfies FrameCommentActions,
   };

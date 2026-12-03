@@ -12,7 +12,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-import type { Anchor, CanvasFile, TargetIdentityFacts, Thread } from '../../canvas-file';
+import type { Anchor, CanvasFile, TargetIdentityFacts, Thread, ThreadMatch } from '../../canvas-file';
 import { type ChannelLike, requestCanvas } from '../../channel';
 
 /** A thread being written: what it is about. Its text is kept here so a closed composer keeps it. */
@@ -182,6 +182,25 @@ export function useThreads({ canvas, channel, onError }: UseThreadsOptions) {
     [canvasId, channel],
   );
 
+  // The last match sent per thread, so a pin placed on every frame only reports a change.
+  const reportedMatches = useRef(new Map<string, string>());
+  /**
+   * Tells the dev server what an element thread's target matched where its pin was placed
+   * (`reportThreadMatch`), so the agent tools can say a selector matched several elements or none.
+   */
+  const reportMatch = useCallback(
+    (threadId: string, match: ThreadMatch) => {
+      const key = JSON.stringify(match);
+      if (reportedMatches.current.get(threadId) === key) return;
+      reportedMatches.current.set(threadId, key);
+      void requestCanvas(channel, 'reportThreadMatch', { canvasId, threadId, match }).catch(() => {
+        // Not reported: the next placement of the pin tries again.
+        if (reportedMatches.current.get(threadId) === key) reportedMatches.current.delete(threadId);
+      });
+    },
+    [canvasId, channel],
+  );
+
   const setStatus = useCallback(
     async (threadId: string, op: 'resolveThread' | 'reopenThread') => {
       try {
@@ -237,6 +256,7 @@ export function useThreads({ canvas, channel, onError }: UseThreadsOptions) {
     resolve,
     reopen,
     fillTarget,
+    reportMatch,
   };
 }
 

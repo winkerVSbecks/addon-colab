@@ -25,8 +25,8 @@ import { CommentIcon, UserIcon } from '@storybook/icons';
 import { keyframes, styled } from 'storybook/theming/emotion';
 
 import { describeTarget, stackIndexes } from './comment-pins';
-import { describeElement, identityFacts, labelFacts, resolveTarget } from './element-target';
-import { type Thread, isBareTarget } from '../../canvas-file';
+import { describeElement, identityFacts, labelFacts, resolveTarget, targetMatch } from './element-target';
+import { type Thread, type ThreadMatch, isBareTarget } from '../../canvas-file';
 import type { FrameStatus } from '../frame/frame-status';
 import {
   PIN_SIZE,
@@ -73,6 +73,7 @@ export type FrameCommentActions = Pick<
   | 'setMode'
   | 'revealed'
   | 'fillTarget'
+  | 'reportMatch'
 > & {
   /** A pin was pressed: open its thread (in the sidebar). */
   openThread: (threadId: string) => void;
@@ -109,6 +110,8 @@ interface ShownPin {
   left: number;
   top: number;
   state: PinState;
+  /** A detached selector-only pin whose selector matches this many elements (so it is on none). */
+  matches?: number;
 }
 
 interface HoverBox extends Rect {
@@ -279,11 +282,16 @@ function aboutText(thread: Pick<Thread, 'anchor'>, storyName: string): string {
   return storyName;
 }
 
-function pinLabel(thread: Thread, storyName: string, state: PinState): string {
+/** Why a detached pin is shown on its story: several elements match its selector, or none is there. */
+function detachedReason(matches: number | undefined): string {
+  return matches ? `its selector matches ${matches} elements` : 'its element is gone';
+}
+
+function pinLabel(thread: Thread, storyName: string, state: PinState, matches?: number): string {
+  const where = state === 'detached' ? ` (${detachedReason(matches)})` : '';
   const replies = thread.replies.length
     ? `, ${thread.replies.length} repl${thread.replies.length === 1 ? 'y' : 'ies'}`
     : '';
-  const where = state === 'detached' ? ' (its element is gone)' : '';
   return `Thread by ${authorLabel(thread.author).toLowerCase()} on ${aboutText(thread, storyName)}${where}${replies}`;
 }
 
@@ -384,6 +392,8 @@ interface Placement {
   element?: Element;
   /** That element's rect on the layer, which its pin keeps clear of when it can. */
   rect?: Rect;
+  /** For an element anchor: what its target matched, as the agent tools report it. */
+  match?: ThreadMatch;
 }
 
 /** Where an anchor's pin point is on the layer, or null while the story has not rendered. */
@@ -398,14 +408,15 @@ function placeAnchor(anchor: Draft['anchor'], iframe: HTMLIFrameElement | null, 
     };
   }
   const resolved = resolveTarget(storyRoot(doc)!, anchor.target);
-  if (resolved.kind === 'detached') return { point: { x: 0, y: PIN_SIZE }, state: 'detached' };
+  const match = targetMatch(resolved);
+  if (resolved.kind === 'detached') return { point: { x: 0, y: PIN_SIZE }, state: 'detached', match };
   const rect = elementLayerRect(resolved.element, measure);
   // An element that takes no space (display: none) has nowhere to be: its thread is detached.
-  if (rect.width === 0 && rect.height === 0) return { point: { x: 0, y: PIN_SIZE }, state: 'detached' };
+  if (rect.width === 0 && rect.height === 0) return { point: { x: 0, y: PIN_SIZE }, state: 'detached', match };
   const storyClip = storyClipRect(resolved.element);
   const clip = storyClip && storyRectToLayer(storyClip, measure.iframeRect, measure.layerRect, measure.scale);
   const { point, hidden } = clipPinPoint(elementPinPoint(rect), clip);
-  return { point, state: hidden ? 'hidden' : 'attached', element: resolved.element, rect };
+  return { point, state: hidden ? 'hidden' : 'attached', element: resolved.element, rect, match };
 }
 
 function samePins(a: readonly ShownPin[], b: readonly ShownPin[]): boolean {
@@ -416,6 +427,7 @@ function samePins(a: readonly ShownPin[], b: readonly ShownPin[]): boolean {
       return (
         pin.id === other.id &&
         pin.state === other.state &&
+        pin.matches === other.matches &&
         Math.abs(pin.left - other.left) < 0.5 &&
         Math.abs(pin.top - other.top) < 0.5
       );
@@ -466,6 +478,7 @@ export const FrameComments = memo(function FrameComments({
         const placement = placeAnchor(thread.anchor, iframe, layer);
         if (!placement) continue;
         placed.push({ id: thread.id, placement });
+        if (placement.match) actions.current?.reportMatch(thread.id, placement.match);
         // A selector-only target (an agent's) found its element: store what it is, so from now on
         // it is matched as strictly as a pin made here.
         if (placement.element && thread.anchor.type === 'element' && isBareTarget(thread.anchor.target)) {
@@ -493,6 +506,9 @@ export const FrameComments = memo(function FrameComments({
             : placement.state === 'hidden' || box.hidden
               ? 'hidden'
               : 'attached',
+        ...(placement.state === 'detached' && placement.match?.state === 'ambiguous'
+          ? { matches: placement.match.matches }
+          : {}),
       } satisfies ShownPin;
     });
     setPins((current) => (samePins(current, next) ? current : next));
@@ -793,11 +809,13 @@ export const FrameComments = memo(function FrameComments({
           <PinButton
             key={pin.id}
             type="button"
-            aria-label={pinLabel(thread, storyName, pin.state)}
+            aria-label={pinLabel(thread, storyName, pin.state, pin.matches)}
             aria-pressed={isOpen}
             title={
               pin.state === 'detached'
-                ? 'Its element is gone: shown on its story'
+                ? pin.matches
+                  ? `Its selector matches ${pin.matches} elements: shown on its story`
+                  : 'Its element is gone: shown on its story'
                 : pin.state === 'hidden'
                   ? 'Its element is scrolled out of view'
                   : undefined
@@ -805,6 +823,7 @@ export const FrameComments = memo(function FrameComments({
             data-colab-pin={thread.id}
             data-author={thread.author}
             data-state={pin.state}
+            data-matches={pin.matches}
             data-open={isOpen ? '' : undefined}
             data-flash={flash === thread.id ? '' : undefined}
             style={style}

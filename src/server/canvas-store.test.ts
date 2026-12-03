@@ -243,6 +243,33 @@ describe('canvases', () => {
     expect(store.viewportOptions().known).toBe(false);
   });
 
+  it("keeps what a page reported an element thread's target matched, in memory, without writing", async () => {
+    await store.create({ name: 'Matches' });
+    const before = await readFile(join(dir, 'matches.json'), 'utf8');
+    expect(store.threadMatch('matches', 'thread-1')).toBeUndefined();
+    expect(
+      await store.reportThreadMatch({
+        canvasId: 'matches',
+        threadId: 'thread-1',
+        match: { state: 'ambiguous', matches: 3 },
+      }),
+    ).toEqual({ match: { state: 'ambiguous', matches: 3 } });
+    expect(store.threadMatch('matches', 'thread-1')).toEqual({ state: 'ambiguous', matches: 3 });
+    await store.reportThreadMatch({ canvasId: 'matches', threadId: 'thread-1', match: { state: 'matched' } });
+    expect(store.threadMatch('matches', 'thread-1')).toEqual({ state: 'matched' });
+    expect(store.threadMatch('other', 'thread-1')).toBeUndefined();
+    await expectStoreError(
+      store.reportThreadMatch({ canvasId: 'matches', threadId: 'thread-1', match: { state: 'ambiguous', matches: 1 } }),
+      'INVALID_INPUT',
+    );
+    await expectStoreError(
+      store.reportThreadMatch({ canvasId: 'matches', threadId: 'thread-1', match: { state: 'nope' } as never }),
+      'INVALID_INPUT',
+    );
+    expect(store.threadMatch('matches', 'thread-1')).toEqual({ state: 'matched' });
+    expect(await readFile(join(dir, 'matches.json'), 'utf8')).toBe(before);
+  });
+
   it('deletes a canvas file', async () => {
     await store.create({ name: 'Gone' });
     expect(await store.delete({ id: 'gone' })).toEqual({ id: 'gone' });

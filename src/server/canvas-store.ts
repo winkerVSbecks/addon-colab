@@ -51,6 +51,8 @@ import {
   setStoryItemViewport,
   storyItemSchema,
   targetIdentitySchema,
+  type ThreadMatch,
+  threadMatchSchema,
   threadSchema,
   validateCanvasFile,
   viewportChoiceSchema,
@@ -98,6 +100,11 @@ export interface CanvasStore extends CanvasStoreOperations {
    * `known: true`; until a page has, Storybook's default list with `known: false`. In memory only.
    */
   viewportOptions(): { options: readonly ViewportOption[]; known: boolean };
+  /**
+   * What a canvas page last reported its element thread's target matched (`reportThreadMatch`), or
+   * `undefined` when no page has placed its pin since the dev server started. In memory only.
+   */
+  threadMatch(canvasId: string, threadId: string): ThreadMatch | undefined;
 }
 
 interface CanvasStoreOptions {
@@ -129,6 +136,9 @@ const MAX_COMMIT_ATTEMPTS = 5;
 /** Longest description or note text accepted before trimming; the schema checks the trimmed length. */
 const MAX_DESCRIPTION_INPUT = 10_000;
 const MAX_NOTE_INPUT = 10_000;
+/** Thread match reports kept in memory; the oldest are forgotten past this (they read as unchecked). */
+const MAX_THREAD_MATCHES = 10_000;
+const matchKey = (canvasId: string, threadId: string) => `${canvasId}\u0000${threadId}`;
 
 const stores = new Map<string, CanvasStore>();
 
@@ -177,6 +187,8 @@ export function createCanvasStore(options: CanvasStoreOptions): CanvasStore {
   const known = new Map<string, string | null>();
   /** The project's viewport list, once a page has reported it. Never written to disk. */
   let reportedViewports: ViewportOption[] | undefined;
+  /** Element threads' match reports by canvas and thread (`reportThreadMatch`), oldest first. */
+  const threadMatches = new Map<string, ThreadMatch>();
   let watcher: FSWatcher | undefined;
   const timers = new Map<string, ReturnType<typeof setTimeout>>();
 
@@ -711,6 +723,25 @@ export function createCanvasStore(options: CanvasStoreOptions): CanvasStore {
         return { canvas: { ...current, threads: current.threads.toSpliced(position, 0, input) }, result: null };
       });
       return { canvas, thread: input };
+    },
+
+    async reportThreadMatch({ canvasId, threadId, match }) {
+      const ids = parseInput(
+        z.object({ canvasId: z.string().min(1), threadId: z.string().min(1) }),
+        { canvasId, threadId },
+        'thread',
+      );
+      const input = parseInput(threadMatchSchema, match, 'match');
+      const key = matchKey(ids.canvasId, ids.threadId);
+      // Re-inserted so the map keeps the most recently reported threads when it is trimmed.
+      threadMatches.delete(key);
+      threadMatches.set(key, input);
+      if (threadMatches.size > MAX_THREAD_MATCHES) threadMatches.delete(threadMatches.keys().next().value!);
+      return { match: input };
+    },
+
+    threadMatch(canvasId, threadId) {
+      return threadMatches.get(matchKey(canvasId, threadId));
     },
 
     async reportViewportOptions({ options }) {

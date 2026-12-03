@@ -194,8 +194,8 @@ A pin detaches (and usually re-attaches by itself) when:
 Also:
 
 - A pin whose element is scrolled out of view inside the story (in a scrolling list, say) is dimmed on the edge of that list. Opening its thread scrolls the list to it.
-- A thread an agent starts with only a CSS selector attaches when the selector matches exactly one element; the page then fills in the element's HTML, text, role and name in the file, so from then on it is matched like any other.
-- The MCP output does not tell the agent whether a pin is currently detached.
+- A thread an agent starts with only a CSS selector attaches when the selector matches exactly one element; the page then fills in the element's HTML, text, role and name in the file, so from then on it is matched like any other. When the selector matches several elements, the pin is put on none of them: it shows on its story and says how many elements the selector matches.
+- The agent tools report what the open canvas page last found for each element thread (`location.match`), but only after a canvas page has shown the pin since Storybook started, and only in the dev server's memory.
 
 ## Connect a coding agent
 
@@ -289,7 +289,8 @@ Every thread returned by the tools has a `location`. For a thread on an element:
   "role": "button",
   "name": "Log in",
   "text": "Log in",
-  "html": "<button type=\"button\" class=\"storybook-button storybook-button--small storybook-button--secondary\">Log in</button>"
+  "html": "<button type=\"button\" class=\"storybook-button storybook-button--small storybook-button--secondary\">Log in</button>",
+  "match": { "state": "matched" }
 }
 ```
 
@@ -298,6 +299,7 @@ Every thread returned by the tools has a `location`. For a thread on an element:
 - `role` and `name` are the element's accessible role and name, when it has them.
 - `context` is added when the story has several elements that look the same (each row's "Delete"): it is the text of the nearest ancestor that tells this one apart, such as its row.
 - `onCanvas` is `false` when the story has since been removed from the canvas; the location still names the story.
+- `match` is what a canvas page found for the element when it last showed the pin: `matched` (the pin is on it), `ambiguous` with `matches` (the selector matches that many elements, so the pin is on none of them; start a new thread with a more specific selector), `missing` (no element matches, the one that does has another role, or the element is gone), or `unchecked` (no canvas page has shown the pin since Storybook started).
 
 A thread on a whole story has `type: "story"`, `itemId`, `onCanvas`, `storyId`, `title`, `storyFile` and, if it was pinned at a spot, `offset: { x, y }` from the story's top-left corner. A thread on the canvas has `type: "canvas"` and nothing else.
 

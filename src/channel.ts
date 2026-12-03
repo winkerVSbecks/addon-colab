@@ -19,6 +19,7 @@ import type {
   StoryItem,
   TargetIdentityFacts,
   Thread,
+  ThreadMatch,
   ViewportChoice,
 } from './canvas-file';
 import { ADDON_ID } from './constants';
@@ -154,6 +155,15 @@ export interface CanvasOperations {
     args: { canvasId: string; threadId: string; facts: TargetIdentityFacts };
     result: { canvas: CanvasFile; thread: Thread };
   };
+  /**
+   * The page says what an element thread's target matched when it placed the pin (see
+   * `ThreadMatch`), so the agent tools can tell an agent its selector matched several elements or
+   * none. Kept in the dev server's memory only; the latest report wins. Writes nothing to the file.
+   */
+  reportThreadMatch: {
+    args: { canvasId: string; threadId: string; match: ThreadMatch };
+    result: { match: ThreadMatch };
+  };
   resolveThread: { args: { canvasId: string; threadId: string }; result: { canvas: CanvasFile; thread: Thread } };
   reopenThread: { args: { canvasId: string; threadId: string }; result: { canvas: CanvasFile; thread: Thread } };
   deleteThread: { args: { canvasId: string; threadId: string }; result: { canvas: CanvasFile } };
@@ -196,6 +206,7 @@ export const CANVAS_OPERATIONS = [
   'addThread',
   'addReply',
   'fillThreadTarget',
+  'reportThreadMatch',
   'resolveThread',
   'reopenThread',
   'deleteThread',

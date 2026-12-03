@@ -23,7 +23,7 @@
  *
  * Works on any DOM (the preview page, or happy-dom in tests). No React.
  */
-import { type ElementTarget, type TargetIdentityFacts, isBareTarget } from '../../canvas-file';
+import { type ElementTarget, type TargetIdentityFacts, type ThreadMatch, isBareTarget } from '../../canvas-file';
 
 /** Story facts for a target. */
 export interface TargetStory {
@@ -357,6 +357,21 @@ export function queryUnique(root: Element, selector: string): Element | null {
   }
 }
 
+/** How many elements a selector matches under `root`; 0 for an invalid selector. */
+function selectorMatchCount(root: Element, selector: string): number {
+  try {
+    return root.querySelectorAll(selector).length;
+  } catch {
+    return 0;
+  }
+}
+
+/** What a resolved target tells the agent tools (see `ThreadMatch`). */
+export function targetMatch(resolved: ResolvedTarget): ThreadMatch {
+  if (resolved.kind === 'found') return { state: 'matched' };
+  return resolved.matches ? { state: 'ambiguous', matches: resolved.matches } : { state: 'missing' };
+}
+
 function tagOf(element: Element): string {
   const tag = element.tagName.toLowerCase();
   // SVG and custom elements are fine as type selectors; escape anything odd.
@@ -668,7 +683,13 @@ function dropUndefinedFacts(facts: TargetIdentityFacts): TargetIdentityFacts {
   return Object.fromEntries(Object.entries(facts).filter(([, value]) => value !== undefined)) as TargetIdentityFacts;
 }
 
-type ResolvedTarget = { kind: 'found'; element: Element; by: 'selector' | 'id' | 'search' } | { kind: 'detached' };
+/**
+ * What a target resolved to. A detached bare target whose selector matches several elements says
+ * how many (`matches`), so the pin and the agent can tell "ambiguous" from "nothing there".
+ */
+type ResolvedTarget =
+  | { kind: 'found'; element: Element; by: 'selector' | 'id' | 'search' }
+  | { kind: 'detached'; matches?: number };
 
 /**
  * THE RULE. A pin attaches to an element only with positive evidence that it is the pinned element
@@ -700,6 +721,8 @@ export function resolveTarget(root: Element, target: TargetIdentity): ResolvedTa
   // A selector and nothing to confirm it with (an agent's start_thread): the one element it matches
   // is the evidence, never one of several. A role, when given, must still match.
   if (isBareTarget(target)) {
+    const count = selectorMatchCount(root, target.selector);
+    if (count > 1) return { kind: 'detached', matches: count };
     const element = queryUnique(root, target.selector);
     if (!element || (target.role && roleOf(element) !== target.role)) return { kind: 'detached' };
     return { kind: 'found', element, by: 'selector' };

@@ -16,6 +16,7 @@ import {
   resolveTarget,
   roleOf,
   selectorFor,
+  targetMatch,
 } from './element-target';
 
 /** A story root (like a story's `#storybook-root`) holding `html`, with a twin next to it. */
@@ -857,10 +858,21 @@ describe('resolveTarget: a target with a selector only (an agent’s start_threa
 
   it('never attaches to one of several matches, nor to none, nor with an invalid selector', () => {
     const root = story(ROWS);
-    expect(resolveTarget(root, bare('button'))).toEqual({ kind: 'detached' });
-    expect(resolveTarget(root, bare('li button'))).toEqual({ kind: 'detached' });
+    expect(resolveTarget(root, bare('button'))).toEqual({ kind: 'detached', matches: 4 });
+    expect(resolveTarget(root, bare('li button'))).toEqual({ kind: 'detached', matches: 4 });
     expect(resolveTarget(root, bare('table'))).toEqual({ kind: 'detached' });
     expect(resolveTarget(root, bare('button[[['))).toEqual({ kind: 'detached' });
+  });
+
+  it('tells "several elements match" (ambiguous, with the count) from "none does" (missing)', () => {
+    const root = story(ROWS);
+    expect(targetMatch(resolveTarget(root, bare('button')))).toEqual({ state: 'ambiguous', matches: 4 });
+    expect(targetMatch(resolveTarget(root, bare('li:nth-of-type(2) > button')))).toEqual({ state: 'matched' });
+    expect(targetMatch(resolveTarget(root, bare('table')))).toEqual({ state: 'missing' });
+    expect(targetMatch(resolveTarget(root, bare('button[[[')))).toEqual({ state: 'missing' });
+    expect(targetMatch(resolveTarget(root, bare('li:nth-of-type(2) > button', { role: 'link' })))).toEqual({
+      state: 'missing',
+    });
   });
 
   it('checks a role it was given', () => {

@@ -540,6 +540,23 @@ export function isBareTarget(
 }
 
 /**
+ * What a canvas page found for an element thread's target when it placed the pin, as it reports it
+ * (`reportThreadMatch`). It is not stored in the file (the server cannot see the DOM, and the answer
+ * can change with the story), only kept in the dev server's memory for the agent tools.
+ * - `matched`: the pin is on its element.
+ * - `ambiguous`: a selector-only target (see `isBareTarget`) whose selector matches `matches`
+ *   elements. The pin is never put on one of them; it shows on its story.
+ * - `missing`: no element can be confirmed as the target (nothing matches the selector, its role
+ *   differs, or the element is gone). The pin shows on its story.
+ */
+export const threadMatchSchema = z.discriminatedUnion('state', [
+  z.strictObject({ state: z.literal('matched') }),
+  z.strictObject({ state: z.literal('ambiguous'), matches: z.number().int().min(2).max(1_000_000) }),
+  z.strictObject({ state: z.literal('missing') }),
+]);
+export type ThreadMatch = z.infer<typeof threadMatchSchema>;
+
+/**
  * A copy of an element thread with its bare target filled in from `facts` (the selector, story and
  * role it came with are kept), or the thread itself when it is not an element thread with a bare
  * target, so a fill never overwrites what someone wrote.
