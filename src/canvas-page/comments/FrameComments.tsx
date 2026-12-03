@@ -71,6 +71,7 @@ import { type Draft, type ThreadState, isTyping } from './use-threads';
 export type FrameCommentActions = Pick<
   ThreadState,
   | 'startDraft'
+  | 'nudgeDraft'
   | 'setDraftText'
   | 'updateDraftAnchor'
   | 'cancelDraft'
@@ -508,6 +509,59 @@ export const FrameComments = memo(function FrameComments({
     if (draftAnchor) setComposerOpen(true);
   }, [draftAnchor]);
 
+  // The composer's popover is modal: a press outside it lands on its underlay and only closes it.
+  // Remember where the last press was, so a press on a story (meant for another element) can keep a
+  // composer with text open and nudge it instead.
+  const lastPress = useRef<{ x: number; y: number; time: number } | null>(null);
+  const hasDraft = !!draft;
+  useEffect(() => {
+    const win = layer?.ownerDocument.defaultView;
+    if (!hasDraft || !win) return;
+    const onPointerDown = (event: PointerEvent) => {
+      lastPress.current = { x: event.clientX, y: event.clientY, time: performance.now() };
+    };
+    win.addEventListener('pointerdown', onPointerDown, true);
+    return () => win.removeEventListener('pointerdown', onPointerDown, true);
+  }, [hasDraft, layer]);
+  const pressedOnStory = () => {
+    const press = lastPress.current;
+    if (!layer || !press || performance.now() - press.time > 1000) return false;
+    return [...layer.ownerDocument.querySelectorAll('[data-colab-comment-layer][data-mode]')].some((element) => {
+      const r = element.getBoundingClientRect();
+      return press.x >= r.left && press.x <= r.right && press.y >= r.top && press.y <= r.bottom;
+    });
+  };
+
+  // A press elsewhere while the draft has text (see `startDraft`): its composer comes back with the
+  // cursor at the end of the text, and its pin comes into view and flashes.
+  const nudges = draft?.nudges ?? 0;
+  const [draftFlash, setDraftFlash] = useState(0);
+  useEffect(() => {
+    if (!nudges || !layer) return;
+    setDraftFlash(nudges);
+    let frame = 0;
+    // After the press is done: the popover closes itself on a press outside it, after this effect.
+    const reopen = setTimeout(() => {
+      setComposerOpen(true);
+      frame = requestAnimationFrame(() => {
+        const pin = layer.querySelector('[data-colab-draft-pin]');
+        const scroller = layer.closest('[data-colab-collection-scroller]');
+        if (pin && scroller) scrollIntoScroller(scroller, pin.getBoundingClientRect(), 24);
+        const box = layer.ownerDocument.querySelector<HTMLTextAreaElement>('[data-colab-composer="thread"]');
+        if (box) {
+          box.focus();
+          box.setSelectionRange(box.value.length, box.value.length);
+        }
+      });
+    }, 50);
+    const timer = setTimeout(() => setDraftFlash(0), 1300);
+    return () => {
+      clearTimeout(reopen);
+      cancelAnimationFrame(frame);
+      clearTimeout(timer);
+    };
+  }, [nudges, layer]);
+
   // Leaving comment mode, or the frame going away, drops the highlight.
   useEffect(() => {
     if (!mode || !ready) setHover(null);
@@ -704,6 +758,10 @@ export const FrameComments = memo(function FrameComments({
               padding={0}
               visible={composerOpen}
               onVisibleChange={(visible) => {
+                if (!visible && draft.text.trim() && pressedOnStory()) {
+                  actions.current?.nudgeDraft();
+                  return;
+                }
                 setComposerOpen(visible);
                 if (!visible && !draft.text.trim()) actions.current?.cancelDraft();
               }}
@@ -727,6 +785,7 @@ export const FrameComments = memo(function FrameComments({
                 type="button"
                 aria-label={`New thread on ${draft.label}`}
                 data-colab-draft-pin=""
+                data-flash={draftFlash ? '' : undefined}
                 data-author="user"
                 data-state={pin.state}
                 style={style}

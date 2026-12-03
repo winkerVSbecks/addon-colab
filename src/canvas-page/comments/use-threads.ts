@@ -22,6 +22,11 @@ export interface Draft {
   label: string;
   /** Typed so far. */
   text: string;
+  /**
+   * How many times a new thread was refused because this draft has text (a press on another
+   * element); its frame answers each by bringing the composer back, focused, and flashing its pin.
+   */
+  nudges?: number;
 }
 
 export interface UseThreadsOptions {
@@ -73,13 +78,27 @@ export function useThreads({ canvas, channel, onError }: UseThreadsOptions) {
   const draftRef = useRef(draft);
   draftRef.current = draft;
 
-  /** Starts writing a thread. A draft with text in it is never replaced behind the user's back. */
-  const startDraft = useCallback((anchor: Draft['anchor'], label: string) => {
-    if (draftRef.current?.text.trim()) return false;
-    setOpenId(null);
-    setDraft({ anchor, label, text: '' });
-    return true;
+  /** Asks the draft's frame to bring its composer back (see `Draft.nudges`). */
+  const nudgeDraft = useCallback(() => {
+    setDraft((current) => (current ? { ...current, nudges: (current.nudges ?? 0) + 1 } : current));
   }, []);
+
+  /**
+   * Starts writing a thread. A draft with text in it is never replaced behind the user's back: the
+   * call is refused and the draft is nudged (`nudges`) so its composer comes back instead.
+   */
+  const startDraft = useCallback(
+    (anchor: Draft['anchor'], label: string) => {
+      if (draftRef.current?.text.trim()) {
+        nudgeDraft();
+        return false;
+      }
+      setOpenId(null);
+      setDraft({ anchor, label, text: '' });
+      return true;
+    },
+    [nudgeDraft],
+  );
 
   const setDraftText = useCallback((text: string) => {
     setDraft((current) => (current ? { ...current, text } : current));
@@ -186,6 +205,7 @@ export function useThreads({ canvas, channel, onError }: UseThreadsOptions) {
     setMode,
     draft,
     startDraft,
+    nudgeDraft,
     setDraftText,
     updateDraftAnchor,
     cancelDraft,

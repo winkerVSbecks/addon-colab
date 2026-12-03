@@ -12,7 +12,9 @@
 //   text under the list), attaches when the list brings it back, and jumping to its thread from the
 //   sidebar scrolls the list to it;
 // - outside comment mode, a pin on a live story lets a press through to the story under it; in
-//   comment mode the same pin opens its thread.
+//   comment mode the same pin opens its thread;
+// - pressing another element while the new-thread composer has text keeps that text and brings the
+//   composer back, focused, with its pin flashing (it used to do nothing).
 // Run with `pnpm check:browser collection-comments-fixes`.
 import { CANVAS_URL, check, done, launch, readCanvas, waitForCollection } from './collection-lib.mjs';
 import {
@@ -393,6 +395,55 @@ try {
     (await preview.locator('[data-colab-pin="thread-live-pin"]').getAttribute('aria-pressed')) === 'true',
   );
   await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+
+  // ---- A press elsewhere while the draft has text ------------------------------------------------------
+  if (!(await commentMode(page))) await preview.locator('[data-colab-comment-mode-toggle]').click();
+  await showItem(page, 'button');
+  const primary = await storyElement(page, 'button', { selector: 'button', text: 'Button' });
+  await page.mouse.move(primary.element.x, primary.element.y);
+  await page.mouse.click(primary.element.x, primary.element.y);
+  await composer.waitFor({ timeout: 5000 });
+  const firstLabel = await preview.locator('[data-colab-draft] > span').first().textContent();
+  await composer.fill('Half a thought');
+  const threadsBefore = readCanvas().threads.length;
+  // Something else takes focus, then another story element is pressed.
+  await page.evaluate(() =>
+    document.querySelector('#storybook-preview-iframe').contentDocument.activeElement?.blur(),
+  );
+  await showItem(page, 'tall');
+  const other = await storyElement(page, 'tall', { selector: 'button', text: 'Open item 1' });
+  await page.mouse.move(other.element.x, other.element.y);
+  await page.mouse.click(other.element.x, other.element.y);
+  await page.waitForTimeout(400);
+  const nudged = await page.evaluate(() => {
+    const doc = document.querySelector('#storybook-preview-iframe').contentDocument;
+    const box = doc.querySelector('[data-colab-composer="thread"]');
+    return {
+      label: doc.querySelector('[data-colab-draft] > span')?.textContent ?? null,
+      text: box?.value ?? null,
+      focused: doc.activeElement === box,
+      flashing: doc.querySelector('[data-colab-draft-pin]')?.hasAttribute('data-flash') ?? false,
+      pin: !!doc.querySelector('[data-colab-draft-pin]'),
+    };
+  });
+  check(
+    'pressing another element keeps the draft and its text, and says so: composer focused, pin flashing',
+    nudged.label === firstLabel && nudged.text === 'Half a thought' && nudged.focused && nudged.flashing,
+    { firstLabel, nudged },
+  );
+  check('no thread was started or saved by that press', readCanvas().threads.length === threadsBefore);
+  await preview.locator('[data-colab-cancel="thread"]').click();
+  await preview.locator('[data-colab-draft]').waitFor({ state: 'detached', timeout: 5000 });
+  // The nudge scrolled the draft's pin back into view: find the other element again.
+  await showItem(page, 'tall');
+  const otherAgain = await storyElement(page, 'tall', { selector: 'button', text: 'Open item 1' });
+  await page.mouse.move(otherAgain.element.x, otherAgain.element.y);
+  await page.mouse.click(otherAgain.element.x, otherAgain.element.y);
+  await composer.waitFor({ timeout: 5000 });
+  const afterCancel = await preview.locator('[data-colab-draft] > span').first().textContent();
+  check('once it is cancelled, the press starts a thread on the other element', /Open item 1/.test(afterCancel ?? ''), afterCancel);
+  await preview.locator('[data-colab-cancel="thread"]').click();
   await page.keyboard.press('Escape');
 
   check('no page errors', errors.length === 0, errors.list?.() ?? errors);
