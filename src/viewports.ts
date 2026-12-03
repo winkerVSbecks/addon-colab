@@ -13,9 +13,20 @@
  *   (`globals=viewport.value:mobile1`), as Storybook's own URLs do, so the story's tooling (anything
  *   reading `globals.viewport`) agrees with the width it is drawn at.
  */
-import { MINIMAL_VIEWPORTS } from 'storybook/viewport';
-
 import type { ViewportChoice } from './canvas-file';
+
+/**
+ * Storybook's default viewport list (`MINIMAL_VIEWPORTS` from `storybook/viewport`, 11.0.0-rc.0),
+ * used when the project configures none. Copied rather than imported: importing `storybook/viewport`
+ * in the preview makes Vite find a new dependency on first load and reload every open page.
+ * `viewports.test.ts` checks the copy still matches Storybook's.
+ */
+export const MINIMAL_VIEWPORTS = {
+  mobile1: { name: 'Small mobile', styles: { height: '568px', width: '320px' }, type: 'mobile' },
+  mobile2: { name: 'Large mobile', styles: { height: '896px', width: '414px' }, type: 'mobile' },
+  tablet: { name: 'Tablet', styles: { height: '1112px', width: '834px' }, type: 'tablet' },
+  desktop: { name: 'Desktop', styles: { height: '1024px', width: '1280px' }, type: 'desktop' },
+} as const;
 
 /** One entry of the viewport list, in CSS px. */
 export interface ViewportOption {

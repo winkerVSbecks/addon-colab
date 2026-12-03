@@ -1,7 +1,9 @@
+import { MINIMAL_VIEWPORTS as STORYBOOK_MINIMAL_VIEWPORTS } from 'storybook/viewport';
 import { describe, expect, it } from 'vitest';
 
 import {
   DEFAULT_VIEWPORT_OPTIONS,
+  MINIMAL_VIEWPORTS,
   type ViewportOption,
   choiceViewport,
   ownViewport,
@@ -20,6 +22,10 @@ const PROJECT = {
 const options: ViewportOption[] = viewportOptions(PROJECT);
 
 describe('the viewport list', () => {
+  it("copies Storybook's default list exactly", () => {
+    expect(MINIMAL_VIEWPORTS).toEqual(STORYBOOK_MINIMAL_VIEWPORTS);
+  });
+
   it("is Storybook's defaults when the project configures none", () => {
     expect(DEFAULT_VIEWPORT_OPTIONS.map((option) => option.key)).toEqual(['mobile1', 'mobile2', 'tablet', 'desktop']);
     expect(DEFAULT_VIEWPORT_OPTIONS[0]).toEqual({
