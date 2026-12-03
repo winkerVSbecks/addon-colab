@@ -63,6 +63,13 @@ describe('MCP over HTTP', () => {
     await client.connect(new StreamableHTTPClientTransport(new URL(url)));
     const { tools } = await client.listTools();
     expect(tools).toHaveLength(15);
+    expect(tools.map((tool) => tool.name)).toEqual(
+      expect.arrayContaining(['list_collections', 'get_collection', 'create_collection', 'update_collection']),
+    );
+    // Clean break: no tool, argument, description or instruction uses the old name.
+    expect(JSON.stringify(tools)).not.toMatch(/canvas/i);
+    expect(client.getInstructions()).toMatch(/collection/);
+    expect(client.getInstructions()).not.toMatch(/canvas/i);
 
     const listed = await client.callTool({ name: 'list_collections', arguments: {} });
     const { collections } = JSON.parse((listed.content as { text: string }[])[0]!.text);

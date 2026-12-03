@@ -105,7 +105,7 @@ const Body = styled.div(({ theme }) => ({
   overflow: 'hidden',
   border: `1px solid ${theme.appBorderColor}`,
   borderRadius: theme.appBorderRadius,
-  // Stories render on the preview's background (white unless a story sets one), as in Storybook's collection.
+  // Stories render on the preview's background (white unless a story sets one), as in Storybook's Canvas tab.
   background: theme.background.preview ?? '#ffffff',
   '&[data-status="idle"], &[data-status="queued"], &[data-fitted]': { background: theme.background.app },
   '& iframe': { display: 'block', border: 0, width: '100%', height: '100%', background: 'transparent' },

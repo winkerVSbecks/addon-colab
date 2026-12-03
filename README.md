@@ -1,37 +1,37 @@
-# <img src="https://raw.githubusercontent.com/winkerVSbecks/addon-colab/main/assets/icon.svg" alt="Colab Canvas icon" width="96" height="96" align="center"> Colab Canvas for Storybook
+# <img src="https://raw.githubusercontent.com/winkerVSbecks/addon-colab/main/assets/icon.svg" alt="Colab icon" width="96" height="96" align="center"> Colab for Storybook
 
 [![Storybook](https://cdn.jsdelivr.net/gh/storybookjs/brand@main/badge/badge-storybook.svg)](https://main--6b084d0ac639954a18641c7a.chromatic.com)
 
-Colab Canvas (`storybook-addon-colab`) adds canvases to Storybook. A canvas is a collection of stories to review together: every state of a component, the screens of a flow, or the stories a change touched. You see them as a grid, as rows or as columns, at the viewports you choose, and you discuss them in threads pinned to an element, a whole story or the canvas.
+Colab (`storybook-addon-colab`) adds collections to Storybook. A collection is a set of stories to review together: every state of a component, the screens of a flow, or the stories a change touched. You see them as a grid, as rows or as columns, at the viewports you choose, and you discuss them in threads pinned to an element, a whole story or the collection.
 
-A coding agent connected over MCP can build canvases for you ("put every Button state on a canvas"), ask you questions on them, and work through your comments: each thread tells it the story file, a CSS selector, the HTML and the text of what you pointed at, which is enough to find the code.
+A coding agent connected over MCP can build collections for you ("put every Button state in a collection"), ask you questions on them, and work through your comments: each thread tells it the story file, a CSS selector, the HTML and the text of what you pointed at, which is enough to find the code.
 
-Each canvas is a JSON file in your repository, so canvases can be committed, reviewed and shared like any other file.
+Each collection is a JSON file in your repository, so collections can be committed, reviewed and shared like any other file.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/winkerVSbecks/addon-colab/main/assets/screenshots/hero-dark.png">
-  <img src="https://raw.githubusercontent.com/winkerVSbecks/addon-colab/main/assets/screenshots/hero.png" alt="A canvas named Design review in Storybook, in the Grid view: the Header, Button and Page stories as equal cards, a note on the Header card, a comment pin on the Header's Sign up button, and the thread sidebar on the right listing the canvas's threads by story." width="800">
+  <img src="https://raw.githubusercontent.com/winkerVSbecks/addon-colab/main/assets/screenshots/hero.png" alt="A collection named Design review in Storybook, in the Grid view: the Header, Button and Page stories as equal cards, a note on the Header card, a comment pin on the Header's Sign up button, and the thread sidebar on the right listing the collection's threads by story." width="800">
 </picture>
 
 ## A short walkthrough
 
-1. **Ask your agent to build a canvas.** With the agent connected (see [Connect a coding agent](#connect-a-coding-agent)), ask something like "put the Header, Button and Page stories on a canvas called Design review, and note what to look at". It finds the stories, creates the canvas and gives you its link. The canvas also appears in Storybook's sidebar under **Canvases**.
+1. **Ask your agent to build a collection.** With the agent connected (see [Connect a coding agent](#connect-a-coding-agent)), ask something like "put the Header, Button and Page stories in a collection called Design review, and note what to look at". It finds the stories, creates the collection and gives you its link. The collection also appears in Storybook's sidebar under **Collections**.
 
-   You can build one by hand too: **Canvases** in Storybook's toolbar → **New canvas…**, then drag stories from the sidebar onto the page, or open a story and use **Add to canvas** in the toolbar.
+   You can build one by hand too: **Collections** in Storybook's toolbar → **New collection…**, then drag stories from the sidebar onto the page, or open a story and use **Add to collection** in the toolbar.
 
 2. **Pick a view.** **Grid** shows every story as an equal card, laid out at a desktop size (1280 × 800) and scaled down to fit. **Rows** shows one story per row at full width and its own height. **Columns** shows stories side by side at full size, in one row that scrolls sideways, for comparing.
 
-   <img src="https://raw.githubusercontent.com/winkerVSbecks/addon-colab/main/assets/screenshots/columns.png" alt="The same canvas in the Columns view: the Header, Button and Page stories side by side at full size, the Page story at the Small mobile viewport." width="800">
+   <img src="https://raw.githubusercontent.com/winkerVSbecks/addon-colab/main/assets/screenshots/columns.png" alt="The same collection in the Columns view: the Header, Button and Page stories side by side at full size, the Page story at the Small mobile viewport." width="800">
 
-3. **Interact with a story.** Stories are frozen when they load (animations paused, no hot reload), so a canvas of many stories stays quiet. Turn on **Live** in a story's header to use it: click its buttons, type in its inputs, and see code changes hot-reload.
+3. **Interact with a story.** Stories are frozen when they load (animations paused, no hot reload), so a collection of many stories stays quiet. Turn on **Live** in a story's header to use it: click its buttons, type in its inputs, and see code changes hot-reload.
 
-4. **Comment.** Turn on comment mode with **Comment** in the canvas toolbar or <kbd>C</kbd>. The element under the pointer is highlighted with a label such as `button “Sign up”`. Click it, write your comment and press **Comment** or <kbd>⌘</kbd>/<kbd>Ctrl</kbd>+<kbd>Enter</kbd>. A pin marks the element. Click the empty part of a story to comment on the whole story. See [Comments and threads](#comments-and-threads).
+4. **Comment.** Turn on comment mode with **Comment** in the collection toolbar or <kbd>C</kbd>. The element under the pointer is highlighted with a label such as `button “Sign up”`. Click it, write your comment and press **Comment** or <kbd>⌘</kbd>/<kbd>Ctrl</kbd>+<kbd>Enter</kbd>. A pin marks the element. Click the empty part of a story to comment on the whole story. See [Comments and threads](#comments-and-threads).
 
-   <img src="https://raw.githubusercontent.com/winkerVSbecks/addon-colab/main/assets/screenshots/commenting.png" alt="Comment mode on the canvas: the Header story's Sign up button is highlighted, and the new-thread box under its pin reads “Brand purple here?”." width="800">
+   <img src="https://raw.githubusercontent.com/winkerVSbecks/addon-colab/main/assets/screenshots/commenting.png" alt="Comment mode in the collection: the Header story's Sign up button is highlighted, and the new-thread box under its pin reads “Brand purple here?”." width="800">
 
-5. **Ask the agent to work through your comments**, for example "fix the open threads on the design-review canvas". It lists the threads waiting on it, finds each element in the code, makes the change, replies to say what it changed and resolves the thread. Its replies appear on the open canvas at once, and live stories re-render with the change.
+5. **Ask the agent to work through your comments**, for example "fix the open threads on the design-review collection". It lists the threads waiting on it, finds each element in the code, makes the change, replies to say what it changed and resolves the thread. Its replies appear in the open collection at once, and live stories re-render with the change.
 
-6. **Follow the conversation in the thread sidebar.** **Threads** in the canvas toolbar shows every thread, grouped by story. Threads where the agent replied last are marked **Agent replied**. Click one to read and answer it; its story and element scroll into view.
+6. **Follow the conversation in the thread sidebar.** **Threads** in the collection toolbar shows every thread, grouped by story. Threads where the agent replied last are marked **Agent replied**. Click one to read and answer it; its story and element scroll into view.
 
    <img src="https://raw.githubusercontent.com/winkerVSbecks/addon-colab/main/assets/screenshots/thread.png" alt="The thread sidebar open on the thread about the Sign up button: the user's question, the agent's reply explaining what it changed, and the reply box with Resolve." width="800">
 
@@ -39,7 +39,7 @@ Each canvas is a JSON file in your repository, so canvases can be committed, rev
 
 - **Storybook 11** (`storybook` `^11.0.0`; built and tested against 11.0.1).
 - **React with Vite** (`@storybook/react-vite`). Other frameworks and builders are untested.
-- **The dev server** (`storybook dev`). Canvases are stored and served by the dev server, so a static build (`storybook build`) has no canvases and no MCP endpoint.
+- **The dev server** (`storybook dev`). Collections are stored and served by the dev server, so a static build (`storybook build`) has no collections and no MCP endpoint.
 - **Node 22.12 or later** (required by Storybook 11).
 - Any browser Storybook 11 supports.
 
@@ -79,54 +79,54 @@ pnpm add -D /path/to/addon-colab
 
 ### Options
 
-Canvas files live in `<config dir>/canvases`, usually `.storybook/canvases/`. To keep them elsewhere, pass `canvasDir`; a relative path resolves against the directory you run Storybook from:
+Collection files live in `<config dir>/collections`, usually `.storybook/collections/`. To keep them elsewhere, pass `collectionDir`; a relative path resolves against the directory you run Storybook from:
 
 ```ts
-addons: [{ name: 'storybook-addon-colab', options: { canvasDir: 'design/canvases' } }],
+addons: [{ name: 'storybook-addon-colab', options: { collectionDir: 'design/collections' } }],
 ```
 
 The folder is created when the dev server starts. You don't need to add it to `stories`: the addon does that itself, in the dev server only.
 
-## Using a canvas
+## Using a collection
 
-- **Canvases** in Storybook's toolbar lists your canvases and creates, renames and deletes them. Each canvas is also a sidebar entry under **Canvases**; its URL stays the same when you rename it.
+- **Collections** in Storybook's toolbar lists your collections and creates, renames and deletes them. Each collection is also a sidebar entry under **Collections**; its URL stays the same when you rename it.
 
-  <img src="https://raw.githubusercontent.com/winkerVSbecks/addon-colab/main/assets/screenshots/canvases-menu.png" alt="The Canvases menu open in Storybook’s toolbar, with Rename canvas, Delete canvas, the Design review canvas (3 stories, 2 open) and New canvas." width="600">
+  <img src="https://raw.githubusercontent.com/winkerVSbecks/addon-colab/main/assets/screenshots/collections-menu.png" alt="The Collections menu open in Storybook’s toolbar, with Rename collection, Delete collection, the Design review collection (3 stories, 2 open) and New collection." width="600">
 
-- The **canvas toolbar** shows the canvas's name, its description (an agent can set one; hover to read all of it) and how many stories it has, then **Comment**, the viewport menu, the views (**Grid**, **Rows**, **Columns**; the arrow keys switch between them) and **Threads**. The view is saved in the canvas file.
-- **Adding stories.** Drag a story from Storybook's sidebar and drop it where it should go: a line shows where it will land. **Add to canvas** in Storybook's toolbar (shown while a story is open) adds that story at the end of a canvas you pick. A story can be on a canvas more than once, for example at two viewports.
-- **Each story's header** has a grip, the story's title (click it to open the story in Storybook), its open thread count, its viewport menu, **Live**, and **✕** to remove it from the canvas. Removing shows an **Undo** button for 10 seconds.
+- The **collection toolbar** shows the collection's name, its description (an agent can set one; hover to read all of it) and how many stories it has, then **Comment**, the viewport menu, the views (**Grid**, **Rows**, **Columns**; the arrow keys switch between them) and **Threads**. The view is saved in the collection file.
+- **Adding stories.** Drag a story from Storybook's sidebar and drop it where it should go: a line shows where it will land. **Add to collection** in Storybook's toolbar (shown while a story is open) adds that story at the end of a collection you pick. A story can be in a collection more than once, for example at two viewports.
+- **Each story's header** has a grip, the story's title (click it to open the story in Storybook), its open thread count, its viewport menu, **Live**, and **✕** to remove it from the collection. Removing shows an **Undo** button for 10 seconds.
 - **Reordering.** Drag a story by its grip, or focus the grip and press the arrow keys.
 - **Notes.** A story can have a short note (what to look at), shown under its header; in the Grid view it is cut to one line, with the full text on hover. Notes are set by an agent (`set_story_note`) or in the file; the page doesn't edit them yet.
-- **Live.** Stories load frozen: Storybook's `freeze=finished` mode, with animations paused and no hot reload. **Live** reloads the story without freezing it, so you can interact with it, its play function runs, and code changes hot-reload. Live isn't saved: stories are frozen again when you reopen the canvas.
+- **Live.** Stories load frozen: Storybook's `freeze=finished` mode, with animations paused and no hot reload. **Live** reloads the story without freezing it, so you can interact with it, its play function runs, and code changes hot-reload. Live isn't saved: stories are frozen again when you reopen the collection.
 - **Loading.** Each story renders in its own iframe, like on its own Storybook page. Only stories near the visible part of the page are loaded (a few at a time); stories far away are unloaded and keep their size.
-- **Zoom.** Storybook's own zoom buttons work on canvas pages and zoom the stories. In the Grid view, zooming out fits more cards in a row. Pins and highlights stay on their elements at any zoom, and the thread sidebar keeps its size.
+- **Zoom.** Storybook's own zoom buttons work on collection pages and zoom the stories. In the Grid view, zooming out fits more cards in a row. Pins and highlights stay on their elements at any zoom, and the thread sidebar keeps its size.
 - **Scrolling.** Each view scrolls inside the page. In the Columns view, scroll sideways with a trackpad, <kbd>Shift</kbd>+wheel, or the arrow keys once the stories area has focus.
 - A story whose file was deleted or renamed shows **This story no longer exists** with a **Remove** button, and comes back by itself when the file returns. A story that fails to load shows the error and a **Retry** button.
-- Everything you change is saved to the canvas file at once. A change made elsewhere (another tab, the agent, a hand edit) shows up on an open canvas without a reload, and without reloading the stories that didn't change.
-- Storybook 11 marks a canvas you have edited as new or modified in the sidebar, the same as a story file you changed, because each canvas is a file in your repository.
+- Everything you change is saved to the collection file at once. A change made elsewhere (another tab, the agent, a hand edit) shows up in an open collection without a reload, and without reloading the stories that didn't change.
+- Storybook 11 marks a collection you have edited as new or modified in the sidebar, the same as a story file you changed, because each collection is a file in your repository.
 
 ### Viewports
 
 By default each view uses its own size: Grid lays every story out at 1280 × 800 and scales it into a card, Rows uses the page's width, and Columns uses 480 pixels. You can render stories at a viewport instead:
 
-- **Every story:** the viewport menu in the canvas toolbar (**Auto** = each view's default).
+- **Every story:** the viewport menu in the collection toolbar (**Auto** = each view's default).
 - **One story:** the viewport menu in its header (**Default** = what it would get without this choice; the menu says what that is).
 
 Both menus list your project's Storybook viewports (the toolbar's list: `parameters.viewport.options`, or Storybook's defaults when you haven't set any) and take a **custom width** from 40 to 4000 pixels. Viewports without a pixel width, such as `100%`, aren't offered.
 
 Which viewport a story renders at, first match wins:
 
-1. The viewport chosen for that story on the canvas.
+1. The viewport chosen for that story in the collection.
 2. The story's own viewport, when it sets one (`globals: { viewport: { value: 'mobile1' } }` on the story or its meta, or the project's `initialGlobals`). A rotated viewport reads, for example, "Small mobile (rotated)".
-3. The canvas-wide viewport.
+3. The collection-wide viewport.
 4. The view's default size.
 
 A choice that names a viewport no longer in your project's list is skipped, and the next rule applies.
 
 What a viewport sets depends on the view: Grid lays the story out at the viewport's width and height and fits it into its card; Rows sets the story's width and centres it; Columns sets the column's width. In Rows and Columns the height is always the story's own.
 
-The story is loaded with Storybook's `viewport` global set to the chosen viewport, so the story's own tooling sees it too. Storybook's own rule still applies inside the story: a story that sets its own viewport keeps reading its own value from `globals.viewport`, even when a canvas choice for that story changes its width.
+The story is loaded with Storybook's `viewport` global set to the chosen viewport, so the story's own tooling sees it too. Storybook's own rule still applies inside the story: a story that sets its own viewport keeps reading its own value from `globals.viewport`, even when a collection choice for that story changes its width.
 
 ## Comments and threads
 
@@ -134,11 +134,11 @@ A thread is a conversation pinned to one of three places:
 
 - **An element inside a story**: a button, a heading, a row. Its pin sits at the element's top-right corner and follows it as the story re-renders.
 - **A whole story**: its pin sits where you clicked, or at the story's top-left corner.
-- **The canvas as a whole**: no pin; it is listed under **Whole canvas** in the sidebar. Agents start these (`start_thread` with `{ type: "canvas" }`); 0.1.0 comments at a spot on the board became canvas threads too.
+- **The collection as a whole**: no pin; it is listed under **Whole collection** in the sidebar. Agents start these (`start_thread` with `{ type: "collection" }`).
 
 ### Adding a comment
 
-1. Turn on comment mode: **Comment** in the canvas toolbar, or <kbd>C</kbd>. The stories stop taking clicks (live ones included) so a click picks what to comment on.
+1. Turn on comment mode: **Comment** in the collection toolbar, or <kbd>C</kbd>. The stories stop taking clicks (live ones included) so a click picks what to comment on.
 2. Point at what you want to comment on. The highlight shows what a click would pick, with a label such as `button “Sign up”`. Interactive elements win over what is inside them: pointing at a button's icon picks the button. Hold <kbd>Alt</kbd>/<kbd>⌥</kbd> to pick the exact element under the pointer instead.
 3. Click. A box opens under a new pin. Write your comment and press **Comment** or <kbd>⌘</kbd>/<kbd>Ctrl</kbd>+<kbd>Enter</kbd>. <kbd>Esc</kbd> or **Cancel** closes it; text you typed is kept until you cancel. The box doesn't block the page: you can scroll, filter and open threads in the sidebar while it is open, and text you typed is kept (click its pin to bring the box back). A comment or reply can be up to 10,000 characters (about 1,500 words); near the limit the box counts characters, and past it **Comment** and **Reply** are turned off until the text is shorter, so nothing you typed is lost.
 4. To comment on a whole story, click its empty area, or press <kbd>Tab</kbd> until the story is focused and press <kbd>Enter</kbd> or <kbd>Space</kbd>.
@@ -147,28 +147,28 @@ Press <kbd>C</kbd> or <kbd>Esc</kbd> to leave comment mode. Outside comment mode
 
 ### The thread sidebar
 
-**Threads** in the canvas toolbar shows or hides the sidebar (it opens by itself on a canvas that has threads, and remembers your choice). It lists threads grouped by **Whole canvas**, then each story in canvas order, then **Removed stories**, with open threads first. Filters: **Open**, **Waiting on me** (the agent spoke last), **Resolved** and **All**, each with its count.
+**Threads** in the collection toolbar shows or hides the sidebar (it opens by itself in a collection that has threads, and remembers your choice). It lists threads grouped by **Whole collection**, then each story in collection order, then **Removed stories**, with open threads first. Filters: **Open**, **Waiting on me** (the agent spoke last), **Resolved** and **All**, each with its count.
 
 Click a thread, or a pin on the page, to open the conversation: every message with its author and time (the agent's are marked in purple), a reply box, and **Resolve** or **Reopen**. Opening a thread scrolls its story into view (loading it if needed), scrolls the element into view inside the story, and flashes its pin.
 
 ### Keyboard shortcuts
 
-On a canvas page:
+On a collection page:
 
-| Keys                                          | Where                                       | What                                                                 |
-| --------------------------------------------- | ------------------------------------------- | -------------------------------------------------------------------- |
-| <kbd>C</kbd>                                  | the canvas page, or a live story with focus | Turn comment mode on or off                                          |
-| <kbd>Esc</kbd>                                | the canvas page                             | Close the open thread or the new-thread box, then leave comment mode |
-| <kbd>Enter</kbd> / <kbd>Space</kbd>           | a focused story, in comment mode            | Start a thread on the whole story                                    |
-| Hold <kbd>Alt</kbd>/<kbd>⌥</kbd>              | comment mode                                | Pick the exact element under the pointer                             |
-| <kbd>⌘</kbd>/<kbd>Ctrl</kbd>+<kbd>Enter</kbd> | in a comment or reply box                   | Send it                                                              |
-| <kbd>J</kbd> / <kbd>K</kbd>                   | the canvas page, not while typing           | Next / previous open thread                                          |
-| <kbd>↑</kbd> / <kbd>↓</kbd>                   | the sidebar's list                          | Move between threads                                                 |
-| Arrow keys                                    | a story's grip                              | Move the story earlier or later                                      |
-| Arrow keys                                    | the view switcher                           | Switch view                                                          |
-| Arrow keys, <kbd>Home</kbd>, <kbd>End</kbd>   | an open viewport menu                       | Move between viewports; <kbd>Enter</kbd> chooses                     |
+| Keys                                          | Where                                           | What                                                                 |
+| --------------------------------------------- | ----------------------------------------------- | -------------------------------------------------------------------- |
+| <kbd>C</kbd>                                  | the collection page, or a live story with focus | Turn comment mode on or off                                          |
+| <kbd>Esc</kbd>                                | the collection page                             | Close the open thread or the new-thread box, then leave comment mode |
+| <kbd>Enter</kbd> / <kbd>Space</kbd>           | a focused story, in comment mode                | Start a thread on the whole story                                    |
+| Hold <kbd>Alt</kbd>/<kbd>⌥</kbd>              | comment mode                                    | Pick the exact element under the pointer                             |
+| <kbd>⌘</kbd>/<kbd>Ctrl</kbd>+<kbd>Enter</kbd> | in a comment or reply box                       | Send it                                                              |
+| <kbd>J</kbd> / <kbd>K</kbd>                   | the collection page, not while typing           | Next / previous open thread                                          |
+| <kbd>↑</kbd> / <kbd>↓</kbd>                   | the sidebar's list                              | Move between threads                                                 |
+| Arrow keys                                    | a story's grip                                  | Move the story earlier or later                                      |
+| Arrow keys                                    | the view switcher                               | Switch view                                                          |
+| Arrow keys, <kbd>Home</kbd>, <kbd>End</kbd>   | an open viewport menu                           | Move between viewports; <kbd>Enter</kbd> chooses                     |
 
-Keys pressed inside a live story belong to the story, apart from <kbd>C</kbd> and <kbd>Esc</kbd> for comment mode. <kbd>C</kbd> doesn't work while focus is in Storybook's own UI (the sidebar, the toolbar); click the canvas page first.
+Keys pressed inside a live story belong to the story, apart from <kbd>C</kbd> and <kbd>Esc</kbd> for comment mode. <kbd>C</kbd> doesn't work while focus is in Storybook's own UI (the sidebar, the toolbar); click the collection page first.
 
 ### How comment pins find their element, and when they don't
 
@@ -195,7 +195,7 @@ Also:
 
 - A pin whose element is scrolled out of view inside the story (in a scrolling list, say) is dimmed on the edge of that list. Opening its thread scrolls the list to it.
 - A thread an agent starts with only a CSS selector attaches when the selector matches exactly one element; the page then fills in the element's HTML, text, role and name in the file, so from then on it is matched like any other. When the selector matches several elements, the pin is put on none of them: it shows on its story and says how many elements the selector matches.
-- The agent tools report what the open canvas page last found for each element thread (`location.match`), but only after a canvas page has shown the pin since Storybook started, and only in the dev server's memory.
+- The agent tools report what the open collection page last found for each element thread (`location.match`), but only after a collection page has shown the pin since Storybook started, and only in the dev server's memory.
 
 ## Connect a coding agent
 
@@ -245,32 +245,32 @@ claude mcp add --transport http storybook-colab http://localhost:6006/colab/mcp
 }
 ```
 
-The path is different from `@storybook/addon-mcp`'s `/mcp`, so both addons can be installed together. The agent only reads threads when you ask it to; nothing is pushed to it. The server's instructions tell the agent how to build a canvas and how to work through feedback, so a short request is usually enough.
+The path is different from `@storybook/addon-mcp`'s `/mcp`, so both addons can be installed together. The agent only reads threads when you ask it to; nothing is pushed to it. The server's instructions tell the agent how to build a collection and how to work through feedback, so a short request is usually enough.
 
 ### Tools
 
-| Tool                 | What it does                                                                                                                                                                                                                                                                       |
-| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `list_canvases`      | Every canvas with its id, name, view, link (`url`), story count and open/total thread counts. Files in the canvas folder that are not valid canvases are listed under `invalid`, with the reasons.                                                                                 |
-| `get_canvas`         | One canvas: name, description, view, viewport, link, its stories in order (item id, story id, title, story file, note, viewport) and every thread with its location, replies and who spoke last.                                                                                   |
-| `find_stories`       | Searches Storybook's story index. Every word of the query must appear in the story id, component title, story name or story file. Returns story ids with title, name and story file.                                                                                               |
-| `create_canvas`      | Creates a canvas with a name, an optional description, view and viewport, and stories in order, each with an optional note and viewport. Every story id must be in Storybook's index; unknown ids are named, with stories of the same component suggested, and nothing is written. |
-| `add_stories`        | Adds stories to a canvas, at the end or at an index.                                                                                                                                                                                                                               |
-| `remove_story`       | Removes one story (by item id). Its threads are kept and say the story is no longer on the canvas.                                                                                                                                                                                 |
-| `set_story_note`     | Sets or removes the note shown with one story (up to 500 characters).                                                                                                                                                                                                              |
-| `set_story_viewport` | Sets the viewport one story renders at, ahead of its own and the canvas's; `null` resets it.                                                                                                                                                                                       |
-| `reorder_stories`    | Puts stories in the order of the given item ids; stories not listed keep their order after them.                                                                                                                                                                                   |
-| `update_canvas`      | Changes a canvas's name, description, view (`grid`, `rows`, `columns`) or canvas-wide viewport.                                                                                                                                                                                    |
-| `list_threads`       | Threads, oldest first, on one canvas or all of them, filtered by `status` (`open`/`resolved`), `author` (who started it) or `waitingOn`: `"agent"` lists open threads where the user spoke last, `"user"` those where the agent did.                                               |
-| `start_thread`       | Starts an open thread written by the agent, anchored to a story (`{ type: "story", itemId }`), an element (`{ type: "element", itemId, target: { selector } }`), the canvas (`{ type: "canvas" }`) or the same place as another thread (`{ type: "sameAs", threadId }`).           |
-| `reply_to_thread`    | Adds a reply written by the agent. Does not change the thread's status.                                                                                                                                                                                                            |
-| `resolve_thread`     | Marks a thread resolved. Resolving a resolved thread changes nothing and keeps its original `resolvedAt`.                                                                                                                                                                          |
-| `reopen_thread`      | Marks a resolved thread open again.                                                                                                                                                                                                                                                |
+| Tool                 | What it does                                                                                                                                                                                                                                                                           |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `list_collections`   | Every collection with its id, name, view, link (`url`), story count and open/total thread counts. Files in the collection folder that are not valid collections are listed under `invalid`, with the reasons.                                                                          |
+| `get_collection`     | One collection: name, description, view, viewport, link, its stories in order (item id, story id, title, story file, note, viewport) and every thread with its location, replies and who spoke last.                                                                                   |
+| `find_stories`       | Searches Storybook's story index. Every word of the query must appear in the story id, component title, story name or story file. Returns story ids with title, name and story file.                                                                                                   |
+| `create_collection`  | Creates a collection with a name, an optional description, view and viewport, and stories in order, each with an optional note and viewport. Every story id must be in Storybook's index; unknown ids are named, with stories of the same component suggested, and nothing is written. |
+| `add_stories`        | Adds stories to a collection, at the end or at an index.                                                                                                                                                                                                                               |
+| `remove_story`       | Removes one story (by item id). Its threads are kept and say the story is no longer in the collection.                                                                                                                                                                                 |
+| `set_story_note`     | Sets or removes the note shown with one story (up to 500 characters).                                                                                                                                                                                                                  |
+| `set_story_viewport` | Sets the viewport one story renders at, ahead of its own and the collection's; `null` resets it.                                                                                                                                                                                       |
+| `reorder_stories`    | Puts stories in the order of the given item ids; stories not listed keep their order after them.                                                                                                                                                                                       |
+| `update_collection`  | Changes a collection's name, description, view (`grid`, `rows`, `columns`) or collection-wide viewport.                                                                                                                                                                                |
+| `list_threads`       | Threads, oldest first, in one collection or all of them, filtered by `status` (`open`/`resolved`), `author` (who started it) or `waitingOn`: `"agent"` lists open threads where the user spoke last, `"user"` those where the agent did.                                               |
+| `start_thread`       | Starts an open thread written by the agent, anchored to a story (`{ type: "story", itemId }`), an element (`{ type: "element", itemId, target: { selector } }`), the collection (`{ type: "collection" }`) or the same place as another thread (`{ type: "sameAs", threadId }`).       |
+| `reply_to_thread`    | Adds a reply written by the agent. Does not change the thread's status.                                                                                                                                                                                                                |
+| `resolve_thread`     | Marks a thread resolved. Resolving a resolved thread changes nothing and keeps its original `resolvedAt`.                                                                                                                                                                              |
+| `reopen_thread`      | Marks a resolved thread open again.                                                                                                                                                                                                                                                    |
 
-- Every result that names a canvas includes its link (`url`), built from the address the agent connected to.
+- Every result that names a collection includes its link (`url`), built from the address the agent connected to.
 - Each thread says who started it (`author`), who spoke last (`lastAuthor`, `lastMessageAt`) and, while it is open, who is expected to answer (`waitingOn`).
-- Everything the agent writes is marked `author: "agent"` and shows on an open canvas at once.
-- **Viewports** are given by key or name (`"mobile1"` or `"Small mobile"`) or as a width in pixels (`390`, or `"390px"`), from 40 to 4000. The tools check names against the viewport list a canvas page last reported to the dev server; until a canvas page has been opened since Storybook started, they check against Storybook's default list and say so. The list in the tool descriptions is the one known when the agent lists the tools, so an agent that listed them before you opened a canvas may see Storybook's defaults there. An unknown name is rejected, the error names the valid ones, and nothing is written.
+- Everything the agent writes is marked `author: "agent"` and shows in an open collection at once.
+- **Viewports** are given by key or name (`"mobile1"` or `"Small mobile"`) or as a width in pixels (`390`, or `"390px"`), from 40 to 4000. The tools check names against the viewport list a collection page last reported to the dev server; until a collection page has been opened since Storybook started, they check against Storybook's default list and say so. The list in the tool descriptions is the one known when the agent lists the tools, so an agent that listed them before you opened a collection may see Storybook's defaults there. An unknown name is rejected, the error names the valid ones, and nothing is written.
 - Errors come back as text starting with a code, such as `NOT_FOUND:` or `INVALID_INPUT:`.
 
 ### What a thread's location contains
@@ -281,7 +281,7 @@ Every thread returned by the tools has a `location`. For a thread on an element:
 {
   "type": "element",
   "itemId": "item-header01",
-  "onCanvas": true,
+  "inCollection": true,
   "storyId": "example-header--logged-out",
   "title": "Example/Header",
   "storyFile": "./src/stories/Header.stories.ts",
@@ -298,19 +298,19 @@ Every thread returned by the tools has a `location`. For a thread on an element:
 - `html` and `text` are the element's markup and text when the thread was started, each cut to 2000 characters.
 - `role` and `name` are the element's accessible role and name, when it has them.
 - `context` is added when the story has several elements that look the same (each row's "Delete"): it is the text of the nearest ancestor that tells this one apart, such as its row.
-- `onCanvas` is `false` when the story has since been removed from the canvas; the location still names the story.
-- `match` is what a canvas page found for the element when it last showed the pin: `matched` (the pin is on it), `ambiguous` with `matches` (the selector matches that many elements, so the pin is on none of them; start a new thread with a more specific selector), `missing` (no element matches, the one that does has another role, or the element is gone), or `unchecked` (no canvas page has shown the pin since Storybook started).
+- `inCollection` is `false` when the story has since been removed from the collection; the location still names the story.
+- `match` is what a collection page found for the element when it last showed the pin: `matched` (the pin is on it), `ambiguous` with `matches` (the selector matches that many elements, so the pin is on none of them; start a new thread with a more specific selector), `missing` (no element matches, the one that does has another role, or the element is gone), or `unchecked` (no collection page has shown the pin since Storybook started).
 
-A thread on a whole story has `type: "story"`, `itemId`, `onCanvas`, `storyId`, `title`, `storyFile` and, if it was pinned at a spot, `offset: { x, y }` from the story's top-left corner. A thread on the canvas has `type: "canvas"` and nothing else.
+A thread on a whole story has `type: "story"`, `itemId`, `inCollection`, `storyId`, `title`, `storyFile` and, if it was pinned at a spot, `offset: { x, y }` from the story's top-left corner. A thread in the collection has `type: "collection"` and nothing else.
 
 The location describes the element as it was when the thread was started. It does not say whether the pin is currently attached on the page (see [How comment pins find their element](#how-comment-pins-find-their-element-and-when-they-dont)).
 
 ### Security
 
-The endpoint has no authentication, like the rest of Storybook's dev server. Anything that can reach the dev server can read and write your canvases through it.
+The endpoint has no authentication, like the rest of Storybook's dev server. Anything that can reach the dev server can read and write your collections through it.
 
 - With the default host, Storybook listens on your machine only. The endpoint also refuses browser requests whose `Origin` is not an allowed host, so a web page on another site can't call it through your browser.
-- **If you run Storybook with `--host 0.0.0.0` and no `core.allowedHosts`, Storybook accepts every host name.** Then anyone on your network can read and write canvases, and so can a web page using DNS rebinding, because the Origin check accepts every host too. Listing the host names you use blocks DNS rebinding and requests made under other host names:
+- **If you run Storybook with `--host 0.0.0.0` and no `core.allowedHosts`, Storybook accepts every host name.** Then anyone on your network can read and write collections, and so can a web page using DNS rebinding, because the Origin check accepts every host too. Listing the host names you use blocks DNS rebinding and requests made under other host names:
 
   ```ts
   export default defineMain({
@@ -321,15 +321,15 @@ The endpoint has no authentication, like the rest of Storybook's dev server. Any
 
   `allowedHosts: true` turns the check off entirely; avoid it.
 
-  `allowedHosts` does not make the endpoint private: anyone who can reach your machine's IP address can still read and write canvases. Do not use `--host 0.0.0.0` on a network you don't trust.
+  `allowedHosts` does not make the endpoint private: anyone who can reach your machine's IP address can still read and write collections. Do not use `--host 0.0.0.0` on a network you don't trust.
 
-## Canvas file format
+## Collection file format
 
-One JSON file per canvas, named after its id: `.storybook/canvases/design-review.json`. The addon writes these files itself; you can also edit them by hand, and an open canvas picks up the edit.
+One JSON file per collection, named after its id: `.storybook/collections/design-review.json`. The addon writes these files itself; you can also edit them by hand, and an open collection picks up the edit.
 
 ```json
 {
-  "schemaVersion": 2,
+  "schemaVersion": 3,
   "id": "design-review",
   "name": "Design review",
   "description": "Header and button polish before the 0.2 release.",
@@ -386,7 +386,7 @@ One JSON file per canvas, named after its id: `.storybook/canvases/design-review
       "author": "agent",
       "body": "Should the button sit closer to the header?",
       "status": "resolved",
-      "anchor": { "type": "canvas" },
+      "anchor": { "type": "collection" },
       "createdAt": "2026-11-25T15:25:00.000Z",
       "resolvedAt": "2026-11-25T15:30:00.000Z",
       "replies": []
@@ -398,13 +398,13 @@ One JSON file per canvas, named after its id: `.storybook/canvases/design-review
 - `id` is a lowercase slug (letters, digits, single dashes) and must match the file name. Timestamps are ISO strings in UTC. Ids are unique across items, threads and replies.
 - `name` is up to 200 characters, `description` (optional) up to 2000.
 - `view` is `"grid"` (the default), `"rows"` or `"columns"`.
-- `viewport` (optional, on the canvas and on each item) is `{ "name": "<key>" }`, a key in your project's `parameters.viewport.options` (or Storybook's defaults: `mobile1`, `mobile2`, `tablet`, `desktop`), or `{ "width": <40–4000> }` in CSS pixels. Absent means the default; see [Viewports](#viewports) for the order of precedence.
+- `viewport` (optional, in the collection and on each item) is `{ "name": "<key>" }`, a key in your project's `parameters.viewport.options` (or Storybook's defaults: `mobile1`, `mobile2`, `tablet`, `desktop`), or `{ "width": <40–4000> }` in CSS pixels. Absent means the default; see [Viewports](#viewports) for the order of precedence.
 - **Items** are `{ id, storyId, note?, viewport? }`, in the order the views show them. `note` is up to 500 characters. The same story can appear in more than one item.
 - **Threads** are `{ id, author: "user" | "agent", body, status: "open" | "resolved", anchor, createdAt, resolvedAt?, replies }`. `resolvedAt` is present exactly when `status` is `"resolved"`. **Replies** are `{ id, author, body, createdAt }`. A `body` is trimmed text of 1 to 10,000 characters; a file with a longer one is shown as invalid, and the agent tools refuse one with an error that says the limit.
 - **Anchors** are one of:
   - `{ "type": "element", itemId, target }`: an element inside a story.
   - `{ "type": "story", itemId, storyId, x?, y? }`: a whole story; `x` and `y` (both or neither) are where it was clicked, in the story's own pixels from its top-left corner.
-  - `{ "type": "canvas" }`: the canvas as a whole.
+  - `{ "type": "collection" }`: the collection as a whole.
 
   An `itemId` can point to an item that has since been removed; the target or `storyId` still names the story.
 
@@ -415,22 +415,22 @@ One JSON file per canvas, named after its id: `.storybook/canvases/design-review
 
   An agent's target can be just `{ selector }` (with empty `html` and `text`); the page fills in the rest when the selector matches exactly one element.
 
-- **Files from 0.1.0** (`schemaVersion: 1`, with frames and comments) are read as version 2 and written as version 2 on their next change: frames become items in their order, comments become threads, and a comment at a spot on the board becomes a thread on the canvas. Positions, sizes and drawings are dropped. Files saved by pre-release builds of 0.2.0 with `view: "canvas"`, positions or drawings are read the same way and show in the Grid view. Reading a file never rewrites it.
-- A file with another `schemaVersion`, or one that doesn't validate, is shown as a broken canvas that you can delete; the addon never overwrites it. Unknown keys are dropped on the next write.
+- **Files from older versions are not opened.** This version reads `schemaVersion: 3` only. A file written by 0.1.0 (`schemaVersion: 1`) or by a 0.2.0 pre-release (`schemaVersion: 2`, from when a collection was called a canvas) is listed as a broken collection with an error that names the file and says it was written by an older version; recreate it (see the 0.2.0 entry in the CHANGELOG). The addon never upgrades, overwrites or deletes such a file.
+- A file with an unknown `schemaVersion`, or one that doesn't validate, is shown as a broken collection that you can delete; the addon never overwrites it. Unknown keys are dropped on the next write.
 
 ## Known limitations
 
 - Comment mode picks elements with the pointer; from the keyboard you can only start a thread on a whole story. Pins are buttons you can reach with <kbd>Tab</kbd>.
 - Elements inside a shadow root or a nested iframe can't be commented on individually; comment on the story instead.
-- On the page, people can't start a thread on the whole canvas or edit a story's note; agents can, and so can a hand edit of the file. There is no delete for threads.
+- On the page, people can't start a thread on the whole collection or edit a story's note; agents can, and so can a hand edit of the file. There is no delete for threads.
 - After a reorder, <kbd>Tab</kbd> moves through stories in the order they were added until the page reloads (moving an iframe in the page would reload its story).
 - Opening a whole-story thread pinned at a spot scrolls the story into view, but not the story's own scroll to that spot.
 - A thread's pin sits at its element's top-right corner. When that corner is at the top or right edge of the story, the pin moves inside the story: below the element if there is room, otherwise over the element's corner.
 - Grid cards lay every story out at 1280 × 800 unless a viewport applies; stories that are taller scroll inside their card.
-- To know each story's own viewport, the canvas page loads each story's CSF module once (not its rendering), so a story file with side effects at import time runs them on the canvas page too.
-- Only one Storybook dev server should use a canvas folder at a time. Two servers writing the same files can lose each other's writes.
-- When there are no canvases yet, Storybook prints `No story files found for the specified pattern: …/canvases/*.json` at startup. It is harmless; Storybook gives addons no way to silence it.
-- Real-time multi-user editing, accounts and permissions are out of scope. So are drawing, image export and sending images of the canvas to the agent.
+- To know each story's own viewport, the collection page loads each story's CSF module once (not its rendering), so a story file with side effects at import time runs them on the collection page too.
+- Only one Storybook dev server should use a collection folder at a time. Two servers writing the same files can lose each other's writes.
+- When there are no collections yet, Storybook prints `No story files found for the specified pattern: …/collections/*.json` at startup. It is harmless; Storybook gives addons no way to silence it.
+- Real-time multi-user editing, accounts and permissions are out of scope. So are drawing, image export and sending images of the collection to the agent.
 
 ## Development
 
@@ -443,11 +443,11 @@ pnpm lint && pnpm typecheck
 pnpm check:browser    # browser checks in the installed Chrome (see below)
 ```
 
-The repository ships two example canvases in `.storybook/canvases/` (`component-review.json` and `testing.json`); they appear under **Canvases** in the sidebar when you run `pnpm storybook`.
+The repository ships two example collections in `.storybook/collections/` (`component-review.json` and `testing.json`); they appear under **Collections** in the sidebar when you run `pnpm storybook`.
 
-`pnpm check:browser` runs `scripts/check-story-frame.mjs` and every `scripts/check-collection-*.mjs` in the installed Google Chrome through `playwright-core` (set `CHROME` to its executable if it is not in `/Applications`). It starts its own Storybook on port 6190 (set `PORT` to change it) from `scripts/check-storybook`, which loads the addon from `src/` with the example stories and the check-only stories in `scripts/fixtures`, and keeps canvases in a temporary `.sb-checks/` folder (set `CHECK_WORK_DIR` to use another one) that is deleted afterwards, so it never touches `.storybook/canvases`. Pass words to run some of the checks only: `pnpm check:browser threads viewports`. Some checks edit or delete a story file in `scripts/fixtures` and put it back; the command restores any fixture that is missing (from git) before and after the run, also when it had to kill a check that hung.
+`pnpm check:browser` runs `scripts/check-story-frame.mjs` and every `scripts/check-collection-*.mjs` in the installed Google Chrome through `playwright-core` (set `CHROME` to its executable if it is not in `/Applications`). It starts its own Storybook on port 6190 (set `PORT` to change it) from `scripts/check-storybook`, which loads the addon from `src/` with the example stories and the check-only stories in `scripts/fixtures`, and keeps collections in a temporary `.sb-checks/` folder (set `CHECK_WORK_DIR` to use another one) that is deleted afterwards, so it never touches `.storybook/collections`. Pass words to run some of the checks only: `pnpm check:browser threads viewports`. Some checks edit or delete a story file in `scripts/fixtures` and put it back; the command restores any fixture that is missing (from git) before and after the run, also when it had to kill a check that hung.
 
-`pnpm screenshots` regenerates the README screenshots in `assets/screenshots/` (`scripts/readme-screenshots.mjs`). Like the browser checks, it starts its own Storybook (port 6197, `PORT` to change it; config in `scripts/screenshot-storybook`) with a temporary `.sb-screenshots/` canvas folder. It builds the scene the way a person and an agent would (the canvas over MCP, a comment through comment mode, the agent's reply over MCP), captures at 1440 × 900 at 2x and scales each image to 1600 px wide. `ONLY=hero,thread pnpm screenshots` makes some of them. Compress the PNGs before committing, for example with `npx -y pngquant-bin --quality 80-95 --strip --force --ext .png assets/screenshots/*.png` and `npx -y oxipng -o 4 --strip safe assets/screenshots/*.png`.
+`pnpm screenshots` regenerates the README screenshots in `assets/screenshots/` (`scripts/readme-screenshots.mjs`). Like the browser checks, it starts its own Storybook (port 6197, `PORT` to change it; config in `scripts/screenshot-storybook`) with a temporary `.sb-screenshots/` collection folder. It builds the scene the way a person and an agent would (the collection over MCP, a comment through comment mode, the agent's reply over MCP), captures at 1440 × 900 at 2x and scales each image to 1600 px wide. `ONLY=hero,thread pnpm screenshots` makes some of them. Compress the PNGs before committing, for example with `npx -y pngquant-bin --quality 80-95 --strip --force --ext .png assets/screenshots/*.png` and `npx -y oxipng -o 4 --strip safe assets/screenshots/*.png`.
 
 ### Visual tests
 
@@ -455,7 +455,7 @@ The **Chromatic** workflow ([`.github/workflows/chromatic.yml`](.github/workflow
 
 - **Review changes in Chromatic, not in the job log.** Visual changes do not fail the job (it fails only when the Storybook does not build or a story errors). Chromatic's **UI Tests** check on the pull request stays pending until someone accepts or denies the changes, and that check is what to wait for before merging.
 - **Baselines.** Changes merged into `main` are accepted automatically (`autoAcceptChanges`), so `main` stays the baseline for new branches.
-- **What is snapshotted.** Every story in the static build, in Chromatic's capture browser. Canvases themselves are not in the static build (they need the dev server); the **Addon/Canvas page** stories show the page with fixed data. Stories that exist for the browser checks (**Addon/Story frame › Many**, **Animated target**) have `chromatic: { disableSnapshot: true }`.
+- **What is snapshotted.** Every story in the static build, in Chromatic's capture browser. Collections themselves are not in the static build (they need the dev server); the **Addon/Collection page** stories show the page with fixed data. Stories that exist for the browser checks (**Addon/Story frame › Many**, **Animated target**) have `chromatic: { disableSnapshot: true }`.
 - **Animations.** Chromatic pauses CSS animations on their last frame, so spinners in loading stories are stable.
 
 The published Storybook for `main` is at the link in the badge above. Each branch gets its own at `https://<branch>--6b084d0ac639954a18641c7a.chromatic.com`.

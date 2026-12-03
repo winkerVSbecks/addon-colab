@@ -1,11 +1,11 @@
 {
   "name": "storybook-addon-colab",
   "version": "0.2.0",
-  "description": "Collect stories on a canvas, view them as a grid, rows or columns at any viewport, discuss them in threads pinned to elements, and let a coding agent build canvases and work through feedback over MCP",
+  "description": "Collect stories in a collection, view them as a grid, rows or columns at any viewport, discuss them in threads pinned to elements, and let a coding agent build collections and work through feedback over MCP",
   "keywords": [
     "storybook-addon",
     "storybook-addons",
-    "canvas",
+    "collections",
     "comments",
     "annotations",
     "viewports",
@@ -109,7 +109,7 @@
     ]
   },
   "storybook": {
-    "displayName": "Colab Canvas",
+    "displayName": "Colab",
     "supportedFrameworks": [
       "react-vite"
     ],
