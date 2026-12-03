@@ -18,6 +18,7 @@ A canvas is now a collection of stories to review and discuss together, shown as
 - **Reorder and remove.** Drag a story's grip, or use its arrow keys, to reorder. Remove a story from its header, with Undo. Drop a story from the sidebar where it should go.
 - **Agent tools for building canvases:** `find_stories`, `create_canvas`, `add_stories`, `remove_story`, `set_story_note`, `set_story_viewport`, `reorder_stories` and `update_canvas`. Every result includes the canvas link (`url`). Story ids are checked against Storybook's index, and viewport names against the project's viewport list.
 - **Agent tools for threads:** `list_threads` (with `waitingOn` to find threads waiting on the agent or the user), `start_thread`, `reply_to_thread`, `resolve_thread` and `reopen_thread`. Each thread says who spoke last (`lastAuthor`) and who is expected to answer (`waitingOn`), and an element thread says whether the canvas page found its element (`location.match`: matched, ambiguous with the number of matches, missing, or unchecked), so an agent whose selector matched several elements knows to use a more specific one.
+- **A limit on message length:** a comment or reply is at most 10,000 characters, in the file, from the page and from the agent tools. The comment and reply boxes count characters near the limit and won't send past it (the text is kept); the agent tools return an error that says the limit.
 
 ### Changed
 

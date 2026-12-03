@@ -27,6 +27,12 @@ const ID_PATTERN = /^[A-Za-z0-9_-]+$/;
 const MAX_CANVAS_NAME_LENGTH = 200;
 const MAX_CANVAS_DESCRIPTION_LENGTH = 2000;
 const MAX_ITEM_NOTE_LENGTH = 500;
+/**
+ * The longest message (a thread's first message or a reply), in characters after trimming. About
+ * 1,500 words: room for a detailed review, short enough to read in the sidebar. The file, the store,
+ * the channel, the agent tools and the page's text boxes all use this one limit.
+ */
+export const MAX_MESSAGE_LENGTH = 10_000;
 /** Custom widths, in CSS px. Storybook's own minimum for a viewport is 40px. */
 export const MIN_VIEWPORT_WIDTH = 40;
 export const MAX_VIEWPORT_WIDTH = 4000;
@@ -45,6 +51,18 @@ export const canvasNameSchema = z.string().trim().min(1).max(MAX_CANVAS_NAME_LEN
 export const canvasDescriptionSchema = z.string().trim().min(1).max(MAX_CANVAS_DESCRIPTION_LENGTH);
 /** Short text from whoever added the story, for example what to look at. */
 export const itemNoteSchema = z.string().trim().min(1).max(MAX_ITEM_NOTE_LENGTH);
+
+/** What a person or an agent is told about a message over `MAX_MESSAGE_LENGTH` characters long. */
+export function messageTooLong(length: number): string {
+  return `must be at most ${MAX_MESSAGE_LENGTH.toLocaleString('en-US')} characters; this one has ${length.toLocaleString('en-US')}. Split it into a shorter message and replies`;
+}
+
+/** A message's text: trimmed, not empty, at most `MAX_MESSAGE_LENGTH` characters. */
+export const messageBodySchema = z
+  .string()
+  .trim()
+  .min(1, 'must not be empty')
+  .max(MAX_MESSAGE_LENGTH, { error: (issue) => messageTooLong(String(issue.input).length) });
 
 /**
  * The viewport stories render at: one of the project's Storybook viewports by its key (the key in
@@ -139,7 +157,7 @@ export const anchorSchema = z.discriminatedUnion('type', [elementAnchorSchema, s
 export const replySchema = z.object({
   id,
   author: authorSchema,
-  body: z.string().trim().min(1),
+  body: messageBodySchema,
   createdAt: timestamp,
 });
 
@@ -151,7 +169,7 @@ export const threadSchema = z
   .object({
     id,
     author: authorSchema,
-    body: z.string().trim().min(1),
+    body: messageBodySchema,
     status: threadStatusSchema,
     anchor: anchorSchema,
     createdAt: timestamp,

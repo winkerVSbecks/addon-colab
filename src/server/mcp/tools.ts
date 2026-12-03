@@ -13,6 +13,7 @@ import {
   type Anchor,
   CANVAS_ID_PATTERN,
   type CanvasFile,
+  MAX_MESSAGE_LENGTH,
   MAX_VIEWPORT_WIDTH,
   MIN_VIEWPORT_WIDTH,
   type ViewportChoice,
@@ -22,6 +23,7 @@ import {
   canvasViewSchema,
   elementTargetSchema,
   itemNoteSchema,
+  messageBodySchema,
   threadStatusSchema,
 } from '../../canvas-file';
 import { canvasStoryId } from '../../canvas-entry';
@@ -87,7 +89,7 @@ const canvasId = z
 const shortId = z.string().min(1).max(100);
 const itemIdInput = shortId.describe('Item id of a story on this canvas (stories[].itemId from get_canvas).');
 const threadIdInput = shortId.describe('Thread id from list_threads or get_canvas.');
-const body = z.string().trim().min(1).max(10_000);
+const body = messageBodySchema;
 const viewportInput = z
   .union([z.string().min(1).max(100), z.number()])
   .describe(
@@ -568,7 +570,9 @@ export function createColabMcpServer({
         'Starts an open thread, written by the agent, on a canvas: a question for the user or a remark. It appears on the open canvas immediately and waits on the user. Anchor it to a whole story ({ type: "story", itemId, optional x/y offset }), an element inside a story ({ type: "element", itemId, target: { selector, html, text, role, name } }), the canvas as a whole ({ type: "canvas" }) or the same place as an existing thread ({ type: "sameAs", threadId }). Returns the thread and the canvas link (url). An element thread pins only to the one element its selector matches, never to one of several: its location.match is "unchecked" until a canvas page shows the story, then "matched", "ambiguous" (with matches) or "missing"; check it with list_threads and re-anchor with a more specific selector if it is not "matched".',
       inputSchema: {
         canvasId,
-        body: body.describe('The message, e.g. a question for the user.'),
+        body: body.describe(
+          `The message, e.g. a question for the user. At most ${MAX_MESSAGE_LENGTH.toLocaleString('en-US')} characters.`,
+        ),
         anchor: anchorInput,
       },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
@@ -590,7 +594,11 @@ export function createColabMcpServer({
       title: 'Reply in a thread',
       description:
         'Adds a reply, written by the agent, to a thread (for example to answer the user or say what was changed). Does not change its status; use resolve_thread for that. Returns the thread with all replies.',
-      inputSchema: { canvasId, threadId: threadIdInput, body: body.describe('The reply text.') },
+      inputSchema: {
+        canvasId,
+        threadId: threadIdInput,
+        body: body.describe(`The reply text. At most ${MAX_MESSAGE_LENGTH.toLocaleString('en-US')} characters.`),
+      },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     },
     ({ canvasId: id, threadId, body: text }) =>

@@ -27,6 +27,7 @@ import {
   setCanvasViewport,
   setStoryItemViewport,
   validateCanvasFile,
+  MAX_MESSAGE_LENGTH,
 } from './canvas-file';
 
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
@@ -258,6 +259,18 @@ describe('validateCanvasFile: invalid files', () => {
       expect.stringMatching(/^threads\[0\]\.author:/),
       expect.stringMatching(/^threads\[0\]\.replies\[0\]\.body:/),
       expect.stringMatching(/^threads\[1\]\.status:/),
+    ]);
+  });
+
+  it('accepts a message of exactly MAX_MESSAGE_LENGTH characters and rejects a longer one, saying by how much', () => {
+    const canvas = fixture();
+    canvas.threads[0]!.body = `  ${'a'.repeat(MAX_MESSAGE_LENGTH)}\n`;
+    expect(validateCanvasFile(canvas).ok).toBe(true);
+    canvas.threads[0]!.body = 'a'.repeat(MAX_MESSAGE_LENGTH + 1);
+    canvas.threads[0]!.replies[0]!.body = 'line\n'.repeat(2500);
+    expect(expectErrors(canvas)).toEqual([
+      'threads[0].body: must be at most 10,000 characters; this one has 10,001. Split it into a shorter message and replies',
+      'threads[0].replies[0].body: must be at most 10,000 characters; this one has 12,499. Split it into a shorter message and replies',
     ]);
   });
 

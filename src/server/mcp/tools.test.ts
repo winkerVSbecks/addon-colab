@@ -984,6 +984,26 @@ describe('reply, resolve and reopen', () => {
     expect(stored?.resolvedAt).toBeUndefined();
   });
 
+  it('refuses a message over 10,000 characters with an error that says the limit, writing nothing', async () => {
+    const before = await fileText();
+    const tooLong = 'a'.repeat(10_001);
+    const attempts = [
+      call('start_thread', { canvasId: 'design-review', body: tooLong, anchor: { type: 'canvas' } }),
+      call('reply_to_thread', { canvasId: 'design-review', threadId: 'thread-button01', body: tooLong }),
+    ];
+    for (const { isError, text } of await Promise.all(attempts)) {
+      expect(isError).toBe(true);
+      expect(text).toContain('must be at most 10,000 characters; this one has 10,001');
+    }
+    expect(await fileText()).toBe(before);
+    const longest = await callJson('reply_to_thread', {
+      canvasId: 'design-review',
+      threadId: 'thread-button01',
+      body: 'a'.repeat(10_000),
+    });
+    expect(longest.replies.at(-1).body).toHaveLength(10_000);
+  });
+
   it('reports an unknown thread', async () => {
     for (const name of ['reply_to_thread', 'resolve_thread', 'reopen_thread']) {
       const { isError, text } = await call(name, { canvasId: 'design-review', threadId: 'thread-nope', body: 'x' });

@@ -2,13 +2,13 @@
  * Pieces shared by the new-thread composer on a pin (`FrameComments`) and the thread sidebar
  * (`ThreadSidebar`): who wrote a message, and a text box with its send button.
  */
-import React, { useState } from 'react';
+import React, { useId, useState } from 'react';
 
 import { Button, Form } from 'storybook/internal/components';
 import { SparkleIcon, UserIcon } from '@storybook/icons';
 import { styled } from 'storybook/theming/emotion';
 
-import type { Author } from '../../canvas-file';
+import { type Author, MAX_MESSAGE_LENGTH } from '../../canvas-file';
 
 export function authorLabel(author: Author): string {
   return author === 'agent' ? 'Agent' : 'You';
@@ -42,6 +42,33 @@ export const Muted = styled.span(({ theme }) => ({
 
 const Actions = styled.div({ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 6 });
 
+const Count = styled.span(({ theme }) => ({
+  marginRight: 'auto',
+  minWidth: 0,
+  fontSize: theme.typography.size.s1,
+  color: theme.textMutedColor,
+  fontVariantNumeric: 'tabular-nums',
+  '&[data-over]': { color: theme.base === 'dark' ? '#ff8a80' : theme.color.negativeText },
+}));
+
+/** From this many characters on, the text box shows how many are left. */
+const COUNT_FROM = Math.round(MAX_MESSAGE_LENGTH * 0.9);
+const formatCount = (count: number) => count.toLocaleString('en-US');
+
+/** What the counter under a text box says, or null while the text is well under the limit. */
+export function lengthHint(text: string): { over: boolean; message: string } | null {
+  const length = text.trim().length;
+  if (length < COUNT_FROM) return null;
+  if (length > MAX_MESSAGE_LENGTH) {
+    const over = length - MAX_MESSAGE_LENGTH;
+    return {
+      over: true,
+      message: `${formatCount(over)} ${over === 1 ? 'character' : 'characters'} over the ${formatCount(MAX_MESSAGE_LENGTH)} limit`,
+    };
+  }
+  return { over: false, message: `${formatCount(length)} / ${formatCount(MAX_MESSAGE_LENGTH)}` };
+}
+
 /** A text box and a primary button: the new-thread composer and the reply box. ⌘/Ctrl+Enter sends. */
 export function Composer({
   name,
@@ -71,8 +98,11 @@ export function Composer({
     onTextChange?.(value);
   };
   const empty = text.trim().length === 0;
+  const hint = lengthHint(text);
+  const tooLong = !!hint?.over;
+  const hintId = useId();
   const submit = () => {
-    if (empty || busy) return;
+    if (empty || tooLong || busy) return;
     setBusy(true);
     void onSubmit(text).then((ok) => {
       setBusy(false);
@@ -89,6 +119,8 @@ export function Composer({
         maxRows={maxRows}
         autoFocus={autoFocus}
         data-colab-composer={name}
+        aria-invalid={tooLong || undefined}
+        aria-describedby={hint ? hintId : undefined}
         onChange={(event) => setText(event.target.value)}
         onKeyDown={(event) => {
           if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
@@ -98,6 +130,11 @@ export function Composer({
         }}
       />
       <Actions>
+        {hint && (
+          <Count id={hintId} data-colab-length={name} data-over={hint.over ? '' : undefined} aria-live="polite">
+            {hint.message}
+          </Count>
+        )}
         {onCancel && (
           <Button variant="ghost" size="small" ariaLabel={false} data-colab-cancel={name} onClick={onCancel}>
             Cancel
@@ -107,7 +144,7 @@ export function Composer({
           variant="solid"
           size="small"
           ariaLabel={false}
-          disabled={empty || busy}
+          disabled={empty || tooLong || busy}
           data-colab-submit={name}
           onClick={submit}
         >

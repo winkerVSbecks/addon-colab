@@ -140,7 +140,7 @@ A thread is a conversation pinned to one of three places:
 
 1. Turn on comment mode: **Comment** in the canvas toolbar, or <kbd>C</kbd>. The stories stop taking clicks (live ones included) so a click picks what to comment on.
 2. Point at what you want to comment on. The highlight shows what a click would pick, with a label such as `button “Sign up”`. Interactive elements win over what is inside them: pointing at a button's icon picks the button. Hold <kbd>Alt</kbd>/<kbd>⌥</kbd> to pick the exact element under the pointer instead.
-3. Click. A box opens under a new pin. Write your comment and press **Comment** or <kbd>⌘</kbd>/<kbd>Ctrl</kbd>+<kbd>Enter</kbd>. <kbd>Esc</kbd> or **Cancel** closes it; text you typed is kept until you cancel. The box doesn't block the page: you can scroll, filter and open threads in the sidebar while it is open, and text you typed is kept (click its pin to bring the box back).
+3. Click. A box opens under a new pin. Write your comment and press **Comment** or <kbd>⌘</kbd>/<kbd>Ctrl</kbd>+<kbd>Enter</kbd>. <kbd>Esc</kbd> or **Cancel** closes it; text you typed is kept until you cancel. The box doesn't block the page: you can scroll, filter and open threads in the sidebar while it is open, and text you typed is kept (click its pin to bring the box back). A comment or reply can be up to 10,000 characters (about 1,500 words); near the limit the box counts characters, and past it **Comment** and **Reply** are turned off until the text is shorter, so nothing you typed is lost.
 4. To comment on a whole story, click its empty area, or press <kbd>Tab</kbd> until the story is focused and press <kbd>Enter</kbd> or <kbd>Space</kbd>.
 
 Press <kbd>C</kbd> or <kbd>Esc</kbd> to leave comment mode. Outside comment mode, pins stay visible and clicking one opens its thread. On a live story, clicks go through the pins to the story, so it works as usual; open those threads from the sidebar, or from their pins in comment mode.
@@ -400,7 +400,7 @@ One JSON file per canvas, named after its id: `.storybook/canvases/design-review
 - `view` is `"grid"` (the default), `"rows"` or `"columns"`.
 - `viewport` (optional, on the canvas and on each item) is `{ "name": "<key>" }`, a key in your project's `parameters.viewport.options` (or Storybook's defaults: `mobile1`, `mobile2`, `tablet`, `desktop`), or `{ "width": <40–4000> }` in CSS pixels. Absent means the default; see [Viewports](#viewports) for the order of precedence.
 - **Items** are `{ id, storyId, note?, viewport? }`, in the order the views show them. `note` is up to 500 characters. The same story can appear in more than one item.
-- **Threads** are `{ id, author: "user" | "agent", body, status: "open" | "resolved", anchor, createdAt, resolvedAt?, replies }`. `resolvedAt` is present exactly when `status` is `"resolved"`. **Replies** are `{ id, author, body, createdAt }`.
+- **Threads** are `{ id, author: "user" | "agent", body, status: "open" | "resolved", anchor, createdAt, resolvedAt?, replies }`. `resolvedAt` is present exactly when `status` is `"resolved"`. **Replies** are `{ id, author, body, createdAt }`. A `body` is trimmed text of 1 to 10,000 characters; a file with a longer one is shown as invalid, and the agent tools refuse one with an error that says the limit.
 - **Anchors** are one of:
   - `{ "type": "element", itemId, target }`: an element inside a story.
   - `{ "type": "story", itemId, storyId, x?, y? }`: a whole story; `x` and `y` (both or neither) are where it was clicked, in the story's own pixels from its top-left corner.

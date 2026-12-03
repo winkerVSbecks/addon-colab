@@ -37,6 +37,7 @@ import {
   fillThreadTarget,
   isCanvasId,
   itemNoteSchema,
+  messageBodySchema,
   moveStoryItem,
   parseCanvasFile,
   removeStoryItem,
@@ -167,10 +168,9 @@ const viewportOptionsSchema = z
     }),
   )
   .max(500);
-const bodySchema = z.string().trim().min(1);
-const threadInputSchema = z.object({ author: authorSchema, body: bodySchema, anchor: anchorSchema });
+const threadInputSchema = z.object({ author: authorSchema, body: messageBodySchema, anchor: anchorSchema });
 const indexSchema = z.number().int().min(0);
-const replyInputSchema = z.object({ author: authorSchema, body: bodySchema });
+const replyInputSchema = z.object({ author: authorSchema, body: messageBodySchema });
 
 /** Creates a store. Prefer `getCanvasStore`; two stores on one directory do not share locks. */
 export function createCanvasStore(options: CanvasStoreOptions): CanvasStore {

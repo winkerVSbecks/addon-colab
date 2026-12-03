@@ -5,7 +5,7 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { type ElementAnchor, parseCanvasFile, serializeCanvasFile } from '../canvas-file';
+import { type ElementAnchor, MAX_MESSAGE_LENGTH, parseCanvasFile, serializeCanvasFile } from '../canvas-file';
 import type { CanvasChangeEvent } from '../channel';
 import { type CanvasStore, createCanvasStore, getCanvasStore, CanvasStoreError } from './canvas-store';
 
@@ -579,6 +579,32 @@ describe('threads', () => {
       }),
       'INVALID_INPUT',
     );
+  });
+
+  it('takes a message of up to MAX_MESSAGE_LENGTH characters and refuses a longer one, writing nothing', async () => {
+    const longest = 'x'.repeat(MAX_MESSAGE_LENGTH);
+    const { thread } = await store.addThread({
+      canvasId: 'board',
+      thread: { author: 'user', body: `${longest}  `, anchor: elementAnchor },
+    });
+    expect(thread.body).toBe(longest);
+    const before = await readFile(join(dir, 'board.json'), 'utf8');
+    const tooLong = 'x'.repeat(MAX_MESSAGE_LENGTH + 1);
+    for (const attempt of [
+      store.addThread({ canvasId: 'board', thread: { author: 'user', body: tooLong, anchor: elementAnchor } }),
+      store.addReply({ canvasId: 'board', threadId: thread.id, reply: { author: 'agent', body: tooLong } }),
+    ]) {
+      const error = await attempt.then(
+        () => null,
+        (caught: unknown) => caught,
+      );
+      expect(error).toBeInstanceOf(CanvasStoreError);
+      expect((error as CanvasStoreError).code).toBe('INVALID_INPUT');
+      expect((error as CanvasStoreError).errors).toEqual([
+        'body: must be at most 10,000 characters; this one has 10,001. Split it into a shorter message and replies',
+      ]);
+    }
+    expect(await readFile(join(dir, 'board.json'), 'utf8')).toBe(before);
   });
 
   it('rejects bad thread input and unknown threads', async () => {
