@@ -11,20 +11,21 @@
  *   and as the frame is scaled, resized or switched to another view. A pin whose element is gone is
  *   shown dashed in the corner (detached); one whose element is scrolled out of the frame sits at
  *   the nearest edge, dimmed;
- * - the composer for a new thread, and a pin's thread (its messages and a reply box), in Storybook
- *   popovers.
+ * - the composer for a new thread, in a Storybook popover on its pin. Pressing a thread's pin opens
+ *   the thread in the sidebar (`ThreadSidebar`); the open thread's pin is marked, and when the
+ *   sidebar asks for it (`reveal`) the frame scrolls its element and pin into view and flashes it.
  * Pins appear once the story has rendered; an unloaded frame shows its count in its header
  * (`ThreadCount`).
  */
 import React, { memo, useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react';
 
-import { Badge, Button, Form, PopoverProvider } from 'storybook/internal/components';
-import { CommentIcon, SparkleIcon, UserIcon } from '@storybook/icons';
-import { styled } from 'storybook/theming/emotion';
+import { PopoverProvider } from 'storybook/internal/components';
+import { CommentIcon, UserIcon } from '@storybook/icons';
+import { keyframes, styled } from 'storybook/theming/emotion';
 
-import { describeTarget, stackIndexes, timeAgo } from '../../board/comment-pins';
+import { describeTarget, stackIndexes } from '../../board/comment-pins';
 import { accessibleName, collapsedText, describeElement, resolveTarget, roleOf } from '../../board/element-target';
-import type { Author, Thread } from '../../canvas-file';
+import type { Thread } from '../../canvas-file';
 import type { FrameStatus } from '../frame/frame-status';
 import {
   PIN_SIZE,
@@ -33,6 +34,7 @@ import {
   STACK_STEP,
   elementPinPoint,
   pinBox,
+  scrollIntoScroller,
   storyOffset,
   storyPinPoint,
 } from './frame-geometry';
@@ -47,13 +49,17 @@ import {
   storyRendered,
   storyRoot,
 } from './story-dom';
+import { AuthorIcon, Composer, Muted, authorLabel } from './thread-ui';
 import { type Draft, type ThreadState, isTyping } from './use-threads';
 
 /** What frames call back with; one stable object (a ref), so frames only re-render for their own threads. */
 export type FrameCommentActions = Pick<
   ThreadState,
-  'startDraft' | 'setDraftText' | 'updateDraftAnchor' | 'cancelDraft' | 'submitDraft' | 'open' | 'reply' | 'setMode'
->;
+  'startDraft' | 'setDraftText' | 'updateDraftAnchor' | 'cancelDraft' | 'submitDraft' | 'setMode' | 'revealed'
+> & {
+  /** A pin was pressed: open its thread (in the sidebar). */
+  openThread: (threadId: string) => void;
+};
 
 export interface FrameCommentsProps {
   itemId: string;
@@ -69,6 +75,8 @@ export interface FrameCommentsProps {
   draft: Draft | null;
   /** The open thread, when it is on this frame. */
   openId: string | null;
+  /** A request to bring the open thread's pin into view (its number), when it is on this frame. */
+  reveal?: number | null;
   actions: { readonly current: FrameCommentActions | null };
 }
 
@@ -85,6 +93,11 @@ interface HoverBox extends Rect {
   label: string;
   kind: 'element' | 'story';
 }
+
+const pulse = keyframes({
+  '0%': { boxShadow: '0 0 0 0 rgba(2, 156, 253, 0.7)' },
+  '100%': { boxShadow: '0 0 0 14px rgba(2, 156, 253, 0)' },
+});
 
 const Layer = styled.div({
   position: 'absolute',
@@ -147,7 +160,9 @@ const PinButton = styled.button(({ theme }) => ({
   '&[data-author="agent"]': { background: theme.color.purple },
   '&[data-state="detached"]': { borderStyle: 'dashed', borderColor: theme.color.warning },
   '&[data-state="hidden"]': { opacity: 0.55 },
-  '&[data-open]': { outline: `2px solid ${theme.color.secondary}`, outlineOffset: 2 },
+  '&[data-open]': { outline: `2px solid ${theme.color.secondary}`, outlineOffset: 2, zIndex: 1 },
+  '&[data-flash]': { animation: `${pulse} 0.6s ease-out 2` },
+  '@media (prefers-reduced-motion: reduce)': { '&[data-flash]': { animation: 'none' } },
   '&:focus-visible': { outline: `2px solid ${theme.color.secondary}`, outlineOffset: 2 },
   '& svg': { width: 14, height: 14, display: 'block' },
 }));
@@ -183,40 +198,8 @@ const Card = styled.div(({ theme }) => ({
   fontSize: theme.typography.size.s2,
   lineHeight: '18px',
   color: theme.color.defaultText,
-  '& textarea': { width: '100%', boxSizing: 'border-box' },
+  '& textarea': { width: '100%', boxSizing: 'border-box', fontFamily: 'inherit' },
 }));
-
-const Row = styled.div({ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 });
-
-const AuthorName = styled.span(({ theme }) => ({
-  display: 'inline-flex',
-  alignItems: 'center',
-  gap: 4,
-  fontWeight: theme.typography.weight.bold,
-  '&[data-author="agent"]': { color: theme.base === 'dark' ? '#c9a2f2' : theme.color.purple },
-  '& svg': { width: 12, height: 12 },
-}));
-
-const Muted = styled.span(({ theme }) => ({
-  minWidth: 0,
-  fontSize: theme.typography.size.s1,
-  color: theme.textMutedColor,
-  overflow: 'hidden',
-  textOverflow: 'ellipsis',
-  whiteSpace: 'nowrap',
-}));
-
-const Message = styled.p({ margin: 0, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' });
-
-const Reply = styled.div(({ theme }) => ({
-  display: 'flex',
-  flexDirection: 'column',
-  gap: 2,
-  paddingLeft: 10,
-  borderLeft: `2px solid ${theme.appBorderColor}`,
-}));
-
-const Actions = styled.div({ display: 'flex', justifyContent: 'flex-end', gap: 6 });
 
 const CountBadge = styled.span(({ theme }) => ({
   display: 'inline-flex',
@@ -229,14 +212,6 @@ const CountBadge = styled.span(({ theme }) => ({
   fontVariantNumeric: 'tabular-nums',
   '& svg': { width: 12, height: 12 },
 }));
-
-export function authorLabel(author: Author): string {
-  return author === 'agent' ? 'Agent' : 'You';
-}
-
-function AuthorIcon({ author }: { author: Author }) {
-  return author === 'agent' ? <SparkleIcon aria-hidden /> : <UserIcon aria-hidden />;
-}
 
 /** "1 open thread", "3 open threads". */
 export function threadCountLabel(count: number): string {
@@ -252,126 +227,6 @@ export function ThreadCount({ count }: { count: number }) {
       <CommentIcon aria-hidden />
       {count}
     </CountBadge>
-  );
-}
-
-/** A text box and a primary button: the new-thread composer and the reply box. */
-function Composer({
-  name,
-  placeholder,
-  submitLabel,
-  initial = '',
-  autoFocus,
-  onSubmit,
-  onCancel,
-  onTextChange,
-}: {
-  name: string;
-  placeholder: string;
-  submitLabel: string;
-  initial?: string;
-  autoFocus?: boolean;
-  onSubmit: (body: string) => Promise<boolean>;
-  onCancel?: () => void;
-  onTextChange?: (text: string) => void;
-}) {
-  const [text, setTextState] = useState(initial);
-  const [busy, setBusy] = useState(false);
-  const setText = (value: string) => {
-    setTextState(value);
-    onTextChange?.(value);
-  };
-  const empty = text.trim().length === 0;
-  const submit = () => {
-    if (empty || busy) return;
-    setBusy(true);
-    void onSubmit(text).then((ok) => {
-      setBusy(false);
-      if (ok) setText('');
-    });
-  };
-  return (
-    <>
-      <Form.Textarea
-        aria-label={placeholder}
-        placeholder={placeholder}
-        value={text}
-        minRows={2}
-        maxRows={8}
-        autoFocus={autoFocus}
-        data-colab-composer={name}
-        onChange={(event) => setText(event.target.value)}
-        onKeyDown={(event) => {
-          if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
-            event.preventDefault();
-            submit();
-          }
-        }}
-      />
-      <Actions>
-        {onCancel && (
-          <Button variant="ghost" size="small" ariaLabel={false} data-colab-cancel={name} onClick={onCancel}>
-            Cancel
-          </Button>
-        )}
-        <Button
-          variant="solid"
-          size="small"
-          ariaLabel={false}
-          disabled={empty || busy}
-          data-colab-submit={name}
-          onClick={submit}
-        >
-          {submitLabel}
-        </Button>
-      </Actions>
-    </>
-  );
-}
-
-function ThreadCard({
-  thread,
-  about,
-  detached,
-  onReply,
-}: {
-  thread: Thread;
-  about: string;
-  detached: boolean;
-  onReply: (body: string) => Promise<boolean>;
-}) {
-  return (
-    <Card data-colab-thread={thread.id}>
-      <Row>
-        <Muted title={about}>{about}</Muted>
-        {thread.status === 'resolved' && <Badge status="positive">Resolved</Badge>}
-        {detached && <Badge status="warning">Detached</Badge>}
-      </Row>
-      {[thread, ...thread.replies].map((message, index) => {
-        const content = (
-          <>
-            <Row>
-              <AuthorName data-author={message.author}>
-                <AuthorIcon author={message.author} />
-                {authorLabel(message.author)}
-              </AuthorName>
-              <Muted title={message.createdAt}>{timeAgo(message.createdAt)}</Muted>
-            </Row>
-            <Message>{message.body}</Message>
-          </>
-        );
-        return index === 0 ? (
-          <div key="first" data-colab-message="">
-            {content}
-          </div>
-        ) : (
-          <Reply key={message.id} data-colab-message="" data-colab-reply={message.id}>
-            {content}
-          </Reply>
-        );
-      })}
-      <Composer name="reply" placeholder="Reply…" submitLabel="Reply" onSubmit={onReply} />
-    </Card>
   );
 }
 
@@ -530,6 +385,7 @@ export const FrameComments = memo(function FrameComments({
   mode,
   draft,
   openId,
+  reveal = null,
   actions,
 }: FrameCommentsProps) {
   const [layer, setLayer] = useState<HTMLDivElement | null>(null);
@@ -678,6 +534,35 @@ export const FrameComments = memo(function FrameComments({
     return () => layer.removeEventListener('wheel', onWheel);
   }, [layer, mode, iframe]);
 
+  // Bringing the open thread into view, once its pin is placed: the element inside the story (when
+  // the story has scrolled it away), then the pin inside the page, and a short flash on the pin.
+  const [flash, setFlash] = useState<string | null>(null);
+  useEffect(() => {
+    if (reveal === null || !openId || !layer || !ready) return;
+    const pin = pins.find((entry) => entry.id === openId);
+    if (!pin) return;
+    const thread = shown.find((entry) => entry.id === openId);
+    const doc = storyDocument(iframe);
+    if (pin.state === 'hidden' && thread?.anchor.type === 'element' && doc?.scrollingElement) {
+      const resolved = resolveTarget(storyRoot(doc)!, thread.anchor.target);
+      if (resolved.kind !== 'detached')
+        scrollIntoScroller(doc.scrollingElement, resolved.element.getBoundingClientRect(), 16);
+    }
+    const pinElement = layer.querySelector(`[data-colab-pin="${CSS.escape(openId)}"]`);
+    const scroller = layer.closest('[data-colab-collection-scroller]');
+    if (pinElement && scroller) {
+      const box = pinElement.getBoundingClientRect();
+      scrollIntoScroller(scroller, { left: box.left, top: box.top, width: box.width, height: box.height }, 24);
+    }
+    setFlash(openId);
+    actions.current?.revealed(reveal);
+  }, [reveal, openId, layer, ready, pins, shown, iframe, actions]);
+  useEffect(() => {
+    if (!flash) return;
+    const timer = setTimeout(() => setFlash(null), 1300);
+    return () => clearTimeout(timer);
+  }, [flash]);
+
   const threadById = new Map(shown.map((thread) => [thread.id, thread]));
   const highlightLabelInside = hover ? hover.top < 20 : false;
 
@@ -751,43 +636,32 @@ export const FrameComments = memo(function FrameComments({
         if (!thread) return null;
         const isOpen = openId === thread.id;
         return (
-          <PopoverProvider
+          <PinButton
             key={pin.id}
-            ariaLabel={`Thread on ${aboutText(thread, storyName)}`}
-            placement="right-start"
-            padding={0}
-            visible={isOpen}
-            onVisibleChange={(visible) => actions.current?.open(visible ? thread.id : null)}
-            popover={
-              <ThreadCard
-                thread={thread}
-                about={aboutText(thread, storyName)}
-                detached={pin.state === 'detached'}
-                onReply={(body) => actions.current?.reply(thread.id, body) ?? Promise.resolve(false)}
-              />
+            type="button"
+            aria-label={pinLabel(thread, storyName, pin.state)}
+            aria-pressed={isOpen}
+            title={
+              pin.state === 'detached'
+                ? 'Its element is gone: shown on its story'
+                : pin.state === 'hidden'
+                  ? 'Its element is scrolled out of view'
+                  : undefined
             }
+            data-colab-pin={thread.id}
+            data-author={thread.author}
+            data-state={pin.state}
+            data-open={isOpen ? '' : undefined}
+            data-flash={flash === thread.id ? '' : undefined}
+            style={style}
+            onClick={(event) => {
+              event.stopPropagation();
+              actions.current?.openThread(thread.id);
+            }}
           >
-            <PinButton
-              type="button"
-              aria-label={pinLabel(thread, storyName, pin.state)}
-              aria-expanded={isOpen}
-              title={
-                pin.state === 'detached'
-                  ? 'Its element is gone: shown on its story'
-                  : pin.state === 'hidden'
-                    ? 'Its element is scrolled out of view'
-                    : undefined
-              }
-              data-colab-pin={thread.id}
-              data-author={thread.author}
-              data-state={pin.state}
-              data-open={isOpen ? '' : undefined}
-              style={style}
-            >
-              <AuthorIcon author={thread.author} />
-              {thread.replies.length > 0 && <ReplyCount aria-hidden>{thread.replies.length}</ReplyCount>}
-            </PinButton>
-          </PopoverProvider>
+            <AuthorIcon author={thread.author} />
+            {thread.replies.length > 0 && <ReplyCount aria-hidden>{thread.replies.length}</ReplyCount>}
+          </PinButton>
         );
       })}
     </Layer>

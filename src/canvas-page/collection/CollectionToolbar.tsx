@@ -1,7 +1,8 @@
 /**
  * The bar at the top of the canvas page: the canvas name, its description (when it has one) and how
  * many stories it holds, the viewport menu (the viewport every story without its own renders at),
- * the Comment button (comment mode; also `C`), and the view switcher (Grid, Rows, Columns).
+ * the Comment button (comment mode; also `C`), the view switcher (Grid, Rows, Columns), and the
+ * Threads button, which shows or hides the thread sidebar and counts open threads.
  *
  * Built from Storybook's `ToggleButton`, as the manager's toolbar tools are. The switcher follows the
  * ARIA radio group pattern (exactly one view is on): a `radiogroup` of `radio`s with one tab stop,
@@ -11,7 +12,7 @@
 import React, { useRef } from 'react';
 
 import { ToggleButton } from 'storybook/internal/components';
-import { CommentAddIcon, GridIcon, ListUnorderedIcon, SideBySideIcon } from '@storybook/icons';
+import { CommentAddIcon, CommentsIcon, GridIcon, ListUnorderedIcon, SideBySideIcon } from '@storybook/icons';
 import { styled } from 'storybook/theming/emotion';
 
 import type { CanvasView } from '../../canvas-file';
@@ -45,6 +46,11 @@ export interface CollectionToolbarProps {
   /** Comment mode: shows the Comment button when `onCommentModeChange` is given. */
   commentMode?: boolean;
   onCommentModeChange?: (on: boolean) => void;
+  /** The thread sidebar: shows the Threads button when `onThreadsShownChange` is given. */
+  threadsShown?: boolean;
+  onThreadsShownChange?: (shown: boolean) => void;
+  /** Open threads on the canvas, counted on the Threads button. */
+  openThreads?: number;
 }
 
 const Bar = styled.div(({ theme }) => ({
@@ -92,6 +98,20 @@ const Count = styled.span(({ theme }) => ({
 
 const Right = styled.div({ marginLeft: 'auto', flex: 'none', display: 'flex', alignItems: 'center', gap: 8 });
 
+const Tally = styled.span(({ theme }) => ({
+  minWidth: 16,
+  padding: '0 4px',
+  boxSizing: 'border-box',
+  borderRadius: 8,
+  fontSize: 11,
+  lineHeight: '16px',
+  fontWeight: theme.typography.weight.bold,
+  textAlign: 'center',
+  fontVariantNumeric: 'tabular-nums',
+  color: theme.color.lightest,
+  background: theme.color.secondary,
+}));
+
 const Group = styled.span({ display: 'inline-flex', alignItems: 'center', gap: 2 });
 
 export function storyCount(count: number): string {
@@ -115,6 +135,9 @@ export function CollectionToolbar({
   viewportMenu,
   commentMode = false,
   onCommentModeChange,
+  threadsShown = false,
+  onThreadsShownChange,
+  openThreads = 0,
 }: CollectionToolbarProps) {
   const groupRef = useRef<HTMLSpanElement>(null);
   const onKeyDown = (event: React.KeyboardEvent) => {
@@ -169,6 +192,22 @@ export function CollectionToolbar({
             </ToggleButton>
           ))}
         </Group>
+        {onThreadsShownChange && (
+          <ToggleButton
+            variant="ghost"
+            padding="small"
+            pressed={threadsShown}
+            ariaLabel={false}
+            aria-label={`Threads, ${openThreads} open`}
+            tooltip={threadsShown ? 'Hide threads' : 'Show threads'}
+            data-colab-threads-toggle=""
+            onClick={() => onThreadsShownChange(!threadsShown)}
+          >
+            <CommentsIcon />
+            Threads
+            {openThreads > 0 && <Tally aria-hidden>{openThreads}</Tally>}
+          </ToggleButton>
+        )}
       </Right>
     </Bar>
   );

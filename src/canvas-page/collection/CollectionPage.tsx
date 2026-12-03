@@ -15,7 +15,12 @@
  *
  * Comments (`../comments`): comment mode (the toolbar's Comment button, or `C`) lets a press on any
  * story start a thread on the element under the pointer, or on the story as a whole; each frame
- * shows its open threads as pins and their count in its header. Thread state lives in `useThreads`.
+ * shows its open threads as pins and their count in its header. The thread sidebar on the right
+ * (`ThreadSidebar`; hidden and shown from the toolbar's Threads button, remembered in this browser)
+ * lists every thread, jumps to one (scrolling its story into view, which loads it, then its pin)
+ * and shows its conversation; a pin opens its thread there too. J and K open the next and previous
+ * open thread; Escape closes the conversation, then leaves comment mode. Thread state lives in
+ * `useThreads`.
  *
  * Stories are added by dragging them from Storybook's sidebar onto the page (they land where they
  * are dropped) or with "Add to canvas" in the manager toolbar; removed from a frame's header (with
@@ -54,7 +59,10 @@ import {
 import { type ChannelLike, requestCanvas } from '../../channel';
 import { BoardNotice, type BoardNoticeContent } from '../board/BoardNotice';
 import { type FrameCommentActions, FrameComments, ThreadCount } from '../comments/FrameComments';
-import { type Draft, useCommentModeKeys, useThreads } from '../comments/use-threads';
+import { ThreadSidebar } from '../comments/ThreadSidebar';
+import { scrollIntoScroller } from '../comments/frame-geometry';
+import { openThreadOrder, stepThread } from '../comments/thread-list';
+import { type Draft, isTyping, useCommentModeKeys, useThreads } from '../comments/use-threads';
 import { StoryFrame, storyFrameTitles } from '../frame/StoryFrame';
 import { storyFrameQueue } from '../frame/load-queue';
 import { CollectionToolbar } from './CollectionToolbar';
@@ -94,9 +102,18 @@ const Page = styled.div({
   flexDirection: 'column',
 });
 
+/** The stories and, beside them, the thread sidebar. */
+const Main = styled.div({
+  position: 'relative',
+  flex: '1 1 auto',
+  minHeight: 0,
+  display: 'flex',
+});
+
 const Scroller = styled.div(({ theme }) => ({
   position: 'relative',
   flex: '1 1 auto',
+  minWidth: 0,
   minHeight: 0,
   overflow: 'auto',
   overscrollBehavior: 'contain',
@@ -228,6 +245,35 @@ function useStableOrder(ids: readonly string[]): string[] {
   }, [ids]);
 }
 
+/** Where the thread sidebar's shown or hidden state is remembered (this browser, every canvas). */
+export const THREAD_SIDEBAR_KEY = 'addon-colab/thread-sidebar';
+
+function rememberedSidebar(): boolean | null {
+  try {
+    const value = globalThis.localStorage?.getItem(THREAD_SIDEBAR_KEY);
+    return value === 'open' ? true : value === 'closed' ? false : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Whether the thread sidebar is shown: as last left in this browser; until then, shown when the
+ * canvas has threads.
+ */
+function useSidebarOpen(hasThreads: boolean) {
+  const [open, setOpenState] = useState(() => rememberedSidebar() ?? hasThreads);
+  const setOpen = useCallback((next: boolean) => {
+    setOpenState(next);
+    try {
+      globalThis.localStorage?.setItem(THREAD_SIDEBAR_KEY, next ? 'open' : 'closed');
+    } catch {
+      // Not remembered.
+    }
+  }, []);
+  return [open, setOpen] as const;
+}
+
 function carries(event: DragEvent, type: string): boolean {
   return !!event.dataTransfer && [...event.dataTransfer.types].includes(type);
 }
@@ -283,8 +329,10 @@ interface CollectionItemProps {
   commentMode: boolean;
   /** The thread being written, when it is on this item. */
   draft: Draft | null;
-  /** The thread open from its pin, when it is on this item. */
+  /** The thread open in the sidebar, when it is on this item. */
   openThread: string | null;
+  /** A request to bring the open thread into view, when it is on this item. */
+  reveal: number | null;
   commentActions: { readonly current: FrameCommentActions | null };
 }
 
@@ -304,6 +352,7 @@ const CollectionItem = memo(function CollectionItem({
   commentMode,
   draft,
   openThread,
+  reveal,
   commentActions,
 }: CollectionItemProps) {
   const titles = storyFrameTitles(item.storyId);
@@ -337,6 +386,7 @@ const CollectionItem = memo(function CollectionItem({
             mode={commentMode}
             draft={draft}
             openId={openThread}
+            reveal={reveal}
             actions={commentActions}
           />
         )}
@@ -637,17 +687,61 @@ export function CollectionPage({ canvas, channel, viewports }: CollectionPagePro
   // Threads: comment mode, the draft, the open thread, and their actions.
   const showError = useCallback((message: string) => setNotice({ tone: 'error', message }), []);
   const threadState = useThreads({ canvas: shown, channel, onError: showError });
+  const [sidebarOpen, setSidebarOpen] = useSidebarOpen(shown.threads.length > 0);
   const commentActions = useRef<FrameCommentActions | null>(null);
-  commentActions.current = threadState;
-  const { mode: commentMode, setMode: setCommentMode, draft, openId, byItem } = threadState;
-  const openItem = useMemo(() => {
-    const anchor = openId ? threadState.threads.find((thread) => thread.id === openId)?.anchor : undefined;
-    return anchor && anchor.type !== 'canvas' ? anchor.itemId : null;
-  }, [openId, threadState.threads]);
+  commentActions.current = {
+    ...threadState,
+    openThread: (threadId) => {
+      if (!sidebarOpen) setSidebarOpen(true);
+      threadState.open(threadId);
+    },
+  };
+  const { mode: commentMode, setMode: setCommentMode, draft, openId, byItem, reveal, revealed } = threadState;
+  const openAnchor = openId ? threadState.threads.find((thread) => thread.id === openId)?.anchor : undefined;
+  const openItem = openAnchor && openAnchor.type !== 'canvas' && byId.has(openAnchor.itemId) ? openAnchor.itemId : null;
+
+  // Jumping to a thread: its story scrolls into view (and so loads); its frame then brings the pin
+  // into view (`FrameComments`). A thread without a story on the page has nothing to show.
+  useEffect(() => {
+    if (!reveal) return;
+    if (reveal.id !== openId) return revealed(reveal.n);
+    const scroller = scrollerRef.current;
+    const element = openItem
+      ? scroller?.querySelector<HTMLElement>(`[data-colab-item="${CSS.escape(openItem)}"]`)
+      : null;
+    if (!scroller || !element) return revealed(reveal.n);
+    scrollIntoScroller(scroller, element.getBoundingClientRect(), GAP);
+  }, [reveal, openId, openItem, revealed]);
+
+  // J and K: the next and previous open thread, in the sidebar's order.
+  const threadOrder = useMemo(() => openThreadOrder(threadState.threads, items), [threadState.threads, items]);
+  const keys = useRef({ threadOrder, openId, jump: threadState.jump, sidebarOpen, setSidebarOpen });
+  keys.current = { threadOrder, openId, jump: threadState.jump, sidebarOpen, setSidebarOpen };
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || isTyping(event)) return;
+      const key = event.key.toLowerCase();
+      if (key !== 'j' && key !== 'k') return;
+      const current = keys.current;
+      const next = stepThread(current.threadOrder, current.openId, key === 'j' ? 1 : -1);
+      if (!next) return;
+      event.preventDefault();
+      if (!current.sidebarOpen) current.setSidebarOpen(true);
+      current.jump(next);
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, []);
+
   useCommentModeKeys(
     typeof document === 'undefined' ? null : document,
     () => setCommentMode((on) => !on),
-    () => setCommentMode(false),
+    () => {
+      // Escape closes the conversation first, then leaves comment mode.
+      if (threadState.openId) threadState.open(null);
+      else setCommentMode(false);
+    },
   );
 
   let body: React.ReactNode;
@@ -690,6 +784,7 @@ export function CollectionPage({ canvas, channel, viewports }: CollectionPagePro
                 commentMode={commentMode}
                 draft={draft?.anchor.itemId === id ? draft : null}
                 openThread={openItem === id ? openId : null}
+                reveal={openItem === id && reveal?.id === openId ? reveal.n : null}
                 commentActions={commentActions}
               />
             );
@@ -713,6 +808,9 @@ export function CollectionPage({ canvas, channel, viewports }: CollectionPagePro
         onViewChange={changeView}
         commentMode={commentMode}
         onCommentModeChange={setCommentMode}
+        openThreads={threadState.threads.filter((thread) => thread.status === 'open').length}
+        threadsShown={sidebarOpen}
+        onThreadsShownChange={setSidebarOpen}
         viewportMenu={
           <ViewportMenu
             scope="canvas"
@@ -727,18 +825,33 @@ export function CollectionPage({ canvas, channel, viewports }: CollectionPagePro
           />
         }
       />
-      <Scroller
-        ref={scrollerRef}
-        data-colab-collection-scroller=""
-        tabIndex={0}
-        role="region"
-        aria-label={`Stories in ${shown.name}`}
-        data-drop-active={drop !== null ? '' : undefined}
-        data-dragging={dragging ? '' : undefined}
-        onScroll={() => storyFrameQueue.hold(SCROLL_SETTLE_MS)}
-      >
-        {body}
-      </Scroller>
+      <Main>
+        <Scroller
+          ref={scrollerRef}
+          data-colab-collection-scroller=""
+          tabIndex={0}
+          role="region"
+          aria-label={`Stories in ${shown.name}`}
+          data-drop-active={drop !== null ? '' : undefined}
+          data-dragging={dragging ? '' : undefined}
+          onScroll={() => storyFrameQueue.hold(SCROLL_SETTLE_MS)}
+        >
+          {body}
+        </Scroller>
+        {sidebarOpen && (
+          <ThreadSidebar
+            threads={threadState.threads}
+            items={items}
+            openId={openId}
+            onJump={threadState.jump}
+            onClose={() => threadState.open(null)}
+            onReply={threadState.reply}
+            onResolve={threadState.resolve}
+            onReopen={threadState.reopen}
+            onCollapse={() => setSidebarOpen(false)}
+          />
+        )}
+      </Main>
       <BoardNotice notice={notice} onDismiss={dismissNotice} />
     </Page>
   );

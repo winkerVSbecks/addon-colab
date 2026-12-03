@@ -3,10 +3,12 @@
  * that the store has not echoed back yet), comment mode, the thread being written (the draft), the
  * thread open from its pin, and the actions, all saved through the canvas channel.
  *
- * One instance lives in `CollectionPage`; frames read it through `FrameComments`. It is the seam the
- * thread sidebar (V2-7) builds on: the sidebar lists `threads` (or `byItem`), opens one with
- * `open(id)`, follows `openId`, and adds its own actions (resolve, reopen, delete) next to `reply`
- * here. Nothing in it knows about frames' DOM; pins resolve their elements in `FrameComments`.
+ * One instance lives in `CollectionPage`; frames read it through `FrameComments` (pins, the draft's
+ * composer) and the thread sidebar (`ThreadSidebar`) lists `threads`, shows the open one (`openId`)
+ * and replies, resolves and reopens. `jump(id)` opens a thread and asks for it to be brought into
+ * view (`reveal`): the page scrolls its story into view, then its frame scrolls to the pin and
+ * calls `revealed`. Nothing in it knows about frames' DOM; pins resolve their elements in
+ * `FrameComments`.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
@@ -34,6 +36,8 @@ export function useThreads({ canvas, channel, onError }: UseThreadsOptions) {
   const [mode, setMode] = useState(false);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
+  // A request to bring the open thread into view; `n` tells one request from the next.
+  const [reveal, setReveal] = useState<{ id: string; n: number } | null>(null);
   // Threads started here, shown until the store's change event brings them in the file.
   const [pending, setPending] = useState<readonly Thread[]>([]);
 
@@ -127,7 +131,31 @@ export function useThreads({ canvas, channel, onError }: UseThreadsOptions) {
     [canvasId, channel, onError],
   );
 
+  const setStatus = useCallback(
+    async (threadId: string, op: 'resolveThread' | 'reopenThread') => {
+      try {
+        await requestCanvas(channel, op, { canvasId, threadId });
+        return true;
+      } catch (error) {
+        onError(`Couldn't ${op === 'resolveThread' ? 'resolve' : 'reopen'} the thread: ${describe(error)}`);
+        return false;
+      }
+    },
+    [canvasId, channel, onError],
+  );
+  const resolve = useCallback((threadId: string) => setStatus(threadId, 'resolveThread'), [setStatus]);
+  const reopen = useCallback((threadId: string) => setStatus(threadId, 'reopenThread'), [setStatus]);
+
   const open = useCallback((threadId: string | null) => setOpenId(threadId), []);
+
+  /** Opens a thread and brings it into view: its story, then its pin. */
+  const jump = useCallback((threadId: string) => {
+    setOpenId(threadId);
+    setReveal((current) => ({ id: threadId, n: (current?.n ?? 0) + 1 }));
+  }, []);
+
+  /** The page has brought request `n` into view (or given up on it). */
+  const revealed = useCallback((n: number) => setReveal((current) => (current?.n === n ? null : current)), []);
 
   // Leaving comment mode drops an empty draft (one with text stays until it is sent or cancelled).
   useEffect(() => {
@@ -147,10 +175,15 @@ export function useThreads({ canvas, channel, onError }: UseThreadsOptions) {
     updateDraftAnchor,
     cancelDraft,
     submitDraft,
-    /** The thread shown from its pin. */
+    /** The thread shown in the sidebar (and whose pin is marked). */
     openId,
     open,
+    jump,
+    reveal,
+    revealed,
     reply,
+    resolve,
+    reopen,
   };
 }
 

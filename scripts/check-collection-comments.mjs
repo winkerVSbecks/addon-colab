@@ -14,7 +14,7 @@
 //   (Row C of four) is told apart by its row; outside comment mode the story is used as usual, and
 //   its pin follows Row C's button as rows are removed, detaches when Row C is filtered out and
 //   attaches again when it comes back;
-// - a pin opens its thread (message, a reply saved to the file); Escape closes it;
+// - a pin opens its thread in the sidebar (message, a reply saved to the file); Escape closes it;
 // - the frame header shows each story's open thread count;
 // - after a reload every pin is back on its element;
 // - Storybook's toolbar zoom at 50% and 200%: the highlight, picking and every pin hold in Grid, Rows
@@ -384,6 +384,9 @@ try {
   await page.reload();
   await waitForCollection(page, ITEMS.length);
   await waitForFramesReady(page);
+  // The pin opened the thread sidebar, which stays shown after the reload: the stories are
+  // narrower, so the live story may be off screen (and unloaded) until it is scrolled to.
+  await showItem(page, 'item-3');
   await deleteOf('C');
   await allPinsInPlace('after a reload (columns)', threads);
 
