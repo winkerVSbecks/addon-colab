@@ -219,7 +219,8 @@ export const CanvasPlaced: Story = {
     await waitFor(() => expect(handle.getAttribute('aria-valuetext')).toContain('834 pixels'));
     const marker = () => item('item_1').querySelector<HTMLElement>('[data-colab-temporary-width]');
     await waitFor(() => expect(marker()).toHaveAttribute('data-colab-temporary-width', '834'));
-    await expect(marker()!.textContent).toBe('834 px');
+    // 834 is a viewport's width, and the story is wide enough to name it.
+    await expect(marker()!.textContent).toBe('834 px · Tablet');
     await expect(writes().length).toBe(before);
 
     // The marker's button resets it to the saved viewport.
@@ -231,6 +232,8 @@ export const CanvasPlaced: Story = {
     handle.focus();
     await userEvent.keyboard('{ArrowRight}');
     await waitFor(() => expect(marker()).toHaveAttribute('data-colab-temporary-width', '424'));
+    // 424 is no viewport's width, so the marker shows only the width.
+    await expect(marker()!.textContent).toBe('424 px');
     await userEvent.click(canvasElement.querySelector<HTMLElement>('[data-colab-viewport-menu="collection"]')!);
     const body = within(canvasElement.ownerDocument.body);
     await expect(await body.findByText(/1 story has a temporary width on the canvas/)).toBeVisible();
