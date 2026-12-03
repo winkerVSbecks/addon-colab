@@ -102,7 +102,7 @@ export function CanvasPageView({ state, renderBoard }: CanvasPageViewProps) {
       return (
         <Page data-colab-canvas-state="ready">
           {renderBoard(state.canvas)}
-          {state.canvas.frames.length === 0 && (
+          {state.canvas.items.length === 0 && (
             <Overlay data-colab-canvas-empty="">
               <EmptyTabContent
                 title={`${state.canvas.name} is empty`}

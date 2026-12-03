@@ -10,7 +10,7 @@
  *
  * Pure data in, data out; the board keeps the map in a ref and re-renders on change.
  */
-import type { Frame } from '../canvas-file';
+import type { Frame } from './frames';
 
 export interface FrameEditChanges {
   x?: number;

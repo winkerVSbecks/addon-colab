@@ -112,7 +112,7 @@ export function CanvasTool() {
         name={dialog.kind === 'delete' ? (dialog.canvas?.name ?? dialog.invalid?.file ?? '') : ''}
         counts={
           dialog.kind === 'delete' && dialog.canvas
-            ? { frames: dialog.canvas.frameCount, comments: dialog.canvas.commentCount }
+            ? { frames: dialog.canvas.itemCount, comments: dialog.canvas.threadCount }
             : undefined
         }
         onConfirm={async () => {

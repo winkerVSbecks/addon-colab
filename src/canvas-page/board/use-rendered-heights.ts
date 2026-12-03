@@ -7,7 +7,7 @@
 import { useCallback, useEffect, useRef } from 'react';
 
 import { applyRenderedHeightReport, renderedHeightReport } from '../../board/rendered-heights';
-import type { Frame } from '../../canvas-file';
+import type { Frame } from '../../board/frames';
 import { type ChannelLike, requestCanvas } from '../../channel';
 
 /** How long heights must hold before they are reported. */

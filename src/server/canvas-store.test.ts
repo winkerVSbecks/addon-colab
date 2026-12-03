@@ -1,10 +1,11 @@
+import { readFileSync } from 'node:fs';
 import { mkdtemp, readdir, readFile, rm, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { type ElementAnchor, parseCanvasFile, serializeCanvasFile } from '../canvas-file';
+import { type ElementAnchor, parseCanvasFile, serializeCanvasFile, type StoryItem } from '../canvas-file';
 import type { CanvasChangeEvent } from '../channel';
 import { type CanvasStore, createCanvasStore, getCanvasStore, CanvasStoreError } from './canvas-store';
 
@@ -21,7 +22,7 @@ const readCanvasText = (id: string) => readFile(fileOf(id), 'utf8');
 
 const elementAnchor: ElementAnchor = {
   type: 'element',
-  frameId: 'frame-1',
+  itemId: 'item-1',
   target: {
     storyId: 'example-header--logged-out',
     title: 'Example/Header',
@@ -97,7 +98,15 @@ describe('canvases', () => {
     expect(canvas).toMatchObject({ id: 'sprint-12-review', name: 'Sprint 12 review!', createdAt: T0.toISOString() });
     const text = await readCanvasText('sprint-12-review');
     expect(text).toBe(serializeCanvasFile(canvas));
-    expect(text).toContain('\n  "schemaVersion": 1,\n');
+    expect(text).toContain('\n  "schemaVersion": 2,\n');
+    expect(canvas.view).toBe('grid');
+  });
+
+  it('creates a canvas with a description and a view', async () => {
+    const canvas = await store.create({ name: 'Rows', description: '  Why  ', view: 'rows' });
+    expect(canvas).toMatchObject({ description: 'Why', view: 'rows' });
+    await expectStoreError(store.create({ name: 'Bad', view: 'board' as never }), 'INVALID_INPUT');
+    await expectStoreError(store.create({ name: 'Bad', description: ' ' }), 'INVALID_INPUT');
   });
 
   it('creates the canvas directory on demand', async () => {
@@ -132,18 +141,24 @@ describe('canvases', () => {
   it('lists canvases sorted by name with counts', async () => {
     await store.create({ name: 'Zeta' });
     const alpha = await store.create({ name: 'Alpha' });
-    await store.addFrame({ canvasId: alpha.id, frame: { storyId: 'a--b', x: 0, y: 0, width: 100 } });
-    const { comment } = await store.addComment({
+    await store.addItems({ canvasId: alpha.id, items: [{ storyId: 'a--b' }] });
+    const { thread } = await store.addThread({
       canvasId: alpha.id,
-      comment: { author: 'user', body: 'one', anchor: { type: 'position', x: 0, y: 0 } },
+      thread: { author: 'user', body: 'one', anchor: { type: 'position', x: 0, y: 0 } },
     });
-    await store.addComment({ canvasId: alpha.id, comment: { author: 'user', body: 'two', anchor: elementAnchor } });
-    await store.resolveComment({ canvasId: alpha.id, commentId: comment.id });
+    await store.addThread({ canvasId: alpha.id, thread: { author: 'user', body: 'two', anchor: elementAnchor } });
+    await store.resolveThread({ canvasId: alpha.id, threadId: thread.id });
 
     const { canvases, invalid } = await store.list();
     expect(invalid).toEqual([]);
     expect(canvases.map((c) => c.name)).toEqual(['Alpha', 'Zeta']);
-    expect(canvases[0]).toMatchObject({ id: 'alpha', frameCount: 1, commentCount: 2, openCommentCount: 1 });
+    expect(canvases[0]).toMatchObject({
+      id: 'alpha',
+      view: 'grid',
+      itemCount: 1,
+      threadCount: 2,
+      openThreadCount: 1,
+    });
   });
 
   it('gets a canvas, or NOT_FOUND', async () => {
@@ -167,6 +182,31 @@ describe('canvases', () => {
     await expectStoreError(store.rename({ id: 'old', name: '' }), 'INVALID_INPUT');
   });
 
+  it('sets and removes the description, and sets the view, writing nothing when unchanged', async () => {
+    await store.create({ name: 'Board' });
+    tick();
+    const described = await store.setDescription({ id: 'board', description: '  For the 0.2 review ' });
+    expect(described).toMatchObject({ description: 'For the 0.2 review', updatedAt: clock.toISOString() });
+    tick();
+    expect((await store.setDescription({ id: 'board', description: 'For the 0.2 review' })).updatedAt).toBe(
+      described.updatedAt,
+    );
+    expect(await store.setDescription({ id: 'board', description: null })).not.toHaveProperty('description');
+    expect(await store.setDescription({ id: 'board', description: '' })).not.toHaveProperty('description');
+    await expectStoreError(store.setDescription({ id: 'board', description: 'x'.repeat(2001) }), 'INVALID_INPUT');
+
+    tick();
+    const rows = await store.setView({ id: 'board', view: 'rows' });
+    expect(rows).toMatchObject({ view: 'rows', updatedAt: clock.toISOString() });
+    tick();
+    const before = await readCanvasText('board');
+    expect((await store.setView({ id: 'board', view: 'rows' })).updatedAt).toBe(rows.updatedAt);
+    expect(await readCanvasText('board')).toBe(before);
+    expect(parseCanvasFile(before)).toEqual({ ok: true, canvas: rows });
+    await expectStoreError(store.setView({ id: 'board', view: 'board' as never }), 'INVALID_INPUT');
+    await expectStoreError(store.setView({ id: 'nope', view: 'grid' }), 'NOT_FOUND');
+  });
+
   it('deletes a canvas file', async () => {
     await store.create({ name: 'Gone' });
     expect(await store.delete({ id: 'gone' })).toEqual({ id: 'gone' });
@@ -181,147 +221,194 @@ describe('canvases', () => {
   });
 });
 
-describe('frames', () => {
+describe('story items', () => {
   beforeEach(async () => {
     await store.create({ name: 'Board' });
   });
 
-  it('adds, moves, resizes and removes frames', async () => {
-    const { frame } = await store.addFrame({
+  const ids = (canvas: { items: { id: string }[] }) => canvas.items.map((item) => item.id);
+  const addOne = async (storyId: string, extra: object = {}) =>
+    (await store.addItems({ canvasId: 'board', items: [{ storyId, ...extra }] })).items[0]!;
+
+  it('adds stories in order in one write, at the end or at an index', async () => {
+    const writes: CanvasChangeEvent[] = [];
+    const unsubscribe = store.subscribe((event) => writes.push(event));
+    const { items, canvas } = await store.addItems({
       canvasId: 'board',
-      frame: { storyId: 'example-button--primary', x: 10, y: 20, width: 300 },
+      items: [
+        { storyId: 'example-button--primary', note: '  Check the focus ring ' },
+        { storyId: 'example-header--logged-in', placement: { x: 10, y: 20, width: 300 } },
+        { storyId: 'example-button--primary' },
+      ],
     });
-    expect(frame).toMatchObject({ storyId: 'example-button--primary', x: 10, y: 20, width: 300 });
-    expect(frame.id).toMatch(/^frame-/);
+    unsubscribe();
+    expect(writes).toHaveLength(1);
+    expect(items).toEqual([
+      { id: expect.stringMatching(/^item-/), storyId: 'example-button--primary', note: 'Check the focus ring' },
+      {
+        id: expect.stringMatching(/^item-/),
+        storyId: 'example-header--logged-in',
+        placement: { x: 10, y: 20, width: 300 },
+      },
+      { id: expect.stringMatching(/^item-/), storyId: 'example-button--primary' },
+    ]);
+    expect(canvas.items).toEqual(items);
+    expect((await store.get({ id: 'board' })).items).toEqual(items);
 
-    const moved = await store.updateFrame({
-      canvasId: 'board',
-      frameId: frame.id,
-      changes: { x: -5, y: 7, height: 120 },
-    });
-    expect(moved.frame).toEqual({ ...frame, x: -5, y: 7, height: 120 });
-
-    const auto = await store.updateFrame({ canvasId: 'board', frameId: frame.id, changes: { height: null } });
-    expect(auto.frame).not.toHaveProperty('height');
-    expect((await store.get({ id: 'board' })).frames).toEqual([auto.frame]);
-
-    const removed = await store.removeFrame({ canvasId: 'board', frameId: frame.id });
-    expect(removed.canvas.frames).toEqual([]);
+    const first = (await store.addItems({ canvasId: 'board', items: [{ storyId: 's--first' }], index: 0 })).items[0]!;
+    expect(ids(await store.get({ id: 'board' }))).toEqual([first.id, ...items.map((item) => item.id)]);
   });
 
-  it('keeps comments anchored to a removed frame', async () => {
-    const { frame } = await store.addFrame({ canvasId: 'board', frame: { storyId: 's--a', x: 0, y: 0, width: 10 } });
-    await store.addComment({
+  it('removes an item, keeping threads anchored to it, and restores it in place', async () => {
+    const a = await addOne('s--a');
+    const b = await addOne('s--b', { note: 'b', placement: { x: 1, y: 2, width: 3, height: 4 } });
+    const c = await addOne('s--c');
+    await store.addThread({
       canvasId: 'board',
-      comment: { author: 'user', body: 'hi', anchor: { type: 'frame', frameId: frame.id, storyId: 's--a' } },
+      thread: { author: 'user', body: 'hi', anchor: { type: 'story', itemId: b.id, storyId: 's--b' } },
     });
-    const { canvas } = await store.removeFrame({ canvasId: 'board', frameId: frame.id });
-    expect(canvas.comments).toHaveLength(1);
-  });
 
-  it('restores a removed frame with the same id, position, size and place in the order', async () => {
-    const add = (storyId: string, x: number) =>
-      store.addFrame({ canvasId: 'board', frame: { storyId, x, y: 5, width: 100, height: 50 } });
-    const a = (await add('s--a', 0)).frame;
-    const b = (await add('s--b', 200)).frame;
-    const c = (await add('s--c', 400)).frame;
-    await store.removeFrame({ canvasId: 'board', frameId: b.id });
+    const removed = await store.removeItem({ canvasId: 'board', itemId: b.id });
+    expect(removed).toMatchObject({ item: b, index: 1 });
+    expect(ids(removed.canvas)).toEqual([a.id, c.id]);
+    expect(removed.canvas.threads).toHaveLength(1);
 
-    const restored = await store.restoreFrame({ canvasId: 'board', frame: b, index: 1 });
-    expect(restored.frame).toEqual(b);
-    expect(restored.canvas.frames).toEqual([a, b, c]);
-    expect((await store.get({ id: 'board' })).frames).toEqual([a, b, c]);
-
-    // Without an index (or with one past the end) the frame goes on top.
-    await store.removeFrame({ canvasId: 'board', frameId: a.id });
-    expect((await store.restoreFrame({ canvasId: 'board', frame: a })).canvas.frames).toEqual([b, c, a]);
-    await store.removeFrame({ canvasId: 'board', frameId: b.id });
-    expect((await store.restoreFrame({ canvasId: 'board', frame: b, index: 99 })).canvas.frames).toEqual([c, a, b]);
-  });
-
-  it('does not restore a frame that is on the canvas, or an invalid one', async () => {
-    const { frame } = await store.addFrame({ canvasId: 'board', frame: { storyId: 's--a', x: 0, y: 0, width: 10 } });
-    await expectStoreError(store.restoreFrame({ canvasId: 'board', frame }), 'ALREADY_EXISTS');
+    const restored = await store.restoreItem({ canvasId: 'board', item: removed.item, index: removed.index });
+    expect(restored.item).toEqual(b);
+    expect(restored.canvas.items).toEqual([a, b, c]);
+    await expectStoreError(store.restoreItem({ canvasId: 'board', item: b }), 'ALREADY_EXISTS');
     await expectStoreError(
-      store.restoreFrame({ canvasId: 'board', frame: { ...frame, id: 'frame-new', width: 0 } }),
+      store.restoreItem({ canvasId: 'board', item: { ...b, id: 'item-new', storyId: '' } }),
       'INVALID_INPUT',
     );
     await expectStoreError(
-      store.restoreFrame({ canvasId: 'board', frame: { ...frame, id: 'frame-new' }, index: -1 }),
+      store.restoreItem({ canvasId: 'board', item: { ...b, id: 'item-new' }, index: -1 }),
       'INVALID_INPUT',
     );
-    expect((await store.get({ id: 'board' })).frames).toEqual([frame]);
+
+    // Without an index (or with one past the end) the item goes last.
+    await store.removeItem({ canvasId: 'board', itemId: a.id });
+    expect(ids((await store.restoreItem({ canvasId: 'board', item: a, index: 99 })).canvas)).toEqual([
+      b.id,
+      c.id,
+      a.id,
+    ]);
   });
 
-  it('raises a frame to the end of the stacking order, and writes nothing when it is already there', async () => {
-    const add = (storyId: string) => store.addFrame({ canvasId: 'board', frame: { storyId, x: 0, y: 0, width: 100 } });
-    const a = (await add('s--a')).frame;
-    const b = (await add('s--b')).frame;
-    const c = (await add('s--c')).frame;
-
-    const raised = await store.raiseFrame({ canvasId: 'board', frameId: a.id });
-    expect(raised.frame).toEqual(a);
-    expect(raised.canvas.frames).toEqual([b, c, a]);
+  it('moves an item, and writes nothing when it is already there', async () => {
+    const a = await addOne('s--a');
+    const b = await addOne('s--b');
+    const c = await addOne('s--c');
+    const moved = await store.moveItem({ canvasId: 'board', itemId: c.id, index: 0 });
+    expect(moved.item).toEqual(c);
+    expect(ids(moved.canvas)).toEqual([c.id, a.id, b.id]);
 
     tick();
     const before = await readCanvasText('board');
-    const again = await store.raiseFrame({ canvasId: 'board', frameId: a.id });
-    expect(again.canvas.updatedAt).toBe(raised.canvas.updatedAt);
-    expect(again.canvas.frames).toEqual([b, c, a]);
+    const again = await store.moveItem({ canvasId: 'board', itemId: c.id, index: 0 });
+    expect(again.canvas.updatedAt).toBe(moved.canvas.updatedAt);
     expect(await readCanvasText('board')).toBe(before);
 
-    await expectStoreError(store.raiseFrame({ canvasId: 'board', frameId: 'frame-x' }), 'NOT_FOUND');
-    await expectStoreError(
-      store.raiseFrame({ canvasId: 'board', frameId: undefined as unknown as string }),
-      'INVALID_INPUT',
-    );
-    await expectStoreError(store.raiseFrame({ canvasId: 'board', frameId: '' }), 'INVALID_INPUT');
+    expect(ids((await store.moveItem({ canvasId: 'board', itemId: c.id, index: 99 })).canvas)).toEqual([
+      a.id,
+      b.id,
+      c.id,
+    ]);
+    await expectStoreError(store.moveItem({ canvasId: 'board', itemId: 'item-x', index: 0 }), 'NOT_FOUND');
+    await expectStoreError(store.moveItem({ canvasId: 'board', itemId: a.id, index: -1 }), 'INVALID_INPUT');
+    await expectStoreError(store.moveItem({ canvasId: 'board', itemId: '', index: 0 }), 'INVALID_INPUT');
   });
 
-  it('raises once when the same frame is raised many times at once (rapid clicks)', async () => {
-    const add = (storyId: string) => store.addFrame({ canvasId: 'board', frame: { storyId, x: 0, y: 0, width: 100 } });
-    const a = (await add('s--a')).frame;
-    const b = (await add('s--b')).frame;
+  it('keeps one order when the same item is moved many times at once', async () => {
+    const a = await addOne('s--a');
+    const b = await addOne('s--b');
     const writes: CanvasChangeEvent[] = [];
     const unsubscribe = store.subscribe((event) => writes.push(event));
-    tick();
     const results = await Promise.all(
-      Array.from({ length: 5 }, () => store.raiseFrame({ canvasId: 'board', frameId: a.id })),
+      Array.from({ length: 5 }, () => store.moveItem({ canvasId: 'board', itemId: a.id, index: 1 })),
     );
     unsubscribe();
     expect(writes).toHaveLength(1);
-    expect(results.every((result) => result.canvas.frames.map((f) => f.id).join() === [b.id, a.id].join())).toBe(true);
+    expect(results.every((result) => ids(result.canvas).join() === [b.id, a.id].join())).toBe(true);
   });
 
-  it('rejects invalid frames and unknown ids', async () => {
+  it('sets and removes a note', async () => {
+    const a = await addOne('s--a');
+    tick();
+    const noted = await store.setItemNote({ canvasId: 'board', itemId: a.id, note: '  Look at the hover state ' });
+    expect(noted.item).toEqual({ ...a, note: 'Look at the hover state' });
+    expect(noted.canvas.updatedAt).toBe(clock.toISOString());
+    tick();
+    const same = await store.setItemNote({ canvasId: 'board', itemId: a.id, note: 'Look at the hover state' });
+    expect(same.canvas.updatedAt).toBe(noted.canvas.updatedAt);
+    expect((await store.setItemNote({ canvasId: 'board', itemId: a.id, note: null })).item).toEqual(a);
+    expect((await store.setItemNote({ canvasId: 'board', itemId: a.id, note: '   ' })).item).toEqual(a);
     await expectStoreError(
-      store.addFrame({ canvasId: 'board', frame: { storyId: 's', x: 0, y: 0, width: -1 } }),
+      store.setItemNote({ canvasId: 'board', itemId: a.id, note: 'x'.repeat(501) }),
+      'INVALID_INPUT',
+    );
+    await expectStoreError(store.setItemNote({ canvasId: 'board', itemId: 'item-x', note: 'x' }), 'NOT_FOUND');
+  });
+
+  it('sets and removes a placement', async () => {
+    const a = await addOne('s--a');
+    const placed = await store.setItemPlacement({
+      canvasId: 'board',
+      itemId: a.id,
+      placement: { x: -5, y: 7, width: 300, height: 120 },
+    });
+    expect(placed.item).toEqual({ ...a, placement: { x: -5, y: 7, width: 300, height: 120 } });
+    const auto = await store.setItemPlacement({
+      canvasId: 'board',
+      itemId: a.id,
+      placement: { x: -5, y: 7, width: 300 },
+    });
+    expect(auto.item.placement).not.toHaveProperty('height');
+    expect((await store.setItemPlacement({ canvasId: 'board', itemId: a.id, placement: null })).item).toEqual(a);
+    await expectStoreError(
+      store.setItemPlacement({ canvasId: 'board', itemId: a.id, placement: { x: 0, y: 0, width: 0 } }),
       'INVALID_INPUT',
     );
     await expectStoreError(
-      store.updateFrame({ canvasId: 'board', frameId: 'frame-x', changes: { x: 1 } }),
-      'NOT_FOUND',
-    );
-    await expectStoreError(store.removeFrame({ canvasId: 'board', frameId: 'frame-x' }), 'NOT_FOUND');
-    await expectStoreError(
-      store.addFrame({ canvasId: 'nope', frame: { storyId: 's', x: 0, y: 0, width: 1 } }),
+      store.setItemPlacement({ canvasId: 'board', itemId: 'item-x', placement: null }),
       'NOT_FOUND',
     );
   });
+
+  it('rejects invalid items and unknown ids', async () => {
+    await expectStoreError(store.addItems({ canvasId: 'board', items: [{ storyId: '' }] }), 'INVALID_INPUT');
+    await expectStoreError(store.addItems({ canvasId: 'board', items: [] }), 'INVALID_INPUT');
+    await expectStoreError(
+      store.addItems({ canvasId: 'board', items: [{ storyId: 's', id: 'item-mine' } as never] }),
+      'INVALID_INPUT',
+    );
+    await expectStoreError(
+      store.addItems({ canvasId: 'board', items: [{ storyId: 's', placement: { x: 0, y: 0, width: -1 } }] }),
+      'INVALID_INPUT',
+    );
+    await expectStoreError(
+      store.addItems({ canvasId: 'board', items: [{ storyId: 's' }], index: -1 }),
+      'INVALID_INPUT',
+    );
+    await expectStoreError(store.removeItem({ canvasId: 'board', itemId: 'item-x' }), 'NOT_FOUND');
+    await expectStoreError(store.addItems({ canvasId: 'nope', items: [{ storyId: 's' }] }), 'NOT_FOUND');
+    expect((await store.get({ id: 'board' })).items).toEqual([]);
+  });
 });
 
-describe('comments', () => {
+describe('threads', () => {
   beforeEach(async () => {
     await store.create({ name: 'Board' });
   });
 
-  it('adds a comment, replies, resolves, reopens and deletes', async () => {
+  it('adds a thread, replies, resolves, reopens and deletes', async () => {
     tick();
-    const { comment } = await store.addComment({
+    const { thread } = await store.addThread({
       canvasId: 'board',
-      comment: { author: 'user', body: '  Make this bigger  ', anchor: elementAnchor },
+      thread: { author: 'user', body: '  Make this bigger  ', anchor: elementAnchor },
     });
-    expect(comment).toMatchObject({
+    expect(thread).toMatchObject({
+      id: expect.stringMatching(/^thread-/),
       author: 'user',
       body: 'Make this bigger',
       status: 'open',
@@ -333,71 +420,96 @@ describe('comments', () => {
     tick();
     const replied = await store.addReply({
       canvasId: 'board',
-      commentId: comment.id,
+      threadId: thread.id,
       reply: { author: 'agent', body: 'Done' },
     });
     expect(replied.reply).toMatchObject({ author: 'agent', body: 'Done', createdAt: clock.toISOString() });
-    expect(replied.comment.replies).toEqual([replied.reply]);
+    expect(replied.thread.replies).toEqual([replied.reply]);
 
     tick();
-    const resolved = await store.resolveComment({ canvasId: 'board', commentId: comment.id });
-    expect(resolved.comment).toMatchObject({ status: 'resolved', resolvedAt: clock.toISOString() });
-    const resolvedAgain = await store.resolveComment({ canvasId: 'board', commentId: comment.id });
-    expect(resolvedAgain.comment.resolvedAt).toBe(resolved.comment.resolvedAt);
+    const resolved = await store.resolveThread({ canvasId: 'board', threadId: thread.id });
+    expect(resolved.thread).toMatchObject({ status: 'resolved', resolvedAt: clock.toISOString() });
+    tick();
+    const resolvedAgain = await store.resolveThread({ canvasId: 'board', threadId: thread.id });
+    expect(resolvedAgain.thread.resolvedAt).toBe(resolved.thread.resolvedAt);
+    expect(resolvedAgain.canvas.updatedAt).toBe(resolved.canvas.updatedAt);
 
-    const reopened = await store.reopenComment({ canvasId: 'board', commentId: comment.id });
-    expect(reopened.comment.status).toBe('open');
-    expect(reopened.comment).not.toHaveProperty('resolvedAt');
+    const reopened = await store.reopenThread({ canvasId: 'board', threadId: thread.id });
+    expect(reopened.thread.status).toBe('open');
+    expect(reopened.thread).not.toHaveProperty('resolvedAt');
 
-    const deleted = await store.deleteComment({ canvasId: 'board', commentId: comment.id });
-    expect(deleted.canvas.comments).toEqual([]);
+    const deleted = await store.deleteThread({ canvasId: 'board', threadId: thread.id });
+    expect(deleted.canvas.threads).toEqual([]);
   });
 
-  it('rejects bad comment input and unknown comments', async () => {
+  it('accepts story and position anchors', async () => {
+    const story = await store.addThread({
+      canvasId: 'board',
+      thread: {
+        author: 'agent',
+        body: 'Story',
+        anchor: { type: 'story', itemId: 'item-1', storyId: 's--a', x: 4, y: 5 },
+      },
+    });
+    expect(story.thread.anchor).toEqual({ type: 'story', itemId: 'item-1', storyId: 's--a', x: 4, y: 5 });
+    const spot = await store.addThread({
+      canvasId: 'board',
+      thread: { author: 'user', body: 'Spot', anchor: { type: 'position', x: -4, y: 5 } },
+    });
+    expect(spot.thread.anchor).toEqual({ type: 'position', x: -4, y: 5 });
+  });
+
+  it('rejects bad thread input and unknown threads', async () => {
     await expectStoreError(
-      store.addComment({ canvasId: 'board', comment: { author: 'user', body: ' ', anchor: elementAnchor } }),
+      store.addThread({ canvasId: 'board', thread: { author: 'user', body: ' ', anchor: elementAnchor } }),
       'INVALID_INPUT',
     );
     await expectStoreError(
-      store.addComment({
+      store.addThread({
         canvasId: 'board',
         // @ts-expect-error: invalid author on purpose
-        comment: { author: 'robot', body: 'x', anchor: elementAnchor },
+        thread: { author: 'robot', body: 'x', anchor: elementAnchor },
       }),
       'INVALID_INPUT',
     );
     await expectStoreError(
-      store.addReply({ canvasId: 'board', commentId: 'comment-x', reply: { author: 'agent', body: 'x' } }),
-      'NOT_FOUND',
-    );
-    await expectStoreError(store.resolveComment({ canvasId: 'board', commentId: 'comment-x' }), 'NOT_FOUND');
-    await expectStoreError(store.reopenComment({ canvasId: 'board', commentId: 'comment-x' }), 'NOT_FOUND');
-    await expectStoreError(store.deleteComment({ canvasId: 'board', commentId: 'comment-x' }), 'NOT_FOUND');
-  });
-
-  it('restores a deleted comment with its id, replies, status and place (undo of delete)', async () => {
-    await store.create({ name: 'Board' });
-    const first = (
-      await store.addComment({ canvasId: 'board', comment: { author: 'user', body: 'a', anchor: elementAnchor } })
-    ).comment;
-    const second = (
-      await store.addComment({ canvasId: 'board', comment: { author: 'agent', body: 'b', anchor: elementAnchor } })
-    ).comment;
-    await store.addReply({ canvasId: 'board', commentId: first.id, reply: { author: 'agent', body: 'r' } });
-    const full = (await store.resolveComment({ canvasId: 'board', commentId: first.id })).comment;
-    await store.deleteComment({ canvasId: 'board', commentId: first.id });
-
-    const restored = await store.restoreComment({ canvasId: 'board', comment: full, index: 0 });
-    expect(restored.comment).toEqual(full);
-    expect(restored.canvas.comments).toEqual([full, second]);
-    await expectStoreError(store.restoreComment({ canvasId: 'board', comment: full }), 'ALREADY_EXISTS');
-    await expectStoreError(
-      store.restoreComment({ canvasId: 'board', comment: { ...full, id: 'comment-new', body: '' } }),
+      store.addThread({
+        canvasId: 'board',
+        thread: { author: 'user', body: 'x', anchor: { type: 'frame', frameId: 'f', storyId: 's' } as never },
+      }),
       'INVALID_INPUT',
     );
-    await expectStoreError(store.restoreComment({ canvasId: 'board', comment: full, index: -1 }), 'INVALID_INPUT');
-    await store.deleteComment({ canvasId: 'board', commentId: full.id });
-    expect((await store.restoreComment({ canvasId: 'board', comment: full, index: 99 })).canvas.comments).toEqual([
+    await expectStoreError(
+      store.addReply({ canvasId: 'board', threadId: 'thread-x', reply: { author: 'agent', body: 'x' } }),
+      'NOT_FOUND',
+    );
+    await expectStoreError(store.resolveThread({ canvasId: 'board', threadId: 'thread-x' }), 'NOT_FOUND');
+    await expectStoreError(store.reopenThread({ canvasId: 'board', threadId: 'thread-x' }), 'NOT_FOUND');
+    await expectStoreError(store.deleteThread({ canvasId: 'board', threadId: 'thread-x' }), 'NOT_FOUND');
+  });
+
+  it('restores a deleted thread with its id, replies, status and place (undo of delete)', async () => {
+    const first = (
+      await store.addThread({ canvasId: 'board', thread: { author: 'user', body: 'a', anchor: elementAnchor } })
+    ).thread;
+    const second = (
+      await store.addThread({ canvasId: 'board', thread: { author: 'agent', body: 'b', anchor: elementAnchor } })
+    ).thread;
+    await store.addReply({ canvasId: 'board', threadId: first.id, reply: { author: 'agent', body: 'r' } });
+    const full = (await store.resolveThread({ canvasId: 'board', threadId: first.id })).thread;
+    await store.deleteThread({ canvasId: 'board', threadId: first.id });
+
+    const restored = await store.restoreThread({ canvasId: 'board', thread: full, index: 0 });
+    expect(restored.thread).toEqual(full);
+    expect(restored.canvas.threads).toEqual([full, second]);
+    await expectStoreError(store.restoreThread({ canvasId: 'board', thread: full }), 'ALREADY_EXISTS');
+    await expectStoreError(
+      store.restoreThread({ canvasId: 'board', thread: { ...full, id: 'thread-new', body: '' } }),
+      'INVALID_INPUT',
+    );
+    await expectStoreError(store.restoreThread({ canvasId: 'board', thread: full, index: -1 }), 'INVALID_INPUT');
+    await store.deleteThread({ canvasId: 'board', threadId: full.id });
+    expect((await store.restoreThread({ canvasId: 'board', thread: full, index: 99 })).canvas.threads).toEqual([
       second,
       full,
     ]);
@@ -519,19 +631,75 @@ describe('invalid files', () => {
     const error = await expectStoreError(store.get({ id: 'broken' }), 'INVALID_FILE');
     expect(error.errors[0]).toMatch(/^invalid JSON/);
     await expectStoreError(store.rename({ id: 'broken', name: 'Fixed' }), 'INVALID_FILE');
-    await expectStoreError(
-      store.addFrame({ canvasId: 'broken', frame: { storyId: 's', x: 0, y: 0, width: 1 } }),
-      'INVALID_FILE',
-    );
+    await expectStoreError(store.addItems({ canvasId: 'broken', items: [{ storyId: 's' }] }), 'INVALID_FILE');
     expect(await readCanvasText('broken')).toBe('{ "schemaVersion": 1, ');
   });
 
   it('reports a file with another schemaVersion', async () => {
     const canvas = await store.create({ name: 'Old' });
-    await writeFile(fileOf('old'), JSON.stringify({ ...canvas, schemaVersion: 2 }));
+    await writeFile(fileOf('old'), JSON.stringify({ ...canvas, schemaVersion: 3 }));
     const error = await expectStoreError(store.get({ id: 'old' }), 'INVALID_FILE');
-    expect(error.errors[0]).toMatch(/unsupported version 2/);
+    expect(error.errors[0]).toMatch(/unsupported version 3/);
+    expect((await store.list()).invalid.map((i) => i.id)).toEqual(['old']);
   });
+});
+
+describe('version 1 files', () => {
+  const v1Text = readFileSync(new URL('../__fixtures__/v1/example-canvas.json', import.meta.url), 'utf8');
+  const exampleV1 = (name: string) => readFileSync(new URL(`../__fixtures__/v1/${name}.json`, import.meta.url), 'utf8');
+
+  it('lists and reads a version 1 file as version 2 without rewriting it', async () => {
+    await writeFile(fileOf('design-review'), v1Text);
+    const { canvases, invalid } = await store.list();
+    expect(invalid).toEqual([]);
+    expect(canvases).toEqual([
+      expect.objectContaining({
+        id: 'design-review',
+        view: 'canvas',
+        itemCount: 2,
+        threadCount: 3,
+        openThreadCount: 2,
+      }),
+    ]);
+    const canvas = await store.get({ id: 'design-review' });
+    expect(canvas.schemaVersion).toBe(2);
+    expect(canvas.items.map((item) => item.id)).toEqual(['frame-header01', 'frame-button01']);
+    expect(await readCanvasText('design-review')).toBe(v1Text);
+  });
+
+  it('writes a version 1 file back as version 2 on the next change, keeping everything', async () => {
+    await writeFile(fileOf('design-review'), v1Text);
+    const before = await store.get({ id: 'design-review' });
+    tick();
+    const { canvas } = await store.addReply({
+      canvasId: 'design-review',
+      threadId: 'comment-login01',
+      reply: { author: 'agent', body: 'Following up' },
+    });
+    const text = await readCanvasText('design-review');
+    expect(JSON.parse(text).schemaVersion).toBe(2);
+    expect(text).toBe(serializeCanvasFile(canvas));
+    expect(canvas.items).toEqual(before.items);
+    expect(canvas.strokes).toEqual(before.strokes);
+    expect(canvas.threads[0]!.replies.map((r) => r.body)).toEqual([
+      'Done: Header now passes primary={false} to the Log in button.',
+      'Following up',
+    ]);
+    expect(canvas.threads.slice(1)).toEqual(before.threads.slice(1));
+  });
+
+  it.each(['component-review', 'testing'])(
+    'upgrades the 0.1.0 example canvas "%s" on its next change',
+    async (name) => {
+      const text = exampleV1(name);
+      await writeFile(fileOf(name), text);
+      const before = await store.get({ id: name });
+      await store.setView({ id: name, view: 'grid' });
+      const after = await store.get({ id: name });
+      expect({ ...after, view: before.view, updatedAt: before.updatedAt }).toEqual(before);
+      expect(JSON.parse(await readCanvasText(name))).toMatchObject({ schemaVersion: 2, view: 'grid' });
+    },
+  );
 });
 
 describe('concurrent writers', () => {
@@ -539,20 +707,18 @@ describe('concurrent writers', () => {
     await store.create({ name: 'Board' });
     await Promise.all([
       ...Array.from({ length: 10 }, (_, i) =>
-        store.addComment({
+        store.addThread({
           canvasId: 'board',
-          comment: { author: i % 2 ? 'agent' : 'user', body: `c${i}`, anchor: elementAnchor },
+          thread: { author: i % 2 ? 'agent' : 'user', body: `c${i}`, anchor: elementAnchor },
         }),
       ),
-      ...Array.from({ length: 10 }, (_, i) =>
-        store.addFrame({ canvasId: 'board', frame: { storyId: `s--${i}`, x: i, y: i, width: 10 } }),
-      ),
+      ...Array.from({ length: 10 }, (_, i) => store.addItems({ canvasId: 'board', items: [{ storyId: `s--${i}` }] })),
       store.rename({ id: 'board', name: 'Renamed' }),
     ]);
     const canvas = await store.get({ id: 'board' });
     expect(canvas.name).toBe('Renamed');
-    expect(canvas.comments.map((c) => c.body).sort()).toEqual(Array.from({ length: 10 }, (_, i) => `c${i}`).sort());
-    expect(canvas.frames).toHaveLength(10);
+    expect(canvas.threads.map((c) => c.body).sort()).toEqual(Array.from({ length: 10 }, (_, i) => `c${i}`).sort());
+    expect(canvas.items).toHaveLength(10);
   });
 
   it('shares one store per directory through getCanvasStore', () => {
@@ -567,16 +733,16 @@ describe('concurrent writers', () => {
       beforeCommit: async (id) => {
         if (edited) return;
         edited = true;
-        // A person renames the canvas in their editor while the store is adding a frame.
+        // A person renames the canvas in their editor while the store is adding an item.
         const canvas = parseCanvasFile(await readCanvasText(id));
         if (!canvas.ok) throw new Error('fixture');
         await writeFile(fileOf(id), serializeCanvasFile({ ...canvas.canvas, name: 'Hand edit' }));
       },
     });
     await racing.create({ name: 'Board' });
-    const { canvas } = await racing.addFrame({ canvasId: 'board', frame: { storyId: 's--a', x: 0, y: 0, width: 10 } });
+    const { canvas } = await racing.addItems({ canvasId: 'board', items: [{ storyId: 's--a' }] });
     expect(canvas.name).toBe('Hand edit');
-    expect(canvas.frames).toHaveLength(1);
+    expect(canvas.items).toHaveLength(1);
     expect(await racing.get({ id: 'board' })).toEqual(canvas);
   });
 
@@ -639,7 +805,7 @@ describe('change events', () => {
       const rec = recorder(store);
       await store.create({ name: 'Board' });
       for (let i = 0; i < 5; i++) {
-        await store.addFrame({ canvasId: 'board', frame: { storyId: `s--${i}`, x: 0, y: 0, width: 10 } });
+        await store.addItems({ canvasId: 'board', items: [{ storyId: `s--${i}` }] });
       }
       await store.delete({ id: 'board' });
       await delay(200);
@@ -697,10 +863,8 @@ describe('change events', () => {
 describe('rendered heights', () => {
   it('keeps reported heights in memory without touching the file or emitting a change', async () => {
     await store.create({ name: 'Board' });
-    const { frame } = await store.addFrame({
-      canvasId: 'board',
-      frame: { storyId: 'example-button--primary', x: 0, y: 0, width: 240 },
-    });
+    const [frame] = (await store.addItems({ canvasId: 'board', items: [{ storyId: 'example-button--primary' }] }))
+      .items as [StoryItem];
     const before = await readCanvasText('board');
     const rec = recorder(store);
     tick();
@@ -713,23 +877,21 @@ describe('rendered heights', () => {
     rec.unsubscribe();
   });
 
-  /** A canvas called "board" with frames `a`, `b` and `c` (their real ids). */
-  async function boardWithFrames() {
+  /** A canvas called "board" with items `a`, `b` and `c` (their real ids). */
+  async function boardWithItems() {
     await store.create({ name: 'Board' });
     const ids: string[] = [];
     for (let i = 0; i < 3; i++) {
-      const { frame } = await store.addFrame({
-        canvasId: 'board',
-        frame: { storyId: 'example-button--primary', x: i * 300, y: 0, width: 240 },
-      });
+      const [frame] = (await store.addItems({ canvasId: 'board', items: [{ storyId: 'example-button--primary' }] }))
+        .items as [StoryItem];
       ids.push(frame.id);
     }
     const [a, b, c] = ids as [string, string, string];
     return { a, b, c };
   }
 
-  it('merges reports, forgets a frame on null and clears on delete', async () => {
-    const { a, b, c } = await boardWithFrames();
+  it('merges reports, forgets an item on null and clears on delete', async () => {
+    const { a, b, c } = await boardWithItems();
     await store.reportRenderedHeights({ canvasId: 'board', heights: { [a]: 68, [b]: 63 } });
     await store.reportRenderedHeights({ canvasId: 'board', heights: { [a]: null, [c]: 400 } });
     expect(store.renderedHeights('board')).toEqual(
@@ -743,7 +905,7 @@ describe('rendered heights', () => {
   });
 
   it('forgets earlier heights on a replacing report', async () => {
-    const { a, b, c } = await boardWithFrames();
+    const { a, b, c } = await boardWithItems();
     await store.reportRenderedHeights({ canvasId: 'board', heights: { [a]: 68, [b]: 63 } });
     await store.reportRenderedHeights({ canvasId: 'board', heights: { [c]: 10 }, replace: true });
     expect(store.renderedHeights('board')).toEqual(new Map([[c, 10]]));
@@ -752,7 +914,7 @@ describe('rendered heights', () => {
   });
 
   it('returns a copy, and an empty map for an unknown canvas', async () => {
-    const { a } = await boardWithFrames();
+    const { a } = await boardWithItems();
     await store.reportRenderedHeights({ canvasId: 'board', heights: { [a]: 68 } });
     (store.renderedHeights('board') as Map<string, number>).set(a, 1);
     expect(store.renderedHeights('board').get(a)).toBe(68);
@@ -767,17 +929,17 @@ describe('rendered heights', () => {
     expect(store.renderedHeights('broken').size).toBe(0);
   });
 
-  it('ignores frame ids that are not on the canvas', async () => {
-    const { a } = await boardWithFrames();
+  it('ignores item ids that are not on the canvas', async () => {
+    const { a } = await boardWithItems();
     await store.reportRenderedHeights({ canvasId: 'board', heights: { [a]: 68, 'frame-made-up': 90, x: 1 } });
     expect(store.renderedHeights('board')).toEqual(new Map([[a, 68]]));
   });
 
-  it('forgets a removed frame, and every height when the file is deleted by hand', async () => {
-    const { a, b } = await boardWithFrames();
+  it('forgets a removed item, and every height when the file is deleted by hand', async () => {
+    const { a, b } = await boardWithItems();
     await store.watch();
     await store.reportRenderedHeights({ canvasId: 'board', heights: { [a]: 68, [b]: 63 } });
-    await store.removeFrame({ canvasId: 'board', frameId: a });
+    await store.removeItem({ canvasId: 'board', itemId: a });
     expect(store.renderedHeights('board')).toEqual(new Map([[b, 63]]));
     const rec = recorder(store);
     const deleted = rec.next((event) => event.type === 'deleted');
@@ -787,8 +949,8 @@ describe('rendered heights', () => {
     rec.unsubscribe();
   });
 
-  it('forgets frames removed by a hand edit', async () => {
-    const { a, b } = await boardWithFrames();
+  it('forgets items removed by a hand edit', async () => {
+    const { a, b } = await boardWithItems();
     await store.watch();
     await store.reportRenderedHeights({ canvasId: 'board', heights: { [a]: 68, [b]: 63 } });
     const canvas = await store.get({ id: 'board' });
@@ -796,15 +958,15 @@ describe('rendered heights', () => {
     const changed = rec.next((event) => event.type === 'changed');
     await writeFile(
       fileOf('board'),
-      serializeCanvasFile({ ...canvas, frames: canvas.frames.filter((frame) => frame.id !== a) }),
+      serializeCanvasFile({ ...canvas, items: canvas.items.filter((item) => item.id !== a) }),
     );
     await changed;
     expect(store.renderedHeights('board')).toEqual(new Map([[b, 63]]));
     rec.unsubscribe();
   });
 
-  it('stays bounded under a flood of made-up canvases and frames', async () => {
-    const { a } = await boardWithFrames();
+  it('stays bounded under a flood of made-up canvases and items', async () => {
+    const { a } = await boardWithItems();
     const madeUp = (n: number) => Object.fromEntries(Array.from({ length: 999 }, (_, i) => [`frame-${n}-${i}`, 50]));
     const results = await Promise.allSettled(
       Array.from({ length: 300 }, (_, n) =>

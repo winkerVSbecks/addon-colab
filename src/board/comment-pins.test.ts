@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import type { Anchor, Comment, ElementTarget } from '../canvas-file';
+import type { Anchor, ElementTarget, Thread as Comment } from '../canvas-file';
 import {
   type ElementOffset,
   anchorFrameId,
@@ -25,7 +25,7 @@ const target: ElementTarget = {
   role: 'button',
   name: 'Log in',
 };
-const elementAnchor: Anchor = { type: 'element', frameId: 'frame_hdr', target };
+const elementAnchor: Anchor = { type: 'element', itemId: 'frame_hdr', target };
 const at = (offset: ElementOffset) => () => offset;
 
 describe('pinPlacement', () => {
@@ -37,10 +37,10 @@ describe('pinPlacement', () => {
   });
 
   it('puts a frame pin at the corner, or at its offset from the corner', () => {
-    const corner = pinPlacement({ type: 'frame', frameId: 'frame_hdr', storyId: 's' }, frames, at({ kind: 'pending' }));
+    const corner = pinPlacement({ type: 'story', itemId: 'frame_hdr', storyId: 's' }, frames, at({ kind: 'pending' }));
     expect(corner).toEqual({ state: 'attached', point: { x: 420, y: 10 }, frameId: 'frame_hdr' });
     const offset = pinPlacement(
-      { type: 'frame', frameId: 'frame_hdr', storyId: 's', x: 30, y: 5 },
+      { type: 'story', itemId: 'frame_hdr', storyId: 's', x: 30, y: 5 },
       frames,
       at({ kind: 'pending' }),
     );
@@ -66,12 +66,12 @@ describe('pinPlacement', () => {
   });
 
   it('has no place on the board for an anchor to a removed frame', () => {
-    expect(pinPlacement({ ...elementAnchor, frameId: 'frame_gone' }, frames, at({ kind: 'detached' }))).toEqual({
+    expect(pinPlacement({ ...elementAnchor, itemId: 'frame_gone' }, frames, at({ kind: 'detached' }))).toEqual({
       state: 'orphan',
       frameId: 'frame_gone',
     });
     expect(
-      pinPlacement({ type: 'frame', frameId: 'frame_gone', storyId: 's', x: 1, y: 1 }, frames, at({ kind: 'pending' })),
+      pinPlacement({ type: 'story', itemId: 'frame_gone', storyId: 's', x: 1, y: 1 }, frames, at({ kind: 'pending' })),
     ).toEqual({ state: 'orphan', frameId: 'frame_gone' });
   });
 });
@@ -97,7 +97,7 @@ describe('anchors and descriptions', () => {
   it('knows the frame and story of each anchor type', () => {
     expect(anchorFrameId(elementAnchor)).toBe('frame_hdr');
     expect(anchorStoryId(elementAnchor)).toBe('example-header--logged-out');
-    expect(anchorStoryId({ type: 'frame', frameId: 'f', storyId: 's' })).toBe('s');
+    expect(anchorStoryId({ type: 'story', itemId: 'f', storyId: 's' })).toBe('s');
     expect(anchorFrameId({ type: 'position', x: 0, y: 0 })).toBeUndefined();
   });
 
@@ -108,7 +108,7 @@ describe('anchors and descriptions', () => {
     expect(describeTarget({ html: '<p>x</p>', text: 'y'.repeat(100) })).toMatch(/^p “y+…”$/);
     const name = () => 'Header';
     expect(describeAnchor(elementAnchor, name)).toBe('button “Log in” in Header');
-    expect(describeAnchor({ type: 'frame', frameId: 'f', storyId: 's' }, name)).toBe('Header');
+    expect(describeAnchor({ type: 'story', itemId: 'f', storyId: 's' }, name)).toBe('Header');
     expect(describeAnchor({ type: 'position', x: 0, y: 0 }, name)).toBe('On the canvas');
   });
 });
@@ -163,10 +163,10 @@ describe('pinBounds', () => {
     const boxes = pinBounds(
       [
         comment('comment-pos', { type: 'position', x: -200, y: -150 }),
-        comment('comment-frame', { type: 'frame', frameId: 'frame_hdr', storyId: 's', x: 1200, y: 40 }),
-        comment('comment-corner', { type: 'frame', frameId: 'frame_hdr', storyId: 's' }),
+        comment('comment-frame', { type: 'story', itemId: 'frame_hdr', storyId: 's', x: 1200, y: 40 }),
+        comment('comment-corner', { type: 'story', itemId: 'frame_hdr', storyId: 's' }),
         comment('comment-el', elementAnchor),
-        comment('comment-gone', { type: 'frame', frameId: 'frame_gone', storyId: 's', x: 5, y: 5 }),
+        comment('comment-gone', { type: 'story', itemId: 'frame_gone', storyId: 's', x: 5, y: 5 }),
         comment('comment-done', { type: 'position', x: 5000, y: 5000 }, 'resolved'),
       ],
       frames,

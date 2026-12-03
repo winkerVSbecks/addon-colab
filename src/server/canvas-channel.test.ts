@@ -53,11 +53,12 @@ describe('requestCanvas over the channel', () => {
   it('runs store operations and returns their results', async () => {
     const created = await requestCanvas(channel, 'create', { name: 'Board' });
     expect(created).toMatchObject({ id: 'board', name: 'Board' });
-    const { frame } = await requestCanvas(channel, 'addFrame', {
+    const { items } = await requestCanvas(channel, 'addItems', {
       canvasId: 'board',
-      frame: { storyId: 'example-button--primary', x: 1, y: 2, width: 3 },
+      items: [{ storyId: 'example-button--primary', note: 'Look', placement: { x: 1, y: 2, width: 3 } }],
     });
-    expect(await requestCanvas(channel, 'get', { id: 'board' })).toMatchObject({ frames: [frame] });
+    expect(await requestCanvas(channel, 'get', { id: 'board' })).toMatchObject({ items });
+    expect(await requestCanvas(channel, 'setView', { id: 'board', view: 'rows' })).toMatchObject({ view: 'rows' });
     expect((await requestCanvas(channel, 'list')).canvases.map((c) => c.id)).toEqual(['board']);
   });
 
@@ -105,15 +106,15 @@ describe('change broadcasts', () => {
   it('broadcasts the store’s own changes, whoever made them', async () => {
     const events = changes();
     await requestCanvas(channel, 'create', { name: 'Board' }); // the browser
-    await store.addComment({
+    await store.addThread({
       canvasId: 'board',
-      comment: { author: 'agent', body: 'From MCP', anchor: { type: 'position', x: 0, y: 0 } },
+      thread: { author: 'agent', body: 'From MCP', anchor: { type: 'position', x: 0, y: 0 } },
     }); // the agent, in process
     expect(events.map((e) => [e.type, e.source])).toEqual([
       ['changed', 'store'],
       ['changed', 'store'],
     ]);
-    expect(events[1]).toMatchObject({ canvas: { comments: [{ body: 'From MCP' }] } });
+    expect(events[1]).toMatchObject({ canvas: { threads: [{ body: 'From MCP' }] } });
   });
 
   it('broadcasts external file edits while the store watches', async () => {

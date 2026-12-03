@@ -29,11 +29,11 @@ export function duplicateNames(canvases: { name: string }[]): Set<string> {
 
 /** The second line of a canvas in the menu. Canvases that share a name also show their file name. */
 export function canvasDetails(
-  canvas: { id: string; frameCount: number; openCommentCount: number },
+  canvas: { id: string; itemCount: number; openThreadCount: number },
   { showFile = false } = {},
 ): string {
-  const parts = [plural(canvas.frameCount, 'story', 'stories')];
-  if (canvas.openCommentCount) parts.push(`${canvas.openCommentCount} open`);
+  const parts = [plural(canvas.itemCount, 'story', 'stories')];
+  if (canvas.openThreadCount) parts.push(`${canvas.openThreadCount} open`);
   if (showFile) parts.unshift(`${canvas.id}.json`);
   return parts.join(' · ');
 }

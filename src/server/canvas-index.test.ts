@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -61,6 +61,14 @@ describe('canvas indexer', () => {
     expect(entry!.tags).toEqual([CANVAS_TAG, '!autodocs', '!test', '!manifest']);
     expect(storybookId(entry!)).toBe('colab-canvas-design-review--canvas');
     expect(storybookId(entry!)).toBe(canvasStoryId('design-review'));
+  });
+
+  it('lists a 0.1.0 (version 1) canvas file as a valid entry, not a broken one', async () => {
+    const v1 = await readFile(new URL('../__fixtures__/v1/example-canvas.json', import.meta.url), 'utf8');
+    const file = await write('design-review.json', v1);
+    const [entry] = await index(file);
+    expect(entry).toMatchObject({ title: 'Canvases', name: 'Design review' });
+    expect(entry!.tags).not.toContain(INVALID_CANVAS_TAG);
   });
 
   it.each([

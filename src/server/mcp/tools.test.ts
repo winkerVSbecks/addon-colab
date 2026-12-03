@@ -12,7 +12,7 @@ import { type CanvasStore, createCanvasStore } from '../canvas-store';
 import type { CommentSummary, StoryLookup } from './format';
 import { createColabMcpServer } from './tools';
 
-const FIXTURE = join(__dirname, '../../__fixtures__/example-canvas.json');
+const FIXTURE = join(__dirname, '../../__fixtures__/v1/example-canvas.json');
 
 const stories: StoryLookup = (storyId) =>
   ({
@@ -252,9 +252,9 @@ describe('list_canvas_comments', () => {
 
   it('lists comments across all canvases, oldest first', async () => {
     await store.create({ name: 'Other' });
-    await store.addComment({
+    await store.addThread({
       canvasId: 'other',
-      comment: { author: 'user', body: 'Earliest? No, newest.', anchor: { type: 'position', x: 0, y: 0 } },
+      thread: { author: 'user', body: 'Earliest? No, newest.', anchor: { type: 'position', x: 0, y: 0 } },
     });
     const result = await callJson('list_canvas_comments');
     expect(result.count).toBe(4);
@@ -262,7 +262,7 @@ describe('list_canvas_comments', () => {
   });
 
   it('marks a target whose frame was removed', async () => {
-    await store.removeFrame({ canvasId: 'design-review', frameId: 'frame-header01' });
+    await store.removeItem({ canvasId: 'design-review', itemId: 'frame-header01' });
     const { comments } = await callJson('list_canvas_comments', { canvasId: 'design-review', author: 'user' });
     expect(comments[0].location.frameOnCanvas).toBe(false);
     expect(comments[0].location.selector).toContain('button');
@@ -313,9 +313,9 @@ describe('add_canvas_comment', () => {
     });
 
     const onDisk = await readCanvas('design-review');
-    const stored = onDisk.comments.find((c) => c.id === result.commentId);
+    const stored = onDisk.threads.find((c) => c.id === result.commentId);
     expect(stored).toMatchObject({ author: 'agent', body: 'This button also needs an aria-label.' });
-    expect(stored?.anchor).toEqual(onDisk.comments[0]!.anchor);
+    expect(stored?.anchor).toEqual(onDisk.threads[0]!.anchor);
     expect(events).toEqual([expect.objectContaining({ type: 'changed', id: 'design-review', source: 'store' })]);
   });
 
@@ -330,10 +330,10 @@ describe('add_canvas_comment', () => {
       storyId: 'example-header--logged-out',
       offset: { x: 10, y: 4 },
     });
-    const stored = (await readCanvas('design-review')).comments.at(-1);
+    const stored = (await readCanvas('design-review')).threads.at(-1);
     expect(stored?.anchor).toEqual({
-      type: 'frame',
-      frameId: 'frame-header01',
+      type: 'story',
+      itemId: 'frame-header01',
       storyId: 'example-header--logged-out',
       x: 10,
       y: 4,
@@ -435,7 +435,7 @@ describe('reply, resolve and reopen', () => {
       body: 'Added a Disabled story.',
     });
     expect(result.replies).toEqual([expect.objectContaining({ author: 'agent', body: 'Added a Disabled story.' })]);
-    const stored = (await readCanvas('design-review')).comments.find((c) => c.id === 'comment-button01');
+    const stored = (await readCanvas('design-review')).threads.find((c) => c.id === 'comment-button01');
     expect(stored?.replies).toEqual([expect.objectContaining({ author: 'agent', body: 'Added a Disabled story.' })]);
   });
 
@@ -446,7 +446,7 @@ describe('reply, resolve and reopen', () => {
     });
     expect(resolved.status).toBe('resolved');
     expect(resolved.resolvedAt).toMatch(/Z$/);
-    let stored = (await readCanvas('design-review')).comments[0];
+    let stored = (await readCanvas('design-review')).threads[0];
     expect(stored).toMatchObject({ status: 'resolved' });
 
     const reopened = await callJson('reopen_canvas_comment', {
@@ -455,7 +455,7 @@ describe('reply, resolve and reopen', () => {
     });
     expect(reopened.status).toBe('open');
     expect(reopened).not.toHaveProperty('resolvedAt');
-    stored = (await readCanvas('design-review')).comments[0];
+    stored = (await readCanvas('design-review')).threads[0];
     expect(stored?.status).toBe('open');
     expect(stored?.resolvedAt).toBeUndefined();
   });

@@ -4,13 +4,13 @@
  *
  * A pin's world point comes from its anchor:
  * - `position`: the point itself (negative coordinates are fine; the board is unbounded);
- * - `frame`: the frame's top-left corner plus the anchor's `x`/`y` offset (the corner without one);
+ * - `story`: the frame's top-left corner plus the anchor's `x`/`y` offset (the corner without one);
  * - `element`: the element's top-right corner inside its frame. When the element cannot be found
  *   the pin falls back to the frame's corner and is `detached`.
  * An anchor whose frame is no longer on the canvas has no place on the board (`orphan`); the comment
  * still shows in the list.
  */
-import type { Anchor, Comment, ElementTarget } from '../canvas-file';
+import type { Anchor, ElementTarget, Thread as Comment } from '../canvas-file';
 import type { Point, Rect } from './viewport';
 
 export interface PinFrame {
@@ -32,13 +32,13 @@ export type PinPlacement =
 
 /** The frame an anchor belongs to, if any. */
 export function anchorFrameId(anchor: Anchor): string | undefined {
-  return anchor.type === 'position' ? undefined : anchor.frameId;
+  return anchor.type === 'position' ? undefined : anchor.itemId;
 }
 
 /** The story an anchor is about, if any (it survives the frame's removal). */
 export function anchorStoryId(anchor: Anchor): string | undefined {
   if (anchor.type === 'element') return anchor.target.storyId;
-  if (anchor.type === 'frame') return anchor.storyId;
+  if (anchor.type === 'story') return anchor.storyId;
   return undefined;
 }
 
@@ -48,9 +48,9 @@ export function pinPlacement(
   elementOffset: (anchor: Extract<Anchor, { type: 'element' }>) => ElementOffset,
 ): PinPlacement {
   if (anchor.type === 'position') return { state: 'attached', point: { x: anchor.x, y: anchor.y } };
-  const frame = frames.get(anchor.frameId);
-  if (!frame) return { state: 'orphan', frameId: anchor.frameId };
-  if (anchor.type === 'frame') {
+  const frame = frames.get(anchor.itemId);
+  if (!frame) return { state: 'orphan', frameId: anchor.itemId };
+  if (anchor.type === 'story') {
     return {
       state: 'attached',
       point: { x: frame.x + (anchor.x ?? 0), y: frame.y + (anchor.y ?? 0) },
@@ -82,7 +82,7 @@ export function pinBounds(
   return comments.flatMap((comment) => {
     if (comment.status !== 'open') return [];
     const { anchor } = comment;
-    if (anchor.type === 'element' || (anchor.type === 'frame' && anchor.x === undefined)) return [];
+    if (anchor.type === 'element' || (anchor.type === 'story' && anchor.x === undefined)) return [];
     const placement = pinPlacement(anchor, frames, () => ({ kind: 'pending' }));
     if (placement.state === 'orphan') return [];
     return [{ x: placement.point.x, y: placement.point.y - pinSize, width: pinSize, height: pinSize }];
@@ -129,7 +129,7 @@ export function describeTarget(target: Pick<ElementTarget, 'html' | 'role' | 'na
 /** What a comment is about, in a few words, for the list and the thread header. */
 export function describeAnchor(anchor: Anchor, storyName: (storyId: string) => string): string {
   if (anchor.type === 'position') return 'On the canvas';
-  if (anchor.type === 'frame') return storyName(anchor.storyId);
+  if (anchor.type === 'story') return storyName(anchor.storyId);
   return `${describeTarget(anchor.target)} in ${storyName(anchor.target.storyId)}`;
 }
 

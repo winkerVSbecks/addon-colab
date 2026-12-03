@@ -11,7 +11,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { type CanvasStore, createCanvasStore } from '../canvas-store';
 import { COLAB_MCP_ENDPOINT, createMcpRequestHandler, MAX_BODY_BYTES, originAllowed } from './http';
 
-const FIXTURE = join(__dirname, '../../__fixtures__/example-canvas.json');
+const FIXTURE = join(__dirname, '../../__fixtures__/v1/example-canvas.json');
 const LOOPBACK = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/;
 
 let dir: string;
@@ -73,7 +73,7 @@ describe('MCP over HTTP', () => {
     });
     expect(added.isError).toBeFalsy();
     const canvas = await store.get({ id: 'design-review' });
-    expect(canvas.comments.at(-1)).toMatchObject({ author: 'agent', body: 'Over HTTP' });
+    expect(canvas.threads.at(-1)).toMatchObject({ author: 'agent', body: 'Over HTTP' });
     await client.close();
   });
 

@@ -4,7 +4,29 @@
  * selector, HTML snippet, text, role/name), and strokes are summarised by the story frames they
  * touch instead of raw point arrays. Pure functions; no Node or Storybook imports.
  */
-import type { Anchor, CanvasFile, Comment, Frame, Point, Stroke } from '../../canvas-file';
+import type { Anchor, CanvasFile, Point, Stroke, Thread } from '../../canvas-file';
+
+type Comment = Thread;
+
+/**
+ * A story item placed in the canvas view, flattened the way the 0.1.0 tools describe it. The tools
+ * still speak of frames and comments; task V2-5 reworks them around items and threads.
+ */
+export interface Frame {
+  id: string;
+  storyId: string;
+  x: number;
+  y: number;
+  width: number;
+  height?: number;
+}
+
+/** The canvas's story items that have a canvas-view placement, as frames, in list order. */
+export function placedFrames(canvas: CanvasFile): Frame[] {
+  return canvas.items.flatMap(({ id, storyId, placement }) => (placement ? [{ id, storyId, ...placement }] : []));
+}
+
+const onCanvas = (canvas: CanvasFile, itemId: string) => canvas.items.some((item) => item.id === itemId);
 
 /** What the story index knows about a story id. `undefined` when the story no longer exists. */
 export interface StoryInfo {
@@ -198,8 +220,8 @@ export function describeAnchor(
       const { target } = anchor;
       return {
         type: 'element',
-        frameId: anchor.frameId,
-        frameOnCanvas: canvas.frames.some((frame) => frame.id === anchor.frameId),
+        frameId: anchor.itemId,
+        frameOnCanvas: onCanvas(canvas, anchor.itemId),
         storyId: target.storyId,
         title: target.title,
         storyFile: target.importPath,
@@ -211,12 +233,12 @@ export function describeAnchor(
         html: target.html,
       };
     }
-    case 'frame': {
+    case 'story': {
       const story = lookup(anchor.storyId);
       return {
         type: 'frame',
-        frameId: anchor.frameId,
-        frameOnCanvas: canvas.frames.some((frame) => frame.id === anchor.frameId),
+        frameId: anchor.itemId,
+        frameOnCanvas: onCanvas(canvas, anchor.itemId),
         storyId: anchor.storyId,
         ...(story ? { title: story.title, storyFile: story.importPath } : {}),
         ...(anchor.x !== undefined && anchor.y !== undefined ? { offset: { x: anchor.x, y: anchor.y } } : {}),
@@ -227,7 +249,7 @@ export function describeAnchor(
         type: 'position',
         x: anchor.x,
         y: anchor.y,
-        insideFrames: canvas.frames
+        insideFrames: placedFrames(canvas)
           .filter((frame) => contains(frameRect(frame, heights), anchor.x, anchor.y))
           .map((frame) => frameRef(frame, lookup)),
       };
@@ -267,7 +289,7 @@ export function summarizeStroke(
   const bounds = boundsOf(stroke.points);
   const margin = stroke.width / 2;
   const frames: StrokeSummary['frames'] = [];
-  for (const frame of canvas.frames) {
+  for (const frame of placedFrames(canvas)) {
     const rect = frameRect(frame, heights);
     const inside = stroke.points.filter(([x, y]) => contains(rect, x, y, margin)).length;
     let relation: StrokeRelation | undefined;
@@ -315,14 +337,15 @@ export function summarizeCanvas(
     heights = NO_HEIGHTS,
   }: { includeStrokePoints?: boolean; heights?: RenderedHeights } = {},
 ): CanvasDetails {
-  const anyAssumed = canvas.frames.some((frame) => frameRect(frame, heights).heightAssumed);
+  const frames = placedFrames(canvas);
+  const anyAssumed = frames.some((frame) => frameRect(frame, heights).heightAssumed);
   return {
     canvasId: canvas.id,
     name: canvas.name,
     createdAt: canvas.createdAt,
     updatedAt: canvas.updatedAt,
-    frames: canvas.frames.map((frame) => summarizeFrame(frame, lookup, heights)),
-    comments: canvas.comments.map((comment) => summarizeComment(comment, canvas, lookup, heights)),
+    frames: frames.map((frame) => summarizeFrame(frame, lookup, heights)),
+    comments: canvas.threads.map((comment) => summarizeComment(comment, canvas, lookup, heights)),
     strokes: canvas.strokes.map((stroke) =>
       summarizeStroke(stroke, canvas, lookup, { includePoints: includeStrokePoints, heights }),
     ),

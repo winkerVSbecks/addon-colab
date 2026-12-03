@@ -20,7 +20,7 @@ import {
 } from '../../board/comment-pins';
 import type { UndoEntry, UndoStack } from '../../board/undo-stack';
 import { type Point, type Viewport, worldToScreen } from '../../board/viewport';
-import type { Anchor, CanvasFile, Comment } from '../../canvas-file';
+import type { Anchor, CanvasFile, Thread as Comment } from '../../canvas-file';
 import { CanvasRequestError, type ChannelLike, requestCanvas } from '../../channel';
 import { pinOffsetInFrame, pointInFrame, resolveElementOffset, storyHitAt, targetStory } from './comment-dom';
 import type { ModeHandlers } from './ModeLayer';
@@ -127,25 +127,25 @@ export function useComments({
   const framesRef = useRef(frames);
   framesRef.current = frames;
 
-  const comments = useMemo(() => canvas.comments.filter((c) => !hidden.has(c.id)), [canvas.comments, hidden]);
+  const comments = useMemo(() => canvas.threads.filter((c) => !hidden.has(c.id)), [canvas.threads, hidden]);
 
   // Deleted comments are hidden at once; forget them once the file agrees (or they came back).
   useEffect(() => {
     if (hidden.size === 0) return;
-    const ids = new Set(canvas.comments.map((c) => c.id));
+    const ids = new Set(canvas.threads.map((c) => c.id));
     const still = [...hidden].filter((id) => ids.has(id));
     if (still.length !== hidden.size) setHidden(new Set(still));
-  }, [canvas.comments, hidden]);
+  }, [canvas.threads, hidden]);
 
   // Agent comments that arrive while the board is open pulse for a moment.
   const known = useRef<Set<string> | null>(null);
   useEffect(() => {
-    const ids = canvas.comments.map((c) => c.id);
+    const ids = canvas.threads.map((c) => c.id);
     if (!known.current) {
       known.current = new Set(ids);
       return;
     }
-    const arrived = canvas.comments.filter((c) => c.author === 'agent' && !known.current?.has(c.id)).map((c) => c.id);
+    const arrived = canvas.threads.filter((c) => c.author === 'agent' && !known.current?.has(c.id)).map((c) => c.id);
     for (const id of ids) known.current.add(id);
     if (arrived.length === 0) return;
     setFresh((current) => new Set([...current, ...arrived]));
@@ -154,7 +154,7 @@ export function useComments({
       FRESH_MS,
     );
     return () => clearTimeout(timer);
-  }, [canvas.comments]);
+  }, [canvas.threads]);
 
   // A thread whose comment went away (deleted here or by the agent) closes.
   useEffect(() => {
@@ -208,7 +208,7 @@ export function useComments({
     for (const comment of comments) {
       const { anchor } = comment;
       if (anchor.type !== 'element') continue;
-      const frame = frameMap.get(anchor.frameId);
+      const frame = frameMap.get(anchor.itemId);
       if (!frame) continue;
       next.set(comment.id, resolveElementOffset(doc, frame.id, frame.width, anchor.target));
     }
@@ -293,7 +293,7 @@ export function useComments({
     if (!hit.element) {
       const offset = pointInFrame(hit.frame, frame.width, event.clientX, event.clientY);
       setDraft({
-        anchor: { type: 'frame', frameId: frame.id, storyId: frame.storyId, ...offset },
+        anchor: { type: 'story', itemId: frame.id, storyId: frame.storyId, ...offset },
         point: { x: frame.x + offset.x, y: frame.y + offset.y },
         label: storyName(frame.storyId),
       });
@@ -308,7 +308,7 @@ export function useComments({
         ? { x: frame.x + offset.offset.x, y: frame.y + offset.offset.y }
         : { x: frame.x, y: frame.y };
     const label = `${describeTarget(target)} in ${storyName(frame.storyId)}`;
-    const anchor: Anchor = { type: 'element', frameId: frame.id, target };
+    const anchor: Anchor = { type: 'element', itemId: frame.id, target };
     setDraft({ anchor, point, label, loading: true });
     if (!preview) {
       setDraft((current) => (current?.anchor === anchor ? { ...current, loading: false } : current));
@@ -316,7 +316,7 @@ export function useComments({
     }
     targetStory(preview, frame.storyId)
       .then((story) => {
-        const complete: Anchor = { type: 'element', frameId: frame.id, target: { ...target, ...story } };
+        const complete: Anchor = { type: 'element', itemId: frame.id, target: { ...target, ...story } };
         setDraft((current) =>
           current?.anchor === anchor ? { ...current, anchor: complete, loading: false } : current,
         );
@@ -342,9 +342,9 @@ export function useComments({
     async (body: string) => {
       if (!draft || draft.loading) return false;
       try {
-        await requestCanvas(channel, 'addComment', {
+        await requestCanvas(channel, 'addThread', {
           canvasId,
-          comment: { author: 'user', body, anchor: draft.anchor },
+          thread: { author: 'user', body, anchor: draft.anchor },
         });
         setDraft(null);
         root.current?.focus({ preventScroll: true });
@@ -365,7 +365,7 @@ export function useComments({
   const reply = useCallback(
     async (commentId: string, body: string) => {
       try {
-        await requestCanvas(channel, 'addReply', { canvasId, commentId, reply: { author: 'user', body } });
+        await requestCanvas(channel, 'addReply', { canvasId, threadId: commentId, reply: { author: 'user', body } });
         return true;
       } catch (error) {
         showError(`Couldn't save the reply: ${describe(error)}`);
@@ -378,7 +378,7 @@ export function useComments({
   const setResolved = useCallback(
     async (commentId: string, resolved: boolean) => {
       try {
-        await requestCanvas(channel, resolved ? 'resolveComment' : 'reopenComment', { canvasId, commentId });
+        await requestCanvas(channel, resolved ? 'resolveThread' : 'reopenThread', { canvasId, threadId: commentId });
       } catch (error) {
         showError(`Couldn't ${resolved ? 'resolve' : 'reopen'} the comment: ${describe(error)}`);
       }
@@ -389,14 +389,14 @@ export function useComments({
   const remove = useCallback(
     (commentId: string) => {
       const current = canvasRef.current;
-      const index = current.comments.findIndex((c) => c.id === commentId);
-      const comment = current.comments[index];
+      const index = current.threads.findIndex((c) => c.id === commentId);
+      const comment = current.threads[index];
       if (!comment) return;
       setHidden((set) => new Set(set).add(commentId));
       setOpenId(null);
       root.current?.focus({ preventScroll: true });
       const del = () =>
-        requestCanvas(channel, 'deleteComment', { canvasId: current.id, commentId }).then(
+        requestCanvas(channel, 'deleteThread', { canvasId: current.id, threadId: commentId }).then(
           () => true,
           (error: unknown) => {
             if (error instanceof CanvasRequestError && error.code === 'NOT_FOUND') return true;
@@ -415,7 +415,7 @@ export function useComments({
         undo: async () => {
           if (!(await deleted)) return false;
           try {
-            await requestCanvas(channel, 'restoreComment', { canvasId: current.id, comment, index });
+            await requestCanvas(channel, 'restoreThread', { canvasId: current.id, thread: comment, index });
           } catch (error) {
             if (!(error instanceof CanvasRequestError && error.code === 'ALREADY_EXISTS')) {
               showError(`Couldn't put the comment back: ${describe(error)}`);

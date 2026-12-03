@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import type { Frame } from '../canvas-file';
+import type { Frame } from './frames';
 import {
   type FrameEdits,
   applyFrameEdits,

@@ -24,7 +24,7 @@ import { keyframes, styled } from 'storybook/theming/emotion';
 
 import { describeAnchor, timeAgo } from '../../board/comment-pins';
 import type { Size } from '../../board/viewport';
-import type { Comment } from '../../canvas-file';
+import type { Thread as Comment } from '../../canvas-file';
 import { CommentList, LIST_WIDTH } from './CommentList';
 import { AuthorIcon, authorLabel, box, hardText, storyCssShield } from './comment-ui';
 import { STORY_CSS_RESET_ATTRIBUTE, installStoryCssReset } from './story-css-reset';
@@ -394,7 +394,7 @@ function insideFrame(pin: ShownPin): boolean {
   const { placement } = pin;
   if (placement.state === 'detached' || placement.state === 'pending') return true;
   const { anchor } = pin.comment;
-  return anchor.type === 'frame' && anchor.x === undefined;
+  return anchor.type === 'story' && anchor.x === undefined;
 }
 
 function pinLabel(comment: Comment, state: CommentLayerState): string {

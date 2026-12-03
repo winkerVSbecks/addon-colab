@@ -12,7 +12,7 @@
  */
 import type { Channel } from 'storybook/internal/channels';
 
-import type { CanvasFile, Comment, Frame, Reply, Stroke } from './canvas-file';
+import type { CanvasFile, CanvasView, Placement, Reply, StoryItem, Stroke, Thread } from './canvas-file';
 import { ADDON_ID } from './constants';
 
 /** Browser → server. Payload: `CanvasRequest`. Send with `requestCanvas`. */
@@ -28,9 +28,10 @@ export interface CanvasSummary {
   name: string;
   createdAt: string;
   updatedAt: string;
-  frameCount: number;
-  commentCount: number;
-  openCommentCount: number;
+  view: CanvasView;
+  itemCount: number;
+  threadCount: number;
+  openThreadCount: number;
 }
 
 /** A file in the canvas directory that could not be read as a canvas. It is never overwritten. */
@@ -58,10 +59,9 @@ export type CanvasChangeEvent =
   /** The file was edited on disk and no longer validates. Only external edits can cause this. */
   | { type: 'invalid'; id: string; errors: string[]; source: 'external' };
 
-export type FrameInput = Omit<Frame, 'id'>;
-/** `height: null` removes the height so the frame sizes to its content. */
-export type FrameChanges = Partial<Pick<Frame, 'x' | 'y' | 'width'>> & { height?: number | null };
-export type CommentInput = Pick<Comment, 'author' | 'body' | 'anchor'>;
+/** A story to add. The store gives it an id. */
+export type StoryItemInput = Omit<StoryItem, 'id'>;
+export type ThreadInput = Pick<Thread, 'author' | 'body' | 'anchor'>;
 export type ReplyInput = Pick<Reply, 'author' | 'body'>;
 export type StrokeInput = Omit<Stroke, 'id'>;
 
@@ -69,51 +69,80 @@ export type StrokeInput = Omit<Stroke, 'id'>;
  * Every store operation: its arguments and its result. The store (`src/server/canvas-store.ts`)
  * implements one method per key with exactly this signature, and the channel forwards requests
  * to it unchanged, so the browser and in-process callers (MCP tools) share one API.
+ *
+ * Operations that would change nothing (moving an item to where it is, setting the view it already
+ * has) answer without writing the file, so `updatedAt` stays and no change event is sent.
  */
 export interface CanvasOperations {
   list: { args: void; result: CanvasListing };
+  /** Version 1 files are returned upgraded; they are written as version 2 on their next change. */
   get: { args: { id: string }; result: CanvasFile };
-  /** `id` defaults to a slug of `name`, with `-2`, `-3`… appended if taken. An explicit `id` that is taken fails. */
-  create: { args: { name: string; id?: string }; result: CanvasFile };
+  /**
+   * `id` defaults to a slug of `name`, with `-2`, `-3`… appended if taken. An explicit `id` that is
+   * taken fails. `view` defaults to `grid`.
+   */
+  create: {
+    args: { name: string; id?: string; description?: string; view?: CanvasView };
+    result: CanvasFile;
+  };
   /** Changes the display name only; the id and file name stay the same. */
   rename: { args: { id: string; name: string }; result: CanvasFile };
+  /** `null` or blank text removes the description. */
+  setDescription: { args: { id: string; description: string | null }; result: CanvasFile };
+  setView: { args: { id: string; view: CanvasView }; result: CanvasFile };
   delete: { args: { id: string }; result: { id: string } };
-  addFrame: { args: { canvasId: string; frame: FrameInput }; result: { canvas: CanvasFile; frame: Frame } };
-  updateFrame: {
-    args: { canvasId: string; frameId: string; changes: FrameChanges };
-    result: { canvas: CanvasFile; frame: Frame };
-  };
-  /** Comments anchored to the frame are kept; their anchors still name the story. */
-  removeFrame: { args: { canvasId: string; frameId: string }; result: { canvas: CanvasFile } };
   /**
-   * Puts a removed frame back with the same id (undo of `removeFrame`), at `index` in the stacking
-   * order (clamped; the top when absent). Fails with `ALREADY_EXISTS` when the id is on the canvas.
+   * Adds stories at `index` in the list (clamped; the end when absent), in the given order, in one
+   * write. The same story may be added more than once. `items` in the result are the added ones.
    */
-  restoreFrame: {
-    args: { canvasId: string; frame: Frame; index?: number };
-    result: { canvas: CanvasFile; frame: Frame };
+  addItems: {
+    args: { canvasId: string; items: StoryItemInput[]; index?: number };
+    result: { canvas: CanvasFile; items: StoryItem[] };
+  };
+  /** Threads anchored to the item are kept; their anchors still name the story. `index` is where it was. */
+  removeItem: {
+    args: { canvasId: string; itemId: string };
+    result: { canvas: CanvasFile; item: StoryItem; index: number };
   };
   /**
-   * Brings a frame to the front: moves it to the end of `frames`, whose order is the stacking order
-   * (last = on top). Writes nothing when it is already there.
+   * Puts a removed item back with the same id (undo of `removeItem`), at `index` in the list
+   * (clamped; the end when absent). Fails with `ALREADY_EXISTS` when the id is on the canvas.
    */
-  raiseFrame: { args: { canvasId: string; frameId: string }; result: { canvas: CanvasFile; frame: Frame } };
-  addComment: { args: { canvasId: string; comment: CommentInput }; result: { canvas: CanvasFile; comment: Comment } };
+  restoreItem: {
+    args: { canvasId: string; item: StoryItem; index?: number };
+    result: { canvas: CanvasFile; item: StoryItem };
+  };
+  /** Moves an item to `index` in the list (clamped), shifting the others. */
+  moveItem: {
+    args: { canvasId: string; itemId: string; index: number };
+    result: { canvas: CanvasFile; item: StoryItem };
+  };
+  /** `null` or blank text removes the note. */
+  setItemNote: {
+    args: { canvasId: string; itemId: string; note: string | null };
+    result: { canvas: CanvasFile; item: StoryItem };
+  };
+  /** Where the item sits in the canvas view; `null` removes it so the view places it automatically. */
+  setItemPlacement: {
+    args: { canvasId: string; itemId: string; placement: Placement | null };
+    result: { canvas: CanvasFile; item: StoryItem };
+  };
+  addThread: { args: { canvasId: string; thread: ThreadInput }; result: { canvas: CanvasFile; thread: Thread } };
   addReply: {
-    args: { canvasId: string; commentId: string; reply: ReplyInput };
-    result: { canvas: CanvasFile; comment: Comment; reply: Reply };
+    args: { canvasId: string; threadId: string; reply: ReplyInput };
+    result: { canvas: CanvasFile; thread: Thread; reply: Reply };
   };
-  resolveComment: { args: { canvasId: string; commentId: string }; result: { canvas: CanvasFile; comment: Comment } };
-  reopenComment: { args: { canvasId: string; commentId: string }; result: { canvas: CanvasFile; comment: Comment } };
-  deleteComment: { args: { canvasId: string; commentId: string }; result: { canvas: CanvasFile } };
+  resolveThread: { args: { canvasId: string; threadId: string }; result: { canvas: CanvasFile; thread: Thread } };
+  reopenThread: { args: { canvasId: string; threadId: string }; result: { canvas: CanvasFile; thread: Thread } };
+  deleteThread: { args: { canvasId: string; threadId: string }; result: { canvas: CanvasFile } };
   /**
-   * Puts a deleted comment back with the same id, replies, status and timestamps (undo of
-   * `deleteComment`), at `index` in `comments` (clamped; the end when absent). Fails with
+   * Puts a deleted thread back with the same id, replies, status and timestamps (undo of
+   * `deleteThread`), at `index` in `threads` (clamped; the end when absent). Fails with
    * `ALREADY_EXISTS` when the id is on the canvas.
    */
-  restoreComment: {
-    args: { canvasId: string; comment: Comment; index?: number };
-    result: { canvas: CanvasFile; comment: Comment };
+  restoreThread: {
+    args: { canvasId: string; thread: Thread; index?: number };
+    result: { canvas: CanvasFile; thread: Thread };
   };
   addStroke: { args: { canvasId: string; stroke: StrokeInput }; result: { canvas: CanvasFile; stroke: Stroke } };
   removeStroke: { args: { canvasId: string; strokeId: string }; result: { canvas: CanvasFile } };
@@ -135,12 +164,12 @@ export interface CanvasOperations {
   /** Removes every stroke. `strokes` in the result are the removed ones (for undo). */
   clearStrokes: { args: { canvasId: string }; result: { canvas: CanvasFile; strokes: Stroke[] } };
   /**
-   * The board says how tall it draws each story frame (CSS pixels), so the agent's view uses real
+   * The page says how tall it draws each story item (CSS pixels), so the agent's view uses real
    * sizes. Kept in the dev server's memory only: never written to the canvas file and no change
-   * event. `null` forgets a frame's height (its story is missing or failed to render). Heights for
-   * frames not in `heights` are kept, unless `replace` is true (a board's first report after it
+   * event. `null` forgets an item's height (its story is missing or failed to render). Heights for
+   * items not in `heights` are kept, unless `replace` is true (a page's first report after it
    * mounts), which forgets every height reported before. Fails with `NOT_FOUND` when the canvas has
-   * no file; frame ids that are not on the canvas are ignored. Heights are dropped when their frame
+   * no file; item ids that are not on the canvas are ignored. Heights are dropped when their item
    * is removed or the canvas is deleted (also by hand).
    */
   reportRenderedHeights: {
@@ -158,18 +187,21 @@ export const CANVAS_OPERATIONS = [
   'get',
   'create',
   'rename',
+  'setDescription',
+  'setView',
   'delete',
-  'addFrame',
-  'updateFrame',
-  'removeFrame',
-  'restoreFrame',
-  'raiseFrame',
-  'addComment',
+  'addItems',
+  'removeItem',
+  'restoreItem',
+  'moveItem',
+  'setItemNote',
+  'setItemPlacement',
+  'addThread',
   'addReply',
-  'resolveComment',
-  'reopenComment',
-  'deleteComment',
-  'restoreComment',
+  'resolveThread',
+  'reopenThread',
+  'deleteThread',
+  'restoreThread',
   'addStroke',
   'removeStroke',
   'removeStrokes',
@@ -180,8 +212,8 @@ export const CANVAS_OPERATIONS = [
 
 /**
  * Why an operation failed.
- * - `NOT_FOUND`: no such canvas, frame, comment or stroke.
- * - `ALREADY_EXISTS`: `create` with an explicit id that is taken.
+ * - `NOT_FOUND`: no such canvas, story item, thread or stroke.
+ * - `ALREADY_EXISTS`: `create` with an explicit id that is taken, or a restore of an id that is on the canvas.
  * - `INVALID_INPUT`: the arguments are malformed or would produce an invalid canvas; `errors` says why.
  * - `INVALID_FILE`: the canvas file on disk does not validate; it is left untouched.
  * - `CONFLICT`: the file kept changing under the store; nothing was written.

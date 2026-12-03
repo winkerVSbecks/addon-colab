@@ -16,6 +16,7 @@ import { addons, useParameter, useStorybookApi, useStorybookState } from 'storyb
 import { styled } from 'storybook/theming/emotion';
 
 import { defaultFrameWidth, nextFramePosition } from '../board/frame-defaults';
+import { boardFrames } from '../board/frames';
 import { canvasStoryId, isCanvasStoryId } from '../canvas-entry';
 import { type CanvasSummary, type ChannelLike, requestCanvas } from '../channel';
 import { useCanvasListing } from './use-canvas-listing';
@@ -37,7 +38,7 @@ const Muted = styled.div(({ theme }) => ({
 
 const ScrollList = styled(ActionList)({ maxHeight: 320, overflowY: 'auto' });
 
-/** Adds `storyId` to the canvas, placed after its other frames. Returns the new frame's id. */
+/** Adds `storyId` to the canvas, placed after its other frames on the board. Returns the new item's id. */
 export async function addStoryToCanvas(
   channel: ChannelLike,
   canvasId: string,
@@ -45,12 +46,12 @@ export async function addStoryToCanvas(
   parameters: Record<string, unknown> | undefined,
 ): Promise<string> {
   const canvas = await requestCanvas(channel, 'get', { id: canvasId });
-  const at = nextFramePosition(canvas.frames);
-  const { frame } = await requestCanvas(channel, 'addFrame', {
+  const at = nextFramePosition(boardFrames(canvas));
+  const { items } = await requestCanvas(channel, 'addItems', {
     canvasId,
-    frame: { storyId, x: at.x, y: at.y, width: defaultFrameWidth(parameters) },
+    items: [{ storyId, placement: { x: at.x, y: at.y, width: defaultFrameWidth(parameters) } }],
   });
-  return frame.id;
+  return items[0]!.id;
 }
 
 export function AddToCanvasTool() {

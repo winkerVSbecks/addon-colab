@@ -19,8 +19,12 @@ import {
   withLiveEdit,
 } from '../../board/frame-edits';
 import { withMinimumSize } from '../../board/frame-defaults';
-import type { CanvasFile, Frame } from '../../canvas-file';
-import { CanvasRequestError, type ChannelLike, type FrameChanges, requestCanvas } from '../../channel';
+import { type Frame, boardFrames, framePlacement } from '../../board/frames';
+import type { CanvasFile } from '../../canvas-file';
+import { CanvasRequestError, type ChannelLike, requestCanvas } from '../../channel';
+
+/** `height: null` removes the height so the frame sizes to its content. */
+type FrameChanges = Partial<Pick<Frame, 'x' | 'y' | 'width'>> & { height?: number | null };
 
 function describe(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -60,10 +64,12 @@ export function useFrameEdits(
     setVersion((v) => v + 1);
   }, []);
 
+  const fileFrames = useMemo(() => boardFrames(canvas), [canvas]);
+
   // Every new file state: forget edits the file has caught up with.
   useEffect(() => {
-    update(settleFrameEdits(editsRef.current, canvas.frames, canvas.updatedAt));
-  }, [canvas, update]);
+    update(settleFrameEdits(editsRef.current, fileFrames, canvas.updatedAt));
+  }, [canvas, fileFrames, update]);
 
   const write = useCallback(
     async (frameId: string, run: () => Promise<{ canvas: CanvasFile }>): Promise<boolean> => {
@@ -73,7 +79,7 @@ export function useFrameEdits(
         const result = await run();
         update(markSaved(editsRef.current, frameId, saving.revision ?? -1, result.canvas.updatedAt));
         const latest = canvasRef.current;
-        update(settleFrameEdits(editsRef.current, latest.frames, latest.updatedAt));
+        update(settleFrameEdits(editsRef.current, boardFrames(latest), latest.updatedAt));
         return true;
       } catch (error) {
         update(dropEdit(editsRef.current, frameId, saving.revision));
@@ -97,7 +103,7 @@ export function useFrameEdits(
       if (!edit || edit.state !== 'live') return;
       const changes: FrameChanges = { ...edit.changes };
       delete (changes as FrameEditChanges).removed;
-      const file = canvasRef.current.frames.find((frame) => frame.id === frameId);
+      const file = boardFrames(canvasRef.current).find((frame) => frame.id === frameId);
       // Nothing actually changed (a click on the title): drop the edit without a write.
       const unchanged =
         !!file &&
@@ -108,8 +114,15 @@ export function useFrameEdits(
         update(dropEdit(editsRef.current, frameId, edit.revision));
         return;
       }
+      if (!file) return;
+      const { height, ...rest } = changes;
+      const placement = framePlacement({
+        ...file,
+        ...rest,
+        height: height === null ? undefined : (height ?? file.height),
+      });
       void write(frameId, () =>
-        requestCanvas(channel, 'updateFrame', { canvasId: canvasRef.current.id, frameId, changes }),
+        requestCanvas(channel, 'setItemPlacement', { canvasId: canvasRef.current.id, itemId: frameId, placement }),
       );
     },
     [channel, update, write],
@@ -118,7 +131,9 @@ export function useFrameEdits(
   const remove = useCallback(
     (frameId: string) => {
       update(withLiveEdit(editsRef.current, frameId, { removed: true }));
-      return write(frameId, () => requestCanvas(channel, 'removeFrame', { canvasId: canvasRef.current.id, frameId }));
+      return write(frameId, () =>
+        requestCanvas(channel, 'removeItem', { canvasId: canvasRef.current.id, itemId: frameId }),
+      );
     },
     [channel, update, write],
   );
@@ -126,7 +141,8 @@ export function useFrameEdits(
   const restore = useCallback(
     async (frame: Frame, index: number) => {
       try {
-        await requestCanvas(channel, 'restoreFrame', { canvasId: canvasRef.current.id, frame, index });
+        const item = { id: frame.id, storyId: frame.storyId, placement: framePlacement(frame) };
+        await requestCanvas(channel, 'restoreItem', { canvasId: canvasRef.current.id, item, index });
         return true;
       } catch (error) {
         // Already back (undone twice, or restored elsewhere): nothing to do.
@@ -140,8 +156,8 @@ export function useFrameEdits(
 
   // `version` changes whenever the edits (kept in a ref) change.
   const frames = useMemo(
-    () => applyFrameEdits(canvas.frames, editsRef.current).map(withMinimumSize),
-    [canvas.frames, version],
+    () => applyFrameEdits(fileFrames, editsRef.current).map(withMinimumSize),
+    [fileFrames, version],
   );
 
   return { frames, preview, commit, remove, restore };

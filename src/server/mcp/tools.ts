@@ -12,7 +12,7 @@ import {
   type Anchor,
   CANVAS_ID_PATTERN,
   type CanvasFile,
-  commentStatusSchema,
+  threadStatusSchema,
   authorSchema,
   elementTargetSchema,
   positionAnchorSchema,
@@ -104,7 +104,18 @@ export function createColabMcpServer({ store, stories, version = '0.0.0' }: Cola
       run(async () => {
         const listing = await store.list();
         return {
-          canvases: listing.canvases.map(({ id, ...rest }) => ({ canvasId: id, ...rest })),
+          // Still in 0.1.0 terms (frames, comments) until task V2-5 reworks the tools.
+          canvases: listing.canvases.map(
+            ({ id, name, createdAt, updatedAt, itemCount, threadCount, openThreadCount }) => ({
+              canvasId: id,
+              name,
+              createdAt,
+              updatedAt,
+              frameCount: itemCount,
+              commentCount: threadCount,
+              openCommentCount: openThreadCount,
+            }),
+          ),
           ...(listing.invalid.length ? { invalid: listing.invalid } : {}),
         };
       }),
@@ -142,7 +153,7 @@ export function createColabMcpServer({ store, stories, version = '0.0.0' }: Cola
         'Lists comments, oldest first, on one canvas or on all canvases. Each comment includes its location: for an element, the story id, story file (importPath), CSS selector relative to the story root, HTML snippet, text, role/name and, for an element in a repeated row or list, context (the text of its row, which tells it apart from the same button in other rows), which is enough to find the code; for a frame, the story id and story file; for a position, the frames it lies in. Replies are included.',
       inputSchema: {
         canvasId: canvasId.optional().describe('Only this canvas. Omit for all canvases.'),
-        status: commentStatusSchema.optional().describe('"open" or "resolved". Omit for both.'),
+        status: threadStatusSchema.optional().describe('"open" or "resolved". Omit for both.'),
         author: authorSchema.optional().describe('"user" (a person) or "agent". Omit for both.'),
       },
       annotations: { readOnlyHint: true, openWorldHint: false },
@@ -161,7 +172,7 @@ export function createColabMcpServer({ store, stories, version = '0.0.0' }: Cola
             if (!id && error instanceof CanvasStoreError && error.code === 'NOT_FOUND') continue;
             throw error;
           }
-          for (const comment of canvas.comments) {
+          for (const comment of canvas.threads) {
             if (status && comment.status !== status) continue;
             if (author && comment.author !== author) continue;
             comments.push(summarizeComment(comment, canvas, stories, store.renderedHeights(canvas.id)));
@@ -188,9 +199,9 @@ export function createColabMcpServer({ store, stories, version = '0.0.0' }: Cola
     ({ canvasId: id, body: text, anchor }) =>
       run(async () => {
         const canvas = await store.get({ id });
-        const { comment, canvas: updated } = await store.addComment({
+        const { thread: comment, canvas: updated } = await store.addThread({
           canvasId: id,
-          comment: { author: 'agent', body: text, anchor: resolveAnchor(anchor, canvas) },
+          thread: { author: 'agent', body: text, anchor: resolveAnchor(anchor, canvas) },
         });
         return summarizeComment(comment, updated, await lookup(), store.renderedHeights(updated.id));
       }),
@@ -211,9 +222,9 @@ export function createColabMcpServer({ store, stories, version = '0.0.0' }: Cola
     },
     ({ canvasId: id, commentId, body: text }) =>
       run(async () => {
-        const { comment, canvas } = await store.addReply({
+        const { thread: comment, canvas } = await store.addReply({
           canvasId: id,
-          commentId,
+          threadId: commentId,
           reply: { author: 'agent', body: text },
         });
         return summarizeComment(comment, canvas, await lookup(), store.renderedHeights(canvas.id));
@@ -231,7 +242,7 @@ export function createColabMcpServer({ store, stories, version = '0.0.0' }: Cola
     },
     ({ canvasId: id, commentId }) =>
       run(async () => {
-        const { comment, canvas } = await store.resolveComment({ canvasId: id, commentId });
+        const { thread: comment, canvas } = await store.resolveThread({ canvasId: id, threadId: commentId });
         return summarizeComment(comment, canvas, await lookup(), store.renderedHeights(canvas.id));
       }),
   );
@@ -246,7 +257,7 @@ export function createColabMcpServer({ store, stories, version = '0.0.0' }: Cola
     },
     ({ canvasId: id, commentId }) =>
       run(async () => {
-        const { comment, canvas } = await store.reopenComment({ canvasId: id, commentId });
+        const { thread: comment, canvas } = await store.reopenThread({ canvasId: id, threadId: commentId });
         return summarizeComment(comment, canvas, await lookup(), store.renderedHeights(canvas.id));
       }),
   );
@@ -268,7 +279,7 @@ function resolveAnchor(input: AnchorInput, canvas: CanvasFile): Anchor {
           `anchor.target.storyId "${input.target.storyId}" does not match frame "${frame.id}", which renders "${frame.storyId}"`,
         );
       }
-      return { type: 'element', frameId: input.frameId, target: input.target };
+      return { type: 'element', itemId: input.frameId, target: input.target };
     }
     case 'frame': {
       const frame = findFrame(canvas, input.frameId);
@@ -276,8 +287,8 @@ function resolveAnchor(input: AnchorInput, canvas: CanvasFile): Anchor {
         throw new ToolInputError('anchor.x and anchor.y must be given together');
       }
       return {
-        type: 'frame',
-        frameId: frame.id,
+        type: 'story',
+        itemId: frame.id,
         storyId: frame.storyId,
         ...(input.x !== undefined && input.y !== undefined ? { x: input.x, y: input.y } : {}),
       };
@@ -285,7 +296,7 @@ function resolveAnchor(input: AnchorInput, canvas: CanvasFile): Anchor {
     case 'position':
       return { type: 'position', x: input.x, y: input.y };
     case 'sameAs': {
-      const existing = canvas.comments.find((comment) => comment.id === input.commentId);
+      const existing = canvas.threads.find((comment) => comment.id === input.commentId);
       if (!existing) {
         throw new ToolInputError(`no comment "${input.commentId}" on canvas "${canvas.id}"`);
       }
@@ -294,10 +305,11 @@ function resolveAnchor(input: AnchorInput, canvas: CanvasFile): Anchor {
   }
 }
 
+/** A story item by id. The tools still call items frames until task V2-5 reworks them. */
 function findFrame(canvas: CanvasFile, frameId: string) {
-  const frame = canvas.frames.find((candidate) => candidate.id === frameId);
+  const frame = canvas.items.find((candidate) => candidate.id === frameId);
   if (!frame) {
-    const known = canvas.frames.map((f) => `${f.id} (${f.storyId})`).join(', ') || 'none';
+    const known = canvas.items.map((f) => `${f.id} (${f.storyId})`).join(', ') || 'none';
     throw new ToolInputError(`no frame "${frameId}" on canvas "${canvas.id}"; frames: ${known}`);
   }
   return frame;

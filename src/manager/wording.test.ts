@@ -18,7 +18,7 @@ describe('canvas menu wording', () => {
   });
 
   it('shows the file name only for canvases that share a name', () => {
-    const canvas = { id: 'board-2', frameCount: 1, openCommentCount: 2 };
+    const canvas = { id: 'board-2', itemCount: 1, openThreadCount: 2 };
     expect(canvasDetails(canvas)).toBe('1 story · 2 open');
     expect(canvasDetails(canvas, { showFile: true })).toBe('board-2.json · 1 story · 2 open');
   });

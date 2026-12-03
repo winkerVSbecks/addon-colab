@@ -100,24 +100,24 @@ describe('the canvas channel over Storybook’s WebSocket transport', () => {
     expect(typeof listing.canvases[0]?.updatedAt).toBe('string');
   });
 
-  it('keeps a comment body that is an ISO timestamp unchanged in both directions', async () => {
+  it('keeps a thread body that is an ISO timestamp unchanged in both directions', async () => {
     await requestCanvas(browser, 'create', { name: 'Board' });
     const events: CanvasChangeEvent[] = [];
     const off = onCanvasChanged(browser, (event) => events.push(event));
-    const { comment } = await requestCanvas(browser, 'addComment', {
+    const { thread } = await requestCanvas(browser, 'addThread', {
       canvasId: 'board',
-      comment: { author: 'user', body: ISO, anchor: { type: 'position', x: 0, y: 0 } },
+      thread: { author: 'user', body: ISO, anchor: { type: 'position', x: 0, y: 0 } },
     });
     const { reply } = await requestCanvas(browser, 'addReply', {
       canvasId: 'board',
-      commentId: comment.id,
+      threadId: thread.id,
       reply: { author: 'agent', body: '_date_not-a-date' },
     });
-    expect(comment.body).toBe(ISO);
+    expect(thread.body).toBe(ISO);
     expect(reply.body).toBe('_date_not-a-date');
     const stored = await store.get({ id: 'board' });
-    expect(stored.comments[0]?.body).toBe(ISO);
-    expect(stored.comments[0]?.replies[0]?.body).toBe('_date_not-a-date');
+    expect(stored.threads[0]?.body).toBe(ISO);
+    expect(stored.threads[0]?.replies[0]?.body).toBe('_date_not-a-date');
 
     await vi.waitFor(() => expect(events).toHaveLength(2));
     off();
@@ -137,11 +137,11 @@ describe('the canvas channel over Storybook’s WebSocket transport', () => {
       html: '<div></div>',
       text: '',
     };
-    const { comment } = await requestCanvas(browser, 'addComment', {
+    const { thread } = await requestCanvas(browser, 'addThread', {
       canvasId: 'deep',
-      comment: { author: 'user', body: 'hi', anchor: { type: 'element', frameId: 'frame-x', target } },
+      thread: { author: 'user', body: 'hi', anchor: { type: 'element', itemId: 'item-x', target } },
     });
-    expect(comment.anchor).toEqual({ type: 'element', frameId: 'frame-x', target });
+    expect(thread.anchor).toEqual({ type: 'element', itemId: 'item-x', target });
   });
 
   it('rejects malformed top-level arguments with INVALID_INPUT', async () => {
@@ -149,7 +149,7 @@ describe('the canvas channel over Storybook’s WebSocket transport', () => {
       requestCanvas(browser, op as 'rename', args as never, { timeout: 1000 }).catch((e: unknown) => e);
     for (const [op, args] of [
       ['rename', undefined],
-      ['addFrame', null],
+      ['addItems', null],
       ['get', ['board']],
       ['delete', 'board'],
     ] as const) {

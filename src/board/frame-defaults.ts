@@ -2,7 +2,7 @@
  * Shared rules for new frames, used by the board (drops) and the manager ("Add to canvas").
  * No runtime imports, so both bundles can use it.
  */
-import type { Frame } from '../canvas-file';
+import type { Frame } from './frames';
 import type { Point, Rect } from './viewport';
 
 /** The drag data type a sidebar story row carries; the value is the story id. */

@@ -11,6 +11,7 @@ import { SELECT_STORY, STORY_HOT_UPDATED, STORY_UNCHANGED } from 'storybook/inte
 import { styled, useTheme } from 'storybook/theming/emotion';
 
 import { inStableOrder, isOnTop, raiseSettled, withRaised } from '../board/frame-order';
+import { boardFrames } from '../board/frames';
 import { boardKeyAction, focusPlace } from '../board/keyboard';
 import { BOARD_MODES, type BoardMode } from '../board/modes';
 import type { UndoEntry } from '../board/undo-stack';
@@ -136,12 +137,13 @@ export function CanvasBoard({ canvas, channel }: CanvasBoardProps) {
   const edits = useFrameEdits(canvas, channel, showError);
   // Selecting a frame brings it to the front: shown at once, and kept until the file agrees.
   const [raisedId, setRaisedId] = useState<string | null>(null);
+  const fileFrames = useMemo(() => boardFrames(canvas), [canvas]);
   const frames = useMemo(() => withRaised(edits.frames, raisedId), [edits.frames, raisedId]);
   // The DOM keeps one order whatever the stacking: the canvas draws (and hit-tests) in `frames` order.
   const domFrames = useMemo(() => inStableOrder(frames), [frames]);
   useEffect(() => {
-    if (raisedId && raiseSettled(canvas.frames, raisedId)) setRaisedId(null);
-  }, [canvas.frames, raisedId]);
+    if (raisedId && raiseSettled(fileFrames, raisedId)) setRaisedId(null);
+  }, [fileFrames, raisedId]);
   const scene = useRef<PaintScene>(null as unknown as PaintScene);
   const { canvasRef, size, paint } = useDrawableCanvas(rootRef, scene);
   useLayoutEffect(() => {
@@ -153,9 +155,9 @@ export function CanvasBoard({ canvas, channel }: CanvasBoardProps) {
     () =>
       boundsOf([
         ...frames.map((frame) => frameRect(frame, heights.get(frame.id))),
-        ...pinBounds(canvas.comments, new Map(frames.map((frame) => [frame.id, frame])), PIN_SIZE),
+        ...pinBounds(canvas.threads, new Map(frames.map((frame) => [frame.id, frame])), PIN_SIZE),
       ]),
-    [frames, heights, canvas.comments],
+    [frames, heights, canvas.threads],
   );
   const measured = frames.every((frame) => heights.has(frame.id));
   const board = useBoardView(canvas.id, size, bounds, measured);
@@ -183,9 +185,14 @@ export function CanvasBoard({ canvas, channel }: CanvasBoardProps) {
   const addFrame = useCallback(
     async (frame: { storyId: string; x: number; y: number; width: number }) => {
       try {
-        const result = await requestCanvas(channel, 'addFrame', { canvasId: canvas.id, frame });
-        setSelectedId(result.frame.id);
-        return result.frame.id;
+        const { storyId, ...placement } = frame;
+        const result = await requestCanvas(channel, 'addItems', {
+          canvasId: canvas.id,
+          items: [{ storyId, placement }],
+        });
+        const added = result.items[0]!;
+        setSelectedId(added.id);
+        return added.id;
       } catch (error) {
         showError(`Couldn't add the story: ${error instanceof Error ? error.message : String(error)}`);
         return undefined;
@@ -272,11 +279,15 @@ export function CanvasBoard({ canvas, channel }: CanvasBoardProps) {
       setSelectedId(frameId);
       if (isOnTop(framesRef.current, frameId) || !framesRef.current.some((f) => f.id === frameId)) return;
       setRaisedId(frameId);
-      requestCanvas(channel, 'raiseFrame', { canvasId: fileRef.current.id, frameId }).catch((error: unknown) => {
-        setRaisedId((current) => (current === frameId ? null : current));
-        if (error instanceof CanvasRequestError && error.code === 'NOT_FOUND') return;
-        showError(`Couldn't bring the story to the front: ${error instanceof Error ? error.message : String(error)}`);
-      });
+      // The 0.1.0 board stacks frames in list order (last on top), so raising moves the item to the end.
+      const end = fileRef.current.items.length;
+      requestCanvas(channel, 'moveItem', { canvasId: fileRef.current.id, itemId: frameId, index: end }).catch(
+        (error: unknown) => {
+          setRaisedId((current) => (current === frameId ? null : current));
+          if (error instanceof CanvasRequestError && error.code === 'NOT_FOUND') return;
+          showError(`Couldn't bring the story to the front: ${error instanceof Error ? error.message : String(error)}`);
+        },
+      );
     },
     [channel, showError],
   );
@@ -292,7 +303,7 @@ export function CanvasBoard({ canvas, channel }: CanvasBoardProps) {
       // As shown, but an undersized frame from the file comes back with the file's size.
       const frame = frameToRestore(
         shown,
-        fileRef.current.frames.find((f) => f.id === frameId),
+        boardFrames(fileRef.current).find((f) => f.id === frameId),
       );
       // Its place in the order as shown (a frame selected by its title has just come to the front).
       const index = framesRef.current.findIndex((f) => f.id === frameId);
@@ -304,7 +315,7 @@ export function CanvasBoard({ canvas, channel }: CanvasBoardProps) {
         // The removal must have landed before the frame can go back under the same id.
         undo: async () => {
           await removed;
-          const restored = await editsRestore(frame, index < 0 ? fileRef.current.frames.length : index);
+          const restored = await editsRestore(frame, index < 0 ? fileRef.current.items.length : index);
           if (restored) {
             setSelectedId(frame.id);
             rootRef.current?.focus({ preventScroll: true });
@@ -383,7 +394,7 @@ export function CanvasBoard({ canvas, channel }: CanvasBoardProps) {
     if (element) elementsRef.current.set(frameId, element);
     else elementsRef.current.delete(frameId);
   }, []);
-  const reportHeight = useRenderedHeights(canvas.id, channel, canvas.frames);
+  const reportHeight = useRenderedHeights(canvas.id, channel, fileFrames);
   const onMeasure = useCallback(
     (frameId: string, height: number, rendered: boolean) => {
       setHeights((current) => (current.get(frameId) === height ? current : new Map(current).set(frameId, height)));

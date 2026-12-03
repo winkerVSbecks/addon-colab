@@ -18,7 +18,7 @@ describe('describeAnchor', () => {
 
   it("passes on the row's text for an element in a repeated row", () => {
     const location = describeAnchor(
-      { type: 'element', frameId: 'frame-a', target: { ...target, context: 'Row C Delete', lookAlikes: 4 } },
+      { type: 'element', itemId: 'frame-a', target: { ...target, context: 'Row C Delete', lookAlikes: 4 } },
       canvas,
       () => undefined,
     );
@@ -28,7 +28,7 @@ describe('describeAnchor', () => {
   });
 
   it('leaves context out when the target has none', () => {
-    const location = describeAnchor({ type: 'element', frameId: 'frame-a', target }, canvas, () => undefined);
+    const location = describeAnchor({ type: 'element', itemId: 'frame-a', target }, canvas, () => undefined);
     expect(location).not.toHaveProperty('context');
   });
 });
@@ -37,9 +37,11 @@ describe('frame heights', () => {
   const base = createCanvasFile({ id: 'heights', name: 'Heights', now: new Date('2026-11-25T00:00:00.000Z') });
   const canvas = {
     ...base,
-    frames: [
-      { id: 'frame-button', storyId: 'example-button--primary', x: 0, y: 0, width: 240 },
-      { id: 'frame-header', storyId: 'example-header--logged-in', x: 0, y: 100, width: 960 },
+    items: [
+      { id: 'frame-button', storyId: 'example-button--primary', placement: { x: 0, y: 0, width: 240 } },
+      { id: 'frame-header', storyId: 'example-header--logged-in', placement: { x: 0, y: 100, width: 960 } },
+      // Not placed in the canvas view: not a frame for the tools.
+      { id: 'item-unplaced', storyId: 'example-page--logged-in' },
     ],
     // A circle around the header only.
     strokes: [
@@ -60,6 +62,7 @@ describe('frame heights', () => {
   it('assumes a height for frames the board has not reported, and says so', () => {
     const details = summarizeCanvas(canvas, () => undefined);
     expect(details.note).toContain(`${ASSUMED_FRAME_HEIGHT}px`);
+    expect(details.frames.map((f) => f.frameId)).toEqual(['frame-button', 'frame-header']);
     expect(details.frames[0]).not.toHaveProperty('renderedHeight');
     // With 400px assumed, the button's frame reaches into the circle.
     expect(details.strokes[0]?.frames.map((f) => f.frameId)).toContain('frame-button');
