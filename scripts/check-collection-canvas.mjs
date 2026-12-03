@@ -105,7 +105,12 @@ const state = (page) =>
 /** The zoom panel's box and the toolbar's buttons (preview client px, rounded). */
 const chrome = (page) =>
   inPage(page, (doc) => {
-    const round = (r) => ({ x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), height: Math.round(r.height) });
+    const round = (r) => ({
+      x: Math.round(r.x),
+      y: Math.round(r.y),
+      width: Math.round(r.width),
+      height: Math.round(r.height),
+    });
     const panel = doc.querySelector('[data-colab-canvas-zoom]');
     const sidebar = doc.querySelector('[data-colab-thread-sidebar]');
     return {
@@ -114,7 +119,9 @@ const chrome = (page) =>
       panelInSurface: !!panel?.closest('[data-view="canvas"]'),
       panelInToolbar: !!panel?.closest('[data-colab-collection-toolbar]'),
       sidebar: sidebar && round(sidebar.getBoundingClientRect()),
-      toolbar: [...doc.querySelectorAll('[data-colab-collection-toolbar] button')].map((b) => round(b.getBoundingClientRect())),
+      toolbar: [...doc.querySelectorAll('[data-colab-collection-toolbar] button')].map((b) =>
+        round(b.getBoundingClientRect()),
+      ),
       focusZoom: doc.activeElement?.getAttribute('data-colab-zoom') ?? null,
       draft: doc.querySelectorAll('[data-colab-draft], [data-colab-composer="thread"]').length,
     };
@@ -154,7 +161,11 @@ check('the file says view "canvas"', readCollection().view === 'canvas');
 check("Storybook's zoom buttons are hidden on the canvas", (await storybookZoomShown(page)) === 0);
 check('the canvas has its own zoom controls', (await preview.locator('[data-colab-canvas-zoom] button').count()) === 4);
 let c = await chrome(page);
-check('the zoom panel is on the canvas, not in the toolbar', c.panelInCanvas && !c.panelInToolbar && !c.panelInSurface, c);
+check(
+  'the zoom panel is on the canvas, not in the toolbar',
+  c.panelInCanvas && !c.panelInToolbar && !c.panelInSurface,
+  c,
+);
 check(
   'the zoom panel sits in the bottom-right corner of the canvas',
   near(c.panel.x + c.panel.width, s.area.right - 8, 2) && near(c.panel.y + c.panel.height, s.area.bottom - 8, 2),
@@ -268,6 +279,62 @@ check(
 await preview.locator('[data-colab-zoom="in"]').click();
 await page.waitForTimeout(250);
 check('the + button steps up a zoom level', (await state(page)).zoom > stepped);
+// The zoom panel's % changes in the same frame as the picture: right after a Ctrl+wheel, a press on +
+// and the − key (and the microtasks they queue), before any animation frame, the label shows the
+// transform's zoom.
+const sameFrame = await inPage(page, async (doc) => {
+  const win = doc.defaultView;
+  const canvas = doc.querySelector('[data-colab-canvas]');
+  const surface = canvas.firstElementChild;
+  let frames = 0;
+  const tick = () => {
+    frames++;
+    win.requestAnimationFrame(tick);
+  };
+  win.requestAnimationFrame(tick);
+  const settle = async () => {
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+  };
+  const read = (step) => {
+    const scale = Number(/scale\(([^)]+)\)/.exec(surface.style.transform)?.[1]);
+    const level = doc.querySelector('[data-colab-zoom-level]');
+    return {
+      step,
+      scale,
+      level: Number(level.getAttribute('data-colab-zoom-level')),
+      text: level.textContent,
+      expected: `${Math.round(scale * 100)}%`,
+      frames,
+    };
+  };
+  const box = canvas.getBoundingClientRect();
+  const results = [];
+  canvas.dispatchEvent(
+    new win.WheelEvent('wheel', {
+      deltaY: -40,
+      ctrlKey: true,
+      clientX: box.left + box.width / 2,
+      clientY: box.top + box.height / 2,
+      bubbles: true,
+      cancelable: true,
+    }),
+  );
+  results.push(read('Ctrl+wheel'));
+  doc.querySelector('[data-colab-zoom="in"]').click();
+  await settle();
+  results.push(read('+ button'));
+  canvas.focus();
+  canvas.dispatchEvent(new win.KeyboardEvent('keydown', { key: '-', bubbles: true, cancelable: true }));
+  await settle();
+  results.push(read('− key'));
+  return results;
+});
+check(
+  "the zoom panel's % changes in the same frame as the zoom (Ctrl+wheel, + button, − key)",
+  sameFrame.every((r) => r.frames === 0 && Math.abs(r.level - r.scale) < 1e-4 && r.text === r.expected) &&
+    new Set(sameFrame.map((r) => r.scale)).size === 3,
+  sameFrame,
+);
 await preview.locator('[data-colab-canvas]').focus();
 await page.keyboard.press('0');
 await page.waitForTimeout(250);
@@ -339,10 +406,14 @@ await inPage(page, (doc, [key, value]) => doc.defaultView.sessionStorage.setItem
 await page.goto(COLLECTION_URL);
 await waitForCollection(page, 4);
 await page.waitForTimeout(800);
-check('the view is back as it was before the zoom panel steps', (await state(page)).transform === transformBeforePanel, {
-  before: transformBeforePanel,
-  after: (await state(page)).transform,
-});
+check(
+  'the view is back as it was before the zoom panel steps',
+  (await state(page)).transform === transformBeforePanel,
+  {
+    before: transformBeforePanel,
+    after: (await state(page)).transform,
+  },
+);
 
 // --- Move by the title bar at 50% ----------------------------------------------------------------
 await preview.locator('[data-colab-zoom="reset"]').click();
@@ -467,7 +538,11 @@ if ((await chrome(page)).focusZoom === 'reset' && !(await preview.locator('[data
   await page.keyboard.press('Shift+Tab');
 }
 await page.keyboard.press('Shift+Tab');
-check('Shift+Tab from the zoom panel goes back to the last story', (await state(page)).focus === 'item-1', await state(page));
+check(
+  'Shift+Tab from the zoom panel goes back to the last story',
+  (await state(page)).focus === 'item-1',
+  await state(page),
+);
 
 // --- Drop from the sidebar ---------------------------------------------------------------------------
 await page.goto(COLLECTION_URL);
@@ -584,7 +659,10 @@ check(
 const covered = () =>
   inPage(page, (doc) => {
     const panel = doc.querySelector('[data-colab-canvas-zoom]');
-    return { covered: panel.hasAttribute('data-colab-covered'), label: !!doc.querySelector('[data-colab-width-label]') };
+    return {
+      covered: panel.hasAttribute('data-colab-covered'),
+      label: !!doc.querySelector('[data-colab-width-label]'),
+    };
   });
 const widthHandle = preview.locator('[data-colab-width-handle]').first();
 await widthHandle.focus();

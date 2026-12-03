@@ -697,7 +697,6 @@ export function CollectionPage({ collection, channel, viewports }: CollectionPag
   const [resizing, setResizing] = useState(false);
   const pendingPositions = useRef(new Map<string, Position>());
   const [, bumpPending] = useReducer((count: number) => count + 1, 0);
-  const [zoom, setZoom] = useState(1);
   const [announcement, setAnnouncement] = useState('');
   // A saved position stops being pending once the file has it (or the story is gone).
   useEffect(() => {
@@ -1202,8 +1201,7 @@ export function CollectionPage({ collection, channel, viewports }: CollectionPag
             readingOrder={canvasOrder}
             interacting={!!drag || resizing || dragging}
             dropActive={drop !== null}
-            onZoomChange={setZoom}
-            controls={
+            controls={(zoom) => (
               <CanvasZoomControls
                 zoom={zoom}
                 onZoomIn={() => canvasRef.current?.zoomIn()}
@@ -1211,7 +1209,7 @@ export function CollectionPage({ collection, channel, viewports }: CollectionPag
                 onReset={() => canvasRef.current?.resetZoom()}
                 onFit={() => canvasRef.current?.fit()}
               />
-            }
+            )}
           >
             {domOrder.map(renderItem)}
           </CanvasSurface>

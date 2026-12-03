@@ -29,6 +29,7 @@ import React, {
   useRef,
   useState,
 } from 'react';
+import { flushSync } from 'react-dom';
 
 import { styled } from 'storybook/theming/emotion';
 
@@ -88,9 +89,12 @@ interface CanvasSurfaceProps {
   interacting: boolean;
   /** Drop target highlight. */
   dropActive: boolean;
-  onZoomChange: (zoom: number) => void;
-  /** Floating controls (the zoom panel), fixed over the area. Must carry `data-colab-canvas-controls`. */
-  controls?: React.ReactNode;
+  /**
+   * Floating controls (the zoom panel), fixed over the area, given the current zoom. Must carry
+   * `data-colab-canvas-controls`. Rendered with the surface, so the zoom they show changes in the
+   * same frame as the picture.
+   */
+  controls?: (zoom: number) => React.ReactNode;
   children: React.ReactNode;
 }
 
@@ -161,7 +165,7 @@ function gridStyle(view: Viewport): { backgroundSize: string; backgroundPosition
 }
 
 export const CanvasSurface = forwardRef<CanvasHandle, CanvasSurfaceProps>(function CanvasSurface(
-  { collectionId, label, bounds, readingOrder, interacting, dropActive, onZoomChange, controls, children },
+  { collectionId, label, bounds, readingOrder, interacting, dropActive, controls, children },
   ref,
 ) {
   const rootRef = useRef<HTMLDivElement>(null);
@@ -173,8 +177,8 @@ export const CanvasSurface = forwardRef<CanvasHandle, CanvasSurfaceProps>(functi
   const [view, setViewState] = useState<Viewport>(viewRef.current);
   const [panning, setPanning] = useState(false);
   const [space, setSpace] = useState(false);
-  const latest = useRef({ bounds, readingOrder, onZoomChange });
-  latest.current = { bounds, readingOrder, onZoomChange };
+  const latest = useRef({ bounds, readingOrder });
+  latest.current = { bounds, readingOrder };
 
   const setView = useCallback((next: Viewport) => {
     const current = viewRef.current;
@@ -191,13 +195,12 @@ export const CanvasSurface = forwardRef<CanvasHandle, CanvasSurfaceProps>(functi
   }, []);
 
   useEffect(() => {
-    onZoomChange(view.zoom);
     try {
       sessionStorage.setItem(viewportStorageKey(collectionId), JSON.stringify(view));
     } catch {
       // Storage unavailable: the view is simply not kept.
     }
-  }, [collectionId, view, onZoomChange]);
+  }, [collectionId, view]);
 
   const size = useCallback((): Size => {
     const root = rootRef.current;
@@ -307,7 +310,9 @@ export const CanvasSurface = forwardRef<CanvasHandle, CanvasSurfaceProps>(functi
       const dy = wheelDeltaToPixels(event.deltaY, event.deltaMode, root.clientHeight);
       if (event.ctrlKey || event.metaKey) {
         const anchor = { x: event.clientX - box.left, y: event.clientY - box.top };
-        zoomAround((zoom) => zoom * wheelZoomFactor(dy), anchor);
+        // A native wheel listener's update would render at a lower priority, possibly a frame after the
+        // transform (set at once in setView): render now, so the zoom panel's % keeps up.
+        flushSync(() => zoomAround((zoom) => zoom * wheelZoomFactor(dy), anchor));
         return;
       }
       // Shift turns a vertical wheel sideways where the system has not already done so.
@@ -570,7 +575,7 @@ export const CanvasSurface = forwardRef<CanvasHandle, CanvasSurfaceProps>(functi
       <Surface ref={surfaceRef} data-view="canvas" style={{ transform: transformOf(view) }}>
         {children}
       </Surface>
-      {controls}
+      {controls?.(view.zoom)}
     </Root>
   );
 });
