@@ -365,6 +365,12 @@ describe('create_canvas', () => {
     expect(result).toMatchObject({ canvasId: 'design-review-2', view: 'grid', stories: [] });
   });
 
+  it('creates a canvas in the columns view', async () => {
+    const result = await callJson('create_canvas', { name: 'Side by side', view: 'columns' });
+    expect(result).toMatchObject({ canvasId: 'side-by-side', view: 'columns' });
+    expect(await readCanvas('side-by-side')).toMatchObject({ view: 'columns' });
+  });
+
   it('uses a given id and refuses one that is taken', async () => {
     expect((await callJson('create_canvas', { name: 'Anything', id: 'my-board' })).canvasId).toBe('my-board');
     const { isError, text } = await call('create_canvas', { name: 'Again', id: 'my-board' });
@@ -533,6 +539,10 @@ describe('remove_story, set_story_note, reorder_stories, update_canvas', () => {
     expect(await readCanvas('design-review')).toMatchObject({ view: 'canvas', name: 'Header review' });
     expect((await call('update_canvas', { canvasId: 'design-review' })).text).toMatch(/at least one/);
     expect((await call('update_canvas', { canvasId: 'design-review', view: 'list' })).isError).toBe(true);
+    expect(await callJson('update_canvas', { canvasId: 'design-review', view: 'columns' })).toMatchObject({
+      view: 'columns',
+    });
+    expect(await readCanvas('design-review')).toMatchObject({ view: 'columns' });
   });
 });
 

@@ -1,7 +1,7 @@
 /**
  * Geometry for the collection page, kept pure so it can be tested without a browser:
  * - the grid's columns and card size for the width it has;
- * - where a dragged story lands among the cards (the insertion index under the pointer);
+ * - where a dragged story lands among the cards, rows or columns (the insertion index under the pointer);
  * - the index a reordered item moves to.
  */
 
@@ -14,6 +14,11 @@ export const MIN_CARD_WIDTH = 280;
 export const GAP = 24;
 /** A story frame's body has a 1px border on each side. */
 export const FRAME_BORDER = 2;
+/**
+ * Width of a story in the columns view (CSS px, border excluded): the canvas view's default width,
+ * Storybook's padded layout, so two or three stories fit side by side on a laptop screen.
+ */
+export const COLUMN_WIDTH = 480;
 
 export interface GridLayout {
   columns: number;
@@ -31,7 +36,8 @@ export function gridLayout(available: number, minCard = MIN_CARD_WIDTH, gap = GA
   return { columns, cardWidth, scale: (cardWidth - FRAME_BORDER) / DESKTOP_WIDTH };
 }
 
-export type ListView = 'grid' | 'rows';
+/** The views the collection page lays out as a list (the canvas view lays out freely). */
+export type ListView = 'grid' | 'rows' | 'columns';
 
 export interface Box {
   left: number;
@@ -43,8 +49,8 @@ export interface Box {
 /**
  * Where a story dropped at `point` goes in a list whose items are drawn at `boxes` (in list order):
  * the number of items before the point in reading order. In rows, an item is before the point when
- * its middle is above it. In the grid, when its row is above the point, or it is in the point's row
- * and its middle is left of it.
+ * its middle is above it; in columns, when its middle is left of it. In the grid, when its row is
+ * above the point, or it is in the point's row and its middle is left of it.
  */
 export function dropIndex(view: ListView, boxes: readonly Box[], point: { x: number; y: number }): number {
   let index = 0;
@@ -52,7 +58,9 @@ export function dropIndex(view: ListView, boxes: readonly Box[], point: { x: num
     const before =
       view === 'rows'
         ? (box.top + box.bottom) / 2 < point.y
-        : box.bottom < point.y || (box.top <= point.y && (box.left + box.right) / 2 < point.x);
+        : view === 'columns'
+          ? (box.left + box.right) / 2 < point.x
+          : box.bottom < point.y || (box.top <= point.y && (box.left + box.right) / 2 < point.x);
     if (before) index += 1;
   }
   return index;

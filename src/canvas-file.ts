@@ -6,8 +6,8 @@
  * `validateCanvasFile` / `parseCanvasFile` and `serializeCanvasFile`.
  *
  * Version 2 (this version). A canvas is an ordered collection of stories (`items`), shown as a
- * grid, as full-size rows or on a free canvas (`view`), with discussion `threads` and freehand
- * `strokes`. List order is the order in grid and rows views. An item's optional `placement` is where
+ * grid, as full-size rows, as full-size columns side by side or on a free canvas (`view`), with
+ * discussion `threads` and freehand `strokes`. List order is the order in grid, rows and columns views. An item's optional `placement` is where
  * it sits in the canvas view.
  *
  * Version 1 files (0.1.0: `frames`, `comments`) are upgraded on read by `upgradeCanvasFileV1`, so they
@@ -38,7 +38,7 @@ export const authorSchema = z.enum(['user', 'agent']);
 export const threadStatusSchema = z.enum(['open', 'resolved']);
 
 /** How the canvas page shows the stories. */
-export const canvasViewSchema = z.enum(['grid', 'rows', 'canvas']);
+export const canvasViewSchema = z.enum(['grid', 'rows', 'columns', 'canvas']);
 export const DEFAULT_CANVAS_VIEW = 'grid' satisfies z.infer<typeof canvasViewSchema>;
 
 export const canvasNameSchema = z.string().trim().min(1).max(MAX_CANVAS_NAME_LENGTH);
@@ -189,7 +189,7 @@ export const canvasFileSchema = z
     view: canvasViewSchema.default(DEFAULT_CANVAS_VIEW),
     createdAt: timestamp,
     updatedAt: timestamp,
-    /** The stories, in grid and rows order. */
+    /** The stories, in grid, rows and columns order. */
     items: z.array(storyItemSchema),
     threads: z.array(threadSchema),
     strokes: z.array(strokeSchema),

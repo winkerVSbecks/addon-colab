@@ -53,6 +53,18 @@ describe('dropIndex', () => {
     expect(dropIndex('rows', rows, { x: 400, y: 60 })).toBe(1);
     expect(dropIndex('rows', rows, { x: 400, y: 300 })).toBe(2);
   });
+
+  // Columns of different heights, tops aligned; only x counts.
+  const columns = [
+    { left: 0, top: 0, right: 480, bottom: 100 },
+    { left: 504, top: 0, right: 984, bottom: 900 },
+  ];
+  it('columns: by the middle of each column, whatever the height', () => {
+    expect(dropIndex('columns', columns, { x: 200, y: 50 })).toBe(0);
+    expect(dropIndex('columns', columns, { x: 300, y: 600 })).toBe(1);
+    expect(dropIndex('columns', columns, { x: 800, y: 600 })).toBe(2);
+    expect(dropIndex('columns', columns, { x: 3000, y: 0 })).toBe(2);
+  });
   it('an empty list takes the drop at 0', () => {
     expect(dropIndex('rows', [], { x: 0, y: 0 })).toBe(0);
   });

@@ -10,6 +10,11 @@ describe('viewForKey', () => {
     expect(viewForKey('rows', 'ArrowLeft')).toBe('grid');
     expect(viewForKey('rows', 'ArrowUp')).toBe('grid');
   });
+  it('goes Grid, Rows, Columns, Canvas', () => {
+    expect(viewForKey('rows', 'ArrowRight')).toBe('columns');
+    expect(viewForKey('columns', 'ArrowRight')).toBe('canvas');
+    expect(viewForKey('canvas', 'ArrowLeft')).toBe('columns');
+  });
   it('wraps at either end', () => {
     expect(viewForKey('canvas', 'ArrowRight')).toBe('grid');
     expect(viewForKey('grid', 'ArrowLeft')).toBe('canvas');

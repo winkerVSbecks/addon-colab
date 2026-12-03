@@ -203,6 +203,8 @@ describe('canvases', () => {
     expect((await store.setView({ id: 'board', view: 'rows' })).updatedAt).toBe(rows.updatedAt);
     expect(await readCanvasText('board')).toBe(before);
     expect(parseCanvasFile(before)).toEqual({ ok: true, canvas: rows });
+    tick();
+    expect(await store.setView({ id: 'board', view: 'columns' })).toMatchObject({ view: 'columns' });
     await expectStoreError(store.setView({ id: 'board', view: 'board' as never }), 'INVALID_INPUT');
     await expectStoreError(store.setView({ id: 'nope', view: 'grid' }), 'NOT_FOUND');
   });

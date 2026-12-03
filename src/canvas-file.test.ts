@@ -89,7 +89,7 @@ describe('validateCanvasFile: valid files', () => {
   });
 
   it('accepts each view', () => {
-    for (const view of ['grid', 'rows', 'canvas'] as const) {
+    for (const view of ['grid', 'rows', 'columns', 'canvas'] as const) {
       expect(expectCanvas({ ...fixture(), view }).view).toBe(view);
     }
   });

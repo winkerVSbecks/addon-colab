@@ -60,7 +60,7 @@ export interface ColabMcpServerOptions {
 }
 
 const INSTRUCTIONS = `This server builds and edits the story canvases of a running Storybook (storybook-addon-colab) and carries the discussion threads on them.
-A canvas is a named, ordered collection of stories, each with an optional note, shown as a grid, as full-size rows or on a free canvas (its "view"). People and agents discuss the stories in threads pinned to a DOM element, a whole story or (in the canvas view) a free position.
+A canvas is a named, ordered collection of stories, each with an optional note, shown as a grid, as full-size rows, as full-size columns side by side or on a free canvas (its "view"). People and agents discuss the stories in threads pinned to a DOM element, a whole story or (in the canvas view) a free position.
 
 Build a canvas when the user asks to see stories together ("put every Button state on a canvas", "show me the checkout flow"):
 1. find_stories to get story ids (search by component, story name or file); every id you add must be in Storybook's index.
@@ -295,7 +295,7 @@ export function createColabMcpServer({
         view: canvasViewSchema
           .optional()
           .describe(
-            '"grid" (default: a grid of stories), "rows" (one full-width story per row) or "canvas" (free layout).',
+            '"grid" (default: a grid of stories), "rows" (one full-width story per row), "columns" (full-size stories side by side in one row that scrolls sideways, for comparing) or "canvas" (free layout).',
           ),
         id: canvasId.optional().describe('Canvas id (lowercase slug). Omit to derive it from the name.'),
         stories: storiesInput.optional(),
@@ -412,7 +412,7 @@ export function createColabMcpServer({
     {
       title: 'Rename, describe or change the view of a canvas',
       description:
-        'Changes a canvas\'s name, description (null removes it) or view ("grid", "rows" or "canvas"). Give only what changes. Returns the canvas.',
+        'Changes a canvas\'s name, description (null removes it) or view ("grid", "rows", "columns" or "canvas"). Give only what changes. Returns the canvas.',
       inputSchema: {
         canvasId,
         name: canvasNameSchema.optional(),
