@@ -460,6 +460,35 @@ describe('threads', () => {
     await store.create({ name: 'Board' });
   });
 
+  it('fills in a selector-only target once, and never overwrites one', async () => {
+    const bare: ElementAnchor = { ...elementAnchor, target: { ...elementAnchor.target, html: '', text: '' } };
+    const { thread } = await store.addThread({
+      canvasId: 'board',
+      thread: { author: 'agent', body: 'Is this right?', anchor: bare },
+    });
+    tick();
+    const facts = { html: '<button>Log in</button>', text: 'Log in', role: 'button', name: 'Log in' };
+    const filled = await store.fillThreadTarget({ canvasId: 'board', threadId: thread.id, facts });
+    expect(filled.thread.anchor).toEqual({ ...bare, target: { ...bare.target, ...facts } });
+    expect(filled.canvas.updatedAt).toBe(clock.toISOString());
+    const saved = await readCanvasText('board');
+
+    tick();
+    const again = await store.fillThreadTarget({
+      canvasId: 'board',
+      threadId: thread.id,
+      facts: { html: '<b>Other</b>', text: 'Other' },
+    });
+    expect(again.thread).toEqual(filled.thread);
+    expect(await readCanvasText('board')).toBe(saved);
+
+    await expectStoreError(store.fillThreadTarget({ canvasId: 'board', threadId: 'thread-x', facts }), 'NOT_FOUND');
+    await expectStoreError(
+      store.fillThreadTarget({ canvasId: 'board', threadId: thread.id, facts: { html: 1 } as never }),
+      'INVALID_INPUT',
+    );
+  });
+
   it('adds a thread, replies, resolves, reopens and deletes', async () => {
     tick();
     const { thread } = await store.addThread({

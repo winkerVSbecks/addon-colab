@@ -6,6 +6,7 @@ import {
   accessibleName,
   describeElement,
   htmlSnippet,
+  identityFacts,
   isGeneratedClass,
   isGeneratedId,
   pickTarget,
@@ -835,5 +836,65 @@ describe('resolveTarget: targets saved by earlier versions', () => {
     expect(elementTargetSchema.safeParse({ ...base, lookAlikes: 1 }).success).toBe(false);
     expect(elementTargetSchema.safeParse({ ...base, lookAlikes: 2.5 }).success).toBe(false);
     expect(elementTargetSchema.safeParse({ ...base, lookAlikes: 3 }).success).toBe(true);
+  });
+});
+
+describe('resolveTarget: a target with a selector only (an agent’s start_thread)', () => {
+  const bare = (selector: string, extra: { role?: string } = {}) => ({ selector, html: '', text: '', ...extra });
+
+  it('attaches to the one element its selector matches', () => {
+    const root = story(HEADER);
+    const signUp = q(root, '.storybook-button--primary');
+    expect(resolveTarget(root, bare('button.storybook-button--primary'))).toEqual({
+      kind: 'found',
+      element: signUp,
+      by: 'selector',
+    });
+    expect(resolveTarget(root, bare('h1'))).toMatchObject({ kind: 'found', element: q(root, 'h1') });
+  });
+
+  it('never attaches to one of several matches, nor to none, nor with an invalid selector', () => {
+    const root = story(ROWS);
+    expect(resolveTarget(root, bare('button'))).toEqual({ kind: 'detached' });
+    expect(resolveTarget(root, bare('li button'))).toEqual({ kind: 'detached' });
+    expect(resolveTarget(root, bare('table'))).toEqual({ kind: 'detached' });
+    expect(resolveTarget(root, bare('button[[['))).toEqual({ kind: 'detached' });
+  });
+
+  it('checks a role it was given', () => {
+    const root = story(HEADER);
+    expect(resolveTarget(root, bare('h1', { role: 'heading' }))).toMatchObject({ kind: 'found' });
+    expect(resolveTarget(root, bare('h1', { role: 'button' }))).toEqual({ kind: 'detached' });
+  });
+
+  it('once filled in, is matched as strictly as a pin made on the page', () => {
+    const root = story(ROWS);
+    const rowC = rowDelete(root, 'Row C') as Element;
+    const selector = 'li:nth-of-type(3) > button';
+    expect(resolveTarget(root, bare(selector))).toMatchObject({ kind: 'found', element: rowC });
+
+    const facts = identityFacts(rowC, root);
+    expect(facts).toEqual({
+      html: rowC.outerHTML,
+      text: 'Delete',
+      role: 'button',
+      name: 'Delete',
+      lookAlikes: 4,
+      context: 'Row C Delete',
+    });
+    const filled = { selector, ...facts };
+    expect(resolveTarget(root, filled)).toMatchObject({ kind: 'found', element: rowC });
+    // Row B removed: the selector now matches Row D's button. Bare, it would follow; filled, it stays on Row C.
+    keepRows(root, ['Row A', 'Row C', 'Row D']);
+    expect(resolveTarget(root, bare(selector)).kind === 'found').toBe(true);
+    expect(resolveTarget(root, filled)).toMatchObject({ kind: 'found', element: rowDelete(root, 'Row C') });
+    keepRows(root, ['Row A', 'Row D']);
+    expect(resolveTarget(root, filled)).toEqual({ kind: 'detached' });
+  });
+
+  it('fills in only what a unique element has', () => {
+    const root = story(HEADER);
+    const facts = identityFacts(q(root, 'h1'), root);
+    expect(facts).toEqual({ html: '<h1>Acme</h1>', text: 'Acme', role: 'heading', name: 'Acme' });
   });
 });

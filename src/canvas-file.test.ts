@@ -10,6 +10,8 @@ import {
   canvasIdFromName,
   createCanvasFile,
   createId,
+  fillThreadTarget,
+  isBareTarget,
   isCanvasId,
   moveStoryItem,
   parseCanvasFile,
@@ -647,5 +649,70 @@ describe('viewports in the file', () => {
     expect(sameViewport({ width: 300 }, { width: 300 })).toBe(true);
     expect(sameViewport({ width: 300 }, { name: '300' })).toBe(false);
     expect(sameViewport({ width: 300 }, undefined)).toBe(false);
+  });
+});
+
+describe('fillThreadTarget', () => {
+  const bareThread = {
+    id: 'thread-1',
+    author: 'agent' as const,
+    body: 'Is this right?',
+    status: 'open' as const,
+    createdAt: '2026-12-01T10:00:00.000Z',
+    replies: [],
+    anchor: {
+      type: 'element' as const,
+      itemId: 'item-1',
+      target: {
+        storyId: 's',
+        title: 'T',
+        importPath: './t.ts',
+        selector: 'li:nth-of-type(3) > button',
+        html: '',
+        text: '',
+      },
+    },
+  };
+  const facts = {
+    html: '<button>Delete</button>',
+    text: 'Delete',
+    role: 'button',
+    name: 'Delete',
+    lookAlikes: 4,
+    context: 'Row C Delete',
+  };
+
+  it('tells a selector-only target from one with facts', () => {
+    expect(isBareTarget(bareThread.anchor.target)).toBe(true);
+    expect(isBareTarget({ ...bareThread.anchor.target, role: 'button' })).toBe(true);
+    expect(isBareTarget({ ...bareThread.anchor.target, text: 'Delete' })).toBe(false);
+    expect(isBareTarget({ ...bareThread.anchor.target, html: '<b></b>' })).toBe(false);
+    expect(isBareTarget({ ...bareThread.anchor.target, name: 'Delete' })).toBe(false);
+  });
+
+  it('fills in a bare target, keeping its selector and story', () => {
+    const filled = fillThreadTarget(bareThread, facts);
+    expect(filled.anchor).toEqual({
+      type: 'element',
+      itemId: 'item-1',
+      target: { ...bareThread.anchor.target, ...facts },
+    });
+    expect(validateCanvasFile({ ...createCanvasFile({ id: 'a', name: 'A' }), threads: [filled] }).ok).toBe(true);
+  });
+
+  it('leaves alone a target that has facts, and other anchors', () => {
+    const once = fillThreadTarget(bareThread, facts);
+    expect(fillThreadTarget(once, { html: '<i></i>', text: 'Other' })).toBe(once);
+    const story = { ...bareThread, anchor: { type: 'story' as const, itemId: 'item-1', storyId: 's' } };
+    expect(fillThreadTarget(story, facts)).toBe(story);
+  });
+
+  it('keeps a role the target came with', () => {
+    const withRole = {
+      ...bareThread,
+      anchor: { ...bareThread.anchor, target: { ...bareThread.anchor.target, role: 'link' } },
+    };
+    const filled = fillThreadTarget(withRole, { html: '<a></a>', text: 'x', role: 'button' });
+    expect(filled.anchor.type === 'element' && filled.anchor.target.role).toBe('link');
   });
 });

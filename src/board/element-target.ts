@@ -23,7 +23,7 @@
  *
  * Works on any DOM (the preview page, or happy-dom in tests). No React.
  */
-import type { ElementTarget } from '../canvas-file';
+import { type ElementTarget, type TargetIdentityFacts, isBareTarget } from '../canvas-file';
 
 /** Story facts for a target. */
 export interface TargetStory {
@@ -607,6 +607,23 @@ export function describeElement(element: Element, root: Element, story: TargetSt
   return target;
 }
 
+/**
+ * What the page fills in on a bare target (see `isBareTarget`) once its selector has found its
+ * element: the same facts a pin made on the page stores, so from then on it is matched as strictly.
+ */
+export function identityFacts(element: Element, root: Element): TargetIdentityFacts {
+  const { html, text, role, name, context, lookAlikes } = describeElement(element, root, {
+    storyId: '-',
+    title: '-',
+    importPath: '-',
+  });
+  return dropUndefinedFacts({ html, text, role, name, context, lookAlikes });
+}
+
+function dropUndefinedFacts(facts: TargetIdentityFacts): TargetIdentityFacts {
+  return Object.fromEntries(Object.entries(facts).filter(([, value]) => value !== undefined)) as TargetIdentityFacts;
+}
+
 export type ResolvedTarget =
   | { kind: 'found'; element: Element; by: 'selector' | 'id' | 'search' }
   | { kind: 'detached' };
@@ -629,12 +646,22 @@ export type ResolvedTarget =
  * - **Author id**: a test-id or hand-written `#id` selector names the element on purpose, so its
  *   element is accepted even when renamed (by design, also if the id is reused).
  *
+ * A bare target (a selector and nothing else, as an agent may write it) is found by its selector
+ * alone when it matches exactly one element (and that element has the target's role, if any).
+ *
  * Order: (1) the selector's element if it has the evidence; (2) a test-id / `#id` selector's
  * element; (3) the one element in the story that has the evidence, when the evidence is a name,
  * text or context (not a position); otherwise detached. Targets saved before `lookAlikes` existed
  * are treated as having had no look-alikes unless they carry a `context`.
  */
 export function resolveTarget(root: Element, target: TargetIdentity): ResolvedTarget {
+  // A selector and nothing to confirm it with (an agent's start_thread): the one element it matches
+  // is the evidence, never one of several. A role, when given, must still match.
+  if (isBareTarget(target)) {
+    const element = queryUnique(root, target.selector);
+    if (!element || (target.role && roleOf(element) !== target.role)) return { kind: 'detached' };
+    return { kind: 'found', element, by: 'selector' };
+  }
   const memo = new Map<Element, string>();
   const bySelector = queryUnique(root, target.selector);
   const lookAlikes = elementsWithIdentity(root, target);

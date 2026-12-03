@@ -125,7 +125,7 @@ const elementAnchorInput = z
       })
       .omit({ lookAlikes: true })
       .describe(
-        "The element: a CSS selector relative to the story root that matches exactly it, plus what you know of its html, text, role and accessible name (they help the canvas find it again). Copy the whole location of an existing element thread to pin to the same element. storyId, title and importPath default to the item's story.",
+        "The element: a CSS selector relative to the story root that matches exactly it, plus what you know of its html, text, role and accessible name. A selector alone is enough when it matches exactly one element: the canvas pins the thread there and fills in the rest. With several matches the pin shows as detached. Copy the whole location of an existing element thread to pin to the same element. storyId, title and importPath default to the item's story.",
       ),
   })
   .describe('Pin to one DOM element inside a story.');

@@ -24,8 +24,15 @@ import { CommentIcon, UserIcon } from '@storybook/icons';
 import { keyframes, styled } from 'storybook/theming/emotion';
 
 import { describeTarget, stackIndexes } from '../../board/comment-pins';
-import { accessibleName, collapsedText, describeElement, resolveTarget, roleOf } from '../../board/element-target';
-import type { Thread } from '../../canvas-file';
+import {
+  accessibleName,
+  collapsedText,
+  describeElement,
+  identityFacts,
+  resolveTarget,
+  roleOf,
+} from '../../board/element-target';
+import { type Thread, isBareTarget } from '../../canvas-file';
 import type { FrameStatus } from '../frame/frame-status';
 import {
   PIN_SIZE,
@@ -55,7 +62,14 @@ import { type Draft, type ThreadState, isTyping } from './use-threads';
 /** What frames call back with; one stable object (a ref), so frames only re-render for their own threads. */
 export type FrameCommentActions = Pick<
   ThreadState,
-  'startDraft' | 'setDraftText' | 'updateDraftAnchor' | 'cancelDraft' | 'submitDraft' | 'setMode' | 'revealed'
+  | 'startDraft'
+  | 'setDraftText'
+  | 'updateDraftAnchor'
+  | 'cancelDraft'
+  | 'submitDraft'
+  | 'setMode'
+  | 'revealed'
+  | 'fillTarget'
 > & {
   /** A pin was pressed: open its thread (in the sidebar). */
   openThread: (threadId: string) => void;
@@ -336,6 +350,8 @@ function useStoryKeys(iframe: HTMLIFrameElement | null, actions: FrameCommentsPr
 interface Placement {
   point: Point;
   state: 'attached' | 'detached';
+  /** The element an element anchor resolved to. */
+  element?: Element;
 }
 
 /** Where an anchor's pin point is on the layer, or null while the story has not rendered. */
@@ -354,7 +370,7 @@ function placeAnchor(anchor: Draft['anchor'], iframe: HTMLIFrameElement | null, 
   const rect = elementLayerRect(resolved.element, measure);
   // An element that takes no space (display: none) has nowhere to be: its thread is detached.
   if (rect.width === 0 && rect.height === 0) return { point: { x: 0, y: PIN_SIZE }, state: 'detached' };
-  return { point: elementPinPoint(rect), state: 'attached' };
+  return { point: elementPinPoint(rect), state: 'attached', element: resolved.element };
 }
 
 function samePins(a: readonly ShownPin[], b: readonly ShownPin[]): boolean {
@@ -412,7 +428,15 @@ export const FrameComments = memo(function FrameComments({
       for (const thread of shown) {
         if (thread.anchor.type === 'canvas') continue;
         const placement = placeAnchor(thread.anchor, iframe, layer);
-        if (placement) placed.push({ id: thread.id, placement });
+        if (!placement) continue;
+        placed.push({ id: thread.id, placement });
+        // A selector-only target (an agent's) found its element: store what it is, so from now on
+        // it is matched as strictly as a pin made here.
+        if (placement.element && thread.anchor.type === 'element' && isBareTarget(thread.anchor.target)) {
+          const doc = storyDocument(iframe);
+          const root = doc && storyRoot(doc);
+          if (root) actions.current?.fillTarget(thread.id, identityFacts(placement.element, root));
+        }
       }
       if (draft) {
         const placement = placeAnchor(draft.anchor, iframe, layer);

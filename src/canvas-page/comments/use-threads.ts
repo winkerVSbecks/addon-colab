@@ -12,7 +12,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-import type { Anchor, CanvasFile, Thread } from '../../canvas-file';
+import type { Anchor, CanvasFile, TargetIdentityFacts, Thread } from '../../canvas-file';
 import { type ChannelLike, requestCanvas } from '../../channel';
 
 /** A thread being written: what it is about. Its text is kept here so a closed composer keeps it. */
@@ -131,6 +131,21 @@ export function useThreads({ canvas, channel, onError }: UseThreadsOptions) {
     [canvasId, channel, onError],
   );
 
+  // Bare targets already asked for, so each is filled once per page however often its pin is placed.
+  const filling = useRef(new Set<string>());
+  /** Fills in a selector-only element target from the element its selector found (see `isBareTarget`). */
+  const fillTarget = useCallback(
+    (threadId: string, facts: TargetIdentityFacts) => {
+      if (filling.current.has(threadId)) return;
+      filling.current.add(threadId);
+      void requestCanvas(channel, 'fillThreadTarget', { canvasId, threadId, facts }).catch(() => {
+        // Not filled: the pin still attaches by its selector, and the next page load tries again.
+        filling.current.delete(threadId);
+      });
+    },
+    [canvasId, channel],
+  );
+
   const setStatus = useCallback(
     async (threadId: string, op: 'resolveThread' | 'reopenThread') => {
       try {
@@ -184,6 +199,7 @@ export function useThreads({ canvas, channel, onError }: UseThreadsOptions) {
     reply,
     resolve,
     reopen,
+    fillTarget,
   };
 }
 

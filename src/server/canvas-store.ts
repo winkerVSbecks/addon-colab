@@ -34,6 +34,7 @@ import {
   canvasViewSchema,
   createCanvasFile,
   createId,
+  fillThreadTarget,
   isCanvasId,
   itemNoteSchema,
   moveStoryItem,
@@ -49,6 +50,7 @@ import {
   setStoryItemNote,
   setStoryItemViewport,
   storyItemSchema,
+  targetIdentitySchema,
   threadSchema,
   validateCanvasFile,
   viewportChoiceSchema,
@@ -654,6 +656,18 @@ export function createCanvasStore(options: CanvasStoreOptions): CanvasStore {
         };
       });
       return { canvas, ...result };
+    },
+
+    async fillThreadTarget({ canvasId, threadId, facts }) {
+      const input = parseInput(targetIdentitySchema, facts, 'facts');
+      const { canvas, result } = await mutate(canvasId, (current) => {
+        const index = findIndex(current.threads, threadId, 'thread', canvasId);
+        const target = current.threads[index]!;
+        const updated = fillThreadTarget(target, input);
+        if (updated === target) return { canvas: current, result: target, unchanged: true };
+        return { canvas: { ...current, threads: current.threads.with(index, updated) }, result: updated };
+      });
+      return { canvas, thread: result };
     },
 
     async resolveThread({ canvasId, threadId }) {

@@ -12,7 +12,15 @@
  */
 import type { Channel } from 'storybook/internal/channels';
 
-import type { CanvasFile, CanvasView, Reply, StoryItem, Thread, ViewportChoice } from './canvas-file';
+import type {
+  CanvasFile,
+  CanvasView,
+  Reply,
+  StoryItem,
+  TargetIdentityFacts,
+  Thread,
+  ViewportChoice,
+} from './canvas-file';
 import { ADDON_ID } from './constants';
 import type { ViewportOption } from './viewports';
 
@@ -137,6 +145,15 @@ export interface CanvasOperations {
     args: { canvasId: string; threadId: string; reply: ReplyInput };
     result: { canvas: CanvasFile; thread: Thread; reply: Reply };
   };
+  /**
+   * Fills in an element thread's target that came with a selector only (an agent's start_thread):
+   * the page found its element and says what it is (html, text, role, name, look-alikes). Writes
+   * nothing when the target already has those facts, so a fill never overwrites one.
+   */
+  fillThreadTarget: {
+    args: { canvasId: string; threadId: string; facts: TargetIdentityFacts };
+    result: { canvas: CanvasFile; thread: Thread };
+  };
   resolveThread: { args: { canvasId: string; threadId: string }; result: { canvas: CanvasFile; thread: Thread } };
   reopenThread: { args: { canvasId: string; threadId: string }; result: { canvas: CanvasFile; thread: Thread } };
   deleteThread: { args: { canvasId: string; threadId: string }; result: { canvas: CanvasFile } };
@@ -178,6 +195,7 @@ export const CANVAS_OPERATIONS = [
   'setItemViewport',
   'addThread',
   'addReply',
+  'fillThreadTarget',
   'resolveThread',
   'reopenThread',
   'deleteThread',

@@ -514,6 +514,51 @@ export function reopenThread(thread: Thread): Thread {
   return reopened;
 }
 
+/**
+ * What a target can say about its element besides its selector and story: what the page fills in
+ * (`fillThreadTarget`) for a target that came with a selector only.
+ */
+export const targetIdentitySchema = elementTargetSchema.pick({
+  html: true,
+  text: true,
+  role: true,
+  name: true,
+  context: true,
+  lookAlikes: true,
+});
+export type TargetIdentityFacts = z.infer<typeof targetIdentitySchema>;
+
+/**
+ * Whether a target names its element by selector only: no HTML, text, accessible name or context
+ * to confirm the element against (an agent's `start_thread` with just a selector, and maybe a
+ * role). Such a target attaches to the one element its selector matches, and the page then fills
+ * in what it sees there.
+ */
+export function isBareTarget(
+  target: Pick<ElementTarget, 'html' | 'text' | 'role' | 'name' | 'context' | 'lookAlikes'>,
+): boolean {
+  return (
+    !target.html && !target.text && !target.name && target.context === undefined && target.lookAlikes === undefined
+  );
+}
+
+/**
+ * A copy of an element thread with its bare target filled in from `facts` (the selector, story and
+ * role it came with are kept), or the thread itself when it is not an element thread with a bare
+ * target, so a fill never overwrites what someone wrote.
+ */
+export function fillThreadTarget(thread: Thread, facts: TargetIdentityFacts): Thread {
+  if (thread.anchor.type !== 'element' || !isBareTarget(thread.anchor.target)) return thread;
+  const { target } = thread.anchor;
+  const filled: ElementTarget = { ...target, html: facts.html, text: facts.text };
+  const role = target.role ?? facts.role;
+  if (role) filled.role = role;
+  if (facts.name) filled.name = facts.name;
+  if (facts.context !== undefined) filled.context = facts.context;
+  if (facts.lookAlikes !== undefined) filled.lookAlikes = facts.lookAlikes;
+  return { ...thread, anchor: { ...thread.anchor, target: filled } };
+}
+
 /** The story item a thread's anchor refers to, if it is still on the canvas. */
 export function anchoredItem(canvas: CanvasFile, anchor: Anchor): StoryItem | undefined {
   return anchor.type === 'canvas' ? undefined : canvas.items.find((item) => item.id === anchor.itemId);
