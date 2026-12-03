@@ -15,6 +15,7 @@ import {
   STORIES_MODULE_ID,
   canvasVitePlugin,
   createCanvasIndexer,
+  withoutCanvasImporters,
 } from './canvas-index';
 
 let dir: string;
@@ -179,6 +180,102 @@ describe('canvas CSF stub', () => {
     generated += ' const more = 1;';
     await expect(hot({ file: STORIES_MODULE_ID })).resolves.toBeUndefined();
     await expect(hot({ file: STORIES_MODULE_ID })).resolves.toEqual([]);
+  });
+});
+
+/** Storybook 11's generated stories module (`generateImportFnScriptCode`) for these files. */
+function storiesModule(files: Record<string, string>): string {
+  const entries = Object.entries(files).map(
+    ([key, file]) => `  ${JSON.stringify(key)}: () => import(${JSON.stringify(file)})`,
+  );
+  return [
+    `const importers = {\n${entries.join(',\n')}\n};`,
+    '',
+    'export async function importFn(path) {',
+    '  return await importers[path]();',
+    '}',
+  ].join('\n');
+}
+
+describe('canvas files in the stories module', () => {
+  const cwd = '/work/project';
+  const canvasDir = '/work/project/.storybook/canvases';
+  const options = {
+    isCanvasFile: (specifier: string) => canvasFilePattern(canvasDir).test(specifier),
+    keyPrefix: './.storybook/canvases/',
+    urlPrefix: '/@fs/work/project/.storybook/canvases/',
+  };
+  const button = { './src/Button.stories.ts': '/work/project/src/Button.stories.ts' };
+  const canvas = (id: string) => ({ [`./.storybook/canvases/${id}.json`]: `${canvasDir}/${id}.json` });
+
+  it('is the same code whichever canvases exist', () => {
+    const none = withoutCanvasImporters(storiesModule(button), options);
+    const one = withoutCanvasImporters(storiesModule({ ...canvas('a'), ...button }), options);
+    const two = withoutCanvasImporters(storiesModule({ ...button, ...canvas('a'), ...canvas('b') }), options);
+    expect(none).not.toBeNull();
+    // Only canvas lines go; the rest keep their order.
+    expect(one).toBe(none);
+    expect(two).toBe(none);
+    expect(none).toContain('./src/Button.stories.ts');
+    expect(none).not.toContain('canvases/a.json"');
+    expect(withoutCanvasImporters(storiesModule({ ...button, ...canvas('c') }), options)).not.toBe(
+      withoutCanvasImporters(
+        storiesModule({ ...button, './src/Other.stories.ts': '/work/project/src/Other.stories.ts' }),
+        options,
+      ),
+    );
+  });
+
+  it('imports stories files as before and canvas files by URL', async () => {
+    const code = withoutCanvasImporters(storiesModule({ ...button, ...canvas('a') }), options)!;
+    const imported: string[] = [];
+    // Run the module with `import()` swapped for a recorder.
+    const body = code
+      .replace('export async function importFn', 'async function importFn')
+      .replace(/import\(/g, 'load(');
+    const importFn = new Function('load', `${body}\nreturn importFn;`)(async (url: string) => {
+      imported.push(url);
+      return { url };
+    }) as (path: string) => Promise<unknown>;
+    await importFn('./src/Button.stories.ts');
+    // Canvases that were never in the module (created later) and ones that were.
+    await importFn('./.storybook/canvases/new-board.json');
+    await importFn('./.storybook/canvases/a.json');
+    await expect(importFn('./.storybook/canvases/.tmp.json')).rejects.toThrow(TypeError);
+    await expect(importFn('./.storybook/canvases/nested/x.json')).rejects.toThrow(TypeError);
+    await expect(importFn('./src/Missing.stories.ts')).rejects.toThrow(TypeError);
+    expect(imported).toEqual([
+      '/work/project/src/Button.stories.ts',
+      '/@fs/work/project/.storybook/canvases/new-board.json?import',
+      '/@fs/work/project/.storybook/canvases/a.json?import',
+    ]);
+  });
+
+  it('leaves code of another shape alone', () => {
+    expect(withoutCanvasImporters('export const importFn = (p) => map.get(p)();', options)).toBeNull();
+  });
+
+  it('serves the rewritten module and drops the hot update when only canvases changed', async () => {
+    const plugin = canvasVitePlugin(join(cwd, '.storybook/canvases'), { cwd });
+    let generated = storiesModule({ ...button, ...canvas('a') });
+    const server = { pluginContainer: { load: async () => ({ code: generated }) } };
+    (plugin.configureServer as (server: unknown) => void)(server);
+    (plugin.configResolved as (config: { base: string }) => void)({ base: '/' });
+    const transform = plugin.transform as (code: string, id: string) => { code: string } | null;
+    const hot = plugin.handleHotUpdate as (ctx: { file: string }) => unknown;
+    const served = transform(generated, STORIES_MODULE_ID)!.code;
+    expect(served).toContain('"./.storybook/canvases/"');
+    expect(served).toContain('"/@fs/work/project/.storybook/canvases/"');
+    expect(served).not.toContain('canvases/a.json');
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    // A canvas created, then deleted: no update, so frozen story frames do not reload.
+    generated = storiesModule({ ...button, ...canvas('a'), ...canvas('b') });
+    await expect(hot({ file: STORIES_MODULE_ID })).resolves.toEqual([]);
+    generated = storiesModule(button);
+    await expect(hot({ file: STORIES_MODULE_ID })).resolves.toEqual([]);
+    // A stories file added: the update goes through.
+    generated = storiesModule({ ...button, './src/Other.stories.ts': '/work/project/src/Other.stories.ts' });
+    await expect(hot({ file: STORIES_MODULE_ID })).resolves.toBeUndefined();
   });
 });
 
