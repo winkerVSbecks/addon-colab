@@ -151,6 +151,9 @@ const GroupCount = styled.span(({ theme }) => ({
   fontWeight: theme.typography.weight.regular,
 }));
 
+// A thread group is a <div role="group">, not a <section>: the canvas page shares the preview
+// with the project's CSS, which often styles bare `section` (Storybook's example page.css gives it
+// padding, a max width and #333 text).
 const ThreadList = styled.ul({ listStyle: 'none', margin: 0, padding: '0 6px 6px' });
 
 const ThreadRow = styled.button(({ theme }) => ({
@@ -644,7 +647,7 @@ export function ThreadSidebar({
             groups.map((group) => {
               const title = groupTitle(group, storyName);
               return (
-                <section key={group.key} data-colab-thread-group={group.key} aria-label={title}>
+                <div role="group" key={group.key} data-colab-thread-group={group.key} aria-label={title}>
                   <GroupHead>
                     <span title={title}>{title}</span>
                     <GroupCount data-colab-thread-group-count={group.openCount} title={openCountLabel(group.openCount)}>
@@ -661,7 +664,7 @@ export function ThreadSidebar({
                       />
                     ))}
                   </ThreadList>
-                </section>
+                </div>
               );
             })
           )}
