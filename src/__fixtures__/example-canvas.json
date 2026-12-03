@@ -1,35 +1,46 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "id": "design-review",
   "name": "Design review",
+  "description": "Header and button polish before the 0.2 release.",
+  "view": "grid",
   "createdAt": "2026-11-25T15:00:00.000Z",
   "updatedAt": "2026-11-25T15:30:00.000Z",
-  "frames": [
+  "items": [
     {
-      "id": "frame-header01",
+      "id": "item-header01",
       "storyId": "example-header--logged-out",
-      "x": 0,
-      "y": 0,
-      "width": 800
+      "note": "Check the Log in button weight.",
+      "placement": {
+        "x": 0,
+        "y": 0,
+        "width": 800
+      }
     },
     {
-      "id": "frame-button01",
+      "id": "item-button01",
       "storyId": "example-button--primary",
-      "x": 0,
-      "y": 160,
-      "width": 240,
-      "height": 80
+      "placement": {
+        "x": 0,
+        "y": 160,
+        "width": 240,
+        "height": 80
+      }
+    },
+    {
+      "id": "item-page01",
+      "storyId": "example-page--logged-in"
     }
   ],
-  "comments": [
+  "threads": [
     {
-      "id": "comment-login01",
+      "id": "thread-login01",
       "author": "user",
       "body": "Make the Log in button secondary.",
       "status": "open",
       "anchor": {
         "type": "element",
-        "frameId": "frame-header01",
+        "itemId": "item-header01",
         "target": {
           "storyId": "example-header--logged-out",
           "title": "Example/Header",
@@ -52,7 +63,7 @@
       ]
     },
     {
-      "id": "comment-space01",
+      "id": "thread-space01",
       "author": "agent",
       "body": "Should the button sit closer to the header?",
       "status": "resolved",
@@ -66,13 +77,13 @@
       "replies": []
     },
     {
-      "id": "comment-button01",
+      "id": "thread-button01",
       "author": "agent",
       "body": "This story has no disabled state yet. Add one?",
       "status": "open",
       "anchor": {
-        "type": "frame",
-        "frameId": "frame-button01",
+        "type": "story",
+        "itemId": "item-button01",
         "storyId": "example-button--primary",
         "x": 24,
         "y": 12
