@@ -1,4 +1,4 @@
-// Node-side preset: canvas storage over Storybook's server channel. The MCP endpoint is added here too.
+// Node-side preset: collection storage over Storybook's server channel. The MCP endpoint is added here too.
 import { isAbsolute, join, resolve } from 'node:path';
 
 import type { Options } from 'storybook/internal/types';
@@ -9,18 +9,18 @@ import { canvasEntryPresets } from './server/canvas-index';
 import { getCanvasStore } from './server/canvas-store';
 import { type DevServerApp, registerColabMcp } from './server/mcp/dev-server';
 
-/** Addon options, set in `.storybook/main` as `{ name: 'storybook-addon-colab', options: { canvasDir } }`. */
+/** Addon options, set in `.storybook/main` as `{ name: 'storybook-addon-colab', options: { collectionDir } }`. */
 export interface ColabAddonOptions {
-  /** Where canvas files live. Relative paths resolve against the project root. Default `<configDir>/canvases`. */
-  canvasDir?: string;
+  /** Where collection files live. Relative paths resolve against the project root. Default `<configDir>/collections`. */
+  collectionDir?: string;
 }
 
-/** The canvas directory for these preset options. */
+/** The collection directory for these preset options. */
 export function canvasDirFor(options: Pick<Options, 'configDir'> & ColabAddonOptions): string {
-  if (options.canvasDir) {
-    return isAbsolute(options.canvasDir) ? options.canvasDir : resolve(process.cwd(), options.canvasDir);
+  if (options.collectionDir) {
+    return isAbsolute(options.collectionDir) ? options.collectionDir : resolve(process.cwd(), options.collectionDir);
   }
-  return join(resolve(options.configDir), 'canvases');
+  return join(resolve(options.configDir), 'collections');
 }
 
 // Same hook Storybook's core features (save story, create story, open in editor) use; dev server only.
@@ -50,8 +50,8 @@ export const experimental_devServer = async <A extends DevServerApp>(
   return app;
 };
 
-// Canvases as sidebar entries: one "Canvases" entry per canvas file, dev server only.
-// `tags` keeps the canvas tags out of the sidebar's tag filter.
+// Collections as sidebar entries: one "Collections" entry per collection file, dev server only.
+// `tags` keeps the collection tags out of the sidebar's tag filter.
 export const { stories, experimental_indexers, viteFinal, tags } = canvasEntryPresets<Options & ColabAddonOptions>(
   canvasDirFor,
 );

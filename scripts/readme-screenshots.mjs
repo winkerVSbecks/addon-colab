@@ -222,11 +222,11 @@ try {
   await page.waitForSelector('button[aria-label="Canvases"]', { timeout: 60_000 });
 
   // 1. The agent builds the canvas.
-  const { canvases } = await mcp('list_canvases', {});
-  if (canvases.some((canvas) => canvas.canvasId === CANVAS_ID || canvas.id === CANVAS_ID)) {
+  const { canvases } = await mcp('list_collections', {});
+  if (canvases.some((canvas) => canvas.collectionId === CANVAS_ID || canvas.id === CANVAS_ID)) {
     throw new Error(`A canvas "${CANVAS_ID}" already exists in this Storybook; use a fresh canvas folder`);
   }
-  const created = await mcp('create_canvas', {
+  const created = await mcp('create_collection', {
     name: 'Design review',
     id: CANVAS_ID,
     description: 'Header and button polish before the 0.2 release.',
@@ -259,22 +259,22 @@ try {
   await page.keyboard.press('Escape');
 
   // 3. The agent answers, and asks a question of its own on the Button story.
-  const { threads } = await mcp('list_threads', { canvasId: CANVAS_ID, waitingOn: 'agent' });
+  const { threads } = await mcp('list_threads', { collectionId: CANVAS_ID, waitingOn: 'agent' });
   const userThread = threads[0];
   await mcp('reply_to_thread', {
-    canvasId: CANVAS_ID,
+    collectionId: CANVAS_ID,
     threadId: userThread.threadId,
     body: 'Header.tsx renders Sign up as the primary Button, so its colour comes from .storybook-button--primary in button.css. I added a brand variant to Button and used it in Header.tsx; the other primary buttons keep their blue.',
   });
   await mcp('start_thread', {
-    canvasId: CANVAS_ID,
+    collectionId: CANVAS_ID,
     body: 'There is no disabled story for Button yet. Shall I add one?',
     anchor: { type: 'story', itemId: itemOf(BUTTON) },
   });
   await preview.locator('[data-colab-pin]').nth(1).waitFor();
 
   // 4. The hero: the Grid view with the thread list.
-  await mcp('update_canvas', { canvasId: CANVAS_ID, view: 'grid' });
+  await mcp('update_collection', { collectionId: CANVAS_ID, view: 'grid' });
   await openCanvas(page, 3);
   await moveMouseAway(page);
   await wait(1500);
@@ -289,8 +289,8 @@ try {
   await page.keyboard.press('Escape');
 
   // 6. Columns, with the Page story at a phone viewport.
-  await mcp('set_story_viewport', { canvasId: CANVAS_ID, itemId: itemOf(PAGE), viewport: 'mobile1' });
-  await mcp('update_canvas', { canvasId: CANVAS_ID, view: 'columns' });
+  await mcp('set_story_viewport', { collectionId: CANVAS_ID, itemId: itemOf(PAGE), viewport: 'mobile1' });
+  await mcp('update_collection', { collectionId: CANVAS_ID, view: 'columns' });
   await openCanvas(page, 3);
   // Without the sidebar, so all three columns fit.
   await preview.locator('[data-colab-threads-toggle]').click();
@@ -307,7 +307,7 @@ try {
   await browser.close();
 
   // 8. The hero in the dark theme.
-  await mcp('update_canvas', { canvasId: CANVAS_ID, view: 'grid' });
+  await mcp('update_collection', { collectionId: CANVAS_ID, view: 'grid' });
   ({ browser, page, preview } = await launch('dark'));
   await openCanvas(page, 3);
   await moveMouseAway(page);

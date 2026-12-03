@@ -9,7 +9,7 @@ import { withLightAndDark } from '../stories-support';
 import { CanvasMenu } from './CanvasMenu';
 
 const listing: CanvasListing = {
-  canvases: [
+  collections: [
     {
       id: 'checkout-review',
       name: 'Checkout review',
@@ -87,7 +87,7 @@ export const OnACanvas: Story = { args: { currentFileId: 'checkout-review' } };
 /** Opened on a broken canvas: it can only be deleted. */
 export const OnABrokenCanvas: Story = { args: { currentFileId: 'broken' } };
 
-export const NoCanvases: Story = { args: { listing: { status: 'ready', listing: { canvases: [], invalid: [] } } } };
+export const NoCanvases: Story = { args: { listing: { status: 'ready', listing: { collections: [], invalid: [] } } } };
 
 export const Loading: Story = { args: { listing: { status: 'loading' } } };
 

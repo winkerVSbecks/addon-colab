@@ -8,7 +8,10 @@ if (!canvasDir) throw new Error('COLAB_CHECK_CANVAS_DIR is not set; start this c
 
 const config = defineMain({
   stories: ['../../src/**/*.stories.@(js|jsx|ts|tsx)', '../fixtures/*.stories.tsx'],
-  addons: ['@storybook/addon-docs', { name: import.meta.resolve('./local-preset.ts'), options: { canvasDir } }],
+  addons: [
+    '@storybook/addon-docs',
+    { name: import.meta.resolve('./local-preset.ts'), options: { collectionDir: canvasDir } },
+  ],
   framework: '@storybook/react-vite',
 });
 

@@ -1,7 +1,7 @@
 /**
- * Waiting for Storybook's index to list a new canvas. Storybook notices a new canvas file through
+ * Waiting for Storybook's index to list a new collection. Storybook notices a new collection file through
  * its file watcher and re-indexes on the next index read, so a link handed out right after the
- * file is written can open before the sidebar knows the canvas. `create_canvas` waits here first.
+ * file is written can open before the sidebar knows the collection. `create_collection` waits here first.
  */
 
 interface WaitForEntryOptions {

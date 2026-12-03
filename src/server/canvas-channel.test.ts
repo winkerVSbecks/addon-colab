@@ -54,18 +54,18 @@ describe('requestCanvas over the channel', () => {
     const created = await requestCanvas(channel, 'create', { name: 'Board' });
     expect(created).toMatchObject({ id: 'board', name: 'Board' });
     const { items } = await requestCanvas(channel, 'addItems', {
-      canvasId: 'board',
+      collectionId: 'board',
       items: [{ storyId: 'example-button--primary', note: 'Look' }],
     });
     expect(await requestCanvas(channel, 'get', { id: 'board' })).toMatchObject({ items });
     expect(await requestCanvas(channel, 'setView', { id: 'board', view: 'rows' })).toMatchObject({ view: 'rows' });
-    expect((await requestCanvas(channel, 'list')).canvases.map((c) => c.id)).toEqual(['board']);
+    expect((await requestCanvas(channel, 'list')).collections.map((c) => c.id)).toEqual(['board']);
   });
 
   it('rejects with the store error code and details', async () => {
     const notFound = await requestCanvas(channel, 'get', { id: 'missing' }).catch((e: unknown) => e);
     expect(notFound).toBeInstanceOf(CanvasRequestError);
-    expect(notFound).toMatchObject({ code: 'NOT_FOUND', message: 'No canvas "missing"' });
+    expect(notFound).toMatchObject({ code: 'NOT_FOUND', message: 'No collection "missing"' });
 
     await writeFile(join(dir, 'broken.json'), '{');
     const invalid = await requestCanvas(channel, 'rename', { id: 'broken', name: 'x' }).catch((e: unknown) => e);
@@ -92,7 +92,7 @@ describe('requestCanvas over the channel', () => {
     await requestCanvas(channel, 'create', { name: 'One' });
     const [a, b] = await Promise.all([requestCanvas(channel, 'get', { id: 'one' }), requestCanvas(channel, 'list')]);
     expect(a.id).toBe('one');
-    expect(b.canvases).toHaveLength(1);
+    expect(b.collections).toHaveLength(1);
   });
 
   it('times out when nobody answers', async () => {
@@ -107,14 +107,14 @@ describe('change broadcasts', () => {
     const events = changes();
     await requestCanvas(channel, 'create', { name: 'Board' }); // the browser
     await store.addThread({
-      canvasId: 'board',
+      collectionId: 'board',
       thread: { author: 'agent', body: 'From MCP', anchor: { type: 'collection' } },
     }); // the agent, in process
     expect(events.map((e) => [e.type, e.source])).toEqual([
       ['changed', 'store'],
       ['changed', 'store'],
     ]);
-    expect(events[1]).toMatchObject({ canvas: { threads: [{ body: 'From MCP' }] } });
+    expect(events[1]).toMatchObject({ collection: { threads: [{ body: 'From MCP' }] } });
   });
 
   it('broadcasts external file edits while the store watches', async () => {
@@ -125,7 +125,7 @@ describe('change broadcasts', () => {
     await writeFile(join(dir, 'board.json'), serializeCanvasFile({ ...canvas, name: 'By hand' }));
     await received;
     expect(events).toEqual([
-      { type: 'changed', id: 'board', canvas: { ...canvas, name: 'By hand' }, source: 'external' },
+      { type: 'changed', id: 'board', collection: { ...canvas, name: 'By hand' }, source: 'external' },
     ]);
   });
 
@@ -143,20 +143,22 @@ describe('preset', () => {
   const presetOptions = (extra: Record<string, unknown> = {}) =>
     ({ configDir: join(dir, '.storybook'), ...extra }) as unknown as Options;
 
-  it('defaults the canvas directory to <configDir>/canvases and accepts canvasDir', () => {
-    expect(canvasDirFor(presetOptions())).toBe(join(dir, '.storybook', 'canvases'));
-    expect(canvasDirFor(presetOptions({ canvasDir: join(dir, 'custom') }))).toBe(join(dir, 'custom'));
-    expect(canvasDirFor(presetOptions({ canvasDir: 'rel/canvases' }))).toBe(join(process.cwd(), 'rel/canvases'));
+  it('defaults the collection directory to <configDir>/collections and accepts collectionDir', () => {
+    expect(canvasDirFor(presetOptions())).toBe(join(dir, '.storybook', 'collections'));
+    expect(canvasDirFor(presetOptions({ collectionDir: join(dir, 'custom') }))).toBe(join(dir, 'custom'));
+    expect(canvasDirFor(presetOptions({ collectionDir: 'rel/collections' }))).toBe(
+      join(process.cwd(), 'rel/collections'),
+    );
   });
 
   it('wires the shared store to the server channel and returns the channel', async () => {
     const serverChannel = new Channel({});
     const returned = await experimental_serverChannel(serverChannel, presetOptions());
     expect(returned).toBe(serverChannel);
-    const shared = getCanvasStore({ dir: join(dir, '.storybook', 'canvases') });
+    const shared = getCanvasStore({ dir: join(dir, '.storybook', 'collections') });
     try {
       await shared.create({ name: 'Via MCP' });
-      expect((await requestCanvas(serverChannel, 'list')).canvases.map((c) => c.id)).toEqual(['via-mcp']);
+      expect((await requestCanvas(serverChannel, 'list')).collections.map((c) => c.id)).toEqual(['via-mcp']);
     } finally {
       await shared.close();
     }

@@ -64,15 +64,15 @@ describe('MCP over HTTP', () => {
     const { tools } = await client.listTools();
     expect(tools).toHaveLength(15);
 
-    const listed = await client.callTool({ name: 'list_canvases', arguments: {} });
-    const { canvases } = JSON.parse((listed.content as { text: string }[])[0]!.text);
-    expect(canvases[0].canvasId).toBe('design-review');
+    const listed = await client.callTool({ name: 'list_collections', arguments: {} });
+    const { collections } = JSON.parse((listed.content as { text: string }[])[0]!.text);
+    expect(collections[0].collectionId).toBe('design-review');
     // Links use the host the agent reached.
-    expect(canvases[0].url).toBe(`${new URL(url).origin}/?path=/story/colab-canvas-design-review--canvas`);
+    expect(collections[0].url).toBe(`${new URL(url).origin}/?path=/story/colab-canvas-design-review--canvas`);
 
     const added = await client.callTool({
       name: 'start_thread',
-      arguments: { canvasId: 'design-review', body: 'Over HTTP', anchor: { type: 'collection' } },
+      arguments: { collectionId: 'design-review', body: 'Over HTTP', anchor: { type: 'collection' } },
     });
     expect(added.isError).toBeFalsy();
     const canvas = await store.get({ id: 'design-review' });

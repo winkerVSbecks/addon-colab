@@ -82,14 +82,14 @@ afterEach(async () => {
   await rm(dir, { recursive: true, force: true });
 });
 
-describe('the canvas channel over Storybook’s WebSocket transport', () => {
+describe('the collection channel over Storybook’s WebSocket transport', () => {
   it('the transport turns plain ISO strings into Dates (why payloads are encoded)', async () => {
     const received = new Promise<{ at: unknown }>((resolve) => browser.on('probe', resolve));
     server.emit('probe', { at: ISO });
     expect((await received).at).toBeInstanceOf(Date);
   });
 
-  it('returns canvases with string timestamps that validate', async () => {
+  it('returns collections with string timestamps that validate', async () => {
     const created = await requestCanvas(browser, 'create', { name: 'Board' });
     expect(typeof created.createdAt).toBe('string');
     expect(validateCanvasFile(created)).toMatchObject({ ok: true });
@@ -97,7 +97,7 @@ describe('the canvas channel over Storybook’s WebSocket transport', () => {
     expect(fetched).toEqual(await store.get({ id: 'board' }));
     expect(validateCanvasFile(fetched)).toMatchObject({ ok: true });
     const listing = await requestCanvas(browser, 'list');
-    expect(typeof listing.canvases[0]?.updatedAt).toBe('string');
+    expect(typeof listing.collections[0]?.updatedAt).toBe('string');
   });
 
   it('keeps a thread body that is an ISO timestamp unchanged in both directions', async () => {
@@ -105,11 +105,11 @@ describe('the canvas channel over Storybook’s WebSocket transport', () => {
     const events: CanvasChangeEvent[] = [];
     const off = onCanvasChanged(browser, (event) => events.push(event));
     const { thread } = await requestCanvas(browser, 'addThread', {
-      canvasId: 'board',
+      collectionId: 'board',
       thread: { author: 'user', body: ISO, anchor: { type: 'collection' } },
     });
     const { reply } = await requestCanvas(browser, 'addReply', {
-      canvasId: 'board',
+      collectionId: 'board',
       threadId: thread.id,
       reply: { author: 'agent', body: '_date_not-a-date' },
     });
@@ -123,8 +123,8 @@ describe('the canvas channel over Storybook’s WebSocket transport', () => {
     off();
     const last = events[1];
     if (last?.type !== 'changed') throw new Error(`expected a changed event, got ${JSON.stringify(last)}`);
-    expect(last.canvas).toEqual(stored);
-    expect(validateCanvasFile(last.canvas)).toMatchObject({ ok: true });
+    expect(last.collection).toEqual(stored);
+    expect(validateCanvasFile(last.collection)).toMatchObject({ ok: true });
   });
 
   it('is not limited by the transport’s nesting depth', async () => {
@@ -138,7 +138,7 @@ describe('the canvas channel over Storybook’s WebSocket transport', () => {
       text: '',
     };
     const { thread } = await requestCanvas(browser, 'addThread', {
-      canvasId: 'deep',
+      collectionId: 'deep',
       thread: { author: 'user', body: 'hi', anchor: { type: 'element', itemId: 'item-x', target } },
     });
     expect(thread.anchor).toEqual({ type: 'element', itemId: 'item-x', target });
@@ -160,7 +160,10 @@ describe('the canvas channel over Storybook’s WebSocket transport', () => {
         code: 'INVALID_INPUT',
       });
     }
-    expect(await requestCanvas(browser, 'list', undefined, { timeout: 1000 })).toEqual({ canvases: [], invalid: [] });
+    expect(await requestCanvas(browser, 'list', undefined, { timeout: 1000 })).toEqual({
+      collections: [],
+      invalid: [],
+    });
   });
 
   it('answers malformed requests and unknown operations without throwing', async () => {

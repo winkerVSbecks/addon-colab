@@ -1,5 +1,5 @@
 /**
- * Serves the canvas MCP server over streamable HTTP on the Storybook dev server, at
+ * Serves the collection MCP server over streamable HTTP on the Storybook dev server, at
  * `COLAB_MCP_ENDPOINT`. It follows the pattern of Storybook's own MCP addon (`@storybook/addon-mcp`,
  * which serves `/mcp`): routes added in the `experimental_devServer` preset hook, so it listens
  * wherever the dev server listens and sits behind Storybook's Host-header check; an Origin check
@@ -27,7 +27,7 @@ interface McpHandlerOptions {
   store: CanvasStore;
   stories?: StoryIndexSource;
   /** See `ColabMcpServerOptions.waitForCanvas`. */
-  waitForCanvas?: (canvasId: string) => Promise<unknown>;
+  waitForCanvas?: (collectionId: string) => Promise<unknown>;
   version?: string;
   /**
    * Whether a browser Origin (its `host[:port]`) may call the endpoint. Storybook's `isValidHost`
@@ -83,7 +83,7 @@ export function createMcpRequestHandler(options: McpHandlerOptions): Handler {
 }
 
 /**
- * The Storybook origin the agent reached, for canvas links: the Host header (already checked by
+ * The Storybook origin the agent reached, for collection links: the Host header (already checked by
  * Storybook's host rules) on http or https. Undefined without a Host header; links are then relative.
  */
 export function requestOrigin(req: IncomingMessage): string | undefined {

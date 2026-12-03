@@ -40,8 +40,8 @@ const ScrollList = styled(ActionList)({ maxHeight: 320, overflowY: 'auto' });
  * Adds `storyId` to the end of the canvas's stories (every view shows them in list order). Returns
  * the new item's id.
  */
-async function addStoryToCanvas(channel: ChannelLike, canvasId: string, storyId: string): Promise<string> {
-  const { items } = await requestCanvas(channel, 'addItems', { canvasId, items: [{ storyId }] });
+async function addStoryToCanvas(channel: ChannelLike, collectionId: string, storyId: string): Promise<string> {
+  const { items } = await requestCanvas(channel, 'addItems', { collectionId, items: [{ storyId }] });
   return items[0]!.id;
 }
 
@@ -53,7 +53,7 @@ export function AddToCanvasTool() {
   const [open, setOpen] = useState(false);
 
   if (viewMode !== 'story' || !storyId || isCanvasStoryId(storyId)) return null;
-  const canvases = listing.status === 'ready' ? listing.listing.canvases : [];
+  const canvases = listing.status === 'ready' ? listing.listing.collections : [];
   const storyName = (() => {
     try {
       const entry = api.getData(storyId);

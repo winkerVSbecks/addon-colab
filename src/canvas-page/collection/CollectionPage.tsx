@@ -556,7 +556,7 @@ export function CollectionPage({ canvas, channel, viewports }: CollectionPagePro
 
   const move = (itemId: string, index: number) => {
     apply((current) => moveStoryItem(current, itemId, index));
-    requestCanvas(channel, 'moveItem', { canvasId: canvas.id, itemId, index }).catch((error) =>
+    requestCanvas(channel, 'moveItem', { collectionId: canvas.id, itemId, index }).catch((error) =>
       fail("Couldn't move the story", error),
     );
   };
@@ -567,7 +567,7 @@ export function CollectionPage({ canvas, channel, viewports }: CollectionPagePro
       return;
     }
     try {
-      await requestCanvas(channel, 'addItems', { canvasId: canvas.id, items: [{ storyId }], index });
+      await requestCanvas(channel, 'addItems', { collectionId: canvas.id, items: [{ storyId }], index });
     } catch (error) {
       fail("Couldn't add the story", error);
     }
@@ -578,7 +578,7 @@ export function CollectionPage({ canvas, channel, viewports }: CollectionPagePro
     remove: (item) => {
       const title = storyFrameTitles(item.storyId).short;
       apply((current) => removeStoryItem(current, item.id).canvas);
-      requestCanvas(channel, 'removeItem', { canvasId: canvas.id, itemId: item.id }).then(
+      requestCanvas(channel, 'removeItem', { collectionId: canvas.id, itemId: item.id }).then(
         (removed) =>
           setNotice({
             tone: 'info',
@@ -588,7 +588,7 @@ export function CollectionPage({ canvas, channel, viewports }: CollectionPagePro
               run: () => {
                 setNotice(null);
                 requestCanvas(channel, 'restoreItem', {
-                  canvasId: canvas.id,
+                  collectionId: canvas.id,
                   item: removed.item,
                   index: removed.index,
                 }).catch((error) => fail("Couldn't put the story back", error));
@@ -601,7 +601,7 @@ export function CollectionPage({ canvas, channel, viewports }: CollectionPagePro
     setLive: (itemId, next) => setLive((current) => ({ ...current, [itemId]: next })),
     setViewport: (itemId, choice) => {
       apply((current) => setStoryItemViewport(current, itemId, choice));
-      requestCanvas(channel, 'setItemViewport', { canvasId: canvas.id, itemId, viewport: choice }).catch((error) =>
+      requestCanvas(channel, 'setItemViewport', { collectionId: canvas.id, itemId, viewport: choice }).catch((error) =>
         fail("Couldn't change the story's viewport", error),
       );
     },

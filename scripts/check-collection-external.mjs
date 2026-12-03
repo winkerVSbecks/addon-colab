@@ -92,17 +92,20 @@ await other.evaluate(async () => {
   const preview = document.querySelector('#storybook-preview-iframe').contentWindow;
   const channel = preview.__STORYBOOK_ADDONS_CHANNEL__;
   const id = `check-${Math.random().toString(36).slice(2)}`;
-  const body = { op: 'addItems', args: { canvasId: 'collection', items: [{ storyId: 'example-page--logged-in' }] } };
+  const body = {
+    op: 'addItems',
+    args: { collectionId: 'collection', items: [{ storyId: 'example-page--logged-in' }] },
+  };
   await new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error('no answer from the canvas store')), 5000);
+    const timer = setTimeout(() => reject(new Error('no answer from the collection store')), 5000);
     const onResponse = (response) => {
       if (response?.id !== id) return;
       clearTimeout(timer);
-      channel.off('addon-colab/canvas-response', onResponse);
+      channel.off('addon-colab/collection-response', onResponse);
       resolve();
     };
-    channel.on('addon-colab/canvas-response', onResponse);
-    channel.emit('addon-colab/canvas-request', { id, payload: JSON.stringify(body) });
+    channel.on('addon-colab/collection-response', onResponse);
+    channel.emit('addon-colab/collection-request', { id, payload: JSON.stringify(body) });
   });
 });
 const added = itemIds().at(-1);

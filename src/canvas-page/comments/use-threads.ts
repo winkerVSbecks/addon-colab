@@ -128,7 +128,7 @@ export function useThreads({ canvas, channel, onError }: UseThreadsOptions) {
 
   const cancelDraft = useCallback(() => setDraft(null), []);
 
-  const canvasId = canvas.id;
+  const collectionId = canvas.id;
 
   const submitDraft = useCallback(
     async (body: string) => {
@@ -136,7 +136,7 @@ export function useThreads({ canvas, channel, onError }: UseThreadsOptions) {
       if (!current || !body.trim()) return false;
       try {
         const { thread } = await requestCanvas(channel, 'addThread', {
-          canvasId,
+          collectionId,
           thread: { author: 'user', body: body.trim(), anchor: current.anchor },
         });
         setPending((list) => [...list, thread]);
@@ -147,14 +147,14 @@ export function useThreads({ canvas, channel, onError }: UseThreadsOptions) {
         return false;
       }
     },
-    [canvasId, channel, onError],
+    [collectionId, channel, onError],
   );
 
   const reply = useCallback(
     async (threadId: string, body: string) => {
       try {
         await requestCanvas(channel, 'addReply', {
-          canvasId,
+          collectionId,
           threadId,
           reply: { author: 'user', body: body.trim() },
         });
@@ -164,7 +164,7 @@ export function useThreads({ canvas, channel, onError }: UseThreadsOptions) {
         return false;
       }
     },
-    [canvasId, channel, onError],
+    [collectionId, channel, onError],
   );
 
   // Bare targets already asked for, so each is filled once per page however often its pin is placed.
@@ -174,12 +174,12 @@ export function useThreads({ canvas, channel, onError }: UseThreadsOptions) {
     (threadId: string, facts: TargetIdentityFacts) => {
       if (filling.current.has(threadId)) return;
       filling.current.add(threadId);
-      void requestCanvas(channel, 'fillThreadTarget', { canvasId, threadId, facts }).catch(() => {
+      void requestCanvas(channel, 'fillThreadTarget', { collectionId, threadId, facts }).catch(() => {
         // Not filled: the pin still attaches by its selector, and the next page load tries again.
         filling.current.delete(threadId);
       });
     },
-    [canvasId, channel],
+    [collectionId, channel],
   );
 
   // The last match sent per thread, so a pin placed on every frame only reports a change.
@@ -193,25 +193,25 @@ export function useThreads({ canvas, channel, onError }: UseThreadsOptions) {
       const key = JSON.stringify(match);
       if (reportedMatches.current.get(threadId) === key) return;
       reportedMatches.current.set(threadId, key);
-      void requestCanvas(channel, 'reportThreadMatch', { canvasId, threadId, match }).catch(() => {
+      void requestCanvas(channel, 'reportThreadMatch', { collectionId, threadId, match }).catch(() => {
         // Not reported: the next placement of the pin tries again.
         if (reportedMatches.current.get(threadId) === key) reportedMatches.current.delete(threadId);
       });
     },
-    [canvasId, channel],
+    [collectionId, channel],
   );
 
   const setStatus = useCallback(
     async (threadId: string, op: 'resolveThread' | 'reopenThread') => {
       try {
-        await requestCanvas(channel, op, { canvasId, threadId });
+        await requestCanvas(channel, op, { collectionId, threadId });
         return true;
       } catch (error) {
         onError(`Couldn't ${op === 'resolveThread' ? 'resolve' : 'reopen'} the thread: ${describe(error)}`);
         return false;
       }
     },
-    [canvasId, channel, onError],
+    [collectionId, channel, onError],
   );
   const resolve = useCallback((threadId: string) => setStatus(threadId, 'resolveThread'), [setStatus]);
   const reopen = useCallback((threadId: string) => setStatus(threadId, 'reopenThread'), [setStatus]);

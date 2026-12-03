@@ -75,20 +75,20 @@ async function mcp(name, args) {
 
 // ---- The agent writes long messages ----------------------------------------------------------------
 const agentThread = await mcp('start_thread', {
-  canvasId: CANVAS_ID,
+  collectionId: CANVAS_ID,
   body: LONG_TEXT,
   anchor: { type: 'story', itemId: 'item-c' },
 });
 check('the agent can start a thread with a ~5,000-character message', !agentThread.isError, agentThread.text);
 const AGENT_ID = JSON.parse(agentThread.text).threadId;
-const agentReply = await mcp('reply_to_thread', { canvasId: CANVAS_ID, threadId: AGENT_ID, body: LONG_TEXT });
+const agentReply = await mcp('reply_to_thread', { collectionId: CANVAS_ID, threadId: AGENT_ID, body: LONG_TEXT });
 check('the agent can reply with a ~5,000-character message', !agentReply.isError, agentReply.text);
 {
   const before = JSON.stringify(readCanvas());
   const tooLong = 'x'.repeat(10_001);
   const refused = [
-    await mcp('start_thread', { canvasId: CANVAS_ID, body: tooLong, anchor: { type: 'collection' } }),
-    await mcp('reply_to_thread', { canvasId: CANVAS_ID, threadId: AGENT_ID, body: tooLong }),
+    await mcp('start_thread', { collectionId: CANVAS_ID, body: tooLong, anchor: { type: 'collection' } }),
+    await mcp('reply_to_thread', { collectionId: CANVAS_ID, threadId: AGENT_ID, body: tooLong }),
   ];
   check(
     'the agent tools refuse a 10,001-character message with an error that says the limit',

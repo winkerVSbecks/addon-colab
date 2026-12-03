@@ -1,5 +1,5 @@
 /**
- * Connects a canvas store to Storybook's server channel: answers `CANVAS_REQUEST`s and broadcasts
+ * Connects a collection store to Storybook's server channel: answers `CANVAS_REQUEST`s and broadcasts
  * `CANVAS_CHANGED` for every change the store sees. Node only. Payloads are encoded JSON strings
  * (see `encodeCanvasMessage` in `../channel`).
  */
@@ -34,12 +34,12 @@ export function registerCanvasChannel(channel: ChannelLike, store: CanvasStore):
     };
     const body = decodeCanvasMessage<Partial<CanvasRequestBody>>(request.payload);
     if (!isPlainObject(body)) {
-      respond({ success: false, error: 'Malformed canvas request', code: 'INVALID_INPUT' });
+      respond({ success: false, error: 'Malformed collection request', code: 'INVALID_INPUT' });
       return;
     }
     const { op, args } = body;
     if (!CANVAS_OPERATIONS.includes(op as CanvasOperation)) {
-      respond({ success: false, error: `Unknown canvas operation "${String(op)}"`, code: 'UNKNOWN_OPERATION' });
+      respond({ success: false, error: `Unknown collection operation "${String(op)}"`, code: 'UNKNOWN_OPERATION' });
       return;
     }
     const operation = op as CanvasOperation;
@@ -62,7 +62,7 @@ export function registerCanvasChannel(channel: ChannelLike, store: CanvasStore):
       if (error instanceof CanvasStoreError) {
         respond({ success: false, error: error.message, code: error.code, errors: error.errors });
       } else {
-        console.error(`[addon-colab] canvas operation "${operation}" failed`, error);
+        console.error(`[addon-colab] collection operation "${operation}" failed`, error);
         respond({ success: false, error: (error as Error)?.message ?? String(error), code: 'INTERNAL' });
       }
     }

@@ -1,5 +1,5 @@
 /**
- * The canvas channel: event names and payload types shared by the storage server (preset),
+ * The collection channel: event names and payload types shared by the storage server (preset),
  * the manager and the preview. Safe to import anywhere: no Node APIs and no runtime
  * dependencies beyond `./constants`.
  *
@@ -7,7 +7,7 @@
  * (`SAVE_STORY_REQUEST`/`SAVE_STORY_RESPONSE`, `experimental_requestResponse`): the browser emits
  * `CANVAS_REQUEST` with `{ id, payload }`, the server answers on `CANVAS_RESPONSE` with
  * `{ id, payload }`, and every client filters responses by `id`. The server also broadcasts
- * `CANVAS_CHANGED` whenever a canvas changes, whoever changed it. Payloads are JSON strings so the
+ * `CANVAS_CHANGED` whenever a collection changes, whoever changed it. Payloads are JSON strings so the
  * transport cannot change them; use `requestCanvas` and `onCanvasChanged` rather than raw events.
  */
 import type { Channel } from 'storybook/internal/channels';
@@ -26,13 +26,13 @@ import { ADDON_ID } from './constants';
 import type { ViewportOption } from './viewports';
 
 /** Browser → server. Payload: `CanvasRequest`. Send with `requestCanvas`. */
-export const CANVAS_REQUEST = `${ADDON_ID}/canvas-request`;
+export const CANVAS_REQUEST = `${ADDON_ID}/collection-request`;
 /** Server → browser. Payload: `CanvasResponse`. */
-export const CANVAS_RESPONSE = `${ADDON_ID}/canvas-response`;
+export const CANVAS_RESPONSE = `${ADDON_ID}/collection-response`;
 /** Server → browser, broadcast on every change. Payload: an encoded `CanvasChangeEvent`; subscribe with `onCanvasChanged`. */
-export const CANVAS_CHANGED = `${ADDON_ID}/canvas-changed`;
+export const CANVAS_CHANGED = `${ADDON_ID}/collection-changed`;
 
-/** One row of the canvas list. */
+/** One row of the collection list. */
 export interface CanvasSummary {
   id: string;
   name: string;
@@ -44,18 +44,18 @@ export interface CanvasSummary {
   openThreadCount: number;
 }
 
-/** A file in the canvas directory that could not be read as a canvas. It is never overwritten. */
+/** A file in the collection directory that could not be read as a collection. It is never overwritten. */
 export interface InvalidCanvas {
-  /** The file name without `.json`. Not necessarily a valid canvas id. */
+  /** The file name without `.json`. Not necessarily a valid collection id. */
   id: string;
-  /** File name inside the canvas directory, e.g. `broken.json`. */
+  /** File name inside the collection directory, e.g. `broken.json`. */
   file: string;
   errors: string[];
 }
 
 export interface CanvasListing {
   /** Sorted by name, then id. */
-  canvases: CanvasSummary[];
+  collections: CanvasSummary[];
   invalid: InvalidCanvas[];
 }
 
@@ -64,7 +64,7 @@ export type CanvasChangeSource = 'store' | 'external';
 
 export type CanvasChangeEvent =
   /** Created or updated. */
-  | { type: 'changed'; id: string; canvas: CanvasFile; source: CanvasChangeSource }
+  | { type: 'changed'; id: string; collection: CanvasFile; source: CanvasChangeSource }
   | { type: 'deleted'; id: string; source: CanvasChangeSource }
   /** The file was edited on disk and no longer validates. Only external edits can cause this. */
   | { type: 'invalid'; id: string; errors: string[]; source: 'external' };
@@ -110,41 +110,44 @@ export interface CanvasOperations {
    * write. The same story may be added more than once. `items` in the result are the added ones.
    */
   addItems: {
-    args: { canvasId: string; items: StoryItemInput[]; index?: number };
-    result: { canvas: CanvasFile; items: StoryItem[] };
+    args: { collectionId: string; items: StoryItemInput[]; index?: number };
+    result: { collection: CanvasFile; items: StoryItem[] };
   };
   /** Threads anchored to the item are kept; their anchors still name the story. `index` is where it was. */
   removeItem: {
-    args: { canvasId: string; itemId: string };
-    result: { canvas: CanvasFile; item: StoryItem; index: number };
+    args: { collectionId: string; itemId: string };
+    result: { collection: CanvasFile; item: StoryItem; index: number };
   };
   /**
    * Puts a removed item back with the same id (undo of `removeItem`), at `index` in the list
-   * (clamped; the end when absent). Fails with `ALREADY_EXISTS` when the id is on the canvas.
+   * (clamped; the end when absent). Fails with `ALREADY_EXISTS` when the id is in the collection.
    */
   restoreItem: {
-    args: { canvasId: string; item: StoryItem; index?: number };
-    result: { canvas: CanvasFile; item: StoryItem };
+    args: { collectionId: string; item: StoryItem; index?: number };
+    result: { collection: CanvasFile; item: StoryItem };
   };
   /** Moves an item to `index` in the list (clamped), shifting the others. */
   moveItem: {
-    args: { canvasId: string; itemId: string; index: number };
-    result: { canvas: CanvasFile; item: StoryItem };
+    args: { collectionId: string; itemId: string; index: number };
+    result: { collection: CanvasFile; item: StoryItem };
   };
   /** `null` or blank text removes the note. */
   setItemNote: {
-    args: { canvasId: string; itemId: string; note: string | null };
-    result: { canvas: CanvasFile; item: StoryItem };
+    args: { collectionId: string; itemId: string; note: string | null };
+    result: { collection: CanvasFile; item: StoryItem };
   };
-  /** One story's viewport, ahead of its own and the canvas's; `null` goes back to its default. */
+  /** One story's viewport, ahead of its own and the collection's; `null` goes back to its default. */
   setItemViewport: {
-    args: { canvasId: string; itemId: string; viewport: ViewportChoice | null };
-    result: { canvas: CanvasFile; item: StoryItem };
+    args: { collectionId: string; itemId: string; viewport: ViewportChoice | null };
+    result: { collection: CanvasFile; item: StoryItem };
   };
-  addThread: { args: { canvasId: string; thread: ThreadInput }; result: { canvas: CanvasFile; thread: Thread } };
+  addThread: {
+    args: { collectionId: string; thread: ThreadInput };
+    result: { collection: CanvasFile; thread: Thread };
+  };
   addReply: {
-    args: { canvasId: string; threadId: string; reply: ReplyInput };
-    result: { canvas: CanvasFile; thread: Thread; reply: Reply };
+    args: { collectionId: string; threadId: string; reply: ReplyInput };
+    result: { collection: CanvasFile; thread: Thread; reply: Reply };
   };
   /**
    * Fills in an element thread's target that came with a selector only (an agent's start_thread):
@@ -152,8 +155,8 @@ export interface CanvasOperations {
    * nothing when the target already has those facts, so a fill never overwrites one.
    */
   fillThreadTarget: {
-    args: { canvasId: string; threadId: string; facts: TargetIdentityFacts };
-    result: { canvas: CanvasFile; thread: Thread };
+    args: { collectionId: string; threadId: string; facts: TargetIdentityFacts };
+    result: { collection: CanvasFile; thread: Thread };
   };
   /**
    * The page says what an element thread's target matched when it placed the pin (see
@@ -161,20 +164,26 @@ export interface CanvasOperations {
    * none. Kept in the dev server's memory only; the latest report wins. Writes nothing to the file.
    */
   reportThreadMatch: {
-    args: { canvasId: string; threadId: string; match: ThreadMatch };
+    args: { collectionId: string; threadId: string; match: ThreadMatch };
     result: { match: ThreadMatch };
   };
-  resolveThread: { args: { canvasId: string; threadId: string }; result: { canvas: CanvasFile; thread: Thread } };
-  reopenThread: { args: { canvasId: string; threadId: string }; result: { canvas: CanvasFile; thread: Thread } };
-  deleteThread: { args: { canvasId: string; threadId: string }; result: { canvas: CanvasFile } };
+  resolveThread: {
+    args: { collectionId: string; threadId: string };
+    result: { collection: CanvasFile; thread: Thread };
+  };
+  reopenThread: {
+    args: { collectionId: string; threadId: string };
+    result: { collection: CanvasFile; thread: Thread };
+  };
+  deleteThread: { args: { collectionId: string; threadId: string }; result: { collection: CanvasFile } };
   /**
    * Puts a deleted thread back with the same id, replies, status and timestamps (undo of
    * `deleteThread`), at `index` in `threads` (clamped; the end when absent). Fails with
-   * `ALREADY_EXISTS` when the id is on the canvas.
+   * `ALREADY_EXISTS` when the id is in the collection.
    */
   restoreThread: {
-    args: { canvasId: string; thread: Thread; index?: number };
-    result: { canvas: CanvasFile; thread: Thread };
+    args: { collectionId: string; thread: Thread; index?: number };
+    result: { collection: CanvasFile; thread: Thread };
   };
   /**
    * The page says which viewports the project's Storybook offers (its `parameters.viewport.options`,
@@ -216,10 +225,10 @@ export const CANVAS_OPERATIONS = [
 
 /**
  * Why an operation failed.
- * - `NOT_FOUND`: no such canvas, story item or thread.
- * - `ALREADY_EXISTS`: `create` with an explicit id that is taken, or a restore of an id that is on the canvas.
- * - `INVALID_INPUT`: the arguments are malformed or would produce an invalid canvas; `errors` says why.
- * - `INVALID_FILE`: the canvas file on disk does not validate; it is left untouched.
+ * - `NOT_FOUND`: no such collection, story item or thread.
+ * - `ALREADY_EXISTS`: `create` with an explicit id that is taken, or a restore of an id that is in the collection.
+ * - `INVALID_INPUT`: the arguments are malformed or would produce an invalid collection; `errors` says why.
+ * - `INVALID_FILE`: the collection file on disk does not validate; it is left untouched.
  * - `CONFLICT`: the file kept changing under the store; nothing was written.
  * - `UNKNOWN_OPERATION`: the channel received an operation name that is not in `CANVAS_OPERATIONS`.
  * - `INTERNAL`: an unexpected server error, or a response the helper could not decode.
@@ -320,7 +329,7 @@ export function requestCanvas<Op extends CanvasOperation>(
       channel.off(CANVAS_RESPONSE, onResponse);
       const decoded = decodeCanvasMessage<CanvasResponseBody<Op>>(response.payload);
       if (!decoded || typeof decoded !== 'object') {
-        reject(new CanvasRequestError(`Unreadable response from the canvas server (${op})`, 'INTERNAL'));
+        reject(new CanvasRequestError(`Unreadable response from the collection server (${op})`, 'INTERNAL'));
       } else if (decoded.success) {
         resolve(decoded.result);
       } else {
@@ -329,7 +338,7 @@ export function requestCanvas<Op extends CanvasOperation>(
     };
     const timer = setTimeout(() => {
       channel.off(CANVAS_RESPONSE, onResponse);
-      reject(new CanvasRequestError(`Timed out waiting for the canvas server (${op})`, 'TIMEOUT'));
+      reject(new CanvasRequestError(`Timed out waiting for the collection server (${op})`, 'TIMEOUT'));
     }, timeout);
     channel.on(CANVAS_RESPONSE, onResponse);
     channel.emit(CANVAS_REQUEST, request);

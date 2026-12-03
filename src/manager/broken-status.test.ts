@@ -15,7 +15,7 @@ vi.mock('storybook/manager-api', () => ({ experimental_getStatusStore: vi.fn() }
 describe('broken canvas statuses', () => {
   it('gives each unreadable file a warning on its sidebar entry', () => {
     const statuses = brokenCanvasStatuses({
-      canvases: [],
+      collections: [],
       invalid: [
         { id: 'broken', file: 'broken.json', errors: ['schemaVersion: required'] },
         { id: 'My Board!', file: 'My Board!.json', errors: ['file name: bad'] },

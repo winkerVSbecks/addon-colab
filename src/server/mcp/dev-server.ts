@@ -1,8 +1,8 @@
 /**
- * Mounts the canvas MCP endpoint on the Storybook dev server. Called from the preset's
- * `experimental_devServer` hook, so it runs inside the dev server process and shares the canvas
- * store (and its per-canvas locks and change events) with the browser channel. Never opened by a
- * second process: two writers on one canvas directory lose writes.
+ * Mounts the collection MCP endpoint on the Storybook dev server. Called from the preset's
+ * `experimental_devServer` hook, so it runs inside the dev server process and shares the collection
+ * store (and its per-collection locks and change events) with the browser channel. Never opened by a
+ * second process: two writers in one collection directory lose writes.
  */
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
@@ -43,10 +43,10 @@ export async function registerColabMcp(app: DevServerApp, options: Options, { di
     return (await generator.getIndex()).entries;
   };
   const stories = async (): Promise<StoryIndex> => storiesFromIndex(await index());
-  // Storybook picks a new canvas file up through its file watcher; wait until the index has it.
-  const waitForCanvas = async (canvasId: string) => {
-    const listed = await waitForIndexEntry(async () => Object.keys(await index()), canvasStoryId(canvasId));
-    if (!listed) console.warn(`[addon-colab] MCP: canvas "${canvasId}" is not in Storybook's index yet`);
+  // Storybook picks a new collection file up through its file watcher; wait until the index has it.
+  const waitForCanvas = async (collectionId: string) => {
+    const listed = await waitForIndexEntry(async () => Object.keys(await index()), canvasStoryId(collectionId));
+    if (!listed) console.warn(`[addon-colab] MCP: collection "${collectionId}" is not in Storybook's index yet`);
     return listed;
   };
 

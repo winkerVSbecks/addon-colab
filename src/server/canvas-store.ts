@@ -1,20 +1,19 @@
 /**
- * Canvas storage: one JSON file per canvas in a directory (default `.storybook/canvases/`).
+ * Collection storage: one JSON file per collection in a directory (default `.storybook/collections/`).
  * Node only; independent of Storybook, so the preset's server channel and the MCP tools share it.
  *
  * Concurrency model. Writers are the browser (through the server channel), the MCP agent (in
  * process) and anyone editing the files directly (a person, git).
- * - Every change is an operation applied to the file's current contents, never a whole-canvas
+ * - Every change is an operation applied to the file's current contents, never a whole-collection
  *   replace, so concurrent writers merge instead of overwriting each other.
- * - Operations on one canvas run one at a time inside this store. Each re-reads the file, applies
+ * - Operations in one collection run one at a time inside this store. Each re-reads the file, applies
  *   the change, and before replacing the file checks that it still holds what was read; if someone
  *   else changed it in between, the operation re-runs on the new contents.
  * - Files are replaced atomically (write a temp file, then rename), so readers never see half a file.
  * - A file that does not validate is reported and never overwritten.
- * - Version 1 files, and version 2 files with fields the format no longer has (the free canvas
- *   view's positions and drawings), are read as their current form and written that way on their
- *   next change; reading never rewrites a file.
- * Use `getCanvasStore` so every caller in the process shares one instance (and one lock per canvas).
+ * - A file from an older version of the addon is one that does not validate: it is listed as
+ *   invalid with an error that says so, never opened, upgraded or rewritten.
+ * Use `getCanvasStore` so every caller in the process shares one instance (and one lock per collection).
  */
 import { type FSWatcher, watch as watchDirectory } from 'node:fs';
 import { link, mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
@@ -78,7 +77,7 @@ type CanvasStoreOperations = {
 };
 
 export interface CanvasStore extends CanvasStoreOperations {
-  /** Absolute path of the canvas directory. */
+  /** Absolute path of the collection directory. */
   readonly dir: string;
   /**
    * Calls `listener` after every change: the store's own writes (`source: 'store'`) and, while
@@ -92,31 +91,31 @@ export interface CanvasStore extends CanvasStoreOperations {
   /**
    * Puts the listed items first, in the order of `itemIds`; the rest keep their order after them.
    * One write (no write when the order is already right), so a reorder is one change event. Fails
-   * with `NOT_FOUND` and writes nothing when an id is not on the canvas. Store-only for now (the MCP
+   * with `NOT_FOUND` and writes nothing when an id is not in the collection. Store-only for now (the MCP
    * `reorder_stories` tool uses it); the browser moves one item at a time with `moveItem`.
    */
-  reorderItems(args: { canvasId: string; itemIds: string[] }): Promise<{ canvas: CanvasFile }>;
+  reorderItems(args: { collectionId: string; itemIds: string[] }): Promise<{ collection: CanvasFile }>;
   /**
-   * The project's viewport list as a canvas page last reported it (`reportViewportOptions`), with
+   * The project's viewport list as a collection page last reported it (`reportViewportOptions`), with
    * `known: true`; until a page has, Storybook's default list with `known: false`. In memory only.
    */
   viewportOptions(): { options: readonly ViewportOption[]; known: boolean };
   /**
-   * What a canvas page last reported its element thread's target matched (`reportThreadMatch`), or
+   * What a collection page last reported its element thread's target matched (`reportThreadMatch`), or
    * `undefined` when no page has placed its pin since the dev server started. In memory only.
    */
-  threadMatch(canvasId: string, threadId: string): ThreadMatch | undefined;
+  threadMatch(collectionId: string, threadId: string): ThreadMatch | undefined;
 }
 
 interface CanvasStoreOptions {
-  /** Canvas directory; resolved against the current working directory. */
+  /** Collection directory; resolved against the current working directory. */
   dir: string;
   /** Clock for timestamps (tests). */
   now?: () => Date;
   /** How long to wait for a burst of file events to settle before reading the file. Default 30 ms. */
   watchDebounceMs?: number;
   /** @internal Test hook, called after an operation computed its result and before it checks the file and writes. */
-  beforeCommit?: (canvasId: string) => Promise<void> | void;
+  beforeCommit?: (collectionId: string) => Promise<void> | void;
 }
 
 /** Thrown by store operations; `code` is what the channel sends to the browser. */
@@ -139,7 +138,7 @@ const MAX_DESCRIPTION_INPUT = 10_000;
 const MAX_NOTE_INPUT = 10_000;
 /** Thread match reports kept in memory; the oldest are forgotten past this (they read as unchecked). */
 const MAX_THREAD_MATCHES = 10_000;
-const matchKey = (canvasId: string, threadId: string) => `${canvasId}\u0000${threadId}`;
+const matchKey = (collectionId: string, threadId: string) => `${collectionId}\u0000${threadId}`;
 
 const stores = new Map<string, CanvasStore>();
 
@@ -155,7 +154,7 @@ export function getCanvasStore(options: CanvasStoreOptions): CanvasStore {
 }
 
 const itemInputSchema = storyItemSchema.omit({ id: true }).strict();
-/** Items per call; a canvas with more stories than this is not realistic. */
+/** Items per call; a collection with more stories than this is not realistic. */
 const MAX_ITEMS = 1000;
 const viewportOptionsSchema = z
   .array(
@@ -187,7 +186,7 @@ export function createCanvasStore(options: CanvasStoreOptions): CanvasStore {
   const known = new Map<string, string | null>();
   /** The project's viewport list, once a page has reported it. Never written to disk. */
   let reportedViewports: ViewportOption[] | undefined;
-  /** Element threads' match reports by canvas and thread (`reportThreadMatch`), oldest first. */
+  /** Element threads' match reports by collection and thread (`reportThreadMatch`), oldest first. */
   const threadMatches = new Map<string, ThreadMatch>();
   let watcher: FSWatcher | undefined;
   const timers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -199,12 +198,12 @@ export function createCanvasStore(options: CanvasStoreOptions): CanvasStore {
       try {
         listener(event);
       } catch (error) {
-        console.error('[addon-colab] canvas change listener failed', error);
+        console.error('[addon-colab] collection change listener failed', error);
       }
     }
   }
 
-  /** Runs `task` after every earlier task for the same canvas has finished. */
+  /** Runs `task` after every earlier task for the same collection has finished. */
   function withLock<T>(id: string, task: () => Promise<T>): Promise<T> {
     const previous = locks.get(id) ?? Promise.resolve();
     const run = previous.then(task, task);
@@ -221,7 +220,7 @@ export function createCanvasStore(options: CanvasStoreOptions): CanvasStore {
 
   function assertCanvasId(id: unknown): asserts id is string {
     if (typeof id !== 'string' || !isCanvasId(id)) {
-      throw new CanvasStoreError('NOT_FOUND', `No canvas "${String(id)}": canvas ids are lowercase slugs`);
+      throw new CanvasStoreError('NOT_FOUND', `No collection "${String(id)}": collection ids are lowercase slugs`);
     }
   }
 
@@ -253,12 +252,12 @@ export function createCanvasStore(options: CanvasStoreOptions): CanvasStore {
   async function load(id: string): Promise<{ text: string; canvas: CanvasFile }> {
     assertCanvasId(id);
     const text = await readText(id);
-    if (text === null) throw new CanvasStoreError('NOT_FOUND', `No canvas "${id}"`);
+    if (text === null) throw new CanvasStoreError('NOT_FOUND', `No collection "${id}"`);
     const result = parseFor(id, text);
     if (!result.ok) {
       throw new CanvasStoreError(
         'INVALID_FILE',
-        `Canvas file ${id}${FILE_SUFFIX} is invalid and was not changed`,
+        `Collection file ${id}${FILE_SUFFIX} is invalid and was not changed`,
         result.errors,
       );
     }
@@ -289,26 +288,26 @@ export function createCanvasStore(options: CanvasStoreOptions): CanvasStore {
    * while it was being computed.
    */
   function mutate<R>(
-    canvasId: string,
+    collectionId: string,
     change: (canvas: CanvasFile) => { canvas: CanvasFile; result: R; unchanged?: boolean },
   ): Promise<{ canvas: CanvasFile; result: R }> {
-    assertCanvasId(canvasId);
-    return withLock(canvasId, async () => {
+    assertCanvasId(collectionId);
+    return withLock(collectionId, async () => {
       for (let attempt = 0; attempt < MAX_COMMIT_ATTEMPTS; attempt++) {
-        const { text, canvas } = await load(canvasId);
+        const { text, canvas } = await load(collectionId);
         const changed = applyChange(change, structuredClone(canvas));
         // Nothing to change: no write, no event, `updatedAt` stays.
         if (changed.unchanged) return { canvas, result: changed.result };
         const next = finalize({ ...changed.canvas, updatedAt: now().toISOString() });
         const nextText = serializeCanvasFile(next);
-        await options.beforeCommit?.(canvasId);
-        if ((await readText(canvasId)) !== text) continue; // someone else wrote; redo on their version
-        await writeAtomic(canvasId, nextText);
-        known.set(canvasId, nextText);
-        emit({ type: 'changed', id: canvasId, canvas: next, source: 'store' });
+        await options.beforeCommit?.(collectionId);
+        if ((await readText(collectionId)) !== text) continue; // someone else wrote; redo on their version
+        await writeAtomic(collectionId, nextText);
+        known.set(collectionId, nextText);
+        emit({ type: 'changed', id: collectionId, collection: next, source: 'store' });
         return { canvas: next, result: changed.result };
       }
-      throw new CanvasStoreError('CONFLICT', `Canvas "${canvasId}" kept changing on disk; nothing was written`);
+      throw new CanvasStoreError('CONFLICT', `Collection "${collectionId}" kept changing on disk; nothing was written`);
     });
   }
 
@@ -322,11 +321,11 @@ export function createCanvasStore(options: CanvasStoreOptions): CanvasStore {
     }
   }
 
-  /** Validates a changed canvas; failures are the caller's fault, so they are `INVALID_INPUT`. */
+  /** Validates a changed collection; failures are the caller's fault, so they are `INVALID_INPUT`. */
   function finalize(canvas: CanvasFile): CanvasFile {
     const result = validateCanvasFile(canvas);
     if (!result.ok)
-      throw new CanvasStoreError('INVALID_INPUT', 'The change would make the canvas invalid', result.errors);
+      throw new CanvasStoreError('INVALID_INPUT', 'The change would make the collection invalid', result.errors);
     return result.canvas;
   }
 
@@ -340,9 +339,9 @@ export function createCanvasStore(options: CanvasStoreOptions): CanvasStore {
     );
   }
 
-  function findIndex<T extends { id: string }>(items: T[], id: string, what: string, canvasId: string): number {
+  function findIndex<T extends { id: string }>(items: T[], id: string, what: string, collectionId: string): number {
     const index = items.findIndex((item) => item.id === id);
-    if (index === -1) throw new CanvasStoreError('NOT_FOUND', `No ${what} "${id}" on canvas "${canvasId}"`);
+    if (index === -1) throw new CanvasStoreError('NOT_FOUND', `No ${what} "${id}" in collection "${collectionId}"`);
     return index;
   }
 
@@ -371,7 +370,7 @@ export function createCanvasStore(options: CanvasStoreOptions): CanvasStore {
     const result = parseFor(id, text);
     emit(
       result.ok
-        ? { type: 'changed', id, canvas: result.canvas, source: 'external' }
+        ? { type: 'changed', id, collection: result.canvas, source: 'external' }
         : { type: 'invalid', id, errors: result.errors, source: 'external' },
     );
   }
@@ -383,7 +382,7 @@ export function createCanvasStore(options: CanvasStoreOptions): CanvasStore {
       setTimeout(() => {
         timers.delete(id);
         void withLock(id, () => checkFile(id)).catch((error) =>
-          console.error(`[addon-colab] could not read canvas file ${id}${FILE_SUFFIX}`, error),
+          console.error(`[addon-colab] could not read collection file ${id}${FILE_SUFFIX}`, error),
         );
       }, debounceMs),
     );
@@ -418,7 +417,7 @@ export function createCanvasStore(options: CanvasStoreOptions): CanvasStore {
         if (file == null) void scheduleAll();
         else if (isCanvasFileName(file.toString())) scheduleCheck(file.toString().slice(0, -FILE_SUFFIX.length));
       });
-      watcher.on('error', (error) => console.error('[addon-colab] canvas directory watcher failed', error));
+      watcher.on('error', (error) => console.error('[addon-colab] collection directory watcher failed', error));
     },
 
     async close() {
@@ -433,26 +432,26 @@ export function createCanvasStore(options: CanvasStoreOptions): CanvasStore {
       try {
         files = await readdir(dir);
       } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { canvases: [], invalid: [] };
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { collections: [], invalid: [] };
         throw error;
       }
-      const listing: CanvasListing = { canvases: [], invalid: [] };
+      const listing: CanvasListing = { collections: [], invalid: [] };
       for (const file of files.filter((name) => name.endsWith(FILE_SUFFIX) && !name.startsWith('.')).sort()) {
         const id = file.slice(0, -FILE_SUFFIX.length);
         const invalid = (errors: string[]): InvalidCanvas => ({ id, file, errors });
         if (!isCanvasId(id)) {
           listing.invalid.push(
-            invalid([`file name: "${id}" is not a canvas id (a lowercase slug such as "design-review")`]),
+            invalid([`file name: "${id}" is not a collection id (a lowercase slug such as "design-review")`]),
           );
           continue;
         }
         const text = await readText(id);
         if (text === null) continue; // deleted while listing
         const result = parseFor(id, text);
-        if (result.ok) listing.canvases.push(summarize(result.canvas));
+        if (result.ok) listing.collections.push(summarize(result.canvas));
         else listing.invalid.push(invalid(result.errors));
       }
-      listing.canvases.sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+      listing.collections.sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
       return listing;
     },
 
@@ -461,17 +460,17 @@ export function createCanvasStore(options: CanvasStoreOptions): CanvasStore {
     },
 
     async create({ name, id, description, view, viewport }) {
-      const cleanName = parseInput(canvasNameSchema, name, 'canvas name');
-      const cleanDescription = parseInput(canvasDescriptionSchema.optional(), description, 'canvas description');
-      const cleanView = parseInput(canvasViewSchema.optional(), view, 'canvas view');
+      const cleanName = parseInput(canvasNameSchema, name, 'collection name');
+      const cleanDescription = parseInput(canvasDescriptionSchema.optional(), description, 'collection description');
+      const cleanView = parseInput(canvasViewSchema.optional(), view, 'collection view');
       const cleanViewport = parseInput(viewportChoiceSchema.optional(), viewport, 'viewport');
       if (id !== undefined && (typeof id !== 'string' || !isCanvasId(id))) {
         throw new CanvasStoreError(
           'INVALID_INPUT',
-          `Invalid canvas id ${JSON.stringify(id) ?? String(id)}: use a lowercase slug such as "design-review"`,
+          `Invalid collection id ${JSON.stringify(id) ?? String(id)}: use a lowercase slug such as "design-review"`,
         );
       }
-      const base = id ?? (canvasIdFromName(cleanName) || 'canvas');
+      const base = id ?? (canvasIdFromName(cleanName) || 'collection');
       for (let n = 1; n < 1000; n++) {
         const candidate = n === 1 ? base : `${base}-${n}`;
         const canvas = createCanvasFile({
@@ -491,17 +490,18 @@ export function createCanvasStore(options: CanvasStoreOptions): CanvasStore {
             throw error;
           }
           known.set(candidate, text);
-          emit({ type: 'changed', id: candidate, canvas, source: 'store' });
+          emit({ type: 'changed', id: candidate, collection: canvas, source: 'store' });
           return true;
         });
         if (created) return canvas;
-        if (id !== undefined) throw new CanvasStoreError('ALREADY_EXISTS', `A canvas with id "${id}" already exists`);
+        if (id !== undefined)
+          throw new CanvasStoreError('ALREADY_EXISTS', `A collection with id "${id}" already exists`);
       }
-      throw new CanvasStoreError('ALREADY_EXISTS', `Too many canvases named like "${base}"`);
+      throw new CanvasStoreError('ALREADY_EXISTS', `Too many collections named like "${base}"`);
     },
 
     async rename({ id, name }) {
-      const cleanName = parseInput(canvasNameSchema, name, 'canvas name');
+      const cleanName = parseInput(canvasNameSchema, name, 'collection name');
       return (
         await mutate(id, (canvas) => ({
           canvas: { ...canvas, name: cleanName },
@@ -512,7 +512,7 @@ export function createCanvasStore(options: CanvasStoreOptions): CanvasStore {
     },
 
     async setDescription({ id, description }) {
-      const input = parseInput(z.string().max(MAX_DESCRIPTION_INPUT).nullable(), description, 'canvas description');
+      const input = parseInput(z.string().max(MAX_DESCRIPTION_INPUT).nullable(), description, 'collection description');
       return (
         await mutate(id, (canvas) => {
           const next = setCanvasDescription(canvas, input);
@@ -522,7 +522,7 @@ export function createCanvasStore(options: CanvasStoreOptions): CanvasStore {
     },
 
     async setView({ id, view }) {
-      const input = parseInput(canvasViewSchema, view, 'canvas view');
+      const input = parseInput(canvasViewSchema, view, 'collection view');
       return (
         await mutate(id, (canvas) => ({
           canvas: { ...canvas, view: input },
@@ -550,7 +550,7 @@ export function createCanvasStore(options: CanvasStoreOptions): CanvasStore {
           await rm(pathOf(id));
         } catch (error) {
           if ((error as NodeJS.ErrnoException).code === 'ENOENT')
-            throw new CanvasStoreError('NOT_FOUND', `No canvas "${id}"`);
+            throw new CanvasStoreError('NOT_FOUND', `No collection "${id}"`);
           throw error;
         }
         known.set(id, null);
@@ -559,88 +559,88 @@ export function createCanvasStore(options: CanvasStoreOptions): CanvasStore {
       });
     },
 
-    async addItems({ canvasId, items, index }) {
+    async addItems({ collectionId, items, index }) {
       const inputs = parseInput(z.array(itemInputSchema).min(1).max(MAX_ITEMS), items, 'items');
       const at = index === undefined ? undefined : parseInput(indexSchema, index, 'index');
-      const { canvas, result } = await mutate(canvasId, (current) => {
+      const { canvas, result } = await mutate(collectionId, (current) => {
         const added = addStoryItems(current, inputs, at);
         return { canvas: added.canvas, result: added.items };
       });
-      return { canvas, items: result };
+      return { collection: canvas, items: result };
     },
 
-    async removeItem({ canvasId, itemId }) {
+    async removeItem({ collectionId, itemId }) {
       assertItemId(itemId, 'itemId');
-      const { canvas, result } = await mutate(canvasId, (current) => {
+      const { canvas, result } = await mutate(collectionId, (current) => {
         const removed = removeStoryItem(current, itemId);
         return { canvas: removed.canvas, result: { item: removed.item, index: removed.index } };
       });
-      return { canvas, ...result };
+      return { collection: canvas, ...result };
     },
 
-    async restoreItem({ canvasId, item, index }) {
+    async restoreItem({ collectionId, item, index }) {
       const input = parseInput(storyItemSchema, item, 'item');
       const at = index === undefined ? undefined : parseInput(indexSchema, index, 'index');
-      const { canvas } = await mutate(canvasId, (current) => ({
+      const { canvas } = await mutate(collectionId, (current) => ({
         canvas: addStoryItems(current, [input], at).canvas,
         result: null,
       }));
-      return { canvas, item: input };
+      return { collection: canvas, item: input };
     },
 
-    async moveItem({ canvasId, itemId, index }) {
+    async moveItem({ collectionId, itemId, index }) {
       assertItemId(itemId, 'itemId');
       const to = parseInput(indexSchema, index, 'index');
-      // Decided under the canvas lock, so a move to where the item already is never writes.
-      const { canvas, result } = await mutate(canvasId, (current) => {
+      // Decided under the collection lock, so a move to where the item already is never writes.
+      const { canvas, result } = await mutate(collectionId, (current) => {
         const next = moveStoryItem(current, itemId, to);
         const item = next.items.find((i) => i.id === itemId)!;
         const unchanged = next.items.every((i, n) => i.id === current.items[n]!.id);
         return { canvas: next, result: item, unchanged };
       });
-      return { canvas, item: result };
+      return { collection: canvas, item: result };
     },
 
-    async reorderItems({ canvasId, itemIds }) {
+    async reorderItems({ collectionId, itemIds }) {
       const order = parseInput(z.array(z.string()).min(1).max(MAX_ITEMS), itemIds, 'itemIds');
       for (const itemId of order) assertItemId(itemId, 'itemIds');
-      // Decided under the canvas lock, so an order that is already right never writes.
-      const { canvas } = await mutate(canvasId, (current) => {
+      // Decided under the collection lock, so an order that is already right never writes.
+      const { canvas } = await mutate(collectionId, (current) => {
         const next = reorderStoryItems(current, order);
         const unchanged = next.items.every((i, n) => i.id === current.items[n]!.id);
         return { canvas: next, result: null, unchanged };
       });
-      return { canvas };
+      return { collection: canvas };
     },
 
-    async setItemNote({ canvasId, itemId, note }) {
+    async setItemNote({ collectionId, itemId, note }) {
       assertItemId(itemId, 'itemId');
       const input = parseInput(z.string().max(MAX_NOTE_INPUT).nullable(), note, 'note');
       if (input !== null && input.trim()) parseInput(itemNoteSchema, input, 'note');
-      const { canvas, result } = await mutate(canvasId, (current) => {
+      const { canvas, result } = await mutate(collectionId, (current) => {
         const next = setStoryItemNote(current, itemId, input);
         const item = next.items.find((i) => i.id === itemId)!;
         const before = current.items.find((i) => i.id === itemId)!;
         return { canvas: next, result: item, unchanged: before.note === item.note };
       });
-      return { canvas, item: result };
+      return { collection: canvas, item: result };
     },
 
-    async setItemViewport({ canvasId, itemId, viewport }) {
+    async setItemViewport({ collectionId, itemId, viewport }) {
       assertItemId(itemId, 'itemId');
       const input = parseInput(viewportChoiceSchema.nullable(), viewport, 'viewport');
-      const { canvas, result } = await mutate(canvasId, (current) => {
+      const { canvas, result } = await mutate(collectionId, (current) => {
         const next = setStoryItemViewport(current, itemId, input);
         const item = next.items.find((i) => i.id === itemId)!;
         const before = current.items.find((i) => i.id === itemId)!;
         return { canvas: next, result: item, unchanged: sameViewport(before.viewport, item.viewport) };
       });
-      return { canvas, item: result };
+      return { collection: canvas, item: result };
     },
 
-    async addThread({ canvasId, thread }) {
+    async addThread({ collectionId, thread }) {
       const input = parseInput(threadInputSchema, thread, 'thread');
-      const { canvas, result } = await mutate(canvasId, (current) => {
+      const { canvas, result } = await mutate(collectionId, (current) => {
         const added = {
           id: createId('thread'),
           author: input.author,
@@ -652,13 +652,13 @@ export function createCanvasStore(options: CanvasStoreOptions): CanvasStore {
         };
         return { canvas: { ...current, threads: [...current.threads, added] }, result: added };
       });
-      return { canvas, thread: result };
+      return { collection: canvas, thread: result };
     },
 
-    async addReply({ canvasId, threadId, reply }) {
+    async addReply({ collectionId, threadId, reply }) {
       const input = parseInput(replyInputSchema, reply, 'reply');
-      const { canvas, result } = await mutate(canvasId, (current) => {
-        const index = findIndex(current.threads, threadId, 'thread', canvasId);
+      const { canvas, result } = await mutate(collectionId, (current) => {
+        const index = findIndex(current.threads, threadId, 'thread', collectionId);
         const added = { id: createId('reply'), ...input, createdAt: now().toISOString() };
         const target = current.threads[index]!;
         const updated = { ...target, replies: [...target.replies, added] };
@@ -667,72 +667,75 @@ export function createCanvasStore(options: CanvasStoreOptions): CanvasStore {
           result: { thread: updated, reply: added },
         };
       });
-      return { canvas, ...result };
+      return { collection: canvas, ...result };
     },
 
-    async fillThreadTarget({ canvasId, threadId, facts }) {
+    async fillThreadTarget({ collectionId, threadId, facts }) {
       const input = parseInput(targetIdentitySchema, facts, 'facts');
-      const { canvas, result } = await mutate(canvasId, (current) => {
-        const index = findIndex(current.threads, threadId, 'thread', canvasId);
+      const { canvas, result } = await mutate(collectionId, (current) => {
+        const index = findIndex(current.threads, threadId, 'thread', collectionId);
         const target = current.threads[index]!;
         const updated = fillThreadTarget(target, input);
         if (updated === target) return { canvas: current, result: target, unchanged: true };
         return { canvas: { ...current, threads: current.threads.with(index, updated) }, result: updated };
       });
-      return { canvas, thread: result };
+      return { collection: canvas, thread: result };
     },
 
-    async resolveThread({ canvasId, threadId }) {
-      const { canvas, result } = await mutate(canvasId, (current) => {
-        const index = findIndex(current.threads, threadId, 'thread', canvasId);
+    async resolveThread({ collectionId, threadId }) {
+      const { canvas, result } = await mutate(collectionId, (current) => {
+        const index = findIndex(current.threads, threadId, 'thread', collectionId);
         const target = current.threads[index]!;
         if (target.status === 'resolved') return { canvas: current, result: target, unchanged: true };
         const updated = resolveThread(target, now());
         return { canvas: { ...current, threads: current.threads.with(index, updated) }, result: updated };
       });
-      return { canvas, thread: result };
+      return { collection: canvas, thread: result };
     },
 
-    async reopenThread({ canvasId, threadId }) {
-      const { canvas, result } = await mutate(canvasId, (current) => {
-        const index = findIndex(current.threads, threadId, 'thread', canvasId);
+    async reopenThread({ collectionId, threadId }) {
+      const { canvas, result } = await mutate(collectionId, (current) => {
+        const index = findIndex(current.threads, threadId, 'thread', collectionId);
         const target = current.threads[index]!;
         if (target.status === 'open') return { canvas: current, result: target, unchanged: true };
         const updated = reopenThread(target);
         return { canvas: { ...current, threads: current.threads.with(index, updated) }, result: updated };
       });
-      return { canvas, thread: result };
+      return { collection: canvas, thread: result };
     },
 
-    async deleteThread({ canvasId, threadId }) {
-      const { canvas } = await mutate(canvasId, (current) => {
-        findIndex(current.threads, threadId, 'thread', canvasId);
+    async deleteThread({ collectionId, threadId }) {
+      const { canvas } = await mutate(collectionId, (current) => {
+        findIndex(current.threads, threadId, 'thread', collectionId);
         return { canvas: { ...current, threads: current.threads.filter((t) => t.id !== threadId) }, result: null };
       });
-      return { canvas };
+      return { collection: canvas };
     },
 
-    async restoreThread({ canvasId, thread, index }) {
+    async restoreThread({ collectionId, thread, index }) {
       const input = parseInput(threadSchema, thread, 'thread');
       const at = index === undefined ? undefined : parseInput(indexSchema, index, 'index');
-      const { canvas } = await mutate(canvasId, (current) => {
+      const { canvas } = await mutate(collectionId, (current) => {
         if (current.threads.some((t) => t.id === input.id)) {
-          throw new CanvasStoreError('ALREADY_EXISTS', `Thread "${input.id}" is already on canvas "${canvasId}"`);
+          throw new CanvasStoreError(
+            'ALREADY_EXISTS',
+            `Thread "${input.id}" is already in collection "${collectionId}"`,
+          );
         }
         const position = Math.min(at ?? current.threads.length, current.threads.length);
         return { canvas: { ...current, threads: current.threads.toSpliced(position, 0, input) }, result: null };
       });
-      return { canvas, thread: input };
+      return { collection: canvas, thread: input };
     },
 
-    async reportThreadMatch({ canvasId, threadId, match }) {
+    async reportThreadMatch({ collectionId, threadId, match }) {
       const ids = parseInput(
-        z.object({ canvasId: z.string().min(1), threadId: z.string().min(1) }),
-        { canvasId, threadId },
+        z.object({ collectionId: z.string().min(1), threadId: z.string().min(1) }),
+        { collectionId, threadId },
         'thread',
       );
       const input = parseInput(threadMatchSchema, match, 'match');
-      const key = matchKey(ids.canvasId, ids.threadId);
+      const key = matchKey(ids.collectionId, ids.threadId);
       // Re-inserted so the map keeps the most recently reported threads when it is trimmed.
       threadMatches.delete(key);
       threadMatches.set(key, input);
@@ -740,8 +743,8 @@ export function createCanvasStore(options: CanvasStoreOptions): CanvasStore {
       return { match: input };
     },
 
-    threadMatch(canvasId, threadId) {
-      return threadMatches.get(matchKey(canvasId, threadId));
+    threadMatch(collectionId, threadId) {
+      return threadMatches.get(matchKey(collectionId, threadId));
     },
 
     async reportViewportOptions({ options }) {

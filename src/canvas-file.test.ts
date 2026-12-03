@@ -55,13 +55,13 @@ function without<T extends object>(value: T, key: keyof T): Partial<T> {
 
 function expectErrors(value: unknown): string[] {
   const result = validateCanvasFile(value);
-  if (result.ok) throw new Error('expected the canvas to be invalid');
+  if (result.ok) throw new Error('expected the collection to be invalid');
   return result.errors;
 }
 
 function expectCanvas(value: unknown): CanvasFile {
   const result = validateCanvasFile(value);
-  if (!result.ok) throw new Error(`expected a valid canvas:\n${result.errors.join('\n')}`);
+  if (!result.ok) throw new Error(`expected a valid collection:\n${result.errors.join('\n')}`);
   return result.canvas;
 }
 
@@ -88,7 +88,7 @@ describe('validateCanvasFile: valid files', () => {
     });
   });
 
-  it('accepts an empty canvas', () => {
+  it('accepts an empty collection', () => {
     expect(validateCanvasFile(createCanvasFile({ id: 'empty', name: 'Empty' })).ok).toBe(true);
   });
 
@@ -178,7 +178,7 @@ describe('validateCanvasFile: invalid files', () => {
     }
   });
 
-  it('rejects canvas ids that are not lowercase slugs', () => {
+  it('rejects collection ids that are not lowercase slugs', () => {
     for (const id of ['Design Review', '../etc', 'a--b', '-a', '']) {
       expect(expectErrors({ ...fixture(), id })[0]).toMatch(/^id:/);
     }
@@ -365,7 +365,7 @@ describe('serializeCanvasFile', () => {
     expect(serializeCanvasFile(without(fixture(), 'view') as CanvasFile)).toBe(fixtureText);
   });
 
-  it('throws on an invalid canvas instead of writing it', () => {
+  it('throws on an invalid collection instead of writing it', () => {
     expect(() => serializeCanvasFile({ ...fixture(), id: 'Bad Id' })).toThrow(/id:/);
   });
 });
@@ -421,7 +421,7 @@ describe('story item edits', () => {
         { id: 'x', storyId: 's' },
         { id: 'x', storyId: 's' },
       ]),
-    ).toThrow(/already on the canvas/);
+    ).toThrow(/already in the collection/);
   });
 
   it('removeStoryItem removes the item, keeps threads anchored to it, and says where it was', () => {
@@ -540,7 +540,7 @@ describe('viewports in the file', () => {
     expect(serializeCanvasFile(fixture())).toBe(fixtureText);
   });
 
-  it('round-trips a canvas-wide viewport name and a per-story width', () => {
+  it('round-trips a collection-wide viewport name and a per-story width', () => {
     let canvas = setCanvasViewport(base(), { name: 'mobile1' });
     canvas = addStoryItems(canvas, [
       { id: 'item-a', storyId: 's--a' },

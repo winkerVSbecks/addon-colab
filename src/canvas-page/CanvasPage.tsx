@@ -42,7 +42,7 @@ function useCanvasPageState(fileId: string, channel: ChannelLike): CanvasPageSta
     const unsubscribe = onCanvasChanged(channel, (event) => {
       if (!active || event.id !== fileId) return;
       changed = true;
-      if (event.type === 'changed') setState({ kind: 'ready', canvas: event.canvas });
+      if (event.type === 'changed') setState({ kind: 'ready', canvas: event.collection });
       else if (event.type === 'deleted') setState({ kind: 'missing', fileId });
       else setState({ kind: 'invalid', fileId, errors: event.errors });
     });

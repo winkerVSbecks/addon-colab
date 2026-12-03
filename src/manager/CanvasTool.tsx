@@ -36,7 +36,7 @@ export function CanvasTool() {
 
   const currentFileId = useMemo(() => {
     if (listing.status !== 'ready' || !storyId) return undefined;
-    const { canvases, invalid } = listing.listing;
+    const { collections: canvases, invalid } = listing.listing;
     return [...canvases, ...invalid].find((item) => canvasStoryId(item.id) === storyId)?.id;
   }, [listing, storyId]);
 

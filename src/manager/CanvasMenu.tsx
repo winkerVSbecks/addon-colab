@@ -44,7 +44,7 @@ const Muted = styled.div(({ theme }) => ({
 const Warning = styled(AlertIcon)(({ theme }) => ({ color: theme.color.warning }));
 
 export function CanvasMenu({ listing, currentFileId, onOpen, onNew, onRename, onDelete }: CanvasMenuProps) {
-  const canvases = listing.status === 'ready' ? listing.listing.canvases : [];
+  const canvases = listing.status === 'ready' ? listing.listing.collections : [];
   const invalid = listing.status === 'ready' ? listing.listing.invalid : [];
   const current = canvases.find((canvas) => canvas.id === currentFileId);
   const duplicates = duplicateNames(canvases);

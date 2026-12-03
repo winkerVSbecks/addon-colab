@@ -90,10 +90,10 @@ afterEach(async () => {
 describe('canvases', () => {
   it('lists nothing when the directory does not exist yet', async () => {
     const missing = createCanvasStore({ dir: join(dir, 'nope') });
-    expect(await missing.list()).toEqual({ canvases: [], invalid: [] });
+    expect(await missing.list()).toEqual({ collections: [], invalid: [] });
   });
 
-  it('creates a canvas file named after a slug of the name, formatted by serializeCanvasFile', async () => {
+  it('creates a collection file named after a slug of the name, formatted by serializeCanvasFile', async () => {
     const canvas = await store.create({ name: 'Sprint 12 review!' });
     expect(canvas).toMatchObject({ id: 'sprint-12-review', name: 'Sprint 12 review!', createdAt: T0.toISOString() });
     const text = await readCanvasText('sprint-12-review');
@@ -102,14 +102,14 @@ describe('canvases', () => {
     expect(canvas.view).toBe('grid');
   });
 
-  it('creates a canvas with a description and a view', async () => {
+  it('creates a collection with a description and a view', async () => {
     const canvas = await store.create({ name: 'Rows', description: '  Why  ', view: 'rows' });
     expect(canvas).toMatchObject({ description: 'Why', view: 'rows' });
     await expectStoreError(store.create({ name: 'Bad', view: 'board' as never }), 'INVALID_INPUT');
     await expectStoreError(store.create({ name: 'Bad', description: ' ' }), 'INVALID_INPUT');
   });
 
-  it('creates the canvas directory on demand', async () => {
+  it('creates the collection directory on demand', async () => {
     const nested = createCanvasStore({ dir: join(dir, 'a', 'b'), now });
     await nested.create({ name: 'Deep' });
     expect(await readdir(join(dir, 'a', 'b'))).toEqual(['deep.json']);
@@ -126,11 +126,11 @@ describe('canvases', () => {
   it('gives concurrent creates of the same name distinct ids', async () => {
     const created = await Promise.all(Array.from({ length: 5 }, () => store.create({ name: 'Same' })));
     expect(new Set(created.map((c) => c.id)).size).toBe(5);
-    expect((await store.list()).canvases).toHaveLength(5);
+    expect((await store.list()).collections).toHaveLength(5);
   });
 
-  it('falls back to "canvas" when the name has no usable characters', async () => {
-    expect((await store.create({ name: '!!!' })).id).toBe('canvas');
+  it('falls back to "collection" when the name has no usable characters', async () => {
+    expect((await store.create({ name: '!!!' })).id).toBe('collection');
   });
 
   it('rejects an empty name and a malformed id', async () => {
@@ -138,18 +138,18 @@ describe('canvases', () => {
     await expectStoreError(store.create({ name: 'Ok', id: '../escape' }), 'INVALID_INPUT');
   });
 
-  it('lists canvases sorted by name with counts', async () => {
+  it('lists collections sorted by name with counts', async () => {
     await store.create({ name: 'Zeta' });
     const alpha = await store.create({ name: 'Alpha' });
-    await store.addItems({ canvasId: alpha.id, items: [{ storyId: 'a--b' }] });
+    await store.addItems({ collectionId: alpha.id, items: [{ storyId: 'a--b' }] });
     const { thread } = await store.addThread({
-      canvasId: alpha.id,
+      collectionId: alpha.id,
       thread: { author: 'user', body: 'one', anchor: { type: 'collection' } },
     });
-    await store.addThread({ canvasId: alpha.id, thread: { author: 'user', body: 'two', anchor: elementAnchor } });
-    await store.resolveThread({ canvasId: alpha.id, threadId: thread.id });
+    await store.addThread({ collectionId: alpha.id, thread: { author: 'user', body: 'two', anchor: elementAnchor } });
+    await store.resolveThread({ collectionId: alpha.id, threadId: thread.id });
 
-    const { canvases, invalid } = await store.list();
+    const { collections: canvases, invalid } = await store.list();
     expect(invalid).toEqual([]);
     expect(canvases.map((c) => c.name)).toEqual(['Alpha', 'Zeta']);
     expect(canvases[0]).toMatchObject({
@@ -161,7 +161,7 @@ describe('canvases', () => {
     });
   });
 
-  it('gets a canvas, or NOT_FOUND', async () => {
+  it('gets a collection, or NOT_FOUND', async () => {
     const created = await store.create({ name: 'Board' });
     expect(await store.get({ id: 'board' })).toEqual(created);
     await expectStoreError(store.get({ id: 'missing' }), 'NOT_FOUND');
@@ -209,7 +209,7 @@ describe('canvases', () => {
     await expectStoreError(store.setView({ id: 'nope', view: 'grid' }), 'NOT_FOUND');
   });
 
-  it('sets and removes the canvas-wide viewport, writing nothing when unchanged', async () => {
+  it('sets and removes the collection-wide viewport, writing nothing when unchanged', async () => {
     const created = await store.create({ name: 'Phones', viewport: { name: 'mobile1' } });
     expect(created.viewport).toEqual({ name: 'mobile1' });
     tick();
@@ -249,28 +249,32 @@ describe('canvases', () => {
     expect(store.threadMatch('matches', 'thread-1')).toBeUndefined();
     expect(
       await store.reportThreadMatch({
-        canvasId: 'matches',
+        collectionId: 'matches',
         threadId: 'thread-1',
         match: { state: 'ambiguous', matches: 3 },
       }),
     ).toEqual({ match: { state: 'ambiguous', matches: 3 } });
     expect(store.threadMatch('matches', 'thread-1')).toEqual({ state: 'ambiguous', matches: 3 });
-    await store.reportThreadMatch({ canvasId: 'matches', threadId: 'thread-1', match: { state: 'matched' } });
+    await store.reportThreadMatch({ collectionId: 'matches', threadId: 'thread-1', match: { state: 'matched' } });
     expect(store.threadMatch('matches', 'thread-1')).toEqual({ state: 'matched' });
     expect(store.threadMatch('other', 'thread-1')).toBeUndefined();
     await expectStoreError(
-      store.reportThreadMatch({ canvasId: 'matches', threadId: 'thread-1', match: { state: 'ambiguous', matches: 1 } }),
+      store.reportThreadMatch({
+        collectionId: 'matches',
+        threadId: 'thread-1',
+        match: { state: 'ambiguous', matches: 1 },
+      }),
       'INVALID_INPUT',
     );
     await expectStoreError(
-      store.reportThreadMatch({ canvasId: 'matches', threadId: 'thread-1', match: { state: 'nope' } as never }),
+      store.reportThreadMatch({ collectionId: 'matches', threadId: 'thread-1', match: { state: 'nope' } as never }),
       'INVALID_INPUT',
     );
     expect(store.threadMatch('matches', 'thread-1')).toEqual({ state: 'matched' });
     expect(await readFile(join(dir, 'matches.json'), 'utf8')).toBe(before);
   });
 
-  it('deletes a canvas file', async () => {
+  it('deletes a collection file', async () => {
     await store.create({ name: 'Gone' });
     expect(await store.delete({ id: 'gone' })).toEqual({ id: 'gone' });
     expect(await readdir(dir)).toEqual([]);
@@ -291,13 +295,13 @@ describe('story items', () => {
 
   const ids = (canvas: { items: { id: string }[] }) => canvas.items.map((item) => item.id);
   const addOne = async (storyId: string, extra: object = {}) =>
-    (await store.addItems({ canvasId: 'board', items: [{ storyId, ...extra }] })).items[0]!;
+    (await store.addItems({ collectionId: 'board', items: [{ storyId, ...extra }] })).items[0]!;
 
   it('adds stories in order in one write, at the end or at an index', async () => {
     const writes: CanvasChangeEvent[] = [];
     const unsubscribe = store.subscribe((event) => writes.push(event));
-    const { items, canvas } = await store.addItems({
-      canvasId: 'board',
+    const { items, collection: canvas } = await store.addItems({
+      collectionId: 'board',
       items: [
         { storyId: 'example-button--primary', note: '  Check the focus ring ' },
         { storyId: 'example-header--logged-in' },
@@ -314,7 +318,8 @@ describe('story items', () => {
     expect(canvas.items).toEqual(items);
     expect((await store.get({ id: 'board' })).items).toEqual(items);
 
-    const first = (await store.addItems({ canvasId: 'board', items: [{ storyId: 's--first' }], index: 0 })).items[0]!;
+    const first = (await store.addItems({ collectionId: 'board', items: [{ storyId: 's--first' }], index: 0 }))
+      .items[0]!;
     expect(ids(await store.get({ id: 'board' }))).toEqual([first.id, ...items.map((item) => item.id)]);
   });
 
@@ -323,31 +328,31 @@ describe('story items', () => {
     const b = await addOne('s--b', { note: 'b', viewport: { width: 320 } });
     const c = await addOne('s--c');
     await store.addThread({
-      canvasId: 'board',
+      collectionId: 'board',
       thread: { author: 'user', body: 'hi', anchor: { type: 'story', itemId: b.id, storyId: 's--b' } },
     });
 
-    const removed = await store.removeItem({ canvasId: 'board', itemId: b.id });
+    const removed = await store.removeItem({ collectionId: 'board', itemId: b.id });
     expect(removed).toMatchObject({ item: b, index: 1 });
-    expect(ids(removed.canvas)).toEqual([a.id, c.id]);
-    expect(removed.canvas.threads).toHaveLength(1);
+    expect(ids(removed.collection)).toEqual([a.id, c.id]);
+    expect(removed.collection.threads).toHaveLength(1);
 
-    const restored = await store.restoreItem({ canvasId: 'board', item: removed.item, index: removed.index });
+    const restored = await store.restoreItem({ collectionId: 'board', item: removed.item, index: removed.index });
     expect(restored.item).toEqual(b);
-    expect(restored.canvas.items).toEqual([a, b, c]);
-    await expectStoreError(store.restoreItem({ canvasId: 'board', item: b }), 'ALREADY_EXISTS');
+    expect(restored.collection.items).toEqual([a, b, c]);
+    await expectStoreError(store.restoreItem({ collectionId: 'board', item: b }), 'ALREADY_EXISTS');
     await expectStoreError(
-      store.restoreItem({ canvasId: 'board', item: { ...b, id: 'item-new', storyId: '' } }),
+      store.restoreItem({ collectionId: 'board', item: { ...b, id: 'item-new', storyId: '' } }),
       'INVALID_INPUT',
     );
     await expectStoreError(
-      store.restoreItem({ canvasId: 'board', item: { ...b, id: 'item-new' }, index: -1 }),
+      store.restoreItem({ collectionId: 'board', item: { ...b, id: 'item-new' }, index: -1 }),
       'INVALID_INPUT',
     );
 
     // Without an index (or with one past the end) the item goes last.
-    await store.removeItem({ canvasId: 'board', itemId: a.id });
-    expect(ids((await store.restoreItem({ canvasId: 'board', item: a, index: 99 })).canvas)).toEqual([
+    await store.removeItem({ collectionId: 'board', itemId: a.id });
+    expect(ids((await store.restoreItem({ collectionId: 'board', item: a, index: 99 })).collection)).toEqual([
       b.id,
       c.id,
       a.id,
@@ -358,24 +363,24 @@ describe('story items', () => {
     const a = await addOne('s--a');
     const b = await addOne('s--b');
     const c = await addOne('s--c');
-    const moved = await store.moveItem({ canvasId: 'board', itemId: c.id, index: 0 });
+    const moved = await store.moveItem({ collectionId: 'board', itemId: c.id, index: 0 });
     expect(moved.item).toEqual(c);
-    expect(ids(moved.canvas)).toEqual([c.id, a.id, b.id]);
+    expect(ids(moved.collection)).toEqual([c.id, a.id, b.id]);
 
     tick();
     const before = await readCanvasText('board');
-    const again = await store.moveItem({ canvasId: 'board', itemId: c.id, index: 0 });
-    expect(again.canvas.updatedAt).toBe(moved.canvas.updatedAt);
+    const again = await store.moveItem({ collectionId: 'board', itemId: c.id, index: 0 });
+    expect(again.collection.updatedAt).toBe(moved.collection.updatedAt);
     expect(await readCanvasText('board')).toBe(before);
 
-    expect(ids((await store.moveItem({ canvasId: 'board', itemId: c.id, index: 99 })).canvas)).toEqual([
+    expect(ids((await store.moveItem({ collectionId: 'board', itemId: c.id, index: 99 })).collection)).toEqual([
       a.id,
       b.id,
       c.id,
     ]);
-    await expectStoreError(store.moveItem({ canvasId: 'board', itemId: 'item-x', index: 0 }), 'NOT_FOUND');
-    await expectStoreError(store.moveItem({ canvasId: 'board', itemId: a.id, index: -1 }), 'INVALID_INPUT');
-    await expectStoreError(store.moveItem({ canvasId: 'board', itemId: '', index: 0 }), 'INVALID_INPUT');
+    await expectStoreError(store.moveItem({ collectionId: 'board', itemId: 'item-x', index: 0 }), 'NOT_FOUND');
+    await expectStoreError(store.moveItem({ collectionId: 'board', itemId: a.id, index: -1 }), 'INVALID_INPUT');
+    await expectStoreError(store.moveItem({ collectionId: 'board', itemId: '', index: 0 }), 'INVALID_INPUT');
   });
 
   it('reorders several items in one write, and writes nothing when the order is already right', async () => {
@@ -386,23 +391,23 @@ describe('story items', () => {
     const writes: CanvasChangeEvent[] = [];
     const unsubscribe = store.subscribe((event) => writes.push(event));
     tick();
-    const reordered = await store.reorderItems({ canvasId: 'board', itemIds: [d.id, b.id, d.id] });
+    const reordered = await store.reorderItems({ collectionId: 'board', itemIds: [d.id, b.id, d.id] });
     // Listed first (duplicates ignored), the rest after in their order.
-    expect(ids(reordered.canvas)).toEqual([d.id, b.id, a.id, c.id]);
-    expect(reordered.canvas.updatedAt).toBe(clock.toISOString());
+    expect(ids(reordered.collection)).toEqual([d.id, b.id, a.id, c.id]);
+    expect(reordered.collection.updatedAt).toBe(clock.toISOString());
     expect(writes).toHaveLength(1);
 
     tick();
     const before = await readCanvasText('board');
-    const again = await store.reorderItems({ canvasId: 'board', itemIds: [d.id, b.id, a.id] });
-    expect(again.canvas.updatedAt).toBe(reordered.canvas.updatedAt);
+    const again = await store.reorderItems({ collectionId: 'board', itemIds: [d.id, b.id, a.id] });
+    expect(again.collection.updatedAt).toBe(reordered.collection.updatedAt);
     expect(await readCanvasText('board')).toBe(before);
     expect(writes).toHaveLength(1);
     unsubscribe();
 
-    await expectStoreError(store.reorderItems({ canvasId: 'board', itemIds: [a.id, 'item-x'] }), 'NOT_FOUND');
-    await expectStoreError(store.reorderItems({ canvasId: 'board', itemIds: [] }), 'INVALID_INPUT');
-    await expectStoreError(store.reorderItems({ canvasId: 'board', itemIds: [''] }), 'INVALID_INPUT');
+    await expectStoreError(store.reorderItems({ collectionId: 'board', itemIds: [a.id, 'item-x'] }), 'NOT_FOUND');
+    await expectStoreError(store.reorderItems({ collectionId: 'board', itemIds: [] }), 'INVALID_INPUT');
+    await expectStoreError(store.reorderItems({ collectionId: 'board', itemIds: [''] }), 'INVALID_INPUT');
     expect(await readCanvasText('board')).toBe(before);
   });
 
@@ -412,72 +417,78 @@ describe('story items', () => {
     const writes: CanvasChangeEvent[] = [];
     const unsubscribe = store.subscribe((event) => writes.push(event));
     const results = await Promise.all(
-      Array.from({ length: 5 }, () => store.moveItem({ canvasId: 'board', itemId: a.id, index: 1 })),
+      Array.from({ length: 5 }, () => store.moveItem({ collectionId: 'board', itemId: a.id, index: 1 })),
     );
     unsubscribe();
     expect(writes).toHaveLength(1);
-    expect(results.every((result) => ids(result.canvas).join() === [b.id, a.id].join())).toBe(true);
+    expect(results.every((result) => ids(result.collection).join() === [b.id, a.id].join())).toBe(true);
   });
 
   it('sets and removes a note', async () => {
     const a = await addOne('s--a');
     tick();
-    const noted = await store.setItemNote({ canvasId: 'board', itemId: a.id, note: '  Look at the hover state ' });
+    const noted = await store.setItemNote({ collectionId: 'board', itemId: a.id, note: '  Look at the hover state ' });
     expect(noted.item).toEqual({ ...a, note: 'Look at the hover state' });
-    expect(noted.canvas.updatedAt).toBe(clock.toISOString());
+    expect(noted.collection.updatedAt).toBe(clock.toISOString());
     tick();
-    const same = await store.setItemNote({ canvasId: 'board', itemId: a.id, note: 'Look at the hover state' });
-    expect(same.canvas.updatedAt).toBe(noted.canvas.updatedAt);
-    expect((await store.setItemNote({ canvasId: 'board', itemId: a.id, note: null })).item).toEqual(a);
-    expect((await store.setItemNote({ canvasId: 'board', itemId: a.id, note: '   ' })).item).toEqual(a);
+    const same = await store.setItemNote({ collectionId: 'board', itemId: a.id, note: 'Look at the hover state' });
+    expect(same.collection.updatedAt).toBe(noted.collection.updatedAt);
+    expect((await store.setItemNote({ collectionId: 'board', itemId: a.id, note: null })).item).toEqual(a);
+    expect((await store.setItemNote({ collectionId: 'board', itemId: a.id, note: '   ' })).item).toEqual(a);
     await expectStoreError(
-      store.setItemNote({ canvasId: 'board', itemId: a.id, note: 'x'.repeat(501) }),
+      store.setItemNote({ collectionId: 'board', itemId: a.id, note: 'x'.repeat(501) }),
       'INVALID_INPUT',
     );
-    await expectStoreError(store.setItemNote({ canvasId: 'board', itemId: 'item-x', note: 'x' }), 'NOT_FOUND');
+    await expectStoreError(store.setItemNote({ collectionId: 'board', itemId: 'item-x', note: 'x' }), 'NOT_FOUND');
   });
 
   it('sets and removes a viewport, writing nothing when unchanged', async () => {
     const a = await addOne('s--a', { viewport: { name: 'mobile1' } });
     expect(a.viewport).toEqual({ name: 'mobile1' });
     tick();
-    const set = await store.setItemViewport({ canvasId: 'board', itemId: a.id, viewport: { width: 390 } });
+    const set = await store.setItemViewport({ collectionId: 'board', itemId: a.id, viewport: { width: 390 } });
     expect(set.item).toEqual({ ...a, viewport: { width: 390 } });
-    expect(set.canvas.updatedAt).toBe(clock.toISOString());
+    expect(set.collection.updatedAt).toBe(clock.toISOString());
     tick();
-    const same = await store.setItemViewport({ canvasId: 'board', itemId: a.id, viewport: { width: 390 } });
-    expect(same.canvas.updatedAt).toBe(set.canvas.updatedAt);
-    const reset = await store.setItemViewport({ canvasId: 'board', itemId: a.id, viewport: null });
+    const same = await store.setItemViewport({ collectionId: 'board', itemId: a.id, viewport: { width: 390 } });
+    expect(same.collection.updatedAt).toBe(set.collection.updatedAt);
+    const reset = await store.setItemViewport({ collectionId: 'board', itemId: a.id, viewport: null });
     expect(reset.item).toEqual({ id: a.id, storyId: 's--a' });
     expect(await readCanvasText('board')).not.toContain('viewport');
     await expectStoreError(
-      store.setItemViewport({ canvasId: 'board', itemId: a.id, viewport: { width: 10 } }),
+      store.setItemViewport({ collectionId: 'board', itemId: a.id, viewport: { width: 10 } }),
       'INVALID_INPUT',
     );
     await expectStoreError(
-      store.setItemViewport({ canvasId: 'board', itemId: a.id, viewport: 'mobile1' as never }),
+      store.setItemViewport({ collectionId: 'board', itemId: a.id, viewport: 'mobile1' as never }),
       'INVALID_INPUT',
     );
-    await expectStoreError(store.setItemViewport({ canvasId: 'board', itemId: 'item-x', viewport: null }), 'NOT_FOUND');
+    await expectStoreError(
+      store.setItemViewport({ collectionId: 'board', itemId: 'item-x', viewport: null }),
+      'NOT_FOUND',
+    );
   });
 
   it('rejects invalid items and unknown ids', async () => {
-    await expectStoreError(store.addItems({ canvasId: 'board', items: [{ storyId: '' }] }), 'INVALID_INPUT');
-    await expectStoreError(store.addItems({ canvasId: 'board', items: [] }), 'INVALID_INPUT');
+    await expectStoreError(store.addItems({ collectionId: 'board', items: [{ storyId: '' }] }), 'INVALID_INPUT');
+    await expectStoreError(store.addItems({ collectionId: 'board', items: [] }), 'INVALID_INPUT');
     await expectStoreError(
-      store.addItems({ canvasId: 'board', items: [{ storyId: 's', id: 'item-mine' } as never] }),
+      store.addItems({ collectionId: 'board', items: [{ storyId: 's', id: 'item-mine' } as never] }),
       'INVALID_INPUT',
     );
     await expectStoreError(
-      store.addItems({ canvasId: 'board', items: [{ storyId: 's', placement: { x: 0, y: 0, width: 300 } } as never] }),
+      store.addItems({
+        collectionId: 'board',
+        items: [{ storyId: 's', placement: { x: 0, y: 0, width: 300 } } as never],
+      }),
       'INVALID_INPUT',
     );
     await expectStoreError(
-      store.addItems({ canvasId: 'board', items: [{ storyId: 's' }], index: -1 }),
+      store.addItems({ collectionId: 'board', items: [{ storyId: 's' }], index: -1 }),
       'INVALID_INPUT',
     );
-    await expectStoreError(store.removeItem({ canvasId: 'board', itemId: 'item-x' }), 'NOT_FOUND');
-    await expectStoreError(store.addItems({ canvasId: 'nope', items: [{ storyId: 's' }] }), 'NOT_FOUND');
+    await expectStoreError(store.removeItem({ collectionId: 'board', itemId: 'item-x' }), 'NOT_FOUND');
+    await expectStoreError(store.addItems({ collectionId: 'nope', items: [{ storyId: 's' }] }), 'NOT_FOUND');
     expect((await store.get({ id: 'board' })).items).toEqual([]);
   });
 });
@@ -490,28 +501,28 @@ describe('threads', () => {
   it('fills in a selector-only target once, and never overwrites one', async () => {
     const bare: ElementAnchor = { ...elementAnchor, target: { ...elementAnchor.target, html: '', text: '' } };
     const { thread } = await store.addThread({
-      canvasId: 'board',
+      collectionId: 'board',
       thread: { author: 'agent', body: 'Is this right?', anchor: bare },
     });
     tick();
     const facts = { html: '<button>Log in</button>', text: 'Log in', role: 'button', name: 'Log in' };
-    const filled = await store.fillThreadTarget({ canvasId: 'board', threadId: thread.id, facts });
+    const filled = await store.fillThreadTarget({ collectionId: 'board', threadId: thread.id, facts });
     expect(filled.thread.anchor).toEqual({ ...bare, target: { ...bare.target, ...facts } });
-    expect(filled.canvas.updatedAt).toBe(clock.toISOString());
+    expect(filled.collection.updatedAt).toBe(clock.toISOString());
     const saved = await readCanvasText('board');
 
     tick();
     const again = await store.fillThreadTarget({
-      canvasId: 'board',
+      collectionId: 'board',
       threadId: thread.id,
       facts: { html: '<b>Other</b>', text: 'Other' },
     });
     expect(again.thread).toEqual(filled.thread);
     expect(await readCanvasText('board')).toBe(saved);
 
-    await expectStoreError(store.fillThreadTarget({ canvasId: 'board', threadId: 'thread-x', facts }), 'NOT_FOUND');
+    await expectStoreError(store.fillThreadTarget({ collectionId: 'board', threadId: 'thread-x', facts }), 'NOT_FOUND');
     await expectStoreError(
-      store.fillThreadTarget({ canvasId: 'board', threadId: thread.id, facts: { html: 1 } as never }),
+      store.fillThreadTarget({ collectionId: 'board', threadId: thread.id, facts: { html: 1 } as never }),
       'INVALID_INPUT',
     );
   });
@@ -519,7 +530,7 @@ describe('threads', () => {
   it('adds a thread, replies, resolves, reopens and deletes', async () => {
     tick();
     const { thread } = await store.addThread({
-      canvasId: 'board',
+      collectionId: 'board',
       thread: { author: 'user', body: '  Make this bigger  ', anchor: elementAnchor },
     });
     expect(thread).toMatchObject({
@@ -534,7 +545,7 @@ describe('threads', () => {
 
     tick();
     const replied = await store.addReply({
-      canvasId: 'board',
+      collectionId: 'board',
       threadId: thread.id,
       reply: { author: 'agent', body: 'Done' },
     });
@@ -542,24 +553,24 @@ describe('threads', () => {
     expect(replied.thread.replies).toEqual([replied.reply]);
 
     tick();
-    const resolved = await store.resolveThread({ canvasId: 'board', threadId: thread.id });
+    const resolved = await store.resolveThread({ collectionId: 'board', threadId: thread.id });
     expect(resolved.thread).toMatchObject({ status: 'resolved', resolvedAt: clock.toISOString() });
     tick();
-    const resolvedAgain = await store.resolveThread({ canvasId: 'board', threadId: thread.id });
+    const resolvedAgain = await store.resolveThread({ collectionId: 'board', threadId: thread.id });
     expect(resolvedAgain.thread.resolvedAt).toBe(resolved.thread.resolvedAt);
-    expect(resolvedAgain.canvas.updatedAt).toBe(resolved.canvas.updatedAt);
+    expect(resolvedAgain.collection.updatedAt).toBe(resolved.collection.updatedAt);
 
-    const reopened = await store.reopenThread({ canvasId: 'board', threadId: thread.id });
+    const reopened = await store.reopenThread({ collectionId: 'board', threadId: thread.id });
     expect(reopened.thread.status).toBe('open');
     expect(reopened.thread).not.toHaveProperty('resolvedAt');
 
-    const deleted = await store.deleteThread({ canvasId: 'board', threadId: thread.id });
-    expect(deleted.canvas.threads).toEqual([]);
+    const deleted = await store.deleteThread({ collectionId: 'board', threadId: thread.id });
+    expect(deleted.collection.threads).toEqual([]);
   });
 
   it('accepts story and position anchors', async () => {
     const story = await store.addThread({
-      canvasId: 'board',
+      collectionId: 'board',
       thread: {
         author: 'agent',
         body: 'Story',
@@ -568,13 +579,13 @@ describe('threads', () => {
     });
     expect(story.thread.anchor).toEqual({ type: 'story', itemId: 'item-1', storyId: 's--a', x: 4, y: 5 });
     const whole = await store.addThread({
-      canvasId: 'board',
-      thread: { author: 'user', body: 'Whole canvas', anchor: { type: 'collection' } },
+      collectionId: 'board',
+      thread: { author: 'user', body: 'Whole collection', anchor: { type: 'collection' } },
     });
     expect(whole.thread.anchor).toEqual({ type: 'collection' });
     await expectStoreError(
       store.addThread({
-        canvasId: 'board',
+        collectionId: 'board',
         thread: { author: 'user', body: 'Spot', anchor: { type: 'position', x: -4, y: 5 } as never },
       }),
       'INVALID_INPUT',
@@ -584,15 +595,15 @@ describe('threads', () => {
   it('takes a message of up to MAX_MESSAGE_LENGTH characters and refuses a longer one, writing nothing', async () => {
     const longest = 'x'.repeat(MAX_MESSAGE_LENGTH);
     const { thread } = await store.addThread({
-      canvasId: 'board',
+      collectionId: 'board',
       thread: { author: 'user', body: `${longest}  `, anchor: elementAnchor },
     });
     expect(thread.body).toBe(longest);
     const before = await readFile(join(dir, 'board.json'), 'utf8');
     const tooLong = 'x'.repeat(MAX_MESSAGE_LENGTH + 1);
     for (const attempt of [
-      store.addThread({ canvasId: 'board', thread: { author: 'user', body: tooLong, anchor: elementAnchor } }),
-      store.addReply({ canvasId: 'board', threadId: thread.id, reply: { author: 'agent', body: tooLong } }),
+      store.addThread({ collectionId: 'board', thread: { author: 'user', body: tooLong, anchor: elementAnchor } }),
+      store.addReply({ collectionId: 'board', threadId: thread.id, reply: { author: 'agent', body: tooLong } }),
     ]) {
       const error = await attempt.then(
         () => null,
@@ -609,12 +620,12 @@ describe('threads', () => {
 
   it('rejects bad thread input and unknown threads', async () => {
     await expectStoreError(
-      store.addThread({ canvasId: 'board', thread: { author: 'user', body: ' ', anchor: elementAnchor } }),
+      store.addThread({ collectionId: 'board', thread: { author: 'user', body: ' ', anchor: elementAnchor } }),
       'INVALID_INPUT',
     );
     await expectStoreError(
       store.addThread({
-        canvasId: 'board',
+        collectionId: 'board',
         // @ts-expect-error: invalid author on purpose
         thread: { author: 'robot', body: 'x', anchor: elementAnchor },
       }),
@@ -622,42 +633,42 @@ describe('threads', () => {
     );
     await expectStoreError(
       store.addThread({
-        canvasId: 'board',
+        collectionId: 'board',
         thread: { author: 'user', body: 'x', anchor: { type: 'frame', frameId: 'f', storyId: 's' } as never },
       }),
       'INVALID_INPUT',
     );
     await expectStoreError(
-      store.addReply({ canvasId: 'board', threadId: 'thread-x', reply: { author: 'agent', body: 'x' } }),
+      store.addReply({ collectionId: 'board', threadId: 'thread-x', reply: { author: 'agent', body: 'x' } }),
       'NOT_FOUND',
     );
-    await expectStoreError(store.resolveThread({ canvasId: 'board', threadId: 'thread-x' }), 'NOT_FOUND');
-    await expectStoreError(store.reopenThread({ canvasId: 'board', threadId: 'thread-x' }), 'NOT_FOUND');
-    await expectStoreError(store.deleteThread({ canvasId: 'board', threadId: 'thread-x' }), 'NOT_FOUND');
+    await expectStoreError(store.resolveThread({ collectionId: 'board', threadId: 'thread-x' }), 'NOT_FOUND');
+    await expectStoreError(store.reopenThread({ collectionId: 'board', threadId: 'thread-x' }), 'NOT_FOUND');
+    await expectStoreError(store.deleteThread({ collectionId: 'board', threadId: 'thread-x' }), 'NOT_FOUND');
   });
 
   it('restores a deleted thread with its id, replies, status and place (undo of delete)', async () => {
     const first = (
-      await store.addThread({ canvasId: 'board', thread: { author: 'user', body: 'a', anchor: elementAnchor } })
+      await store.addThread({ collectionId: 'board', thread: { author: 'user', body: 'a', anchor: elementAnchor } })
     ).thread;
     const second = (
-      await store.addThread({ canvasId: 'board', thread: { author: 'agent', body: 'b', anchor: elementAnchor } })
+      await store.addThread({ collectionId: 'board', thread: { author: 'agent', body: 'b', anchor: elementAnchor } })
     ).thread;
-    await store.addReply({ canvasId: 'board', threadId: first.id, reply: { author: 'agent', body: 'r' } });
-    const full = (await store.resolveThread({ canvasId: 'board', threadId: first.id })).thread;
-    await store.deleteThread({ canvasId: 'board', threadId: first.id });
+    await store.addReply({ collectionId: 'board', threadId: first.id, reply: { author: 'agent', body: 'r' } });
+    const full = (await store.resolveThread({ collectionId: 'board', threadId: first.id })).thread;
+    await store.deleteThread({ collectionId: 'board', threadId: first.id });
 
-    const restored = await store.restoreThread({ canvasId: 'board', thread: full, index: 0 });
+    const restored = await store.restoreThread({ collectionId: 'board', thread: full, index: 0 });
     expect(restored.thread).toEqual(full);
-    expect(restored.canvas.threads).toEqual([full, second]);
-    await expectStoreError(store.restoreThread({ canvasId: 'board', thread: full }), 'ALREADY_EXISTS');
+    expect(restored.collection.threads).toEqual([full, second]);
+    await expectStoreError(store.restoreThread({ collectionId: 'board', thread: full }), 'ALREADY_EXISTS');
     await expectStoreError(
-      store.restoreThread({ canvasId: 'board', thread: { ...full, id: 'thread-new', body: '' } }),
+      store.restoreThread({ collectionId: 'board', thread: { ...full, id: 'thread-new', body: '' } }),
       'INVALID_INPUT',
     );
-    await expectStoreError(store.restoreThread({ canvasId: 'board', thread: full, index: -1 }), 'INVALID_INPUT');
-    await store.deleteThread({ canvasId: 'board', threadId: full.id });
-    expect((await store.restoreThread({ canvasId: 'board', thread: full, index: 99 })).canvas.threads).toEqual([
+    await expectStoreError(store.restoreThread({ collectionId: 'board', thread: full, index: -1 }), 'INVALID_INPUT');
+    await store.deleteThread({ collectionId: 'board', threadId: full.id });
+    expect((await store.restoreThread({ collectionId: 'board', thread: full, index: 99 })).collection.threads).toEqual([
       second,
       full,
     ]);
@@ -672,7 +683,7 @@ describe('invalid files', () => {
     await writeFile(join(dir, 'Not A Slug.json'), '{}');
     await writeFile(join(dir, 'notes.txt'), 'ignored');
 
-    const { canvases, invalid } = await store.list();
+    const { collections: canvases, invalid } = await store.list();
     expect(canvases.map((c) => c.id)).toEqual(['good']);
     expect(invalid.map((i) => i.file)).toEqual(['Not A Slug.json', 'broken.json', 'other.json']);
     expect(invalid[1]!.errors[0]).toMatch(/^invalid JSON/);
@@ -681,7 +692,7 @@ describe('invalid files', () => {
     const error = await expectStoreError(store.get({ id: 'broken' }), 'INVALID_FILE');
     expect(error.errors[0]).toMatch(/^invalid JSON/);
     await expectStoreError(store.rename({ id: 'broken', name: 'Fixed' }), 'INVALID_FILE');
-    await expectStoreError(store.addItems({ canvasId: 'broken', items: [{ storyId: 's' }] }), 'INVALID_FILE');
+    await expectStoreError(store.addItems({ collectionId: 'broken', items: [{ storyId: 's' }] }), 'INVALID_FILE');
     expect(await readCanvasText('broken')).toBe('{ "schemaVersion": 1, ');
   });
 
@@ -703,7 +714,7 @@ describe('files from older versions of the addon', () => {
   it.each(OLDER)('lists %s as invalid with an error naming the file, next to the good ones', async (name) => {
     await store.create({ name: 'Good' });
     await writeFile(fileOf('design-review'), olderText(name));
-    const { canvases, invalid } = await store.list();
+    const { collections: canvases, invalid } = await store.list();
     expect(canvases.map((c) => c.id)).toEqual(['good']);
     expect(invalid).toEqual([
       { id: 'design-review', file: 'design-review.json', errors: [expect.stringMatching(OLDER_ERROR)] },
@@ -718,10 +729,13 @@ describe('files from older versions of the addon', () => {
     expect(error.errors).toEqual([expect.stringMatching(OLDER_ERROR)]);
     await expectStoreError(store.rename({ id: 'design-review', name: 'Renamed' }), 'INVALID_FILE');
     await expectStoreError(store.setView({ id: 'design-review', view: 'rows' }), 'INVALID_FILE');
-    await expectStoreError(store.addItems({ canvasId: 'design-review', items: [{ storyId: 's' }] }), 'INVALID_FILE');
+    await expectStoreError(
+      store.addItems({ collectionId: 'design-review', items: [{ storyId: 's' }] }),
+      'INVALID_FILE',
+    );
     await expectStoreError(
       store.addThread({
-        canvasId: 'design-review',
+        collectionId: 'design-review',
         thread: { author: 'user', body: 'x', anchor: { type: 'collection' } },
       }),
       'INVALID_FILE',
@@ -739,7 +753,7 @@ describe('files from older versions of the addon', () => {
 });
 
 describe('retired fields', () => {
-  it('cannot set the canvas view or a placement any more, and names what is valid', async () => {
+  it('cannot set the retired free-layout view or a placement any more, and names what is valid', async () => {
     await store.create({ name: 'Board' });
     const error = await expectStoreError(store.setView({ id: 'board', view: 'canvas' as never }), 'INVALID_INPUT');
     expect(error.message).toMatch(/grid.*rows.*columns/);
@@ -755,11 +769,13 @@ describe('concurrent writers', () => {
     await Promise.all([
       ...Array.from({ length: 10 }, (_, i) =>
         store.addThread({
-          canvasId: 'board',
+          collectionId: 'board',
           thread: { author: i % 2 ? 'agent' : 'user', body: `c${i}`, anchor: elementAnchor },
         }),
       ),
-      ...Array.from({ length: 10 }, (_, i) => store.addItems({ canvasId: 'board', items: [{ storyId: `s--${i}` }] })),
+      ...Array.from({ length: 10 }, (_, i) =>
+        store.addItems({ collectionId: 'board', items: [{ storyId: `s--${i}` }] }),
+      ),
       store.rename({ id: 'board', name: 'Renamed' }),
     ]);
     const canvas = await store.get({ id: 'board' });
@@ -780,14 +796,14 @@ describe('concurrent writers', () => {
       beforeCommit: async (id) => {
         if (edited) return;
         edited = true;
-        // A person renames the canvas in their editor while the store is adding an item.
+        // A person renames the collection in their editor while the store is adding an item.
         const canvas = parseCanvasFile(await readCanvasText(id));
         if (!canvas.ok) throw new Error('fixture');
         await writeFile(fileOf(id), serializeCanvasFile({ ...canvas.canvas, name: 'Hand edit' }));
       },
     });
     await racing.create({ name: 'Board' });
-    const { canvas } = await racing.addItems({ canvasId: 'board', items: [{ storyId: 's--a' }] });
+    const { collection: canvas } = await racing.addItems({ collectionId: 'board', items: [{ storyId: 's--a' }] });
     expect(canvas.name).toBe('Hand edit');
     expect(canvas.items).toHaveLength(1);
     expect(await racing.get({ id: 'board' })).toEqual(canvas);
@@ -817,8 +833,8 @@ describe('change events', () => {
     const { canvas: renamed } = { canvas: await store.rename({ id: 'board', name: 'B' }) };
     await store.delete({ id: 'board' });
     expect(rec.events).toEqual([
-      { type: 'changed', id: 'board', canvas, source: 'store' },
-      { type: 'changed', id: 'board', canvas: renamed, source: 'store' },
+      { type: 'changed', id: 'board', collection: canvas, source: 'store' },
+      { type: 'changed', id: 'board', collection: renamed, source: 'store' },
       { type: 'deleted', id: 'board', source: 'store' },
     ]);
     rec.unsubscribe();
@@ -836,23 +852,23 @@ describe('change events', () => {
       const rec = recorder(store);
       const edited = { ...canvas, name: 'Edited by hand' };
       await writeFile(fileOf('board'), serializeCanvasFile(edited));
-      expect(await rec.next()).toEqual({ type: 'changed', id: 'board', canvas: edited, source: 'external' });
+      expect(await rec.next()).toEqual({ type: 'changed', id: 'board', collection: edited, source: 'external' });
       await delay(150);
       expect(rec.events).toHaveLength(1);
     });
 
-    it('broadcasts a canvas file added by hand', async () => {
+    it('broadcasts a collection file added by hand', async () => {
       const rec = recorder(store);
       const other = createCanvasStore({ dir, now }); // e.g. another process
       const canvas = await other.create({ name: 'From elsewhere' });
-      expect(await rec.next()).toEqual({ type: 'changed', id: canvas.id, canvas, source: 'external' });
+      expect(await rec.next()).toEqual({ type: 'changed', id: canvas.id, collection: canvas, source: 'external' });
     });
 
     it('does not re-broadcast its own writes as external edits', async () => {
       const rec = recorder(store);
       await store.create({ name: 'Board' });
       for (let i = 0; i < 5; i++) {
-        await store.addItems({ canvasId: 'board', items: [{ storyId: `s--${i}` }] });
+        await store.addItems({ collectionId: 'board', items: [{ storyId: `s--${i}` }] });
       }
       await store.delete({ id: 'board' });
       await delay(200);
@@ -866,7 +882,7 @@ describe('change events', () => {
       expect(await rec.next()).toEqual({ type: 'deleted', id: 'board', source: 'external' });
     });
 
-    it('broadcasts an external delete of a canvas created a while ago', async () => {
+    it('broadcasts an external delete of a collection created a while ago', async () => {
       // On macOS, fs.watch never reported deleting a file the store had created as a hard link;
       // the immediate delete above only passed because the create's own events were still arriving.
       await store.create({ name: 'Board' });
@@ -885,10 +901,10 @@ describe('change events', () => {
       expect((invalid as { errors: string[] }).errors[0]).toMatch(/^invalid JSON/);
 
       await writeFile(fileOf('board'), serializeCanvasFile(canvas));
-      expect(await rec.next()).toEqual({ type: 'changed', id: 'board', canvas, source: 'external' });
+      expect(await rec.next()).toEqual({ type: 'changed', id: 'board', collection: canvas, source: 'external' });
     });
 
-    it('ignores temp and non-canvas files', async () => {
+    it('ignores temp and non-collection files', async () => {
       const rec = recorder(store);
       await writeFile(join(dir, '.board.json.1.abc.tmp'), 'x');
       await writeFile(join(dir, 'readme.txt'), 'x');

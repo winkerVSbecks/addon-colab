@@ -4,7 +4,7 @@
 //   the element's html, text, role and name in the file; with several matches the pin is detached
 //   and nothing is filled in; the pin says the selector matches several elements (not that the
 //   element is gone, which is said only when nothing matches), and the agent tools (list_threads,
-//   get_canvas over /colab/mcp) report each thread's match: matched, ambiguous with the count, missing;
+//   get_collection over /colab/mcp) report each thread's match: matched, ambiguous with the count, missing;
 // - keyboard: in comment mode each story body is a tab stop ("Comment on <story>"); Enter or Space
 //   opens the composer for a whole-story thread, which is saved like one made with the pointer;
 // - wheel: in comment mode the wheel over a list that scrolls inside the story scrolls that list (on a
@@ -140,7 +140,7 @@ async function mcp(name, args) {
 }
 /** Each thread's `location.match` as list_threads reports it, by thread id. */
 async function agentMatches() {
-  const { threads } = await mcp('list_threads', { canvasId: CANVAS_ID });
+  const { threads } = await mcp('list_threads', { collectionId: CANVAS_ID });
   return Object.fromEntries(threads.map((entry) => [entry.threadId, entry.location.match]));
 }
 async function waitForAgentMatch(id, state, timeout = 10000) {
@@ -231,9 +231,9 @@ try {
       reported['thread-one-row']?.state === 'matched',
     reported,
   );
-  const details = await mcp('get_canvas', { canvasId: CANVAS_ID });
+  const details = await mcp('get_collection', { collectionId: CANVAS_ID });
   const inDetails = details.threads.find((entry) => entry.threadId === 'thread-several')?.location.match;
-  check('get_canvas reports the same', inDetails?.state === 'ambiguous' && inDetails.matches === 30, inDetails);
+  check('get_collection reports the same', inDetails?.state === 'ambiguous' && inDetails.matches === 30, inDetails);
   const { tools } = await (
     await fetch(`${SB}/colab/mcp`, {
       method: 'POST',

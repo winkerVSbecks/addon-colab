@@ -38,7 +38,7 @@ describe('describeAnchor', () => {
     expect(location).not.toHaveProperty('context');
   });
 
-  it('describes a thread about the canvas as a whole', () => {
+  it('describes a thread about the collection as a whole', () => {
     expect(describeAnchor({ type: 'collection' }, canvas, () => undefined)).toEqual({ type: 'collection' });
   });
 });
@@ -99,7 +99,7 @@ describe('who spoke last', () => {
 });
 
 describe('storiesFromIndex', () => {
-  it('keeps stories and leaves out docs entries, canvases and incomplete entries', () => {
+  it('keeps stories and leaves out docs entries, collections and incomplete entries', () => {
     expect(
       storiesFromIndex({
         'example-button--primary': {
@@ -111,9 +111,9 @@ describe('storiesFromIndex', () => {
         'example-button--docs': { type: 'docs', title: 'Example/Button', name: 'Docs', importPath: './Button.mdx' },
         'colab-canvas-review--canvas': {
           type: 'story',
-          title: 'Canvases',
+          title: 'Collections',
           name: 'Review',
-          importPath: './.storybook/canvases/review.json',
+          importPath: './.storybook/collections/review.json',
           tags: ['colab-canvas'],
         },
         'odd--entry': { type: 'story', name: 'No title' },

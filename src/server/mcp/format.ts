@@ -1,6 +1,6 @@
 /**
- * Turns canvas files into what the MCP tools return to a coding agent: compact, self-contained
- * records in the terms of canvas file version 2 (stories in a collection, discussion threads).
+ * Turns collection files into what the MCP tools return to a coding agent: compact, self-contained
+ * records in the terms of collection file version 3 (stories in a collection, discussion threads).
  * Every thread carries enough to find the code it is about (story id, story file, selector, HTML
  * snippet, text, role/name) and says who spoke last. Pure functions; no Node or Storybook imports.
  */
@@ -24,7 +24,7 @@ export interface IndexEntry {
   tags?: string[];
 }
 
-/** The renderable stories of an index, by id: no docs entries and no canvases (a canvas cannot hold a canvas). */
+/** The renderable stories of an index, by id: no docs entries and no collections (a collection cannot hold a collection). */
 export function storiesFromIndex(entries: Record<string, IndexEntry>): Record<string, StoryInfo> {
   const stories: Record<string, StoryInfo> = {};
   for (const [storyId, entry] of Object.entries(entries)) {
@@ -38,24 +38,24 @@ export function storiesFromIndex(entries: Record<string, IndexEntry>): Record<st
 /** Story info by id. `undefined` when the story is not in the index (or the index could not be read). */
 export type StoryLookup = (storyId: string) => StoryInfo | undefined;
 
-/** Formatting context shared by every summary of one canvas. */
+/** Formatting context shared by every summary of one collection. */
 export interface FormatContext {
   lookup: StoryLookup;
   /** False when the story index could not be read, so a failed lookup says nothing about the story. */
   indexAvailable?: boolean;
-  /** The canvas page URL for a canvas id. */
-  canvasUrl: (canvasId: string) => string;
-  /** What a canvas page last reported an element thread's target matched (`CanvasStore.threadMatch`). */
+  /** The collection page URL for a collection id. */
+  canvasUrl: (collectionId: string) => string;
+  /** What a collection page last reported an element thread's target matched (`CanvasStore.threadMatch`). */
   matchOf?: MatchLookup;
 }
 
-export type MatchLookup = (canvasId: string, threadId: string) => ThreadMatch | undefined;
+export type MatchLookup = (collectionId: string, threadId: string) => ThreadMatch | undefined;
 
 /**
- * Whether an element thread's pin is on its element, as a canvas page last saw it: `matched`;
+ * Whether an element thread's pin is on its element, as a collection page last saw it: `matched`;
  * `ambiguous` (its selector matches `matches` elements, so it is not pinned to any); `missing` (no
  * element matches, or the one that does has another role, or the element is gone); `unchecked` (no
- * canvas page has shown the pin since Storybook started: the story is not open or not loaded yet).
+ * collection page has shown the pin since Storybook started: the story is not open or not loaded yet).
  */
 export type PinMatch = ThreadMatch | { state: 'unchecked' };
 
@@ -69,7 +69,7 @@ interface StorySummary {
   /** True when the story index was read and no longer has this story. */
   missing?: true;
   note?: string;
-  /** This story's own viewport choice on the canvas (set_story_viewport): a viewport name or a width in px. */
+  /** This story's own viewport choice in the collection (set_story_viewport): a viewport name or a width in px. */
   viewport?: string | number;
 }
 
@@ -77,8 +77,8 @@ export type ThreadLocation =
   | {
       type: 'element';
       itemId: string;
-      /** False when the story was removed from the canvas; the target still identifies the element. */
-      onCanvas: boolean;
+      /** False when the story was removed from the collection; the target still identifies the element. */
+      inCollection: boolean;
       storyId: string;
       title: string;
       storyFile: string;
@@ -94,18 +94,18 @@ export type ThreadLocation =
   | {
       type: 'story';
       itemId: string;
-      onCanvas: boolean;
+      inCollection: boolean;
       storyId: string;
       title?: string;
       storyFile?: string;
       /** Pin position relative to the story's top-left corner, when given. */
       offset?: { x: number; y: number };
     }
-  /** About the canvas as a whole, not one story. */
+  /** About the collection as a whole, not one story. */
   | { type: 'collection' };
 
 export interface ThreadSummary {
-  canvasId: string;
+  collectionId: string;
   threadId: string;
   status: Thread['status'];
   /** Who started the thread. */
@@ -122,15 +122,15 @@ export interface ThreadSummary {
   replies: { replyId: string; author: Author; body: string; createdAt: string }[];
 }
 
-/** What every collection tool returns: the canvas, its link and its stories in order. */
+/** What every collection tool returns: the collection, its link and its stories in order. */
 interface CanvasOverview {
-  canvasId: string;
+  collectionId: string;
   name: string;
   description?: string;
   view: CanvasView;
-  /** The viewport for stories without their own (update_canvas): a viewport name or a width in px. */
+  /** The viewport for stories without their own (update_collection): a viewport name or a width in px. */
   viewport?: string | number;
-  /** The canvas page in Storybook; give it to the user. */
+  /** The collection page in Storybook; give it to the user. */
   url: string;
   updatedAt: string;
   stories: StorySummary[];
@@ -143,7 +143,7 @@ interface CanvasDetails extends CanvasOverview {
   threads: ThreadSummary[];
 }
 
-const onCanvas = (canvas: CanvasFile, itemId: string) => canvas.items.some((item) => item.id === itemId);
+const inCollection = (canvas: CanvasFile, itemId: string) => canvas.items.some((item) => item.id === itemId);
 
 function summarizeStory(item: CanvasFile['items'][number], context: FormatContext): StorySummary {
   const story = context.lookup(item.storyId);
@@ -174,7 +174,7 @@ export function describeAnchor(
       return {
         type: 'element',
         itemId: anchor.itemId,
-        onCanvas: onCanvas(canvas, anchor.itemId),
+        inCollection: inCollection(canvas, anchor.itemId),
         storyId: target.storyId,
         title: target.title,
         storyFile: target.importPath,
@@ -192,7 +192,7 @@ export function describeAnchor(
       return {
         type: 'story',
         itemId: anchor.itemId,
-        onCanvas: onCanvas(canvas, anchor.itemId),
+        inCollection: inCollection(canvas, anchor.itemId),
         storyId: anchor.storyId,
         ...(story ? { title: story.title, storyFile: story.importPath } : {}),
         ...(anchor.x !== undefined && anchor.y !== undefined ? { offset: { x: anchor.x, y: anchor.y } } : {}),
@@ -217,7 +217,7 @@ export function summarizeThread(
 ): ThreadSummary {
   const last = lastMessage(thread);
   return {
-    canvasId: canvas.id,
+    collectionId: canvas.id,
     threadId: thread.id,
     status: thread.status,
     author: thread.author,
@@ -239,7 +239,7 @@ export function summarizeThread(
 
 export function summarizeOverview(canvas: CanvasFile, context: FormatContext): CanvasOverview {
   return {
-    canvasId: canvas.id,
+    collectionId: canvas.id,
     name: canvas.name,
     ...(canvas.description ? { description: canvas.description } : {}),
     view: canvas.view,

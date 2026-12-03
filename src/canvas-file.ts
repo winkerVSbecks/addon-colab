@@ -18,7 +18,7 @@ import { z } from 'zod';
 
 export const CANVAS_SCHEMA_VERSION = 3;
 
-/** Canvas ids double as file names, so they are lowercase slugs: `design-review`, `sprint-12`. */
+/** Collection ids double as file names, so they are lowercase slugs: `design-review`, `sprint-12`. */
 export const CANVAS_ID_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const ID_PATTERN = /^[A-Za-z0-9_-]+$/;
 
@@ -41,7 +41,7 @@ const timestamp = z.iso.datetime();
 export const authorSchema = z.enum(['user', 'agent']);
 export const threadStatusSchema = z.enum(['open', 'resolved']);
 
-/** How the canvas page shows the stories. */
+/** How the collection page shows the stories. */
 export const canvasViewSchema = z.enum(['grid', 'rows', 'columns']);
 const DEFAULT_CANVAS_VIEW = 'grid' satisfies z.infer<typeof canvasViewSchema>;
 
@@ -79,7 +79,7 @@ export const storyItemSchema = z.object({
   id,
   storyId: z.string().min(1),
   note: itemNoteSchema.optional(),
-  /** This story's viewport, overriding its own and the canvas's. Absent: the story's default. */
+  /** This story's viewport, overriding its own and the collection's. Absent: the story's default. */
   viewport: viewportChoiceSchema.optional(),
 });
 
@@ -236,7 +236,7 @@ const OLDER_FILE_HELP =
   'storybook-addon-colab no longer opens it. Recreate it; see "Breaking" under 0.2.0 in the CHANGELOG';
 
 /**
- * Validates an already-parsed value. On success, `canvas` is a clean copy: unknown keys are
+ * Validates an already-parsed value. On success, `collection` is a clean copy: unknown keys are
  * dropped, defaults filled in and keys follow the schema order. A file from an older version of the
  * addon (an older `schemaVersion`, or an old name inside) gets one error that says so.
  */
@@ -291,17 +291,17 @@ export function parseCanvasFile(text: string): CanvasValidationResult {
 /**
  * Serializes a collection for writing to disk: validated, keys in schema order, two-space
  * indent, one line per scalar field, so diffs stay readable. Ends with a newline. Throws if the
- * canvas is invalid.
+ * collection is invalid.
  */
 export function serializeCanvasFile(canvas: CanvasFile): string {
   const result = validateCanvasFile(canvas);
   if (!result.ok) {
-    throw new Error(`Invalid canvas file:\n${result.errors.join('\n')}`);
+    throw new Error(`Invalid collection file:\n${result.errors.join('\n')}`);
   }
   return `${formatJson(result.canvas, '')}\n`;
 }
 
-/** Creates an empty canvas. */
+/** Creates an empty collection. */
 export function createCanvasFile({
   id,
   name,
@@ -331,13 +331,13 @@ export function createCanvasFile({
     threads: [],
   });
   if (!result.ok) {
-    throw new Error(`Invalid canvas:\n${result.errors.join('\n')}`);
+    throw new Error(`Invalid collection:\n${result.errors.join('\n')}`);
   }
   return result.canvas;
 }
 
 // ---------------------------------------------------------------------------------------------
-// Edits. Pure: each returns a new canvas and leaves its input alone. They do not touch `updatedAt`
+// Edits. Pure: each returns a new collection and leaves its input alone. They do not touch `updatedAt`
 // (the store stamps it) and do not validate; run the result through `validateCanvasFile` before
 // writing. Item edits throw `CanvasEditError` for an unknown item id.
 // ---------------------------------------------------------------------------------------------
@@ -356,7 +356,7 @@ type StoryItemInput = Omit<StoryItem, 'id'> & { id?: string };
 
 /**
  * Inserts story items at `index` (clamped; the end when absent), in the given order. Items without an
- * id get a new one. Returns the canvas and the items as inserted.
+ * id get a new one. Returns the collection and the items as inserted.
  */
 export function addStoryItems(
   canvas: CanvasFile,
@@ -369,7 +369,7 @@ export function addStoryItems(
   const taken = new Set(canvas.items.map((item) => item.id));
   for (const item of items) {
     if (taken.has(item.id))
-      throw new CanvasEditError('ALREADY_EXISTS', `Story item "${item.id}" is already on the canvas`);
+      throw new CanvasEditError('ALREADY_EXISTS', `Story item "${item.id}" is already in the collection`);
     taken.add(item.id);
   }
   const at = clampIndex(index, canvas.items.length);
@@ -402,7 +402,7 @@ export function reorderStoryItems(canvas: CanvasFile, itemIds: readonly string[]
   const listed: StoryItem[] = [];
   for (const itemId of new Set(itemIds)) {
     const item = byId.get(itemId);
-    if (!item) throw new CanvasEditError('NOT_FOUND', `No story item "${itemId}" on canvas "${canvas.id}"`);
+    if (!item) throw new CanvasEditError('NOT_FOUND', `No story item "${itemId}" in collection "${canvas.id}"`);
     listed.push(item);
   }
   const listedIds = new Set(listed.map((item) => item.id));
@@ -413,7 +413,7 @@ export function setCanvasView(canvas: CanvasFile, view: CanvasView): CanvasFile 
   return { ...canvas, view };
 }
 
-/** Sets or (with `null` or blank text) removes the canvas description. */
+/** Sets or (with `null` or blank text) removes the collection description. */
 export function setCanvasDescription(canvas: CanvasFile, description: string | null): CanvasFile {
   const next = { ...canvas, description: description?.trim() || undefined };
   return dropUndefined(next) as CanvasFile;
@@ -424,7 +424,7 @@ export function setStoryItemNote(canvas: CanvasFile, itemId: string, note: strin
   return updateItem(canvas, itemId, (item) => ({ ...item, note: note?.trim() || undefined }));
 }
 
-/** Sets or (with `null`) removes the canvas-wide viewport ("Auto"). */
+/** Sets or (with `null`) removes the collection-wide viewport ("Auto"). */
 export function setCanvasViewport(canvas: CanvasFile, viewport: ViewportChoice | null): CanvasFile {
   return dropUndefined({ ...canvas, viewport: viewport ?? undefined }) as CanvasFile;
 }
@@ -481,7 +481,7 @@ export function isBareTarget(
 }
 
 /**
- * What a canvas page found for an element thread's target when it placed the pin, as it reports it
+ * What a collection page found for an element thread's target when it placed the pin, as it reports it
  * (`reportThreadMatch`). It is not stored in the file (the server cannot see the DOM, and the answer
  * can change with the story), only kept in the dev server's memory for the agent tools.
  * - `matched`: the pin is on its element.
@@ -514,7 +514,7 @@ export function fillThreadTarget(thread: Thread, facts: TargetIdentityFacts): Th
   return { ...thread, anchor: { ...thread.anchor, target: filled } };
 }
 
-/** The story item a thread's anchor refers to, if it is still on the canvas. */
+/** The story item a thread's anchor refers to, if it is still in the collection. */
 export function anchoredItem(canvas: CanvasFile, anchor: Anchor): StoryItem | undefined {
   return anchor.type === 'collection' ? undefined : canvas.items.find((item) => item.id === anchor.itemId);
 }
@@ -523,7 +523,7 @@ export function isCanvasId(value: string): boolean {
   return CANVAS_ID_PATTERN.test(value);
 }
 
-/** Turns a display name into a canvas id: "Sprint 12 review!" → "sprint-12-review". Empty if nothing usable remains. */
+/** Turns a display name into a collection id: "Sprint 12 review!" → "sprint-12-review". Empty if nothing usable remains. */
 export function canvasIdFromName(name: string): string {
   return name
     .normalize('NFKD')
@@ -542,7 +542,7 @@ export function createId(prefix: 'item' | 'thread' | 'reply'): string {
 
 function itemIndex(canvas: CanvasFile, itemId: string): number {
   const index = canvas.items.findIndex((item) => item.id === itemId);
-  if (index === -1) throw new CanvasEditError('NOT_FOUND', `No story item "${itemId}" on canvas "${canvas.id}"`);
+  if (index === -1) throw new CanvasEditError('NOT_FOUND', `No story item "${itemId}" in collection "${canvas.id}"`);
   return index;
 }
 
