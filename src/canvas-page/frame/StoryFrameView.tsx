@@ -47,6 +47,8 @@ export interface StoryFrameViewProps {
   fit?: { width: number; height: number };
   /** Shown in the header before the Live switch. */
   headerActions?: ReactNode;
+  /** Drawn over the body, above the story and its status messages. */
+  overlay?: ReactNode;
   /** The iframe, while there is one. */
   children?: ReactNode;
 }
@@ -217,6 +219,7 @@ export function StoryFrameView({
   noteMode = 'full',
   fit,
   headerActions,
+  overlay,
   children,
 }: StoryFrameViewProps) {
   // Fitted: the story is scaled down (never up) to the box and centred across it.
@@ -298,6 +301,7 @@ export function StoryFrameView({
           {children}
         </Stage>
         <StatusOverlay status={status} storyId={storyId} onRemove={onRemove} onRetry={onRetry} />
+        {overlay}
       </Body>
     </Root>
   );

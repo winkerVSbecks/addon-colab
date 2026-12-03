@@ -68,8 +68,20 @@ export interface StoryFrameProps {
   hold?: boolean;
   /** Shown in the header before the Live switch (e.g. the viewport menu). */
   headerActions?: React.ReactNode;
+  /**
+   * Drawn over the story's body, above the story and its status messages (e.g. comment pins and the
+   * comment-mode surface). Called with the iframe while one is mounted, and the frame's status.
+   */
+  overlay?: (frame: StoryFrameOverlayProps) => React.ReactNode;
   /** For tests and stories; defaults to the queue all frames share. */
   queue?: LoadQueue;
+}
+
+/** What `overlay` is told about the frame. */
+export interface StoryFrameOverlayProps {
+  /** The story's iframe while one is mounted (it unmounts when the frame is far away). */
+  iframe: HTMLIFrameElement | null;
+  status: FrameStatus;
 }
 
 interface IndexEntry {
@@ -112,10 +124,17 @@ export function StoryFrame({
   viewport,
   hold = false,
   headerActions,
+  overlay,
   queue = storyFrameQueue,
 }: StoryFrameProps) {
   const rootRef = useRef<HTMLDivElement>(null);
-  const iframeRef = useRef<HTMLIFrameElement>(null);
+  const iframeRef = useRef<HTMLIFrameElement | null>(null);
+  // The same element as state, so the overlay re-renders when an iframe comes or goes.
+  const [iframeElement, setIframeElement] = useState<HTMLIFrameElement | null>(null);
+  const setIframe = useCallback((element: HTMLIFrameElement | null) => {
+    iframeRef.current = element;
+    setIframeElement(element);
+  }, []);
   const handleRef = useRef<LoadHandle | null>(null);
   const near = useNearViewport(rootRef);
   const [status, setStatus] = useState<FrameStatus>({ kind: 'idle' });
@@ -252,11 +271,12 @@ export function StoryFrame({
         noteMode={noteMode}
         fit={fit}
         headerActions={headerActions}
+        overlay={overlay?.({ iframe: mounted ? iframeElement : null, status })}
       >
         {mounted && (
           <iframe
             key={`${src}#${boot}`}
-            ref={iframeRef}
+            ref={setIframe}
             src={src}
             title={titles.full}
             data-story-frame-iframe=""
