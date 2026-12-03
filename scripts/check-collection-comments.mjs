@@ -16,7 +16,10 @@
 //   attaches again when it comes back;
 // - a pin opens its thread (message, a reply saved to the file); Escape closes it;
 // - the frame header shows each story's open thread count;
-// - after a reload every pin is back on its element; dark screenshot with the composer open.
+// - after a reload every pin is back on its element;
+// - Storybook's toolbar zoom at 50% and 200%: the highlight, picking and every pin hold in Grid, Rows
+//   and Columns, grid fits more or fewer cards, and each view still scrolls inside the page;
+// - light screenshots (hover, open thread) and a dark one with the composer open.
 // Run with `pnpm check:browser collection-comments`.
 import { join } from 'node:path';
 
@@ -90,7 +93,7 @@ async function allPinsInPlace(label, threads) {
         x: geo.frame.left + (storyPoint.x - geo.frame.scrollX) * geo.frame.scale,
         y: geo.frame.top + (storyPoint.y - geo.frame.scrollY) * geo.frame.scale,
       };
-      const expected = expectedPin(point, geo.body);
+      const expected = expectedPin(point, geo.body, geo.frame.zoom);
       check(`${label}: the whole-story pin is where the story was pressed`, pinAt(pin, expected), { pin, expected });
     }
   }
@@ -384,11 +387,106 @@ try {
   await deleteOf('C');
   await allPinsInPlace('after a reload (columns)', threads);
 
+  // ---- Storybook's toolbar zoom ------------------------------------------------------------------
+  // Zoom scales the preview iframe the page is in: the page lays out at 2× or ½× the size and is
+  // drawn smaller or larger. Highlighting, picking and pins must hold, and every view must still lay
+  // out and scroll inside the page (the page itself never scrolls).
+  const setZoom = async (level) => {
+    await page.click('button[aria-label="Change zoom level"]');
+    await page.click(`[role="dialog"] button[aria-label="Zoom to ${level * 100}%"]`);
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(600);
+    return page.evaluate(() => {
+      const outer = document.querySelector('#storybook-preview-iframe');
+      return outer.getBoundingClientRect().width / outer.offsetWidth;
+    });
+  };
+  const layout = () =>
+    page.evaluate(() => {
+      const doc = document.querySelector('#storybook-preview-iframe').contentDocument;
+      const root = doc.scrollingElement;
+      const scroller = doc.querySelector('[data-colab-collection-scroller]');
+      const lefts = new Set(
+        [...doc.querySelectorAll('[data-colab-item]')].map((item) => Math.round(item.getBoundingClientRect().left)),
+      );
+      const before = { top: scroller.scrollTop, left: scroller.scrollLeft };
+      scroller.scrollTop = before.top + 200;
+      scroller.scrollLeft = before.left + 200;
+      const moved = { down: scroller.scrollTop > before.top, right: scroller.scrollLeft > before.left };
+      scroller.scrollTop = before.top;
+      scroller.scrollLeft = before.left;
+      return {
+        pageScrolls: root.scrollHeight > root.clientHeight + 1 || root.scrollWidth > root.clientWidth + 1,
+        scrollerFits: scroller.getBoundingClientRect().bottom <= root.clientHeight + 1,
+        columns: lefts.size,
+        moved,
+      };
+    });
+  const modeOn = async () => {
+    if (!(await commentMode(page))) await preview.locator('[data-colab-comment-mode-toggle]').click();
+  };
+  await switchView(page, 'grid');
+  await waitForFramesReady(page);
+  const gridColumns = { 1: (await layout()).columns };
+  await modeOn();
+  const zoomPicks = {
+    0.5: { item: 'item-1', find: { selector: 'button', text: 'Open item 12' }, view: 'grid' },
+    2: { item: 'item-2', find: { selector: 'span', text: 'Left' }, view: 'columns' },
+  };
+  for (const level of [0.5, 2]) {
+    const percent = `${level * 100}%`;
+    const zoom = await setZoom(level);
+    check(`Storybook's zoom buttons work on the canvas page (${percent})`, Math.abs(zoom - level) < 0.01, zoom);
+    for (const view of ['grid', 'rows', 'columns']) {
+      await switchView(page, view);
+      await waitForFramesReady(page);
+      if (view === 'grid') await scrollStory(page, 'item-1', 520);
+      const shape = await layout();
+      if (view === 'grid') gridColumns[level] = shape.columns;
+      check(
+        `${percent} ${view}: the page fits the zoomed preview and its stories scroll inside it`,
+        !shape.pageScrolls &&
+          shape.scrollerFits &&
+          (view === 'columns' ? shape.moved.right : shape.moved.down || view === 'grid'),
+        shape,
+      );
+      const pick = zoomPicks[level];
+      if (pick.view === view) {
+        await showItem(page, pick.item);
+        const geo = await storyElement(page, pick.item, pick.find);
+        await page.mouse.move(geo.element.x, geo.element.y);
+        await page.waitForTimeout(150);
+        check(
+          `${percent} ${view}: the highlight is on the element under the pointer`,
+          sameBox(await hoverBox(page), geo.element),
+          {
+            hover: await hoverBox(page),
+            element: geo.element,
+          },
+        );
+        const started = await startThread(page, geo.element, `Zoom ${percent}: ${pick.find.text}`);
+        check(
+          `${percent} ${view}: a press picks that element`,
+          started.thread.anchor.type === 'element' && started.thread.anchor.target.text === pick.find.text,
+          started.thread.anchor,
+        );
+        threads.push({ id: started.thread.id, item: pick.item, find: pick.find });
+      }
+      await allPinsInPlace(`${percent} ${view}`, threads);
+    }
+  }
+  check(
+    'grid fits more columns when zoomed out and fewer when zoomed in',
+    gridColumns[0.5] > gridColumns[1] && gridColumns[2] < gridColumns[1],
+    gridColumns,
+  );
+  check('zoom goes back to 100%', Math.abs((await setZoom(1)) - 1) < 0.01);
+
   // ---- Screenshots (light: hover and an open thread) -------------------------------------------
   await switchView(page, 'grid');
   await waitForFramesReady(page);
   await scrollStory(page, 'item-1', 520);
-  await preview.locator('[data-colab-comment-mode-toggle]').click();
+  await modeOn();
   const logo = await storyElement(page, 'item-4', { selector: 'svg' });
   await page.mouse.move(logo.element.x, logo.element.y);
   await page.waitForTimeout(200);

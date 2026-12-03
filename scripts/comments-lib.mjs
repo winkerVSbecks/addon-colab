@@ -43,19 +43,22 @@ export function storyElement(page, itemId, find) {
       const iframe = item?.querySelector('iframe[data-story-frame-iframe]');
       const story = iframe?.contentDocument;
       if (!iframe || !story) return null;
+      // Storybook's toolbar zoom scales the preview iframe itself: its pixels are `zoom` page pixels.
+      const zoom = o.width / outer.offsetWidth;
       const i = iframe.getBoundingClientRect();
-      const scale = i.width / iframe.offsetWidth;
+      const scale = (i.width / iframe.offsetWidth) * zoom;
       const layer = item.querySelector('[data-colab-comment-layer]').getBoundingClientRect();
       const body = {
-        left: o.left + layer.left,
-        top: o.top + layer.top,
-        right: o.left + layer.right,
-        bottom: o.top + layer.bottom,
+        left: o.left + layer.left * zoom,
+        top: o.top + layer.top * zoom,
+        right: o.left + layer.right * zoom,
+        bottom: o.top + layer.bottom * zoom,
       };
       const frame = {
-        left: o.left + i.left,
-        top: o.top + i.top,
+        left: o.left + i.left * zoom,
+        top: o.top + i.top * zoom,
         scale,
+        zoom,
         scrollX: iframe.contentWindow.scrollX,
         scrollY: iframe.contentWindow.scrollY,
       };
@@ -91,6 +94,7 @@ export function pins(page, threadId) {
   return page.evaluate((threadId) => {
     const outer = document.querySelector('#storybook-preview-iframe');
     const o = outer.getBoundingClientRect();
+    const zoom = o.width / outer.offsetWidth;
     const doc = outer.contentDocument;
     const list = [...doc.querySelectorAll(threadId ? `[data-colab-pin="${threadId}"]` : '[data-colab-pin]')];
     return list.map((pin) => {
@@ -99,10 +103,10 @@ export function pins(page, threadId) {
         id: pin.getAttribute('data-colab-pin'),
         item: pin.closest('[data-colab-item]')?.getAttribute('data-colab-item'),
         state: pin.getAttribute('data-state'),
-        left: o.left + r.left,
-        top: o.top + r.top,
-        bottom: o.top + r.bottom,
-        right: o.left + r.right,
+        left: o.left + r.left * zoom,
+        top: o.top + r.top * zoom,
+        bottom: o.top + r.bottom * zoom,
+        right: o.left + r.right * zoom,
         label: pin.getAttribute('aria-label'),
       };
     });
@@ -116,8 +120,12 @@ const clamp = (value, min, max) => Math.min(Math.max(value, min), Math.max(min, 
  * Where a pin should be for a point on the page (its bottom-left corner on the point), kept inside
  * the frame body as the page draws it.
  */
-export function expectedPin(point, body) {
-  return { left: clamp(point.x, body.left, body.right - PIN), top: clamp(point.y - PIN, body.top, body.bottom - PIN) };
+export function expectedPin(point, body, zoom = 1) {
+  const size = PIN * zoom;
+  return {
+    left: clamp(point.x, body.left, body.right - size),
+    top: clamp(point.y - size, body.top, body.bottom - size),
+  };
 }
 
 /** Whether a pin is where `expectedPin` says, to within `tolerance` px. */
@@ -130,7 +138,7 @@ export async function elementPinCheck(page, threadId, itemId, find) {
   const [pin] = await pins(page, threadId);
   const geo = await storyElement(page, itemId, find);
   if (!pin || !geo?.element) return { ok: false, pin, geo };
-  const expected = expectedPin({ x: geo.element.right, y: geo.element.top }, geo.body);
+  const expected = expectedPin({ x: geo.element.right, y: geo.element.top }, geo.body, geo.frame.zoom);
   return { ok: pin.state === 'attached' && pinAt(pin, expected), pin, expected, element: geo.element };
 }
 
@@ -188,16 +196,17 @@ export function hoverBox(page) {
   return page.evaluate(() => {
     const outer = document.querySelector('#storybook-preview-iframe');
     const o = outer.getBoundingClientRect();
+    const zoom = o.width / outer.offsetWidth;
     const box = outer.contentDocument.querySelector('[data-colab-hover]');
     if (!box) return null;
     const r = box.getBoundingClientRect();
     return {
       kind: box.getAttribute('data-kind'),
       label: box.textContent,
-      left: o.left + r.left,
-      top: o.top + r.top,
-      width: r.width,
-      height: r.height,
+      left: o.left + r.left * zoom,
+      top: o.top + r.top * zoom,
+      width: r.width * zoom,
+      height: r.height * zoom,
     };
   });
 }
