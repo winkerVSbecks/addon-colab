@@ -44,15 +44,20 @@ import {
   reopenThread,
   reorderStoryItems,
   resolveThread,
+  sameViewport,
   serializeCanvasFile,
   setCanvasDescription,
+  setCanvasViewport,
   setStoryItemNote,
   setStoryItemPlacement,
+  setStoryItemViewport,
   storyItemSchema,
   strokeSchema,
   threadSchema,
   validateCanvasFile,
+  viewportChoiceSchema,
 } from '../canvas-file';
+import { DEFAULT_VIEWPORT_OPTIONS, type ViewportOption } from '../viewports';
 import type {
   CanvasChangeEvent,
   CanvasErrorCode,
@@ -95,6 +100,11 @@ export interface CanvasStore extends CanvasStoreOperations {
    * `reorder_stories` tool uses it); the browser moves one item at a time with `moveItem`.
    */
   reorderItems(args: { canvasId: string; itemIds: string[] }): Promise<{ canvas: CanvasFile }>;
+  /**
+   * The project's viewport list as a canvas page last reported it (`reportViewportOptions`), with
+   * `known: true`; until a page has, Storybook's default list with `known: false`. In memory only.
+   */
+  viewportOptions(): { options: readonly ViewportOption[]; known: boolean };
 }
 
 export interface CanvasStoreOptions {
@@ -149,6 +159,17 @@ const renderedHeightsSchema = z
   .refine((heights) => Object.keys(heights).length <= MAX_RENDERED_HEIGHTS, {
     message: `at most ${MAX_RENDERED_HEIGHTS} items per report`,
   });
+const viewportOptionsSchema = z
+  .array(
+    z.strictObject({
+      key: z.string().min(1).max(100),
+      name: z.string().min(1).max(200),
+      width: z.number().int().positive().max(100_000),
+      height: z.number().int().positive().max(100_000).optional(),
+      type: z.string().max(50).optional(),
+    }),
+  )
+  .max(500);
 const bodySchema = z.string().trim().min(1);
 const threadInputSchema = z.object({ author: authorSchema, body: bodySchema, anchor: anchorSchema });
 const indexSchema = z.number().int().min(0);
@@ -174,6 +195,8 @@ export function createCanvasStore(options: CanvasStoreOptions): CanvasStore {
   const known = new Map<string, string | null>();
   /** Rendered item heights by canvas id, then item id (see `renderedHeights`). Never written to disk. */
   const rendered = new Map<string, Map<string, number>>();
+  /** The project's viewport list, once a page has reported it. Never written to disk. */
+  let reportedViewports: ViewportOption[] | undefined;
   let watcher: FSWatcher | undefined;
   const timers = new Map<string, ReturnType<typeof setTimeout>>();
 
@@ -462,10 +485,11 @@ export function createCanvasStore(options: CanvasStoreOptions): CanvasStore {
       return (await load(id)).canvas;
     },
 
-    async create({ name, id, description, view }) {
+    async create({ name, id, description, view, viewport }) {
       const cleanName = parseInput(canvasNameSchema, name, 'canvas name');
       const cleanDescription = parseInput(canvasDescriptionSchema.optional(), description, 'canvas description');
       const cleanView = parseInput(canvasViewSchema.optional(), view, 'canvas view');
+      const cleanViewport = parseInput(viewportChoiceSchema.optional(), viewport, 'viewport');
       if (id !== undefined && (typeof id !== 'string' || !isCanvasId(id))) {
         throw new CanvasStoreError(
           'INVALID_INPUT',
@@ -480,6 +504,7 @@ export function createCanvasStore(options: CanvasStoreOptions): CanvasStore {
           name: cleanName,
           description: cleanDescription,
           view: cleanView,
+          viewport: cleanViewport,
           now: now(),
         });
         const text = serializeCanvasFile(canvas);
@@ -528,6 +553,17 @@ export function createCanvasStore(options: CanvasStoreOptions): CanvasStore {
           canvas: { ...canvas, view: input },
           result: null,
           unchanged: canvas.view === input,
+        }))
+      ).canvas;
+    },
+
+    async setViewport({ id, viewport }) {
+      const input = parseInput(viewportChoiceSchema.nullable(), viewport, 'viewport');
+      return (
+        await mutate(id, (canvas) => ({
+          canvas: setCanvasViewport(canvas, input),
+          result: null,
+          unchanged: sameViewport(canvas.viewport, input ?? undefined),
         }))
       ).canvas;
     },
@@ -624,6 +660,18 @@ export function createCanvasStore(options: CanvasStoreOptions): CanvasStore {
         const item = next.items.find((i) => i.id === itemId)!;
         const before = current.items.find((i) => i.id === itemId)!;
         return { canvas: next, result: item, unchanged: samePlacement(before.placement, item.placement) };
+      });
+      return { canvas, item: result };
+    },
+
+    async setItemViewport({ canvasId, itemId, viewport }) {
+      assertItemId(itemId, 'itemId');
+      const input = parseInput(viewportChoiceSchema.nullable(), viewport, 'viewport');
+      const { canvas, result } = await mutate(canvasId, (current) => {
+        const next = setStoryItemViewport(current, itemId, input);
+        const item = next.items.find((i) => i.id === itemId)!;
+        const before = current.items.find((i) => i.id === itemId)!;
+        return { canvas: next, result: item, unchanged: sameViewport(before.viewport, item.viewport) };
       });
       return { canvas, item: result };
     },
@@ -792,6 +840,18 @@ export function createCanvasStore(options: CanvasStoreOptions): CanvasStore {
 
     renderedHeights(canvasId) {
       return new Map(rendered.get(canvasId));
+    },
+
+    async reportViewportOptions({ options }) {
+      const input = parseInput(viewportOptionsSchema, options, 'viewport options');
+      reportedViewports = input.length ? input : undefined;
+      return { count: input.length };
+    },
+
+    viewportOptions() {
+      return reportedViewports
+        ? { options: reportedViewports, known: true }
+        : { options: DEFAULT_VIEWPORT_OPTIONS, known: false };
     },
   };
 

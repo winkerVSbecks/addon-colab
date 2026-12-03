@@ -12,8 +12,18 @@
  */
 import type { Channel } from 'storybook/internal/channels';
 
-import type { CanvasFile, CanvasView, Placement, Reply, StoryItem, Stroke, Thread } from './canvas-file';
+import type {
+  CanvasFile,
+  CanvasView,
+  Placement,
+  Reply,
+  StoryItem,
+  Stroke,
+  Thread,
+  ViewportChoice,
+} from './canvas-file';
 import { ADDON_ID } from './constants';
+import type { ViewportOption } from './viewports';
 
 /** Browser → server. Payload: `CanvasRequest`. Send with `requestCanvas`. */
 export const CANVAS_REQUEST = `${ADDON_ID}/canvas-request`;
@@ -82,7 +92,7 @@ export interface CanvasOperations {
    * taken fails. `view` defaults to `grid`.
    */
   create: {
-    args: { name: string; id?: string; description?: string; view?: CanvasView };
+    args: { name: string; id?: string; description?: string; view?: CanvasView; viewport?: ViewportChoice };
     result: CanvasFile;
   };
   /** Changes the display name only; the id and file name stay the same. */
@@ -90,6 +100,11 @@ export interface CanvasOperations {
   /** `null` or blank text removes the description. */
   setDescription: { args: { id: string; description: string | null }; result: CanvasFile };
   setView: { args: { id: string; view: CanvasView }; result: CanvasFile };
+  /**
+   * The viewport for every story that has neither its own viewport nor a per-story one; `null` is
+   * "Auto" (each view's default). Names are not checked against the project's list here.
+   */
+  setViewport: { args: { id: string; viewport: ViewportChoice | null }; result: CanvasFile };
   delete: { args: { id: string }; result: { id: string } };
   /**
    * Adds stories at `index` in the list (clamped; the end when absent), in the given order, in one
@@ -125,6 +140,11 @@ export interface CanvasOperations {
   /** Where the item sits in the canvas view; `null` removes it so the view places it automatically. */
   setItemPlacement: {
     args: { canvasId: string; itemId: string; placement: Placement | null };
+    result: { canvas: CanvasFile; item: StoryItem };
+  };
+  /** One story's viewport, ahead of its own and the canvas's; `null` goes back to its default. */
+  setItemViewport: {
+    args: { canvasId: string; itemId: string; viewport: ViewportChoice | null };
     result: { canvas: CanvasFile; item: StoryItem };
   };
   addThread: { args: { canvasId: string; thread: ThreadInput }; result: { canvas: CanvasFile; thread: Thread } };
@@ -176,6 +196,12 @@ export interface CanvasOperations {
     args: { canvasId: string; heights: Record<string, number | null>; replace?: boolean };
     result: { canvasId: string };
   };
+  /**
+   * The page says which viewports the project's Storybook offers (its `parameters.viewport.options`,
+   * or Storybook's defaults), so the agent tools can check viewport names. Kept in the dev server's
+   * memory only; the latest report wins. An empty list forgets it.
+   */
+  reportViewportOptions: { args: { options: ViewportOption[] }; result: { count: number } };
 }
 
 export type CanvasOperation = keyof CanvasOperations;
@@ -189,6 +215,7 @@ export const CANVAS_OPERATIONS = [
   'rename',
   'setDescription',
   'setView',
+  'setViewport',
   'delete',
   'addItems',
   'removeItem',
@@ -196,6 +223,7 @@ export const CANVAS_OPERATIONS = [
   'moveItem',
   'setItemNote',
   'setItemPlacement',
+  'setItemViewport',
   'addThread',
   'addReply',
   'resolveThread',
@@ -208,6 +236,7 @@ export const CANVAS_OPERATIONS = [
   'restoreStrokes',
   'clearStrokes',
   'reportRenderedHeights',
+  'reportViewportOptions',
 ] as const satisfies readonly CanvasOperation[];
 
 /**

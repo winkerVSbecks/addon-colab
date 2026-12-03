@@ -28,6 +28,9 @@ const ID_PATTERN = /^[A-Za-z0-9_-]+$/;
 export const MAX_CANVAS_NAME_LENGTH = 200;
 export const MAX_CANVAS_DESCRIPTION_LENGTH = 2000;
 export const MAX_ITEM_NOTE_LENGTH = 500;
+/** Custom widths, in CSS px. Storybook's own minimum for a viewport is 40px. */
+export const MIN_VIEWPORT_WIDTH = 40;
+export const MAX_VIEWPORT_WIDTH = 4000;
 
 const id = z.string().min(1).max(100).regex(ID_PATTERN, 'must contain only letters, digits, "-" and "_"');
 const timestamp = z.iso.datetime();
@@ -46,6 +49,18 @@ export const canvasDescriptionSchema = z.string().trim().min(1).max(MAX_CANVAS_D
 /** Short text from whoever added the story, for example what to look at. */
 export const itemNoteSchema = z.string().trim().min(1).max(MAX_ITEM_NOTE_LENGTH);
 
+/**
+ * The viewport stories render at: one of the project's Storybook viewports by its key (the key in
+ * `parameters.viewport.options`, e.g. `mobile1`), or a custom width in CSS px. Absent means the
+ * default (see `src/viewports.ts` for the order of precedence).
+ */
+export const viewportChoiceSchema = z.union([
+  z.strictObject({ name: z.string().min(1).max(100) }),
+  z.strictObject({
+    width: z.number().int().min(MIN_VIEWPORT_WIDTH).max(MAX_VIEWPORT_WIDTH),
+  }),
+]);
+
 /** Where a story sits in the canvas view. `height` absent means the story sizes to its content. */
 export const placementSchema = z.object({
   x: coordinate,
@@ -61,6 +76,8 @@ export const storyItemSchema = z.object({
   note: itemNoteSchema.optional(),
   /** Absent until the story is placed in the canvas view; the view lays it out automatically. */
   placement: placementSchema.optional(),
+  /** This story's viewport, overriding its own and the canvas's. Absent: the story's default. */
+  viewport: viewportChoiceSchema.optional(),
 });
 
 /** Identifies one DOM node inside a rendered story, robustly enough for an agent to find it in source. */
@@ -187,6 +204,8 @@ export const canvasFileSchema = z
     name: canvasNameSchema,
     description: canvasDescriptionSchema.optional(),
     view: canvasViewSchema.default(DEFAULT_CANVAS_VIEW),
+    /** The viewport for stories that set none of their own. Absent: each view's default ("Auto"). */
+    viewport: viewportChoiceSchema.optional(),
     createdAt: timestamp,
     updatedAt: timestamp,
     /** The stories, in grid, rows and columns order. */
@@ -216,6 +235,7 @@ export type Author = z.infer<typeof authorSchema>;
 export type ThreadStatus = z.infer<typeof threadStatusSchema>;
 export type CanvasView = z.infer<typeof canvasViewSchema>;
 export type Placement = z.infer<typeof placementSchema>;
+export type ViewportChoice = z.infer<typeof viewportChoiceSchema>;
 export type StoryItem = z.infer<typeof storyItemSchema>;
 export type ElementTarget = z.infer<typeof elementTargetSchema>;
 export type ElementAnchor = z.infer<typeof elementAnchorSchema>;
@@ -365,12 +385,14 @@ export function createCanvasFile({
   name,
   description,
   view = DEFAULT_CANVAS_VIEW,
+  viewport,
   now = new Date(),
 }: {
   id: string;
   name: string;
   description?: string;
   view?: CanvasView;
+  viewport?: ViewportChoice;
   now?: Date;
 }): CanvasFile {
   const at = now.toISOString();
@@ -380,6 +402,7 @@ export function createCanvasFile({
     name,
     description,
     view,
+    viewport,
     createdAt: at,
     updatedAt: at,
     items: [],
@@ -419,8 +442,8 @@ export function addStoryItems(
   inputs: readonly StoryItemInput[],
   index?: number,
 ): { canvas: CanvasFile; items: StoryItem[] } {
-  const items = inputs.map(({ id: itemId, storyId, note, placement }) =>
-    dropUndefined({ id: itemId ?? createId('item'), storyId, note, placement }),
+  const items = inputs.map(({ id: itemId, storyId, note, placement, viewport }) =>
+    dropUndefined({ id: itemId ?? createId('item'), storyId, note, placement, viewport }),
   );
   const taken = new Set(canvas.items.map((item) => item.id));
   for (const item of items) {
@@ -486,6 +509,22 @@ export function setStoryItemPlacement(canvas: CanvasFile, itemId: string, placem
     ...item,
     placement: placement === null ? undefined : dropUndefined(placement),
   }));
+}
+
+/** Sets or (with `null`) removes the canvas-wide viewport ("Auto"). */
+export function setCanvasViewport(canvas: CanvasFile, viewport: ViewportChoice | null): CanvasFile {
+  return dropUndefined({ ...canvas, viewport: viewport ?? undefined }) as CanvasFile;
+}
+
+/** Sets or (with `null`) removes a story item's own viewport, so it falls back to its default. */
+export function setStoryItemViewport(canvas: CanvasFile, itemId: string, viewport: ViewportChoice | null): CanvasFile {
+  return updateItem(canvas, itemId, (item) => ({ ...item, viewport: viewport ?? undefined }));
+}
+
+/** Whether two viewport choices are the same (both absent counts). */
+export function sameViewport(a: ViewportChoice | undefined, b: ViewportChoice | undefined): boolean {
+  if (!a || !b) return a === b;
+  return 'name' in a ? 'name' in b && a.name === b.name : 'width' in b && a.width === b.width;
 }
 
 /** Returns a resolved copy of the thread, stamped with `now`. */

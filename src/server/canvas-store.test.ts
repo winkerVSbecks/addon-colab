@@ -209,6 +209,40 @@ describe('canvases', () => {
     await expectStoreError(store.setView({ id: 'nope', view: 'grid' }), 'NOT_FOUND');
   });
 
+  it('sets and removes the canvas-wide viewport, writing nothing when unchanged', async () => {
+    const created = await store.create({ name: 'Phones', viewport: { name: 'mobile1' } });
+    expect(created.viewport).toEqual({ name: 'mobile1' });
+    tick();
+    const same = await store.setViewport({ id: created.id, viewport: { name: 'mobile1' } });
+    expect(same.updatedAt).toBe(created.updatedAt);
+    const wide = await store.setViewport({ id: created.id, viewport: { width: 1024 } });
+    expect(wide.viewport).toEqual({ width: 1024 });
+    expect(JSON.parse(await readCanvasText(created.id)).viewport).toEqual({ width: 1024 });
+    const auto = await store.setViewport({ id: created.id, viewport: null });
+    expect(auto).not.toHaveProperty('viewport');
+    expect(await readCanvasText(created.id)).not.toContain('viewport');
+    await expectStoreError(store.setViewport({ id: created.id, viewport: { name: '' } }), 'INVALID_INPUT');
+    await expectStoreError(store.create({ name: 'Bad', viewport: { width: 0 } }), 'INVALID_INPUT');
+    await expectStoreError(store.setViewport({ id: 'nope', viewport: null }), 'NOT_FOUND');
+  });
+
+  it("keeps the project's viewport list a page reported, in memory, falling back to Storybook's", async () => {
+    expect(store.viewportOptions()).toMatchObject({ known: false });
+    expect(store.viewportOptions().options.map((option) => option.key)).toEqual([
+      'mobile1',
+      'mobile2',
+      'tablet',
+      'desktop',
+    ]);
+    const phone = { key: 'phone', name: 'Phone', width: 375, height: 667, type: 'mobile' };
+    expect(await store.reportViewportOptions({ options: [phone] })).toEqual({ count: 1 });
+    expect(store.viewportOptions()).toEqual({ options: [phone], known: true });
+    await expectStoreError(store.reportViewportOptions({ options: [{ ...phone, width: -1 }] }), 'INVALID_INPUT');
+    expect(store.viewportOptions().known).toBe(true);
+    await store.reportViewportOptions({ options: [] });
+    expect(store.viewportOptions().known).toBe(false);
+  });
+
   it('deletes a canvas file', async () => {
     await store.create({ name: 'Gone' });
     expect(await store.delete({ id: 'gone' })).toEqual({ id: 'gone' });
@@ -378,6 +412,30 @@ describe('story items', () => {
       'INVALID_INPUT',
     );
     await expectStoreError(store.setItemNote({ canvasId: 'board', itemId: 'item-x', note: 'x' }), 'NOT_FOUND');
+  });
+
+  it('sets and removes a viewport, writing nothing when unchanged', async () => {
+    const a = await addOne('s--a', { viewport: { name: 'mobile1' } });
+    expect(a.viewport).toEqual({ name: 'mobile1' });
+    tick();
+    const set = await store.setItemViewport({ canvasId: 'board', itemId: a.id, viewport: { width: 390 } });
+    expect(set.item).toEqual({ ...a, viewport: { width: 390 } });
+    expect(set.canvas.updatedAt).toBe(clock.toISOString());
+    tick();
+    const same = await store.setItemViewport({ canvasId: 'board', itemId: a.id, viewport: { width: 390 } });
+    expect(same.canvas.updatedAt).toBe(set.canvas.updatedAt);
+    const reset = await store.setItemViewport({ canvasId: 'board', itemId: a.id, viewport: null });
+    expect(reset.item).toEqual({ id: a.id, storyId: 's--a' });
+    expect(await readCanvasText('board')).not.toContain('viewport');
+    await expectStoreError(
+      store.setItemViewport({ canvasId: 'board', itemId: a.id, viewport: { width: 10 } }),
+      'INVALID_INPUT',
+    );
+    await expectStoreError(
+      store.setItemViewport({ canvasId: 'board', itemId: a.id, viewport: 'mobile1' as never }),
+      'INVALID_INPUT',
+    );
+    await expectStoreError(store.setItemViewport({ canvasId: 'board', itemId: 'item-x', viewport: null }), 'NOT_FOUND');
   });
 
   it('sets and removes a placement', async () => {

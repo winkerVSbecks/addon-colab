@@ -22,6 +22,9 @@ import {
   setCanvasView,
   setStoryItemNote,
   setStoryItemPlacement,
+  sameViewport,
+  setCanvasViewport,
+  setStoryItemViewport,
   validateCanvasFile,
 } from './canvas-file';
 
@@ -597,5 +600,63 @@ describe('helpers', () => {
     expect(created.size).toBe(1000);
     const [first] = created;
     expect(first).toMatch(/^thread-[0-9a-f]{12}$/);
+  });
+});
+
+describe('viewports in the file', () => {
+  const base = () => createCanvasFile({ id: 'vp', name: 'Viewports', now: new Date('2026-12-03T00:00:00.000Z') });
+
+  it('leaves files without viewports as they were (older files are unaffected)', () => {
+    const canvas = base();
+    expect(canvas.viewport).toBeUndefined();
+    expect(serializeCanvasFile(canvas)).not.toContain('viewport');
+    expect(serializeCanvasFile(fixture())).toBe(fixtureText);
+  });
+
+  it('round-trips a canvas-wide viewport name and a per-story width', () => {
+    let canvas = setCanvasViewport(base(), { name: 'mobile1' });
+    canvas = addStoryItems(canvas, [
+      { id: 'item-a', storyId: 's--a' },
+      { id: 'item-b', storyId: 's--b' },
+    ]).canvas;
+    canvas = setStoryItemViewport(canvas, 'item-b', { width: 390 });
+    const text = serializeCanvasFile(canvas);
+    expect(text).toContain('"viewport": {\n    "name": "mobile1"\n  }');
+    const parsed = parseCanvasFile(text);
+    expect(parsed.ok && parsed.canvas.viewport).toEqual({ name: 'mobile1' });
+    expect(parsed.ok && parsed.canvas.items.map((item) => item.viewport)).toEqual([undefined, { width: 390 }]);
+    expect(parsed.ok && serializeCanvasFile(parsed.canvas)).toBe(text);
+  });
+
+  it('removes them with null, leaving no key behind', () => {
+    let canvas = setCanvasViewport(base(), { width: 800 });
+    canvas = addStoryItems(canvas, [{ id: 'item-a', storyId: 's--a', viewport: { name: 'tablet' } }]).canvas;
+    canvas = setCanvasViewport(canvas, null);
+    canvas = setStoryItemViewport(canvas, 'item-a', null);
+    expect(canvas).not.toHaveProperty('viewport');
+    expect(canvas.items[0]).toEqual({ id: 'item-a', storyId: 's--a' });
+    expect(() => setStoryItemViewport(canvas, 'item-x', null)).toThrow(CanvasEditError);
+  });
+
+  it('rejects a viewport with both a name and a width, a blank name, or a width out of range', () => {
+    const bad = (viewport: unknown) => validateCanvasFile({ ...base(), viewport });
+    expect(bad({ name: 'mobile1', width: 320 }).ok).toBe(false);
+    expect(bad({ name: '' }).ok).toBe(false);
+    expect(bad({ width: 39 }).ok).toBe(false);
+    expect(bad({ width: 4001 }).ok).toBe(false);
+    expect(bad({ width: 390.5 }).ok).toBe(false);
+    expect(bad({}).ok).toBe(false);
+    expect(bad({ width: 40 }).ok).toBe(true);
+    const item = validateCanvasFile({ ...base(), items: [{ id: 'item-a', storyId: 's', viewport: 'mobile1' }] });
+    expect(item.ok).toBe(false);
+  });
+
+  it('compares choices', () => {
+    expect(sameViewport(undefined, undefined)).toBe(true);
+    expect(sameViewport({ name: 'a' }, { name: 'a' })).toBe(true);
+    expect(sameViewport({ name: 'a' }, { name: 'b' })).toBe(false);
+    expect(sameViewport({ width: 300 }, { width: 300 })).toBe(true);
+    expect(sameViewport({ width: 300 }, { name: '300' })).toBe(false);
+    expect(sameViewport({ width: 300 }, undefined)).toBe(false);
   });
 });
