@@ -96,7 +96,7 @@ export const storyItemSchema = z.object({
   note: itemNoteSchema.optional(),
   /** This story's viewport, overriding its own and the collection's. Absent: the story's default. */
   viewport: viewportChoiceSchema.optional(),
-  /** Its place on the canvas view. Absent: the canvas lays it out automatically, beside the placed ones. */
+  /** Its place on the canvas view. Absent: the canvas lays it out automatically, below the placed ones. */
   position: positionSchema.optional(),
 });
 

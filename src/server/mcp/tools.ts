@@ -76,7 +76,7 @@ Build a collection when the user asks to see stories together ("put every Button
 3. Give the user the "url" from the result: that link opens the collection in Storybook.
 Edit with add_stories, remove_story, set_story_note, reorder_stories and update_collection (name, description, view, viewport).
 
-Canvas view: update_collection { view: "canvas" } switches a collection to the canvas view. set_story_positions places stories in the canvas view ({ itemId, position: { x, y } }: the top-left corner of the story's frame, in pixels at 100% zoom; null lets the page place it). Stories without a position are laid out automatically beside the placed ones. Each story is full size at its viewport's width (480px wide when no viewport applies) and its own height, so leave room between them. Positions are kept in every view; the other views ignore them.
+Canvas view: update_collection { view: "canvas" } switches a collection to the canvas view. set_story_positions places stories in the canvas view ({ itemId, position: { x, y } }: the top-left corner of the story's frame, in pixels at 100% zoom; null lets the page place it). Stories without a position are laid out automatically below the placed ones. Each story is full size at its viewport's width (480px wide when no viewport applies) and its own height, so leave room between them. Positions are kept in every view; the other views ignore them.
 
 Viewports: stories render at their own Storybook viewport when they set one. update_collection { viewport } sets one for every other story (a viewport name from the project's Storybook viewport list, or a width in pixels; null = each view's default), and set_story_viewport sets one for a single story, ahead of its own. Use them when the user wants stories at a device size or a breakpoint.
 
@@ -101,7 +101,7 @@ const viewportInput = z
   );
 const MAX_STORIES_PER_CALL = 200;
 const positionInput = positionSchema.describe(
-  'Where the story sits in the canvas view: the top-left corner of its frame, { x, y } in whole pixels at 100% zoom (may be negative). Omit to let the page place it beside the placed stories.',
+  'Where the story sits in the canvas view: the top-left corner of its frame, { x, y } in whole pixels at 100% zoom (may be negative). Omit to let the page place it below the placed stories.',
 );
 
 const storyInput = z.union([

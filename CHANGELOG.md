@@ -4,7 +4,7 @@ All notable changes to `storybook-addon-colab` are recorded here. The format fol
 
 ## [0.2.0] - Unreleased
 
-What 0.1.0 called a canvas is now a **collection**: stories to review and discuss together, shown as a grid, as rows or as columns. The free-form board, drawing and the Chrome 157 requirement are gone. Install it with `npm install -D storybook-addon-colab`.
+What 0.1.0 called a canvas is now a **collection**: stories to review and discuss together, shown as a grid, as rows, as columns or on a canvas. The 0.1.0 board (free-size frames and drawing) and the Chrome 157 requirement are gone; "canvas" is now the name of one view of a collection. Install it with `npm install -D storybook-addon-colab`.
 
 ### Breaking: renamed from canvas to collection
 
@@ -18,6 +18,7 @@ There are no aliases for the old names, and older files are not upgraded.
 ### Added
 
 - **Views: Grid, Rows and Columns.** Grid shows every story as an equal card, laid out at a desktop size and scaled to fit. Rows shows one story per row at full width and its own height. Columns shows stories side by side at full size, in one row that scrolls sideways. Switch views from the collection toolbar; the choice is saved in the collection file.
+- **Canvas view.** Full-size stories on a surface you pan (drag the background, wheel, <kbd>Space</kbd>+drag) and zoom (pinch, <kbd>⌘</kbd>/<kbd>Ctrl</kbd>+wheel, the zoom buttons in the collection toolbar, fit and 100%). Move a story by its title bar or with the arrow keys on its grip; set its width with the handle on its right edge, which snaps to your viewports (hold <kbd>Alt</kbd> to drag freely; <kbd>Page Up</kbd>/<kbd>Page Down</kbd> jump to the next viewport) and saves the story's viewport. A story is the same as in Rows or Columns: same frame, Live switch, note, menu and comment pins. Only positions are saved, and only when you move a story; panning and zooming write nothing. In the Canvas view, Storybook's own zoom buttons are hidden and its zoom set to 100%, so there is one zoom. Agents switch to it with `update_collection { view: "canvas" }` and place stories with `set_story_positions`.
 - **One iframe per story.** Each story renders in its own iframe, like on its own Storybook page, so global CSS and `100vh` behave as they do there. Stories are frozen (animations paused) until you turn on **Live** in a story's header, and only stories near the viewport are loaded.
 - **Viewports.** Render every story at one of your project's Storybook viewports or at a custom width (the collection toolbar), or set one story apart (its header). A story that sets its own viewport keeps it. Order of precedence: a viewport chosen for that story in the collection, then the story's own viewport, then the collection-wide setting, then the view's default size.
 - **Threads.** Comment on an element inside a story, a whole story, or (from an agent) the collection as a whole. In comment mode (<kbd>C</kbd>) the element under the pointer is highlighted; click to start a thread on it, or press <kbd>Enter</kbd> or <kbd>Space</kbd> on a focused story to start one on the whole story. Threads have replies and are open or resolved.
@@ -25,17 +26,17 @@ There are no aliases for the old names, and older files are not upgraded.
 - **Notes on stories.** Each story in a collection can have a short note (what to look at), shown in its header. Agents set them with `set_story_note`.
 - **Collection description**, shown next to the collection name.
 - **Reorder and remove.** Drag a story's grip, or use its arrow keys, to reorder. Remove a story from its header, with Undo. Drop a story from the sidebar where it should go.
-- **Agent tools for building collections:** `find_stories`, `create_collection`, `add_stories`, `remove_story`, `set_story_note`, `set_story_viewport`, `reorder_stories` and `update_collection`. Every result includes the collection link (`url`). Story ids are checked against Storybook's index, and viewport names against the project's viewport list.
+- **Agent tools for building collections:** `find_stories`, `create_collection`, `add_stories`, `remove_story`, `set_story_note`, `set_story_viewport`, `reorder_stories`, `update_collection` and `set_story_positions`. Every result includes the collection link (`url`). Story ids are checked against Storybook's index, and viewport names against the project's viewport list.
 - **Agent tools for threads:** `list_threads` (with `waitingOn` to find threads waiting on the agent or the user), `start_thread`, `reply_to_thread`, `resolve_thread` and `reopen_thread`. Each thread says who spoke last (`lastAuthor`) and who is expected to answer (`waitingOn`), and an element thread says whether the collection page found its element (`location.match`: matched, ambiguous with the number of matches, missing, or unchecked), so an agent whose selector matched several elements knows to use a more specific one.
 - **A limit on message length:** a comment or reply is at most 10,000 characters, in the file, from the page and from the agent tools. The comment and reply boxes count characters near the limit and won't send past it (the text is kept); the agent tools return an error that says the limit.
 
 ### Changed
 
-- **Collection file version 3.** Collections are an ordered list of stories (`items`) with a `view`, an optional `description` and `viewport`, and `threads`. It is the only version read; see **Breaking** above. Positions, sizes and drawings are gone from the format.
+- **Collection file version 3.** Collections are an ordered list of stories (`items`) with a `view`, an optional `description` and `viewport`, and `threads`. It is the only version read; see **Breaking** above. Sizes and drawings are gone from the format; an item's optional `position` is its place in the Canvas view.
 - **Agent tool names.** The 0.1.0 comment tools (`list_canvas_comments`, `add_canvas_comment`, `reply_to_canvas_comment`, `resolve_canvas_comment`, `reopen_canvas_comment`) are replaced by the thread tools above. Results use `itemId`, `stories` and `threadId` instead of frames and comments.
 - **Storybook 11 stable.** The peer dependency is `storybook: ^11.0.0`; the addon is built and tested against 11.0.1.
 - **Published under `latest`**, no longer under `next`.
-- **Storybook's toolbar zoom** is shown on collection pages and zooms the stories; pins and highlights stay on their elements at any zoom, and the thread sidebar keeps its size.
+- **Storybook's toolbar zoom** is shown on collection pages and zooms the stories; pins and highlights stay on their elements at any zoom, and the thread sidebar keeps its size. The Canvas view uses its own zoom instead.
 - Saving a collection, or creating, renaming or deleting another one, no longer reloads the stories on an open collection page.
 
 ### Removed
