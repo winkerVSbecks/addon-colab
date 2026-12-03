@@ -15,6 +15,7 @@ import {
   launch,
   mouseDrag,
   readCanvas,
+  sidebarGrab,
   waitForCollection,
   waitForIds,
   writeCanvas,
@@ -26,21 +27,16 @@ await page.goto(CANVAS_URL);
 await waitForCollection(page, 4);
 
 const row = (id) => page.locator(`[role="row"][data-item-id="${id}"]`);
-async function expand(component, story) {
-  if ((await row(component).getAttribute('aria-expanded')) !== 'true') await row(component).click();
-  await row(story).waitFor();
-}
 
 /** Drags a sidebar story to the left edge (grid) or top edge (rows) of the item at `index`. */
 async function dropStory(storyId, component, index, view) {
-  await expand(component, storyId);
-  const source = await row(storyId).boundingBox();
+  const source = await sidebarGrab(page, component, storyId);
   const target = await boxInPage(page, `[data-colab-item="item-${index}"] [data-status]`);
   const at =
     view === 'grid'
       ? { x: target.x + 10, y: target.y + target.height / 2 }
       : { x: target.x + target.width / 2, y: target.y + 10 };
-  await mouseDrag(page, { x: source.x + source.width - 44, y: source.y + source.height / 2 }, at);
+  await mouseDrag(page, source, at);
 }
 
 // Grid: drop onto the left part of the second card → inserted before it (index 1).

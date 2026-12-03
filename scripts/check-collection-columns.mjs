@@ -18,6 +18,7 @@ import {
   mouseDrag,
   readCanvas,
   shownIds,
+  sidebarGrab,
   waitForCollection,
   waitForIds,
   writeCanvas,
@@ -261,19 +262,13 @@ await waitForIds(page, itemIds(), 5000).catch(() => undefined);
 check('… the page follows', (await shownIds(page)).join() === itemIds().join(), await shownIds(page));
 
 // A sidebar story lands where it is dropped: the left part of the second column → before it.
-const row = (id) => page.locator(`[role="row"][data-item-id="${id}"]`);
-if ((await row('example-button').getAttribute('aria-expanded')) !== 'true') await row('example-button').click();
-await row('example-button--small').waitFor();
+// The window is short (640), so the helper scrolls the row clear of the sidebar's bottom bar.
+const source = await sidebarGrab(page, 'example-button', 'example-button--small');
 await scrollTo(0);
 await page.waitForTimeout(300);
 let ids = itemIds();
-const source = await row('example-button--small').boundingBox();
 const second = await boxInPage(page, `[data-colab-item="${ids[1]}"] [data-status]`);
-await mouseDrag(
-  page,
-  { x: source.x + source.width - 44, y: source.y + source.height / 2 },
-  { x: second.x + 10, y: second.y + Math.min(40, second.height / 2) },
-);
+await mouseDrag(page, source, { x: second.x + 10, y: second.y + Math.min(40, second.height / 2) });
 let items = readCanvas().items;
 const added = items.find((item) => !ids.includes(item.id));
 check('a sidebar story dropped on a column is added', added?.storyId === 'example-button--small', items);

@@ -147,6 +147,45 @@ export async function boxInPage(page, selector) {
   return rect && { x: iframe.x + rect.x, y: iframe.y + rect.y, width: rect.width, height: rect.height };
 }
 
+/**
+ * Expands `component` in Storybook's sidebar and returns the point (page coordinates) to press to
+ * drag the story row `storyId`, once a press there would reach the row:
+ * - the row is scrolled to the middle of the sidebar, because in a short window the sidebar's bottom
+ *   bar (`#sidebar-bottom-wrapper`) covers the lower rows;
+ * - Storybook's sidebar turns `pointer-events` off on its rows while it scrolls (about 300 ms after
+ *   each scroll), so a press right after a scroll lands on the tree and starts no drag.
+ * Throws, naming what is on top, when the row can't be pressed within 5 s.
+ */
+export async function sidebarGrab(page, component, storyId) {
+  const row = (id) => page.locator(`[role="row"][data-item-id="${id}"]`);
+  if ((await row(component).getAttribute('aria-expanded')) !== 'true') await row(component).click();
+  await row(storyId).waitFor();
+  await row(storyId).evaluate((el) => el.scrollIntoView({ block: 'center' }));
+  const pressable = (id) => {
+    const el = document.querySelector(`[role="row"][data-item-id="${id}"]`);
+    const r = el?.getBoundingClientRect();
+    if (!r) return { point: null, on: 'no row' };
+    const point = { x: r.right - 44, y: r.top + r.height / 2 };
+    const hit = document.elementFromPoint(point.x, point.y);
+    return {
+      point,
+      on: hit?.closest(`[role="row"][data-item-id="${id}"]`)
+        ? null
+        : `${hit?.tagName ?? 'nothing'}.${hit?.className ?? ''}`,
+    };
+  };
+  let state = await page.evaluate(pressable, storyId);
+  // Two readings 100 ms apart that agree: the sidebar has stopped scrolling and the row takes presses.
+  for (let tries = 0; tries < 50; tries += 1) {
+    await page.waitForTimeout(100);
+    const next = await page.evaluate(pressable, storyId);
+    const settled = !next.on && !state.on && next.point.y === state.point.y;
+    state = next;
+    if (settled) return state.point;
+  }
+  throw new Error(`The sidebar row ${storyId} can't be pressed: ${state.on} is on top of it`);
+}
+
 /** A native drag with the mouse from `from` to `to` (page coordinates). */
 export async function mouseDrag(page, from, to) {
   await page.mouse.move(from.x, from.y);
