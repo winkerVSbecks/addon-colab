@@ -7,7 +7,8 @@
 // Run with `pnpm check:browser collection-views`.
 import { CANVAS_URL, check, done, launch, readCanvas, waitForCollection, writeCanvas } from './collection-lib.mjs';
 
-await writeCanvas({ view: 'grid' });
+const NOTE = 'Avatar spacing looks off next to the new logo, and the menu wraps too early at tablet widths.';
+await writeCanvas({ view: 'grid', notes: { 1: NOTE } });
 const { browser, page, errors } = await launch({ dpr: 1, width: 1440, height: 900 });
 await page.goto(CANVAS_URL);
 await waitForCollection(page, 4);
@@ -37,6 +38,8 @@ const layout = () =>
         const r = frame.getBoundingClientRect();
         return {
           id: item.getAttribute('data-colab-item'),
+          bodyTop: Math.round(body.getBoundingClientRect().top),
+          noteHeight: Math.round(frame.querySelector('[data-mode="line"]')?.getBoundingClientRect().height ?? 0),
           left: Math.round(r.left),
           top: Math.round(r.top),
           width: Math.round(r.width),
@@ -55,6 +58,17 @@ check('no "Chrome 157" gate on the page', !(await inPage((doc) => doc.body.textC
 const widths = new Set(state.items.map((item) => item.width));
 const heights = new Set(state.items.map((item) => item.bodyHeight));
 check('grid cards are equal (same width and body height)', widths.size === 1 && heights.size === 1, state.items);
+const firstRow = state.items.filter((item) => item.top === state.items[0].top);
+check(
+  'a note does not push its card out of line: bodies in a row start at the same height',
+  firstRow.length > 1 && new Set(firstRow.map((item) => item.bodyTop)).size === 1,
+  firstRow.map((item) => [item.id, item.bodyTop]),
+);
+check(
+  '… the note is one line in the grid',
+  state.items.every((item) => item.noteHeight > 0 && item.noteHeight <= 20),
+  state.items.map((item) => item.noteHeight),
+);
 const tops = new Set(state.items.map((item) => item.top));
 check(
   'grid cards wrap into rows of several cards',
@@ -98,6 +112,10 @@ check(
   state.items.every((item) => !item.transform && item.stageWidth === item.width - 2),
   state.items,
 );
+const noted = await inPage(
+  (doc) => doc.querySelector('[data-colab-item="item-1"] [data-story-frame-note]')?.textContent,
+);
+check('rows show the whole note', noted === NOTE, noted);
 const button = state.items.find((item) => item.id === 'item-0');
 const pageStory = state.items.find((item) => item.id === 'item-2');
 check(

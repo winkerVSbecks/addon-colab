@@ -57,7 +57,7 @@ export const STORIES = [
 ];
 
 /** Writes the test canvas (version 2) and waits for the store's watcher to pick it up. */
-export async function writeCanvas({ storyIds = STORIES.slice(0, 4), view = 'grid' } = {}) {
+export async function writeCanvas({ storyIds = STORIES.slice(0, 4), view = 'grid', notes = {} } = {}) {
   mkdirSync(new URL('.', COLLECTION_FILE), { recursive: true });
   const canvas = {
     schemaVersion: 2,
@@ -66,7 +66,11 @@ export async function writeCanvas({ storyIds = STORIES.slice(0, 4), view = 'grid
     view,
     createdAt: '2026-12-01T10:00:00.000Z',
     updatedAt: '2026-12-01T10:00:00.000Z',
-    items: storyIds.map((storyId, index) => ({ id: `item-${index}`, storyId })),
+    items: storyIds.map((storyId, index) => ({
+      id: `item-${index}`,
+      storyId,
+      ...(notes[index] ? { note: notes[index] } : {}),
+    })),
     threads: [],
     strokes: [],
   };

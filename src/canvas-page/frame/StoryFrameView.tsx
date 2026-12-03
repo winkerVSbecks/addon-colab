@@ -35,6 +35,11 @@ export interface StoryFrameViewProps {
   scale?: number;
   /** Shown at the start of the header, before the title. */
   headerStart?: ReactNode;
+  /**
+   * `full` (default): the whole note. `line`: one line, cut with an ellipsis (the full note in its
+   * tooltip), and the line is kept even without a note, so frames side by side line up (grid cards).
+   */
+  noteMode?: 'full' | 'line';
   /** The iframe, while there is one. */
   children?: ReactNode;
 }
@@ -82,6 +87,7 @@ const Note = styled.p(({ theme }) => ({
   color: theme.textMutedColor,
   whiteSpace: 'pre-wrap',
   overflowWrap: 'anywhere',
+  '&[data-mode="line"]': { minHeight: 18, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' },
 }));
 
 const Body = styled.div(({ theme }) => ({
@@ -194,6 +200,7 @@ export function StoryFrameView({
   onOpenStory,
   scale = 1,
   headerStart,
+  noteMode = 'full',
   children,
 }: StoryFrameViewProps) {
   const onTitleClick = (event: React.MouseEvent<HTMLAnchorElement>) => {
@@ -244,7 +251,13 @@ export function StoryFrameView({
           )}
         </Actions>
       </Header>
-      {note && <Note data-story-frame-note="">{note}</Note>}
+      {noteMode === 'line' ? (
+        <Note data-story-frame-note={note ? '' : undefined} data-mode="line" title={note}>
+          {note}
+        </Note>
+      ) : (
+        note && <Note data-story-frame-note="">{note}</Note>
+      )}
       <Body
         data-status={status.kind}
         style={{ width: Math.round(width * scale), height: Math.round(bodyHeight * scale) }}

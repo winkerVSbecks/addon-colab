@@ -185,6 +185,8 @@ interface CollectionItemProps {
   view: ListView;
   width: number;
   scale: number;
+  /** Some story on the page has a note: grid cards keep a note line so they stay equal. */
+  notes: boolean;
   live: boolean;
   drop?: 'before' | 'after';
   dragged: boolean;
@@ -197,6 +199,7 @@ const CollectionItem = memo(function CollectionItem({
   view,
   width,
   scale,
+  notes,
   live,
   drop,
   dragged,
@@ -218,6 +221,7 @@ const CollectionItem = memo(function CollectionItem({
         height={grid ? DESKTOP_HEIGHT : undefined}
         scale={grid ? scale : 1}
         note={item.note}
+        noteMode={grid && notes ? 'line' : 'full'}
         live={live}
         onLiveChange={(next) => actions.current?.setLive(item.id, next)}
         onRemove={() => actions.current?.remove(item)}
@@ -266,6 +270,7 @@ export function CollectionPage({ canvas, channel }: CollectionPageProps) {
   const items = shown.items;
   const ids = useMemo(() => items.map((item) => item.id), [items]);
   const domOrder = useStableOrder(ids);
+  const hasNotes = items.some((item) => !!item.note);
   const byId = useMemo(() => new Map(items.map((item, index) => [item.id, { item, index }])), [items]);
 
   const apply = useCallback(
@@ -472,6 +477,7 @@ export function CollectionPage({ canvas, channel }: CollectionPageProps) {
                 view={view}
                 width={contentWidth - FRAME_BORDER}
                 scale={grid.scale}
+                notes={hasNotes}
                 live={live[id] ?? false}
                 drop={drop === index ? 'before' : isLast && drop === items.length ? 'after' : undefined}
                 dragged={draggedItem === id}

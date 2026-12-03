@@ -52,6 +52,8 @@ export interface StoryFrameProps {
   scale?: number;
   /** Shown at the start of the header, before the title (e.g. a drag handle). */
   headerStart?: React.ReactNode;
+  /** How the note is shown; see `StoryFrameView`. */
+  noteMode?: 'full' | 'line';
   /** For tests and stories; defaults to the queue all frames share. */
   queue?: LoadQueue;
 }
@@ -91,6 +93,7 @@ export function StoryFrame({
   onMeasure,
   scale = 1,
   headerStart,
+  noteMode,
   queue = storyFrameQueue,
 }: StoryFrameProps) {
   const rootRef = useRef<HTMLDivElement>(null);
@@ -228,6 +231,7 @@ export function StoryFrame({
         onOpenStory={onOpenStory}
         scale={scale}
         headerStart={headerStart}
+        noteMode={noteMode}
       >
         {mounted && (
           <iframe
