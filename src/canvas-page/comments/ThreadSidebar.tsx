@@ -266,7 +266,10 @@ const LATEST_MESSAGE_MARGIN = 10;
  */
 export function latestMessageScroll(pane: HTMLElement, last: HTMLElement): number {
   const bottom = pane.scrollHeight - pane.clientHeight;
-  const top = last.getBoundingClientRect().top - pane.getBoundingClientRect().top + pane.scrollTop;
+  // Under the sidebar's CSS zoom, rects are in screen pixels and scrollTop in the pane's own.
+  const paneRect = pane.getBoundingClientRect();
+  const scale = pane.offsetHeight > 0 ? paneRect.height / pane.offsetHeight : 1;
+  const top = (last.getBoundingClientRect().top - paneRect.top) / (scale || 1) + pane.scrollTop;
   return Math.max(0, Math.min(bottom, top - LATEST_MESSAGE_MARGIN));
 }
 
