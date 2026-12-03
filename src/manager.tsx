@@ -3,35 +3,35 @@ import React from 'react';
 import { STORY_INDEX_INVALIDATED } from 'storybook/internal/core-events';
 import { addons, types } from 'storybook/manager-api';
 
-import { type ChannelLike, onCanvasChanged } from './channel';
+import { type ChannelLike, onCollectionChanged } from './channel';
 import { ADDON_ID } from './constants';
-import { CanvasTool } from './manager/CanvasTool';
+import { CollectionTool } from './manager/CollectionTool';
 import { registerAddStories } from './manager/add-stories';
-import { trackBrokenCanvases } from './manager/broken-status';
-import { installCanvasLayout } from './manager/layout';
-import { leaveCanvas, leaveRemovedCanvas } from './manager/navigation';
+import { trackBrokenCollections } from './manager/broken-status';
+import { installCollectionLayout } from './manager/layout';
+import { leaveCollection, leaveRemovedCollection } from './manager/navigation';
 import { installManagerTheme } from './manager/theme';
 
-const CANVAS_TOOL_ID = `${ADDON_ID}/collections`;
+const COLLECTION_TOOL_ID = `${ADDON_ID}/collections`;
 
 /**
  * Collections live on the dev server (`storybook dev`). A static build (`storybook build`) has no collection
  * server and no collection entries, so the addon adds nothing to its manager.
  */
-const hasCanvasServer = (globalThis as { CONFIG_TYPE?: string }).CONFIG_TYPE !== 'PRODUCTION';
+const hasCollectionServer = (globalThis as { CONFIG_TYPE?: string }).CONFIG_TYPE !== 'PRODUCTION';
 
 // No addon panel on collection pages: the collection page fills the preview.
-if (hasCanvasServer) installCanvasLayout(addons);
+if (hasCollectionServer) installCollectionLayout(addons);
 
 addons.register(ADDON_ID, (api) => {
-  if (!hasCanvasServer) return;
+  if (!hasCollectionServer) return;
 
   // Collections toolbar menu: new, rename, delete, and the list of collections.
-  addons.add(CANVAS_TOOL_ID, {
+  addons.add(COLLECTION_TOOL_ID, {
     type: types.TOOL,
     title: 'Collections',
     match: ({ viewMode }) => viewMode === 'story' || viewMode === 'docs',
-    render: () => <CanvasTool />,
+    render: () => <CollectionTool />,
   });
 
   // A collection deleted elsewhere (another tab, an MCP agent, a hand edit) while it is open: leave its
@@ -40,11 +40,11 @@ addons.register(ADDON_ID, (api) => {
   // Collection pages follow the manager's theme, not the system colour scheme.
   installManagerTheme(channel as ChannelLike);
   // A warning icon on broken collection files in the sidebar.
-  trackBrokenCanvases(channel as ChannelLike);
-  onCanvasChanged(channel as ChannelLike, (event) => {
-    if (event.type === 'deleted') void leaveCanvas(api, event.id);
+  trackBrokenCollections(channel as ChannelLike);
+  onCollectionChanged(channel as ChannelLike, (event) => {
+    if (event.type === 'deleted') void leaveCollection(api, event.id);
   });
-  channel.on(STORY_INDEX_INVALIDATED, () => void leaveRemovedCanvas(api));
+  channel.on(STORY_INDEX_INVALIDATED, () => void leaveRemovedCollection(api));
 
   // Adding stories: drag them from the sidebar onto a collection page, or "Add to collection" in the toolbar.
   registerAddStories(api);

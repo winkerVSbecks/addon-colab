@@ -2,8 +2,8 @@ import { addons } from 'storybook/preview-api';
 import type { ProjectAnnotations, Renderer } from 'storybook/internal/types';
 
 import type { ChannelLike } from './channel';
-import { withCanvasPage } from './canvas-page/decorator';
-import { installEntryReady } from './canvas-page/entry-ready';
+import { withCollectionRoute } from './collection-page/decorator';
+import { installEntryReady } from './collection-page/entry-ready';
 
 // Collection entries open without Storybook's error page while the preview's map of story files catches
 // up (src/entry-ready.ts). Only adds retries. Waits for the real channel: before one is installed,
@@ -14,7 +14,7 @@ else void addons.ready().then(install);
 
 const preview: ProjectAnnotations<Renderer> = {
   // Collection entries render the collection page; other stories are untouched.
-  decorators: [withCanvasPage],
+  decorators: [withCollectionRoute],
 };
 
 export default preview;

@@ -4,9 +4,9 @@ import { isAbsolute, join, resolve } from 'node:path';
 import type { Options } from 'storybook/internal/types';
 
 import type { ChannelLike } from './channel';
-import { registerCanvasChannel } from './server/canvas-channel';
-import { canvasEntryPresets } from './server/canvas-index';
-import { getCanvasStore } from './server/canvas-store';
+import { registerCollectionChannel } from './server/collection-channel';
+import { collectionEntryPresets } from './server/collection-index';
+import { getCollectionStore } from './server/collection-store';
 import { type DevServerApp, registerColabMcp } from './server/mcp/dev-server';
 
 /** Addon options, set in `.storybook/main` as `{ name: 'storybook-addon-colab', options: { collectionDir } }`. */
@@ -16,7 +16,7 @@ export interface ColabAddonOptions {
 }
 
 /** The collection directory for these preset options. */
-export function canvasDirFor(options: Pick<Options, 'configDir'> & ColabAddonOptions): string {
+export function collectionDirFor(options: Pick<Options, 'configDir'> & ColabAddonOptions): string {
   if (options.collectionDir) {
     return isAbsolute(options.collectionDir) ? options.collectionDir : resolve(process.cwd(), options.collectionDir);
   }
@@ -28,7 +28,7 @@ export const experimental_serverChannel = async <C extends ChannelLike>(
   channel: C,
   options: Options & ColabAddonOptions,
 ): Promise<C> => {
-  const store = getCanvasStore({ dir: canvasDirFor(options) });
+  const store = getCollectionStore({ dir: collectionDirFor(options) });
   try {
     await store.watch();
   } catch (error) {
@@ -37,7 +37,7 @@ export const experimental_serverChannel = async <C extends ChannelLike>(
       error,
     );
   }
-  registerCanvasChannel(channel, store);
+  registerCollectionChannel(channel, store);
   return channel;
 };
 
@@ -46,12 +46,12 @@ export const experimental_devServer = async <A extends DevServerApp>(
   app: A,
   options: Options & ColabAddonOptions,
 ): Promise<A> => {
-  await registerColabMcp(app, options, { dir: canvasDirFor(options) });
+  await registerColabMcp(app, options, { dir: collectionDirFor(options) });
   return app;
 };
 
 // Collections as sidebar entries: one "Collections" entry per collection file, dev server only.
 // `tags` keeps the collection tags out of the sidebar's tag filter.
-export const { stories, experimental_indexers, viteFinal, tags } = canvasEntryPresets<Options & ColabAddonOptions>(
-  canvasDirFor,
+export const { stories, experimental_indexers, viteFinal, tags } = collectionEntryPresets<Options & ColabAddonOptions>(
+  collectionDirFor,
 );

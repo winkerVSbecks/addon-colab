@@ -7,17 +7,17 @@ import React from 'react';
 import { type API, addons, types } from 'storybook/manager-api';
 
 import { ADDON_ID } from '../constants';
-import { AddToCanvasTool } from './AddToCanvasTool';
+import { AddToCollectionTool } from './AddToCollectionTool';
 import { installSidebarDrag } from './sidebar-drag';
 
-const ADD_TO_CANVAS_TOOL_ID = `${ADDON_ID}/add-to-collection`;
+const ADD_TO_COLLECTION_TOOL_ID = `${ADDON_ID}/add-to-collection`;
 
 export function registerAddStories(api: API) {
-  addons.add(ADD_TO_CANVAS_TOOL_ID, {
+  addons.add(ADD_TO_COLLECTION_TOOL_ID, {
     type: types.TOOL,
     title: 'Add to collection',
     match: ({ viewMode }) => viewMode === 'story',
-    render: () => <AddToCanvasTool />,
+    render: () => <AddToCollectionTool />,
   });
 
   if (typeof document !== 'undefined') {

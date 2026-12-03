@@ -8,21 +8,21 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { type CanvasStore, createCanvasStore } from '../canvas-store';
+import { type CollectionStore, createCollectionStore } from '../collection-store';
 import { COLAB_MCP_ENDPOINT, createMcpRequestHandler, MAX_BODY_BYTES, originAllowed, requestOrigin } from './http';
 
-const FIXTURE = join(__dirname, '../../__fixtures__/example-canvas.json');
+const FIXTURE = join(__dirname, '../../__fixtures__/example-collection.json');
 const LOOPBACK = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/;
 
 let dir: string;
-let store: CanvasStore;
+let store: CollectionStore;
 let server: Server;
 let url: string;
 
 beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), 'colab-mcp-http-'));
   await copyFile(FIXTURE, join(dir, 'design-review.json'));
-  store = createCanvasStore({ dir });
+  store = createCollectionStore({ dir });
   const handler = createMcpRequestHandler({ store, isAllowedOriginHost: (host) => LOOPBACK.test(host) });
   server = createServer((req, res) => {
     if (new URL(req.url ?? '/', 'http://x').pathname === COLAB_MCP_ENDPOINT) {
@@ -75,8 +75,8 @@ describe('MCP over HTTP', () => {
       arguments: { collectionId: 'design-review', body: 'Over HTTP', anchor: { type: 'collection' } },
     });
     expect(added.isError).toBeFalsy();
-    const canvas = await store.get({ id: 'design-review' });
-    expect(canvas.threads.at(-1)).toMatchObject({ author: 'agent', body: 'Over HTTP' });
+    const collection = await store.get({ id: 'design-review' });
+    expect(collection.threads.at(-1)).toMatchObject({ author: 'agent', body: 'Over HTTP' });
     await client.close();
   });
 

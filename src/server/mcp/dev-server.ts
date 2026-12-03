@@ -10,8 +10,8 @@ import { isValidHost } from 'storybook/internal/core-server';
 import type { Options } from 'storybook/internal/types';
 
 import packageJson from '../../../package.json' with { type: 'json' };
-import { getCanvasStore } from '../canvas-store';
-import { canvasStoryId } from '../../canvas-entry';
+import { getCollectionStore } from '../collection-store';
+import { collectionStoryId } from '../../collection-entry';
 import { storiesFromIndex } from './format';
 import { waitForIndexEntry } from './index-wait';
 import { COLAB_MCP_ENDPOINT, createMcpRequestHandler } from './http';
@@ -36,7 +36,7 @@ export async function registerColabMcp(app: DevServerApp, options: Options, { di
     localAddress: options.localAddress,
     networkAddress: options.networkAddress,
   };
-  const store = getCanvasStore({ dir });
+  const store = getCollectionStore({ dir });
 
   const index = async () => {
     const generator = (await options.presets.apply<unknown>('storyIndexGenerator')) as StoryIndexGeneratorLike;
@@ -44,8 +44,8 @@ export async function registerColabMcp(app: DevServerApp, options: Options, { di
   };
   const stories = async (): Promise<StoryIndex> => storiesFromIndex(await index());
   // Storybook picks a new collection file up through its file watcher; wait until the index has it.
-  const waitForCanvas = async (collectionId: string) => {
-    const listed = await waitForIndexEntry(async () => Object.keys(await index()), canvasStoryId(collectionId));
+  const waitForCollection = async (collectionId: string) => {
+    const listed = await waitForIndexEntry(async () => Object.keys(await index()), collectionStoryId(collectionId));
     if (!listed) console.warn(`[addon-colab] MCP: collection "${collectionId}" is not in Storybook's index yet`);
     return listed;
   };
@@ -55,7 +55,7 @@ export async function registerColabMcp(app: DevServerApp, options: Options, { di
     createMcpRequestHandler({
       store,
       stories,
-      waitForCanvas,
+      waitForCollection,
       version: packageJson.version,
       isAllowedOriginHost: (host) => isValidHost(host, hostOptions),
     }),

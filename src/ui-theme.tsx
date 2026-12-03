@@ -1,7 +1,7 @@
 /**
  * Storybook's theme for UI the addon draws outside the manager (the collection page in the preview, and
  * this addon's own stories). The manager themes its UI itself; the preview has no theme of its own.
- * The collection page follows the manager's theme (see `chooseCanvasTheme`); stories pick one directly.
+ * The collection page follows the manager's theme (see `chooseCollectionTheme`); stories pick one directly.
  */
 import React, { type ReactNode } from 'react';
 
@@ -17,14 +17,14 @@ function resolveTheme(choice: ThemeChoice) {
 }
 
 /** The theme choices a story's parameters make for the collection page. */
-interface CanvasThemeParameters {
+interface CollectionThemeParameters {
   /** `parameters.colab.theme`: wins over the manager theme. */
   theme?: ThemeChoice;
   /** `parameters.docs.theme`: used only until (or unless) the manager says which theme it uses. */
   fallback?: ThemeChoice;
 }
 
-export function canvasThemeParameters(parameters: Record<string, unknown> | undefined): CanvasThemeParameters {
+export function collectionThemeParameters(parameters: Record<string, unknown> | undefined): CollectionThemeParameters {
   const colab = parameters?.colab as { theme?: ThemeChoice } | undefined;
   const docs = parameters?.docs as { theme?: ThemeChoice } | undefined;
   return { theme: colab?.theme, fallback: docs?.theme };
@@ -34,11 +34,11 @@ export function canvasThemeParameters(parameters: Record<string, unknown> | unde
  * The theme for the collection page, in order: `parameters.colab.theme`, the manager's theme (sent over
  * the channel, see `src/theme-sync.ts`), `parameters.docs.theme`, the system colour scheme.
  */
-export function chooseCanvasTheme({
+export function chooseCollectionTheme({
   theme,
   manager,
   fallback,
-}: CanvasThemeParameters & { manager?: ThemeVars }): ThemeChoice {
+}: CollectionThemeParameters & { manager?: ThemeVars }): ThemeChoice {
   return theme ?? manager ?? fallback;
 }
 

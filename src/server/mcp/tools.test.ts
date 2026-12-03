@@ -6,16 +6,16 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { type CanvasFile, parseCanvasFile } from '../../canvas-file';
-import type { CanvasChangeEvent } from '../../channel';
-import { type CanvasStore, createCanvasStore } from '../canvas-store';
+import { type CollectionFile, parseCollectionFile } from '../../collection-file';
+import type { CollectionChangeEvent } from '../../channel';
+import { type CollectionStore, createCollectionStore } from '../collection-store';
 import type { ThreadSummary } from './format';
 import { type ColabMcpServerOptions, type StoryIndex, createColabMcpServer } from './tools';
 
-const FIXTURE = join(__dirname, '../../__fixtures__/example-canvas.json');
+const FIXTURE = join(__dirname, '../../__fixtures__/example-collection.json');
 const OLDER_FILE = join(__dirname, '../../__fixtures__/older/v2-0.2.0-pre.json');
 const BASE_URL = 'http://localhost:6006';
-const CANVAS_URL = `${BASE_URL}/?path=/story/colab-collection-design-review--collection`;
+const COLLECTION_URL = `${BASE_URL}/?path=/story/colab-collection-design-review--collection`;
 
 const stories: StoryIndex = {
   'example-header--logged-out': {
@@ -46,7 +46,7 @@ const stories: StoryIndex = {
 };
 
 let dir: string;
-let store: CanvasStore;
+let store: CollectionStore;
 let client: Client;
 const clients: Client[] = [];
 
@@ -59,10 +59,10 @@ async function connect(options: Partial<ColabMcpServerOptions> = {}): Promise<Cl
   return connected;
 }
 
-async function readCanvas(id: string): Promise<CanvasFile> {
-  const result = parseCanvasFile(await readFile(join(dir, `${id}.json`), 'utf8'));
+async function readCollection(id: string): Promise<CollectionFile> {
+  const result = parseCollectionFile(await readFile(join(dir, `${id}.json`), 'utf8'));
   if (!result.ok) throw new Error(result.errors.join('\n'));
-  return result.canvas;
+  return result.collection;
 }
 
 async function callOn(target: Client, name: string, args: Record<string, unknown> = {}) {
@@ -87,7 +87,7 @@ const storyIds = (result: Record<string, any>): string[] => result.stories.map((
 beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), 'colab-mcp-'));
   await copyFile(FIXTURE, join(dir, 'design-review.json'));
-  store = createCanvasStore({ dir });
+  store = createCollectionStore({ dir });
   client = await connect();
 });
 
@@ -147,7 +147,7 @@ describe('list_collections', () => {
         collectionId: 'design-review',
         name: 'Design review',
         view: 'grid',
-        url: CANVAS_URL,
+        url: COLLECTION_URL,
         storyCount: 3,
         threadCount: 3,
         openThreadCount: 2,
@@ -176,7 +176,7 @@ describe('get_collection', () => {
       name: 'Design review',
       description: 'Header and button polish before the 0.2 release.',
       view: 'grid',
-      url: CANVAS_URL,
+      url: COLLECTION_URL,
       threadCount: 3,
       openThreadCount: 2,
     });
@@ -281,7 +281,7 @@ describe('create_collection', () => {
     let release!: () => void;
     const listed = new Promise<void>((resolve) => (release = resolve));
     const waiting = await connect({
-      waitForCanvas: async (collectionId) => {
+      waitForCollection: async (collectionId) => {
         waited.push(collectionId);
         await listed;
       },
@@ -292,7 +292,7 @@ describe('create_collection', () => {
     );
     await vi.waitFor(() => expect(waited).toEqual(['waits']));
     // The file is written (with its stories) before the wait starts.
-    expect((await readCanvas('waits')).items).toHaveLength(1);
+    expect((await readCollection('waits')).items).toHaveLength(1);
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(done).toBe(false);
     release();
@@ -300,7 +300,7 @@ describe('create_collection', () => {
   });
 
   it('creates a collection from stories with notes, in order, and returns its link', async () => {
-    const events: CanvasChangeEvent[] = [];
+    const events: CollectionChangeEvent[] = [];
     store.subscribe((event) => events.push(event));
     const result = await callJson('create_collection', {
       name: 'Button states',
@@ -328,7 +328,7 @@ describe('create_collection', () => {
     ]);
     expect(result.stories[0]).not.toHaveProperty('note');
 
-    const onDisk = await readCanvas('button-states');
+    const onDisk = await readCollection('button-states');
     expect(onDisk).toMatchObject({ schemaVersion: 3, view: 'rows' });
     expect(onDisk.items.map((item) => item.id)).toEqual(result.stories.map((s: { itemId: string }) => s.itemId));
     expect(events.every((event) => event.source === 'store' && event.id === 'button-states')).toBe(true);
@@ -342,7 +342,7 @@ describe('create_collection', () => {
   it('creates a collection in the columns view', async () => {
     const result = await callJson('create_collection', { name: 'Side by side', view: 'columns' });
     expect(result).toMatchObject({ collectionId: 'side-by-side', view: 'columns' });
-    expect(await readCanvas('side-by-side')).toMatchObject({ view: 'columns' });
+    expect(await readCollection('side-by-side')).toMatchObject({ view: 'columns' });
   });
 
   it('uses a given id and refuses one that is taken', async () => {
@@ -401,8 +401,8 @@ describe('add_stories', () => {
     ]);
     expect(result.addedItemIds).toEqual(result.stories.slice(3).map((s: { itemId: string }) => s.itemId));
     expect(result.alreadyInCollection).toEqual(['example-button--primary']);
-    expect(result.url).toBe(CANVAS_URL);
-    expect((await readCanvas('design-review')).items.at(-1)).toMatchObject({ note: 'Again, for contrast.' });
+    expect(result.url).toBe(COLLECTION_URL);
+    expect((await readCollection('design-review')).items.at(-1)).toMatchObject({ note: 'Again, for contrast.' });
   });
 
   it('inserts at an index', async () => {
@@ -461,7 +461,7 @@ describe('remove_story, set_story_note, reorder_stories, update_collection', () 
       note: null,
     });
     expect(cleared.stories[0]).not.toHaveProperty('note');
-    expect((await readCanvas('design-review')).items[0]).not.toHaveProperty('note');
+    expect((await readCollection('design-review')).items[0]).not.toHaveProperty('note');
     const tooLong = await call('set_story_note', {
       collectionId: 'design-review',
       itemId: 'item-page01',
@@ -471,7 +471,7 @@ describe('remove_story, set_story_note, reorder_stories, update_collection', () 
   });
 
   it('reorders: listed stories first, the rest after in their order', async () => {
-    const events: CanvasChangeEvent[] = [];
+    const events: CollectionChangeEvent[] = [];
     store.subscribe((event) => events.push(event));
     const result = await callJson('reorder_stories', {
       collectionId: 'design-review',
@@ -482,7 +482,7 @@ describe('remove_story, set_story_note, reorder_stories, update_collection', () 
       'item-button01',
       'item-header01',
     ]);
-    expect((await readCanvas('design-review')).items.map((item) => item.id)).toEqual([
+    expect((await readCollection('design-review')).items.map((item) => item.id)).toEqual([
       'item-page01',
       'item-button01',
       'item-header01',
@@ -511,20 +511,20 @@ describe('remove_story, set_story_note, reorder_stories, update_collection', () 
       name: 'Header review',
       description: null,
     });
-    expect(result).toMatchObject({ view: 'rows', name: 'Header review', url: CANVAS_URL });
+    expect(result).toMatchObject({ view: 'rows', name: 'Header review', url: COLLECTION_URL });
     expect(result).not.toHaveProperty('description');
-    expect(await readCanvas('design-review')).toMatchObject({ view: 'rows', name: 'Header review' });
+    expect(await readCollection('design-review')).toMatchObject({ view: 'rows', name: 'Header review' });
     expect((await call('update_collection', { collectionId: 'design-review' })).text).toMatch(/at least one/);
     expect((await call('update_collection', { collectionId: 'design-review', view: 'list' })).isError).toBe(true);
     // The retired free-layout view is gone: refused, naming the views there are.
     const removed = await call('update_collection', { collectionId: 'design-review', view: 'canvas' });
     expect(removed.isError).toBe(true);
     expect(removed.text).toMatch(/"grid".*"rows".*"columns"/);
-    expect((await readCanvas('design-review')).view).toBe('rows');
+    expect((await readCollection('design-review')).view).toBe('rows');
     expect(await callJson('update_collection', { collectionId: 'design-review', view: 'columns' })).toMatchObject({
       view: 'columns',
     });
-    expect(await readCanvas('design-review')).toMatchObject({ view: 'columns' });
+    expect(await readCollection('design-review')).toMatchObject({ view: 'columns' });
   });
 });
 
@@ -537,11 +537,11 @@ describe('viewports', () => {
   it('sets the collection viewport by name or width, and null removes it', async () => {
     const named = await callJson('update_collection', { collectionId: 'design-review', viewport: 'mobile1' });
     expect(named.viewport).toBe('mobile1');
-    expect((await readCanvas('design-review')).viewport).toEqual({ name: 'mobile1' });
+    expect((await readCollection('design-review')).viewport).toEqual({ name: 'mobile1' });
     expect((await callJson('update_collection', { collectionId: 'design-review', viewport: 1024 })).viewport).toBe(
       1024,
     );
-    expect((await readCanvas('design-review')).viewport).toEqual({ width: 1024 });
+    expect((await readCollection('design-review')).viewport).toEqual({ width: 1024 });
     expect((await callJson('update_collection', { collectionId: 'design-review', viewport: '800px' })).viewport).toBe(
       800,
     );
@@ -612,7 +612,7 @@ describe('viewports', () => {
     });
     expect(set.stories[1]).toMatchObject({ itemId: 'item-button01', viewport: 'tablet' });
     expect(set.stories[0]).not.toHaveProperty('viewport');
-    expect((await readCanvas('design-review')).items[1]?.viewport).toEqual({ name: 'tablet' });
+    expect((await readCollection('design-review')).items[1]?.viewport).toEqual({ name: 'tablet' });
     const width = await callJson('set_story_viewport', {
       collectionId: 'design-review',
       itemId: 'item-button01',
@@ -648,7 +648,7 @@ describe('viewports', () => {
     });
     expect(created.viewport).toBe('mobile2');
     expect(created.stories.map((story: { viewport?: unknown }) => story.viewport)).toEqual([undefined, 1280]);
-    expect(await readCanvas('phones')).toMatchObject({ viewport: { name: 'mobile2' } });
+    expect(await readCollection('phones')).toMatchObject({ viewport: { name: 'mobile2' } });
     const bad = await call('create_collection', {
       name: 'Nope',
       stories: [{ storyId: 'example-button--primary', viewport: 'pixel' }],
@@ -688,7 +688,7 @@ describe('list_threads', () => {
       lastAuthor: 'agent',
       lastMessageAt: '2026-11-25T15:20:00.000Z',
       waitingOn: 'user',
-      url: CANVAS_URL,
+      url: COLLECTION_URL,
       location: {
         type: 'element',
         itemId: 'item-header01',
@@ -765,7 +765,7 @@ describe('list_threads', () => {
 
 describe('start_thread', () => {
   it('asks the user about a whole story, written to the file and broadcast', async () => {
-    const events: CanvasChangeEvent[] = [];
+    const events: CollectionChangeEvent[] = [];
     store.subscribe((event) => events.push(event));
     const result = await callJson<ThreadSummary & { url: string }>('start_thread', {
       collectionId: 'design-review',
@@ -777,10 +777,10 @@ describe('start_thread', () => {
       status: 'open',
       lastAuthor: 'agent',
       waitingOn: 'user',
-      url: CANVAS_URL,
+      url: COLLECTION_URL,
       location: { type: 'story', itemId: 'item-page01', storyId: 'example-page--logged-in', inCollection: true },
     });
-    const stored = (await readCanvas('design-review')).threads.at(-1);
+    const stored = (await readCollection('design-review')).threads.at(-1);
     expect(stored).toMatchObject({
       id: result.threadId,
       author: 'agent',
@@ -807,7 +807,7 @@ describe('start_thread', () => {
       selector: 'header button:nth-of-type(2)',
       html: '',
     });
-    expect((await readCanvas('design-review')).threads.at(-1)?.anchor).toEqual({
+    expect((await readCollection('design-review')).threads.at(-1)?.anchor).toEqual({
       type: 'element',
       itemId: 'item-header01',
       target: {
@@ -840,8 +840,10 @@ describe('start_thread', () => {
       match: { state: 'ambiguous', matches: 2 },
     });
     expect(await listed()).toMatchObject({ selector: 'button', match: { state: 'ambiguous', matches: 2 } });
-    const canvas = await callJson<{ threads: ThreadSummary[] }>('get_collection', { collectionId: 'design-review' });
-    expect(canvas.threads.find((thread) => thread.threadId === started.threadId)!.location).toMatchObject({
+    const collection = await callJson<{ threads: ThreadSummary[] }>('get_collection', {
+      collectionId: 'design-review',
+    });
+    expect(collection.threads.find((thread) => thread.threadId === started.threadId)!.location).toMatchObject({
       match: { state: 'ambiguous', matches: 2 },
     });
     await store.reportThreadMatch({
@@ -881,7 +883,7 @@ describe('start_thread', () => {
       },
     });
     expect(result.location.selector).toBe(location.selector);
-    const onDisk = await readCanvas('design-review');
+    const onDisk = await readCollection('design-review');
     expect(onDisk.threads.at(-1)?.anchor).toEqual(onDisk.threads[0]!.anchor);
   });
 
@@ -977,8 +979,8 @@ describe('reply, resolve and reopen', () => {
       body: 'Added a Disabled story.',
     });
     expect(result.replies).toEqual([expect.objectContaining({ author: 'agent', body: 'Added a Disabled story.' })]);
-    expect(result).toMatchObject({ lastAuthor: 'agent', waitingOn: 'user', url: CANVAS_URL });
-    const stored = (await readCanvas('design-review')).threads.find((t) => t.id === 'thread-button01');
+    expect(result).toMatchObject({ lastAuthor: 'agent', waitingOn: 'user', url: COLLECTION_URL });
+    const stored = (await readCollection('design-review')).threads.find((t) => t.id === 'thread-button01');
     expect(stored?.replies).toEqual([expect.objectContaining({ author: 'agent', body: 'Added a Disabled story.' })]);
   });
 
@@ -987,12 +989,12 @@ describe('reply, resolve and reopen', () => {
     expect(resolved.status).toBe('resolved');
     expect(resolved.resolvedAt).toMatch(/Z$/);
     expect(resolved).not.toHaveProperty('waitingOn');
-    expect((await readCanvas('design-review')).threads[0]).toMatchObject({ status: 'resolved' });
+    expect((await readCollection('design-review')).threads[0]).toMatchObject({ status: 'resolved' });
 
     const reopened = await callJson('reopen_thread', { collectionId: 'design-review', threadId: 'thread-login01' });
     expect(reopened.status).toBe('open');
     expect(reopened).not.toHaveProperty('resolvedAt');
-    const stored = (await readCanvas('design-review')).threads[0];
+    const stored = (await readCollection('design-review')).threads[0];
     expect(stored?.status).toBe('open');
     expect(stored?.resolvedAt).toBeUndefined();
   });

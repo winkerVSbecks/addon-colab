@@ -11,22 +11,22 @@
  */
 import type { API_LayoutCustomisations } from 'storybook/internal/types';
 
-import { isCanvasEntry, isCanvasStoryId } from '../canvas-entry';
+import { isCollectionEntry, isCollectionStoryId } from '../collection-entry';
 
 type ShowPanel = NonNullable<API_LayoutCustomisations['showPanel']>;
 type LayoutState = Parameters<ShowPanel>[0];
 
 /** Whether the manager is showing a collection page. */
-export function isShowingCanvas(state: Pick<LayoutState, 'storyId' | 'index'>): boolean {
+export function isShowingCollection(state: Pick<LayoutState, 'storyId' | 'index'>): boolean {
   const { storyId, index } = state;
   if (!storyId) return false;
   const entry = index?.[storyId];
-  return entry ? isCanvasEntry(entry as { tags?: string[] }) : isCanvasStoryId(storyId);
+  return entry ? isCollectionEntry(entry as { tags?: string[] }) : isCollectionStoryId(storyId);
 }
 
 /** `showPanel` that hides the panel on collection pages and otherwise defers to `previous`. */
-export function hidePanelOnCanvases(previous?: ShowPanel): ShowPanel {
-  return (state, defaultValue) => (isShowingCanvas(state) ? false : previous?.(state, defaultValue));
+export function hidePanelOnCollections(previous?: ShowPanel): ShowPanel {
+  return (state, defaultValue) => (isShowingCollection(state) ? false : previous?.(state, defaultValue));
 }
 
 interface ConfigApi {
@@ -34,8 +34,8 @@ interface ConfigApi {
   setConfig: (config: { layoutCustomisations: API_LayoutCustomisations }) => void;
 }
 
-/** Installs `hidePanelOnCanvases` into the manager config, keeping other layout customisations. */
-export function installCanvasLayout(addons: ConfigApi): void {
+/** Installs `hidePanelOnCollections` into the manager config, keeping other layout customisations. */
+export function installCollectionLayout(addons: ConfigApi): void {
   const current = addons.getConfig().layoutCustomisations ?? {};
-  addons.setConfig({ layoutCustomisations: { ...current, showPanel: hidePanelOnCanvases(current.showPanel) } });
+  addons.setConfig({ layoutCustomisations: { ...current, showPanel: hidePanelOnCollections(current.showPanel) } });
 }

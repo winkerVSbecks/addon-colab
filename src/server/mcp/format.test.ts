@@ -1,16 +1,16 @@
 import { describe, expect, it } from 'vitest';
 
-import { createCanvasFile } from '../../canvas-file';
-import { describeAnchor, lastMessage, storiesFromIndex, summarizeCanvas, summarizeThread } from './format';
+import { createCollectionFile } from '../../collection-file';
+import { describeAnchor, lastMessage, storiesFromIndex, summarizeCollection, summarizeThread } from './format';
 
 const context = {
   lookup: () => undefined,
   indexAvailable: false,
-  canvasUrl: (id: string) => `/?path=/story/colab-collection-${id}--collection`,
+  collectionUrl: (id: string) => `/?path=/story/colab-collection-${id}--collection`,
 };
 
 describe('describeAnchor', () => {
-  const canvas = createCanvasFile({ id: 'rows', name: 'Rows', now: new Date('2026-11-25T00:00:00.000Z') });
+  const collection = createCollectionFile({ id: 'rows', name: 'Rows', now: new Date('2026-11-25T00:00:00.000Z') });
   const target = {
     storyId: 'example-rows--default',
     title: 'Example/Rows',
@@ -25,7 +25,7 @@ describe('describeAnchor', () => {
   it("passes on the row's text for an element in a repeated row", () => {
     const location = describeAnchor(
       { type: 'element', itemId: 'frame-a', target: { ...target, context: 'Row C Delete', lookAlikes: 4 } },
-      canvas,
+      collection,
       () => undefined,
     );
     expect(location).toMatchObject({ type: 'element', name: 'Delete', context: 'Row C Delete' });
@@ -34,18 +34,18 @@ describe('describeAnchor', () => {
   });
 
   it('leaves context out when the target has none', () => {
-    const location = describeAnchor({ type: 'element', itemId: 'frame-a', target }, canvas, () => undefined);
+    const location = describeAnchor({ type: 'element', itemId: 'frame-a', target }, collection, () => undefined);
     expect(location).not.toHaveProperty('context');
   });
 
   it('describes a thread about the collection as a whole', () => {
-    expect(describeAnchor({ type: 'collection' }, canvas, () => undefined)).toEqual({ type: 'collection' });
+    expect(describeAnchor({ type: 'collection' }, collection, () => undefined)).toEqual({ type: 'collection' });
   });
 });
 
-describe('summarizeCanvas', () => {
-  const base = createCanvasFile({ id: 'stories', name: 'Stories', now: new Date('2026-11-25T00:00:00.000Z') });
-  const canvas = {
+describe('summarizeCollection', () => {
+  const base = createCollectionFile({ id: 'stories', name: 'Stories', now: new Date('2026-11-25T00:00:00.000Z') });
+  const collection = {
     ...base,
     items: [
       { id: 'item-button', storyId: 'example-button--primary', viewport: { name: 'mobile1' } },
@@ -54,7 +54,7 @@ describe('summarizeCanvas', () => {
   };
 
   it('lists the stories in order with their notes and viewports, and nothing about positions or drawings', () => {
-    const details = summarizeCanvas(canvas, context);
+    const details = summarizeCollection(collection, context);
     expect(details.stories).toEqual([
       { itemId: 'item-button', storyId: 'example-button--primary', viewport: 'mobile1' },
       { itemId: 'item-header', storyId: 'example-header--logged-in', note: 'Spacing' },
@@ -65,7 +65,7 @@ describe('summarizeCanvas', () => {
 });
 
 describe('who spoke last', () => {
-  const canvas = createCanvasFile({ id: 'talk', name: 'Talk', now: new Date('2026-11-25T00:00:00.000Z') });
+  const collection = createCollectionFile({ id: 'talk', name: 'Talk', now: new Date('2026-11-25T00:00:00.000Z') });
   const thread = {
     id: 'thread-1',
     author: 'agent' as const,
@@ -78,14 +78,17 @@ describe('who spoke last', () => {
 
   it('is the starter until someone replies, and an open thread waits on the other side', () => {
     expect(lastMessage(thread)).toEqual({ author: 'agent', createdAt: '2026-11-25T10:00:00.000Z' });
-    expect(summarizeThread(thread, canvas, () => undefined)).toMatchObject({ lastAuthor: 'agent', waitingOn: 'user' });
+    expect(summarizeThread(thread, collection, () => undefined)).toMatchObject({
+      lastAuthor: 'agent',
+      waitingOn: 'user',
+    });
     const answered = {
       ...thread,
       replies: [
         { id: 'reply-1', author: 'user' as const, body: 'Yes, the small one.', createdAt: '2026-11-25T11:00:00.000Z' },
       ],
     };
-    expect(summarizeThread(answered, canvas, () => undefined)).toMatchObject({
+    expect(summarizeThread(answered, collection, () => undefined)).toMatchObject({
       lastAuthor: 'user',
       lastMessageAt: '2026-11-25T11:00:00.000Z',
       waitingOn: 'agent',
@@ -94,7 +97,7 @@ describe('who spoke last', () => {
 
   it('waits on nobody once resolved', () => {
     const resolved = { ...thread, status: 'resolved' as const, resolvedAt: '2026-11-25T12:00:00.000Z' };
-    expect(summarizeThread(resolved, canvas, () => undefined)).not.toHaveProperty('waitingOn');
+    expect(summarizeThread(resolved, collection, () => undefined)).not.toHaveProperty('waitingOn');
   });
 });
 

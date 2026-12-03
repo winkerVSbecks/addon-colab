@@ -4,17 +4,17 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { canvasStoryId } from '../canvas-entry';
-import { createCanvasFile, serializeCanvasFile } from '../canvas-file';
-import { registerCanvasChannel } from '../server/canvas-channel';
-import { type CanvasStore, createCanvasStore } from '../server/canvas-store';
-import { BROKEN_CANVAS_STATUS, brokenCanvasStatuses, trackBrokenCanvases } from './broken-status';
+import { collectionStoryId } from '../collection-entry';
+import { createCollectionFile, serializeCollectionFile } from '../collection-file';
+import { registerCollectionChannel } from '../server/collection-channel';
+import { type CollectionStore, createCollectionStore } from '../server/collection-store';
+import { BROKEN_COLLECTION_STATUS, brokenCollectionStatuses, trackBrokenCollections } from './broken-status';
 
 vi.mock('storybook/manager-api', () => ({ experimental_getStatusStore: vi.fn() }));
 
 describe('broken collection statuses', () => {
   it('gives each unreadable file a warning on its sidebar entry', () => {
-    const statuses = brokenCanvasStatuses({
+    const statuses = brokenCollectionStatuses({
       collections: [],
       invalid: [
         { id: 'broken', file: 'broken.json', errors: ['schemaVersion: required'] },
@@ -23,25 +23,25 @@ describe('broken collection statuses', () => {
     });
     expect(statuses).toEqual([
       expect.objectContaining({
-        storyId: canvasStoryId('broken'),
-        typeId: BROKEN_CANVAS_STATUS,
+        storyId: collectionStoryId('broken'),
+        typeId: BROKEN_COLLECTION_STATUS,
         value: 'status-value:warning',
         description: 'broken.json: schemaVersion: required',
       }),
-      expect.objectContaining({ storyId: canvasStoryId('My Board!') }),
+      expect.objectContaining({ storyId: collectionStoryId('My Board!') }),
     ]);
   });
 
   describe('with a real store', () => {
     let dir: string;
-    let store: CanvasStore;
+    let store: CollectionStore;
     let channel: Channel;
 
     beforeEach(async () => {
       dir = await mkdtemp(join(tmpdir(), 'colab-status-'));
-      store = createCanvasStore({ dir });
+      store = createCollectionStore({ dir });
       channel = new Channel({});
-      registerCanvasChannel(channel, store);
+      registerCollectionChannel(channel, store);
     });
 
     afterEach(async () => {
@@ -50,14 +50,14 @@ describe('broken collection statuses', () => {
     });
 
     it('sets statuses from the collection list', async () => {
-      await writeFile(join(dir, 'ok.json'), serializeCanvasFile(createCanvasFile({ id: 'ok', name: 'Ok' })));
+      await writeFile(join(dir, 'ok.json'), serializeCollectionFile(createCollectionFile({ id: 'ok', name: 'Ok' })));
       await writeFile(join(dir, 'broken.json'), '{');
       const statusStore = { set: vi.fn(), unset: vi.fn() };
-      const stop = trackBrokenCanvases(channel, statusStore);
+      const stop = trackBrokenCollections(channel, statusStore);
       await vi.waitFor(() => expect(statusStore.set).toHaveBeenCalled());
       expect(statusStore.unset).toHaveBeenCalled();
       expect(statusStore.set.mock.calls[0]![0].map((status: { storyId: string }) => status.storyId)).toEqual([
-        canvasStoryId('broken'),
+        collectionStoryId('broken'),
       ]);
       stop();
     });

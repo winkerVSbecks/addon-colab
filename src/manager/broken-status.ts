@@ -6,17 +6,17 @@
 import { experimental_getStatusStore } from 'storybook/manager-api';
 import type { Status } from 'storybook/internal/types';
 
-import { canvasStoryId } from '../canvas-entry';
-import { type CanvasListing, type ChannelLike, onCanvasChanged, requestCanvas } from '../channel';
+import { collectionStoryId } from '../collection-entry';
+import { type CollectionListing, type ChannelLike, onCollectionChanged, requestCollection } from '../channel';
 import { ADDON_ID } from '../constants';
 
-export const BROKEN_CANVAS_STATUS = `${ADDON_ID}/broken-collection`;
+export const BROKEN_COLLECTION_STATUS = `${ADDON_ID}/broken-collection`;
 
 /** One warning status per collection file that cannot be read. */
-export function brokenCanvasStatuses(listing: CanvasListing): Status[] {
+export function brokenCollectionStatuses(listing: CollectionListing): Status[] {
   return listing.invalid.map((file) => ({
-    storyId: canvasStoryId(file.id),
-    typeId: BROKEN_CANVAS_STATUS,
+    storyId: collectionStoryId(file.id),
+    typeId: BROKEN_COLLECTION_STATUS,
     value: 'status-value:warning',
     title: "Collection file can't be read",
     description: `${file.file}: ${file.errors.join('; ')}`,
@@ -26,27 +26,27 @@ export function brokenCanvasStatuses(listing: CanvasListing): Status[] {
 type StatusStoreLike = Pick<ReturnType<typeof experimental_getStatusStore>, 'set' | 'unset'>;
 
 /** Keeps the statuses in step with the collection server. Returns a function that stops it. */
-export function trackBrokenCanvases(
+export function trackBrokenCollections(
   channel: ChannelLike,
-  store: StatusStoreLike = experimental_getStatusStore(BROKEN_CANVAS_STATUS),
+  store: StatusStoreLike = experimental_getStatusStore(BROKEN_COLLECTION_STATUS),
 ): () => void {
   let latest = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const load = () => {
     const request = ++latest;
-    requestCanvas(channel, 'list').then(
+    requestCollection(channel, 'list').then(
       (listing) => {
         if (request !== latest) return;
         store.unset();
-        store.set(brokenCanvasStatuses(listing));
+        store.set(brokenCollectionStatuses(listing));
       },
       () => {
-        // No canvas server (it stopped): leave the last known statuses.
+        // No collection server (it stopped): leave the last known statuses.
       },
     );
   };
   load();
-  const unsubscribe = onCanvasChanged(channel, () => {
+  const unsubscribe = onCollectionChanged(channel, () => {
     clearTimeout(timer);
     timer = setTimeout(load, 100);
   });

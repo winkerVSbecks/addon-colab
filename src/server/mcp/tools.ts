@@ -11,30 +11,30 @@ import { z } from 'zod';
 
 import {
   type Anchor,
-  CANVAS_ID_PATTERN,
-  type CanvasFile,
+  COLLECTION_ID_PATTERN,
+  type CollectionFile,
   MAX_MESSAGE_LENGTH,
   MAX_VIEWPORT_WIDTH,
   MIN_VIEWPORT_WIDTH,
   type ViewportChoice,
   authorSchema,
-  canvasDescriptionSchema,
-  canvasNameSchema,
-  canvasViewSchema,
+  collectionDescriptionSchema,
+  collectionNameSchema,
+  collectionViewSchema,
   elementTargetSchema,
   itemNoteSchema,
   messageBodySchema,
   threadStatusSchema,
-} from '../../canvas-file';
-import { canvasStoryId } from '../../canvas-entry';
+} from '../../collection-file';
+import { collectionStoryId } from '../../collection-entry';
 import { parseViewportInput, viewportSize } from '../../viewports';
-import { CanvasStoreError, type CanvasStore } from '../canvas-store';
+import { CollectionStoreError, type CollectionStore } from '../collection-store';
 import {
   type FormatContext,
   type StoryInfo,
   type StoryLookup,
   lastMessage,
-  summarizeCanvas,
+  summarizeCollection,
   summarizeOverview,
   summarizeThread,
 } from './format';
@@ -48,7 +48,7 @@ export type StoryIndex = Readonly<Record<string, StoryInfo>>;
 export type StoryIndexSource = () => Promise<StoryIndex>;
 
 export interface ColabMcpServerOptions {
-  store: CanvasStore;
+  store: CollectionStore;
   /**
    * The story index. Adds title and story file to results, and is how new stories are checked.
    * Without it (or when it fails) those fields are left out and tools that add stories refuse.
@@ -61,7 +61,7 @@ export interface ColabMcpServerOptions {
    * `create_collection` returns opens the new collection straight away. Without it, `create_collection` returns
    * as soon as the file is written.
    */
-  waitForCanvas?: (collectionId: string) => Promise<unknown>;
+  waitForCollection?: (collectionId: string) => Promise<unknown>;
   version?: string;
 }
 
@@ -84,7 +84,7 @@ Item ids (itemId) identify a story in one collection; the same story can be in s
 
 const collectionId = z
   .string()
-  .regex(CANVAS_ID_PATTERN, 'must be a collection id (lowercase slug) as returned by list_collections')
+  .regex(COLLECTION_ID_PATTERN, 'must be a collection id (lowercase slug) as returned by list_collections')
   .describe('Collection id from list_collections or create_collection, e.g. "design-review".');
 const shortId = z.string().min(1).max(100);
 const itemIdInput = shortId.describe('Item id of a story in this collection (stories[].itemId from get_collection).');
@@ -143,7 +143,7 @@ const storyAnchorInput = z
     y: z.number().nonnegative().optional().describe("Offset from the story's top edge; give with x."),
   })
   .describe('Pin to a whole story (a question or remark about the story, not one element).');
-const canvasAnchorInput = z
+const collectionAnchorInput = z
   .object({ type: z.literal('collection') })
   .describe('About the collection as a whole, not one story (e.g. what the collection is missing).');
 const sameAsAnchorInput = z
@@ -153,7 +153,7 @@ const sameAsAnchorInput = z
 const anchorInput = z.discriminatedUnion('type', [
   elementAnchorInput,
   storyAnchorInput,
-  canvasAnchorInput,
+  collectionAnchorInput,
   sameAsAnchorInput,
 ]);
 type AnchorInput = z.infer<typeof anchorInput>;
@@ -172,7 +172,7 @@ export function createColabMcpServer({
   store,
   stories,
   baseUrl,
-  waitForCanvas,
+  waitForCollection,
   version = '0.0.0',
 }: ColabMcpServerOptions): McpServer {
   const server = new McpServer({ name: MCP_SERVER_NAME, version }, { instructions: INSTRUCTIONS });
@@ -187,16 +187,16 @@ export function createColabMcpServer({
     const known = entries ?? {};
     return { lookup: (id) => (Object.hasOwn(known, id) ? known[id] : undefined), entries: known, available: !!entries };
   };
-  const canvasUrl = (id: string) => `${(baseUrl ?? '').replace(/\/+$/, '')}/?path=/story/${canvasStoryId(id)}`;
+  const collectionUrl = (id: string) => `${(baseUrl ?? '').replace(/\/+$/, '')}/?path=/story/${collectionStoryId(id)}`;
   const matchOf = (collectionId: string, threadId: string) => store.threadMatch(collectionId, threadId);
   const contextFor = (index: IndexSnapshot): FormatContext => ({
     lookup: index.lookup,
     indexAvailable: index.available,
-    canvasUrl,
+    collectionUrl,
     matchOf,
   });
-  const overview = async (canvas: CanvasFile, index?: IndexSnapshot) =>
-    summarizeOverview(canvas, contextFor(index ?? (await readIndex())));
+  const overview = async (collection: CollectionFile, index?: IndexSnapshot) =>
+    summarizeOverview(collection, contextFor(index ?? (await readIndex())));
   /** The agent's viewport input as a stored choice, checked against the project's viewport list. */
   const toViewport = (input: string | number): ViewportChoice => {
     const { options, known } = store.viewportOptions();
@@ -224,9 +224,9 @@ export function createColabMcpServer({
         : "This is Storybook's default list: no collection page has reported this project's own list since Storybook started (open any collection to report it)."
     }`;
   };
-  const threadResult = async (thread: CanvasFile['threads'][number], canvas: CanvasFile) => ({
-    ...summarizeThread(thread, canvas, (await readIndex()).lookup, matchOf),
-    url: canvasUrl(canvas.id),
+  const threadResult = async (thread: CollectionFile['threads'][number], collection: CollectionFile) => ({
+    ...summarizeThread(thread, collection, (await readIndex()).lookup, matchOf),
+    url: collectionUrl(collection.id),
   });
 
   // ---------------------------------------------------------------------------------------------
@@ -251,7 +251,7 @@ export function createColabMcpServer({
               collectionId: id,
               name,
               view,
-              url: canvasUrl(id),
+              url: collectionUrl(id),
               createdAt,
               updatedAt,
               storyCount: itemCount,
@@ -275,8 +275,8 @@ export function createColabMcpServer({
     },
     ({ collectionId: id }) =>
       run(async () => {
-        const canvas = await store.get({ id });
-        return summarizeCanvas(canvas, contextFor(await readIndex()));
+        const collection = await store.get({ id });
+        return summarizeCollection(collection, contextFor(await readIndex()));
       }),
   );
 
@@ -328,11 +328,11 @@ export function createColabMcpServer({
       description:
         'Creates a collection from the stories the user asked for, in order, each with an optional note. Every story id must be in Storybook\'s index (find_stories); unknown ids are named and nothing is created. The id is made from the name (with "-2", "-3"… if taken) unless given. Returns the collection with its link (url): give it to the user.',
       inputSchema: {
-        name: canvasNameSchema.describe('Display name, e.g. "Checkout flow".'),
-        description: canvasDescriptionSchema
+        name: collectionNameSchema.describe('Display name, e.g. "Checkout flow".'),
+        description: collectionDescriptionSchema
           .optional()
           .describe('What the collection is for, shown at the top of the page. Max 2000 characters.'),
-        view: canvasViewSchema
+        view: collectionViewSchema
           .optional()
           .describe(
             '"grid" (default: a grid of stories), "rows" (one full-width story per row) or "columns" (full-size stories side by side in one row that scrolls sideways, for comparing).',
@@ -351,11 +351,11 @@ export function createColabMcpServer({
       run(async () => {
         const index = await readIndex();
         const items = checkStories(input, index, toViewport);
-        const canvasViewport = viewport === undefined ? undefined : toViewport(viewport);
-        let canvas = await store.create({ name, description, view, id, viewport: canvasViewport });
-        if (items.length) canvas = (await store.addItems({ collectionId: canvas.id, items })).collection;
-        await waitForCanvas?.(canvas.id);
-        return overview(canvas, index);
+        const collectionViewport = viewport === undefined ? undefined : toViewport(viewport);
+        let collection = await store.create({ name, description, view, id, viewport: collectionViewport });
+        if (items.length) collection = (await store.addItems({ collectionId: collection.id, items })).collection;
+        await waitForCollection?.(collection.id);
+        return overview(collection, index);
       }),
   );
 
@@ -377,10 +377,10 @@ export function createColabMcpServer({
         const index = await readIndex();
         const items = checkStories(input, index, toViewport);
         const existing = new Set((await store.get({ id })).items.map((item) => item.storyId));
-        const { collection: canvas, items: added } = await store.addItems({ collectionId: id, items, index: at });
+        const { collection: collection, items: added } = await store.addItems({ collectionId: id, items, index: at });
         const already = [...new Set(items.map((item) => item.storyId).filter((storyId) => existing.has(storyId)))];
         return {
-          ...(await overview(canvas, index)),
+          ...(await overview(collection, index)),
           addedItemIds: added.map((item) => item.id),
           ...(already.length ? { alreadyInCollection: already } : {}),
         };
@@ -398,10 +398,10 @@ export function createColabMcpServer({
     },
     ({ collectionId: id, itemId }) =>
       run(async () => {
-        const { collection: canvas, item } = await store.removeItem({ collectionId: id, itemId });
-        const threads = canvas.threads.filter((t) => t.anchor.type !== 'collection' && t.anchor.itemId === itemId);
+        const { collection: collection, item } = await store.removeItem({ collectionId: id, itemId });
+        const threads = collection.threads.filter((t) => t.anchor.type !== 'collection' && t.anchor.itemId === itemId);
         return {
-          ...(await overview(canvas)),
+          ...(await overview(collection)),
           removed: { itemId: item.id, storyId: item.storyId },
           ...(threads.length ? { threadsAboutRemovedStory: threads.map((t) => t.id) } : {}),
         };
@@ -481,9 +481,9 @@ export function createColabMcpServer({
         'Changes a collection\'s name, description (null removes it), view ("grid", "rows" or "columns") or viewport (the viewport every story without its own renders at; null = each view\'s default). Give only what changes. Returns the collection.',
       inputSchema: {
         collectionId,
-        name: canvasNameSchema.optional(),
+        name: collectionNameSchema.optional(),
         description: z.string().max(2000).nullable().optional().describe('New description, or null to remove it.'),
-        view: canvasViewSchema.optional(),
+        view: collectionViewSchema.optional(),
         viewport: viewportInput
           .nullable()
           .optional()
@@ -500,12 +500,12 @@ export function createColabMcpServer({
         }
         // Checked before anything is written, so a bad viewport changes nothing.
         const choice = viewport === undefined || viewport === null ? viewport : toViewport(viewport);
-        let canvas = await store.get({ id });
-        if (name !== undefined) canvas = await store.rename({ id, name });
-        if (description !== undefined) canvas = await store.setDescription({ id, description });
-        if (view !== undefined) canvas = await store.setView({ id, view });
-        if (choice !== undefined) canvas = await store.setViewport({ id, viewport: choice });
-        return overview(canvas);
+        let collection = await store.get({ id });
+        if (name !== undefined) collection = await store.rename({ id, name });
+        if (description !== undefined) collection = await store.setDescription({ id, description });
+        if (view !== undefined) collection = await store.setView({ id, view });
+        if (choice !== undefined) collection = await store.setViewport({ id, viewport: choice });
+        return overview(collection);
       }),
   );
 
@@ -535,25 +535,25 @@ export function createColabMcpServer({
     },
     ({ collectionId: id, status, author, waitingOn }) =>
       run(async () => {
-        const ids = id ? [id] : (await store.list()).collections.map((canvas) => canvas.id);
+        const ids = id ? [id] : (await store.list()).collections.map((collection) => collection.id);
         const { lookup } = await readIndex();
         const threads = [];
-        for (const canvasIdToRead of ids) {
-          let canvas: CanvasFile;
+        for (const collectionIdToRead of ids) {
+          let collection: CollectionFile;
           try {
-            canvas = await store.get({ id: canvasIdToRead });
+            collection = await store.get({ id: collectionIdToRead });
           } catch (error) {
             // A collection deleted between list and get is skipped when listing all collections.
-            if (!id && error instanceof CanvasStoreError && error.code === 'NOT_FOUND') continue;
+            if (!id && error instanceof CollectionStoreError && error.code === 'NOT_FOUND') continue;
             throw error;
           }
-          for (const thread of canvas.threads) {
+          for (const thread of collection.threads) {
             if (status && thread.status !== status) continue;
             if (author && thread.author !== author) continue;
             if (waitingOn && (thread.status !== 'open' || lastMessage(thread).author === waitingOn)) continue;
             threads.push({
-              ...summarizeThread(thread, canvas, lookup, matchOf),
-              url: canvasUrl(canvas.id),
+              ...summarizeThread(thread, collection, lookup, matchOf),
+              url: collectionUrl(collection.id),
             });
           }
         }
@@ -579,10 +579,14 @@ export function createColabMcpServer({
     },
     ({ collectionId: id, body: text, anchor }) =>
       run(async () => {
-        const canvas = await store.get({ id });
+        const collection = await store.get({ id });
         const { thread, collection: updated } = await store.addThread({
           collectionId: id,
-          thread: { author: 'agent', body: text, anchor: resolveAnchor(anchor, canvas, (await readIndex()).lookup) },
+          thread: {
+            author: 'agent',
+            body: text,
+            anchor: resolveAnchor(anchor, collection, (await readIndex()).lookup),
+          },
         });
         return threadResult(thread, updated);
       }),
@@ -603,12 +607,12 @@ export function createColabMcpServer({
     },
     ({ collectionId: id, threadId, body: text }) =>
       run(async () => {
-        const { thread, collection: canvas } = await store.addReply({
+        const { thread, collection: collection } = await store.addReply({
           collectionId: id,
           threadId,
           reply: { author: 'agent', body: text },
         });
-        return threadResult(thread, canvas);
+        return threadResult(thread, collection);
       }),
   );
 
@@ -623,8 +627,8 @@ export function createColabMcpServer({
     },
     ({ collectionId: id, threadId }) =>
       run(async () => {
-        const { thread, collection: canvas } = await store.resolveThread({ collectionId: id, threadId });
-        return threadResult(thread, canvas);
+        const { thread, collection: collection } = await store.resolveThread({ collectionId: id, threadId });
+        return threadResult(thread, collection);
       }),
   );
 
@@ -638,8 +642,8 @@ export function createColabMcpServer({
     },
     ({ collectionId: id, threadId }) =>
       run(async () => {
-        const { thread, collection: canvas } = await store.reopenThread({ collectionId: id, threadId });
-        return threadResult(thread, canvas);
+        const { thread, collection: collection } = await store.reopenThread({ collectionId: id, threadId });
+        return threadResult(thread, collection);
       }),
   );
 
@@ -689,10 +693,10 @@ function checkStories(
 }
 
 /** Turns the agent's anchor input into a stored anchor, checking it against the collection. */
-function resolveAnchor(input: AnchorInput, canvas: CanvasFile, lookup: StoryLookup): Anchor {
+function resolveAnchor(input: AnchorInput, collection: CollectionFile, lookup: StoryLookup): Anchor {
   switch (input.type) {
     case 'element': {
-      const item = findItem(canvas, input.itemId);
+      const item = findItem(collection, input.itemId);
       const { storyId = item.storyId, title, importPath, html = '', text = '', ...rest } = input.target;
       if (storyId !== item.storyId) {
         throw new ToolInputError(
@@ -714,7 +718,7 @@ function resolveAnchor(input: AnchorInput, canvas: CanvasFile, lookup: StoryLook
       };
     }
     case 'story': {
-      const item = findItem(canvas, input.itemId);
+      const item = findItem(collection, input.itemId);
       if ((input.x === undefined) !== (input.y === undefined)) {
         throw new ToolInputError('anchor.x and anchor.y must be given together');
       }
@@ -728,23 +732,25 @@ function resolveAnchor(input: AnchorInput, canvas: CanvasFile, lookup: StoryLook
     case 'collection':
       return { type: 'collection' };
     case 'sameAs': {
-      const existing = canvas.threads.find((thread) => thread.id === input.threadId);
+      const existing = collection.threads.find((thread) => thread.id === input.threadId);
       if (!existing) {
-        throw new ToolInputError(`no thread "${input.threadId}" in collection "${canvas.id}"`);
+        throw new ToolInputError(`no thread "${input.threadId}" in collection "${collection.id}"`);
       }
       return existing.anchor;
     }
   }
 }
 
-function describeItems(canvas: CanvasFile): string {
-  return canvas.items.map((item) => `${item.id} (${item.storyId})`).join(', ') || 'none';
+function describeItems(collection: CollectionFile): string {
+  return collection.items.map((item) => `${item.id} (${item.storyId})`).join(', ') || 'none';
 }
 
-function findItem(canvas: CanvasFile, itemId: string) {
-  const item = canvas.items.find((candidate) => candidate.id === itemId);
+function findItem(collection: CollectionFile, itemId: string) {
+  const item = collection.items.find((candidate) => candidate.id === itemId);
   if (!item) {
-    throw new ToolInputError(`no item "${itemId}" in collection "${canvas.id}"; items: ${describeItems(canvas)}`);
+    throw new ToolInputError(
+      `no item "${itemId}" in collection "${collection.id}"; items: ${describeItems(collection)}`,
+    );
   }
   return item;
 }
@@ -756,7 +762,7 @@ async function run(body: () => Promise<unknown>): Promise<CallToolResult> {
     return { content: [{ type: 'text', text: JSON.stringify(value) }] };
   } catch (error) {
     let text: string;
-    if (error instanceof CanvasStoreError) {
+    if (error instanceof CollectionStoreError) {
       text = `${error.code}: ${error.message}`;
     } else if (error instanceof ToolInputError) {
       text = `INVALID_INPUT: ${error.message}`;

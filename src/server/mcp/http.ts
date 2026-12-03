@@ -14,7 +14,7 @@ import type { TLSSocket } from 'node:tls';
 
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 
-import type { CanvasStore } from '../canvas-store';
+import type { CollectionStore } from '../collection-store';
 import { createColabMcpServer, type StoryIndexSource } from './tools';
 
 /** Distinct from `@storybook/addon-mcp`'s `/mcp`, so both addons can be installed together. */
@@ -24,10 +24,10 @@ export const COLAB_MCP_ENDPOINT = '/colab/mcp';
 export const MAX_BODY_BYTES = 1024 * 1024;
 
 interface McpHandlerOptions {
-  store: CanvasStore;
+  store: CollectionStore;
   stories?: StoryIndexSource;
-  /** See `ColabMcpServerOptions.waitForCanvas`. */
-  waitForCanvas?: (collectionId: string) => Promise<unknown>;
+  /** See `ColabMcpServerOptions.waitForCollection`. */
+  waitForCollection?: (collectionId: string) => Promise<unknown>;
   version?: string;
   /**
    * Whether a browser Origin (its `host[:port]`) may call the endpoint. Storybook's `isValidHost`

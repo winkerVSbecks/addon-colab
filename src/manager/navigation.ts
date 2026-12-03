@@ -6,7 +6,7 @@
  */
 import type { API } from 'storybook/manager-api';
 
-import { canvasStoryId, isCanvasEntry, isCanvasStoryId } from '../canvas-entry';
+import { collectionStoryId, isCollectionEntry, isCollectionStoryId } from '../collection-entry';
 
 type NavigationApi = Pick<API, 'getData' | 'getIndex' | 'getUrlState' | 'selectStory'>;
 
@@ -39,12 +39,12 @@ function hasEntry(api: NavigationApi, storyId: string): boolean {
  * entry before the preview can load it (see `src/entry-ready.ts`). Whatever it resolves to, or if it
  * throws, the collection is opened anyway.
  */
-export async function openCanvas(
+export async function openCollection(
   api: NavigationApi,
   fileId: string,
   { timeoutMs = 10_000, ready }: { timeoutMs?: number; ready?: (storyId: string) => Promise<unknown> } = {},
 ): Promise<boolean> {
-  const storyId = canvasStoryId(fileId);
+  const storyId = collectionStoryId(fileId);
   const found = await waitFor(() => hasEntry(api, storyId), timeoutMs);
   if (!found) return false;
   await ready?.(storyId).catch(() => undefined);
@@ -53,15 +53,15 @@ export async function openCanvas(
 }
 
 /** Whether the collection with this file id is the page being shown. */
-function isCanvasOpen(api: Pick<API, 'getUrlState'>, fileId: string): boolean {
-  return api.getUrlState().storyId === canvasStoryId(fileId);
+function isCollectionOpen(api: Pick<API, 'getUrlState'>, fileId: string): boolean {
+  return api.getUrlState().storyId === collectionStoryId(fileId);
 }
 
 /** Where to land after leaving a collection: the first entry that is not a collection, else another collection. */
 function fallbackEntryId(api: NavigationApi, leaving: string): string | undefined {
   const entries = Object.values(api.getIndex()?.entries ?? {});
   return (
-    entries.find((entry) => !isCanvasEntry(entry))?.id ??
+    entries.find((entry) => !isCollectionEntry(entry))?.id ??
     entries.find((entry) => entry.type === 'story' && entry.id !== leaving)?.id
   );
 }
@@ -71,9 +71,9 @@ function fallbackEntryId(api: NavigationApi, leaving: string): string | undefine
  * waits until the URL has changed. With nothing else in the index it stays, and Storybook shows its
  * own "not found" screen once the entry is gone.
  */
-export async function leaveCanvas(api: NavigationApi, fileId: string): Promise<void> {
-  if (!isCanvasOpen(api, fileId)) return;
-  await leaveStory(api, canvasStoryId(fileId));
+export async function leaveCollection(api: NavigationApi, fileId: string): Promise<void> {
+  if (!isCollectionOpen(api, fileId)) return;
+  await leaveStory(api, collectionStoryId(fileId));
 }
 
 async function leaveStory(api: NavigationApi, storyId: string): Promise<void> {
@@ -88,9 +88,9 @@ async function leaveStory(api: NavigationApi, storyId: string): Promise<void> {
  * (its file was deleted by hand, by git, or anywhere else), leaves it. This does not rely on the
  * collection store noticing the delete.
  */
-export async function leaveRemovedCanvas(api: NavigationApi, waitMs = 2_000): Promise<void> {
+export async function leaveRemovedCollection(api: NavigationApi, waitMs = 2_000): Promise<void> {
   const { storyId } = api.getUrlState();
-  if (!storyId || !isCanvasStoryId(storyId)) return;
+  if (!storyId || !isCollectionStoryId(storyId)) return;
   const removed = await waitFor(() => !hasEntry(api, storyId), waitMs);
   if (removed && api.getUrlState().storyId === storyId) await leaveStory(api, storyId);
 }

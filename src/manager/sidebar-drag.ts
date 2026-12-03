@@ -15,7 +15,7 @@
  * components (a component row is not a story, so it keeps expanding on click).
  */
 import { STORY_DRAG_TYPE } from '../constants';
-import { isCanvasEntry, isCanvasStoryId } from '../canvas-entry';
+import { isCollectionEntry, isCollectionStoryId } from '../collection-entry';
 
 /** What this module needs from the manager API. */
 interface SidebarDragApi {
@@ -36,14 +36,14 @@ export function draggableStoryId(row: Element, api: Pick<SidebarDragApi, 'getDat
   if (html.dataset.nodetype !== 'story') return undefined;
   if ((html.dataset.refId ?? INTERNAL_REF) !== INTERNAL_REF) return undefined;
   const id = html.dataset.itemId;
-  if (!id || isCanvasStoryId(id)) return undefined;
+  if (!id || isCollectionStoryId(id)) return undefined;
   let entry: ReturnType<SidebarDragApi['getData']>;
   try {
     entry = api.getData(id);
   } catch {
     return undefined;
   }
-  if (!entry || entry.type !== 'story' || isCanvasEntry(entry)) return undefined;
+  if (!entry || entry.type !== 'story' || isCollectionEntry(entry)) return undefined;
   return id;
 }
 

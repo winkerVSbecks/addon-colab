@@ -13,7 +13,7 @@
  *   (`globals=viewport.value:mobile1`), as Storybook's own URLs do, so the story's tooling (anything
  *   reading `globals.viewport`) agrees with the width it is drawn at.
  */
-import type { ViewportChoice } from './canvas-file';
+import type { ViewportChoice } from './collection-file';
 
 /**
  * Storybook's default viewport list (`MINIMAL_VIEWPORTS` from `storybook/viewport`; the same in
@@ -189,12 +189,12 @@ export function choiceViewport(
 export function resolveStoryViewport({
   item,
   story,
-  canvas,
+  collection,
   options,
 }: {
   item?: ViewportChoice;
   story?: OwnViewport;
-  canvas?: ViewportChoice;
+  collection?: ViewportChoice;
   options: readonly ViewportOption[];
 }): ResolvedViewport {
   const fromItem = choiceViewport(item, options);
@@ -208,8 +208,8 @@ export function resolveStoryViewport({
       ...(story.height !== undefined ? { height: story.height } : {}),
     };
   }
-  const fromCanvas = choiceViewport(canvas, options);
-  if (fromCanvas) return { source: 'collection', ...fromCanvas };
+  const fromCollection = choiceViewport(collection, options);
+  if (fromCollection) return { source: 'collection', ...fromCollection };
   return { source: 'view' };
 }
 

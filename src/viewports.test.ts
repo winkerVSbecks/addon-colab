@@ -97,20 +97,20 @@ describe('order of precedence', () => {
   const story = { key: 'phone', label: 'Phone', width: 375, height: 667 };
 
   it('per-story override, then the story’s own viewport, then the collection, then the view default', () => {
-    expect(resolveStoryViewport({ item: { width: 500 }, story, canvas: { name: 'wide' }, options })).toEqual({
+    expect(resolveStoryViewport({ item: { width: 500 }, story, collection: { name: 'wide' }, options })).toEqual({
       source: 'item',
       label: '500px',
       width: 500,
       global: '500-100pct',
     });
-    expect(resolveStoryViewport({ story, canvas: { name: 'wide' }, options })).toEqual({
+    expect(resolveStoryViewport({ story, collection: { name: 'wide' }, options })).toEqual({
       source: 'story',
       key: 'phone',
       label: 'Phone',
       width: 375,
       height: 667,
     });
-    expect(resolveStoryViewport({ canvas: { name: 'wide' }, options })).toEqual({
+    expect(resolveStoryViewport({ collection: { name: 'wide' }, options })).toEqual({
       source: 'collection',
       key: 'wide',
       label: 'Wide',
@@ -125,7 +125,7 @@ describe('order of precedence', () => {
   });
 
   it('skips a choice that names a viewport no longer in the list', () => {
-    expect(resolveStoryViewport({ item: { name: 'gone' }, canvas: { name: 'phone' }, options })).toMatchObject({
+    expect(resolveStoryViewport({ item: { name: 'gone' }, collection: { name: 'phone' }, options })).toMatchObject({
       source: 'collection',
       key: 'phone',
     });

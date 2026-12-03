@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { canvasDetails, deleteContents, duplicateNames } from './wording';
+import { collectionDetails, deleteContents, duplicateNames } from './wording';
 
 describe('delete dialog wording', () => {
   it('names only what the collection holds', () => {
@@ -18,8 +18,8 @@ describe('collection menu wording', () => {
   });
 
   it('shows the file name only for collections that share a name', () => {
-    const canvas = { id: 'board-2', itemCount: 1, openThreadCount: 2 };
-    expect(canvasDetails(canvas)).toBe('1 story · 2 open');
-    expect(canvasDetails(canvas, { showFile: true })).toBe('board-2.json · 1 story · 2 open');
+    const collection = { id: 'board-2', itemCount: 1, openThreadCount: 2 };
+    expect(collectionDetails(collection)).toBe('1 story · 2 open');
+    expect(collectionDetails(collection, { showFile: true })).toBe('board-2.json · 1 story · 2 open');
   });
 });
