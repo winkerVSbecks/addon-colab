@@ -93,8 +93,7 @@
     "storybook": "^11.0.0"
   },
   "publishConfig": {
-    "access": "public",
-    "tag": "next"
+    "access": "public"
   },
   "bundler": {
     "managerEntries": [

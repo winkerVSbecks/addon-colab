@@ -45,9 +45,9 @@ jobs:
             echo "::error::Tag $TAG does not match package.json version $version (expected v$version)."
             exit 1
           fi
-          # Versions below 1.0.0 and pre-releases (with a "-") go to "next"; others to "latest".
-          major="${version%%.*}"
-          if [ "$major" = "0" ] || [[ "$version" == *-* ]]; then
+          # Releases go to npm's default tag, "latest". Only a pre-release version (with a "-",
+          # e.g. 1.0.0-rc.1) goes to "next", so it never becomes the default install.
+          if [[ "$version" == *-* ]]; then
             dist_tag=next
           else
             dist_tag=latest
