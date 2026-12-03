@@ -1,0 +1,84 @@
+import { describe, expect, it } from 'vitest';
+
+import {
+  PIN_SIZE,
+  elementPinPoint,
+  frameScale,
+  pageToStory,
+  pinBox,
+  storyOffset,
+  storyPinPoint,
+  storyRectToLayer,
+} from './frame-geometry';
+
+describe('frameScale', () => {
+  it('is the drawn width over the layout width', () => {
+    expect(frameScale({ width: 320 }, 1280)).toBe(0.25);
+    expect(frameScale({ width: 700 }, 700)).toBe(1);
+  });
+
+  it('is 1 when either width is unknown', () => {
+    expect(frameScale({ width: 0 }, 1280)).toBe(1);
+    expect(frameScale({ width: 320 }, 0)).toBe(1);
+  });
+});
+
+describe('page and story pixels', () => {
+  // A grid card: the iframe (1280 wide) is drawn at 0.25, its top-left at (110, 220) on the page.
+  const iframe = { left: 110, top: 220, width: 320, height: 200 };
+  const layer = { left: 100, top: 220, width: 340, height: 200 };
+
+  it('maps a page point into the story', () => {
+    expect(pageToStory({ x: 110, y: 220 }, iframe, 0.25)).toEqual({ x: 0, y: 0 });
+    expect(pageToStory({ x: 140, y: 245 }, iframe, 0.25)).toEqual({ x: 120, y: 100 });
+  });
+
+  it('maps a story rect onto the layer, with the iframe centred in the card', () => {
+    expect(storyRectToLayer({ left: 120, top: 100, width: 80, height: 40 }, iframe, layer, 0.25)).toEqual({
+      left: 40,
+      top: 25,
+      width: 20,
+      height: 10,
+    });
+  });
+
+  it('round-trips a press into a story offset and back to the same layer point at another scale and scroll', () => {
+    const press = { x: 140, y: 245 };
+    const offset = storyOffset(pageToStory(press, iframe, 0.25), { x: 0, y: 300 });
+    expect(offset).toEqual({ x: 120, y: 400 });
+    // Same story, now in Rows at 1, scrolled to 0, its iframe at (20, 500) on a layer at (20, 500).
+    const rows = { left: 20, top: 500 };
+    expect(storyPinPoint(offset, { x: 0, y: 0 }, rows, rows, 1)).toEqual({ x: 120, y: 400 });
+    // Back in the grid card, scrolled as when it was pressed: the press point on the layer.
+    expect(storyPinPoint(offset, { x: 0, y: 300 }, iframe, layer, 0.25)).toEqual({ x: 40, y: 25 });
+  });
+
+  it('puts a whole-story pin without an offset in the corner', () => {
+    expect(storyPinPoint({}, { x: 0, y: 0 }, iframe, layer, 0.25)).toEqual({ x: 0, y: PIN_SIZE });
+  });
+
+  it('pins an element at its top-right corner', () => {
+    expect(elementPinPoint({ left: 40, top: 25, width: 20, height: 10 })).toEqual({ x: 60, y: 25 });
+  });
+});
+
+describe('pinBox', () => {
+  const layer = { width: 300, height: 200 };
+
+  it('puts the pin above-right of its point', () => {
+    expect(pinBox({ x: 100, y: 80 }, layer)).toEqual({ left: 100, top: 80 - PIN_SIZE, clamped: false, hidden: false });
+  });
+
+  it('keeps the pin inside the layer near the top and the right', () => {
+    expect(pinBox({ x: 290, y: 10 }, layer)).toEqual({ left: 300 - PIN_SIZE, top: 0, clamped: true, hidden: false });
+  });
+
+  it('marks a point outside the layer (scrolled away) as hidden and keeps the pin at the edge', () => {
+    expect(pinBox({ x: 100, y: 500 }, layer)).toEqual({ left: 100, top: 200 - PIN_SIZE, clamped: true, hidden: true });
+    expect(pinBox({ x: 100, y: -40 }, layer)).toMatchObject({ top: 0, hidden: true });
+  });
+
+  it('copes with a layer smaller than a pin', () => {
+    expect(pinBox({ x: 5, y: 5 }, { width: 10, height: 10 })).toMatchObject({ left: 0, top: 0 });
+  });
+});

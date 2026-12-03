@@ -1,0 +1,190 @@
+/**
+ * Thread state for the canvas page: which threads there are (the file's, plus ones just started here
+ * that the store has not echoed back yet), comment mode, the thread being written (the draft), the
+ * thread open from its pin, and the actions, all saved through the canvas channel.
+ *
+ * One instance lives in `CollectionPage`; frames read it through `FrameComments`. It is the seam the
+ * thread sidebar (V2-7) builds on: the sidebar lists `threads` (or `byItem`), opens one with
+ * `open(id)`, follows `openId`, and adds its own actions (resolve, reopen, delete) next to `reply`
+ * here. Nothing in it knows about frames' DOM; pins resolve their elements in `FrameComments`.
+ */
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+
+import type { Anchor, CanvasFile, Thread } from '../../canvas-file';
+import { type ChannelLike, requestCanvas } from '../../channel';
+
+/** A thread being written: what it is about. Its text is kept here so a closed composer keeps it. */
+export interface Draft {
+  anchor: Exclude<Anchor, { type: 'canvas' }>;
+  /** What it is about, in a few words: `button “Delete” in Rows › Keyed`. */
+  label: string;
+  /** Typed so far. */
+  text: string;
+}
+
+export interface UseThreadsOptions {
+  canvas: CanvasFile;
+  channel: ChannelLike;
+  onError: (message: string) => void;
+}
+
+const describe = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+export function useThreads({ canvas, channel, onError }: UseThreadsOptions) {
+  const [mode, setMode] = useState(false);
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const [openId, setOpenId] = useState<string | null>(null);
+  // Threads started here, shown until the store's change event brings them in the file.
+  const [pending, setPending] = useState<readonly Thread[]>([]);
+
+  const threads = useMemo(() => {
+    const ids = new Set(canvas.threads.map((thread) => thread.id));
+    const extra = pending.filter((thread) => !ids.has(thread.id));
+    return extra.length ? [...canvas.threads, ...extra] : canvas.threads;
+  }, [canvas.threads, pending]);
+
+  useEffect(() => {
+    if (pending.length === 0) return;
+    const ids = new Set(canvas.threads.map((thread) => thread.id));
+    if (pending.some((thread) => ids.has(thread.id))) setPending((list) => list.filter((t) => !ids.has(t.id)));
+  }, [canvas.threads, pending]);
+
+  /** Threads by the item they are anchored to (element and story anchors), in file order. */
+  const byItem = useMemo(() => {
+    const map = new Map<string, Thread[]>();
+    for (const thread of threads) {
+      if (thread.anchor.type === 'canvas') continue;
+      const list = map.get(thread.anchor.itemId);
+      if (list) list.push(thread);
+      else map.set(thread.anchor.itemId, [thread]);
+    }
+    return map;
+  }, [threads]);
+
+  // A thread that went away (deleted by an agent or another tab) closes.
+  useEffect(() => {
+    if (openId && !threads.some((thread) => thread.id === openId)) setOpenId(null);
+  }, [threads, openId]);
+
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
+
+  /** Starts writing a thread. A draft with text in it is never replaced behind the user's back. */
+  const startDraft = useCallback((anchor: Draft['anchor'], label: string) => {
+    if (draftRef.current?.text.trim()) return false;
+    setOpenId(null);
+    setDraft({ anchor, label, text: '' });
+    return true;
+  }, []);
+
+  const setDraftText = useCallback((text: string) => {
+    setDraft((current) => (current ? { ...current, text } : current));
+  }, []);
+
+  /** Fills in what was still loading about the draft's anchor (an element target's story facts). */
+  const updateDraftAnchor = useCallback((from: Draft['anchor'], to: Draft['anchor']) => {
+    setDraft((current) => (current?.anchor === from ? { ...current, anchor: to } : current));
+  }, []);
+
+  const cancelDraft = useCallback(() => setDraft(null), []);
+
+  const canvasId = canvas.id;
+
+  const submitDraft = useCallback(
+    async (body: string) => {
+      const current = draftRef.current;
+      if (!current || !body.trim()) return false;
+      try {
+        const { thread } = await requestCanvas(channel, 'addThread', {
+          canvasId,
+          thread: { author: 'user', body: body.trim(), anchor: current.anchor },
+        });
+        setPending((list) => [...list, thread]);
+        setDraft((now) => (now?.anchor === current.anchor ? null : now));
+        return true;
+      } catch (error) {
+        onError(`Couldn't save the comment: ${describe(error)}`);
+        return false;
+      }
+    },
+    [canvasId, channel, onError],
+  );
+
+  const reply = useCallback(
+    async (threadId: string, body: string) => {
+      try {
+        await requestCanvas(channel, 'addReply', {
+          canvasId,
+          threadId,
+          reply: { author: 'user', body: body.trim() },
+        });
+        return true;
+      } catch (error) {
+        onError(`Couldn't save the reply: ${describe(error)}`);
+        return false;
+      }
+    },
+    [canvasId, channel, onError],
+  );
+
+  const open = useCallback((threadId: string | null) => setOpenId(threadId), []);
+
+  // Leaving comment mode drops an empty draft (one with text stays until it is sent or cancelled).
+  useEffect(() => {
+    if (!mode && draftRef.current && !draftRef.current.text.trim()) setDraft(null);
+  }, [mode]);
+
+  return {
+    /** Every thread: the file's, then ones started here that the file does not have yet. */
+    threads,
+    byItem,
+    /** Comment mode: pressing a story starts a thread instead of reaching the story. */
+    mode,
+    setMode,
+    draft,
+    startDraft,
+    setDraftText,
+    updateDraftAnchor,
+    cancelDraft,
+    submitDraft,
+    /** The thread shown from its pin. */
+    openId,
+    open,
+    reply,
+  };
+}
+
+export type ThreadState = ReturnType<typeof useThreads>;
+
+/** Whether a key press is typing (in a field, or with a modifier), so it is not a shortcut. */
+export function isTyping(event: KeyboardEvent): boolean {
+  if (event.metaKey || event.ctrlKey || event.altKey) return true;
+  const target = event.target as HTMLElement | null;
+  if (!target || typeof target.closest !== 'function') return false;
+  return !!target.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"]');
+}
+
+/**
+ * `C` toggles comment mode and Escape leaves it, on the canvas page's document and in every story
+ * frame on it (a live story has focus once it is pressed). Escape is left to whatever handles it
+ * first (a composer, a popover).
+ */
+export function useCommentModeKeys(doc: Document | null, toggle: () => void, leave: () => void) {
+  const latest = useRef({ toggle, leave });
+  latest.current = { toggle, leave };
+  useEffect(() => {
+    if (!doc) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || isTyping(event)) return;
+      if (event.key === 'c' || event.key === 'C') {
+        if (event.shiftKey) return;
+        event.preventDefault();
+        latest.current.toggle();
+      } else if (event.key === 'Escape') {
+        latest.current.leave();
+      }
+    };
+    doc.addEventListener('keydown', onKeyDown);
+    return () => doc.removeEventListener('keydown', onKeyDown);
+  }, [doc]);
+}

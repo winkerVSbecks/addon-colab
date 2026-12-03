@@ -1,0 +1,154 @@
+/**
+ * The DOM side of comments inside story frames: reading a frame's nested preview document (same
+ * origin), hit testing a page point into it, and measuring an element there in the frame body's
+ * layer pixels. The arithmetic is in `frame-geometry.ts`.
+ *
+ * Frozen frames load with `freeze=finished`, and Storybook then sets `inert` on the story's `<body>`.
+ * An inert subtree is left out of hit testing, so `elementFromPoint` would only ever find `<html>`;
+ * `elementAtStoryPoint` lifts `inert` for the duration of the call (synchronously, so nothing renders
+ * or can be focused in between) and puts it back as it was.
+ */
+import type { TargetStory } from '../../board/element-target';
+import { pickTarget } from '../../board/element-target';
+import { type Point, type Rect, frameScale, pageToStory, storyRectToLayer } from './frame-geometry';
+
+/** Where a story iframe and the layer over its body are on the page, and the iframe's drawn scale. */
+export interface FrameMeasure {
+  iframeRect: Rect;
+  layerRect: Rect;
+  scale: number;
+  /** The story's visible size in its own pixels (the iframe's viewport). */
+  viewport: { width: number; height: number };
+  /** The story document's scroll position. */
+  scroll: Point;
+}
+
+/** The iframe's preview document once it has a body, else null (not loaded yet, or not same-origin). */
+export function storyDocument(iframe: HTMLIFrameElement | null): Document | null {
+  if (!iframe) return null;
+  try {
+    const doc = iframe.contentDocument;
+    return doc?.body ? doc : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The element Storybook renders the story into; selectors in element targets are relative to it. */
+export function storyRoot(doc: Document): HTMLElement | null {
+  return doc.getElementById('storybook-root');
+}
+
+/** Whether the story has rendered (Storybook shows `#storybook-root` and it has content). */
+export function storyRendered(doc: Document): boolean {
+  const root = storyRoot(doc);
+  return !!root && doc.body.classList.contains('sb-show-main') && !!root.firstElementChild;
+}
+
+function rectOf(element: Element): Rect {
+  const r = element.getBoundingClientRect();
+  return { left: r.left, top: r.top, width: r.width, height: r.height };
+}
+
+export function measureFrame(iframe: HTMLIFrameElement, layer: Element): FrameMeasure {
+  const iframeRect = rectOf(iframe);
+  const scale = frameScale(iframeRect, iframe.offsetWidth);
+  const win = iframe.contentWindow;
+  return {
+    iframeRect,
+    layerRect: rectOf(layer),
+    scale,
+    viewport: { width: iframe.clientWidth, height: iframe.clientHeight },
+    scroll: { x: win?.scrollX ?? 0, y: win?.scrollY ?? 0 },
+  };
+}
+
+/** The topmost story element at a point in the story's client pixels, `inert` or not. */
+export function elementAtStoryPoint(doc: Document, point: Point): Element | null {
+  const { body } = doc;
+  const inert = body.getAttribute('inert');
+  if (inert !== null) body.removeAttribute('inert');
+  try {
+    return doc.elementFromPoint(point.x, point.y);
+  } finally {
+    if (inert !== null) body.setAttribute('inert', inert);
+  }
+}
+
+export interface StoryHit {
+  doc: Document;
+  root: HTMLElement;
+  /** The element the user means (`pickTarget`), or null for the story as a whole. */
+  element: Element | null;
+  /** The press in the story's client pixels, or null when it is outside the story's visible area. */
+  storyPoint: Point | null;
+  measure: FrameMeasure;
+}
+
+/**
+ * What a page point over a frame's body is on: an element of the story, or the story as a whole
+ * (its empty area, its padding, or the part of a grid card around a story scaled down into it).
+ * Null when the story has not rendered. With `exact`, the element itself rather than the button or
+ * link it is part of.
+ */
+export function hitStory(
+  iframe: HTMLIFrameElement | null,
+  layer: Element,
+  page: Point,
+  { exact = false }: { exact?: boolean } = {},
+): StoryHit | null {
+  const doc = storyDocument(iframe);
+  if (!iframe || !doc || !storyRendered(doc)) return null;
+  const root = storyRoot(doc)!;
+  const measure = measureFrame(iframe, layer);
+  const point = pageToStory(page, measure.iframeRect, measure.scale);
+  const inside = point.x >= 0 && point.y >= 0 && point.x < measure.viewport.width && point.y < measure.viewport.height;
+  if (!inside) return { doc, root, element: null, storyPoint: null, measure };
+  const hit = elementAtStoryPoint(doc, point);
+  return { doc, root, element: hit ? pickTarget(hit, root, { exact }) : null, storyPoint: point, measure };
+}
+
+/** An element of the story, in layer pixels. */
+export function elementLayerRect(element: Element, measure: FrameMeasure): Rect {
+  return storyRectToLayer(rectOf(element), measure.iframeRect, measure.layerRect, measure.scale);
+}
+
+interface IndexEntry {
+  title?: unknown;
+  importPath?: unknown;
+}
+
+function indexEntry(storyId: string): IndexEntry | undefined {
+  const preview = (globalThis as { __STORYBOOK_PREVIEW__?: unknown }).__STORYBOOK_PREVIEW__ as
+    | { storyStoreValue?: { storyIndex?: { entries?: Record<string, IndexEntry> } } }
+    | undefined;
+  return preview?.storyStoreValue?.storyIndex?.entries?.[storyId];
+}
+
+/**
+ * Story id, title and story file for an element target, from the story index of the preview the
+ * canvas page runs in (the same index Storybook serves as `index.json`). Null when the story is not
+ * in it.
+ */
+export function storyFacts(storyId: string): TargetStory | null {
+  const entry = indexEntry(storyId);
+  if (!entry || typeof entry.title !== 'string' || typeof entry.importPath !== 'string') return null;
+  return { storyId, title: entry.title, importPath: entry.importPath };
+}
+
+/** `storyFacts`, falling back to Storybook's `index.json` when the preview's index is not available. */
+export async function loadStoryFacts(storyId: string): Promise<TargetStory | null> {
+  const known = storyFacts(storyId);
+  if (known) return known;
+  try {
+    const response = await fetch(new URL('./index.json', document.baseURI));
+    const index = (await response.json()) as { entries?: Record<string, IndexEntry> };
+    const entry = index.entries?.[storyId];
+    if (entry && typeof entry.title === 'string' && typeof entry.importPath === 'string') {
+      return { storyId, title: entry.title, importPath: entry.importPath };
+    }
+  } catch {
+    // Unknown.
+  }
+  return null;
+}

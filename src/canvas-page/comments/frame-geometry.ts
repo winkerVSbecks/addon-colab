@@ -1,0 +1,115 @@
+/**
+ * Geometry between the canvas page and the story inside a story frame. Pure, so it runs in Node
+ * tests; `story-dom.ts` feeds it rects measured in the browser.
+ *
+ * A story renders in a same-origin iframe laid out at the story's width (its viewport, or the
+ * view's size). Grid scales the iframe down with a CSS transform and centres it in its card; Rows and
+ * Columns draw it at 1. The story can also scroll inside its iframe (a fixed-height grid card, or a
+ * story taller than its frame). Three coordinate spaces meet here:
+ * - **page**: client pixels of the canvas page (pointer events, `getBoundingClientRect` there);
+ * - **story**: client pixels inside the iframe (`elementFromPoint`, `getBoundingClientRect` there),
+ *   which already allow for the story's own scroll position;
+ * - **layer**: pixels from the top-left of the frame body, where pins and the hover box are drawn.
+ *
+ * The iframe's page rect is its transformed box, so `scale` is its drawn width over its layout width,
+ * and the iframe's top-left in the page is the story's (0, 0). This holds at any grid scale, any
+ * viewport or width, and under browser zoom, because every value is measured, none assumed.
+ */
+
+export interface Point {
+  x: number;
+  y: number;
+}
+
+export interface Rect {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+/** Storybook's minimum touch target (`code/core/src/highlight/constants.ts`), the size of a pin. */
+export const PIN_SIZE = 28;
+
+/** The drawn scale of a story iframe: its page width over its layout width (1 when unknown). */
+export function frameScale(iframeRect: Pick<Rect, 'width'>, layoutWidth: number): number {
+  return layoutWidth > 0 && iframeRect.width > 0 ? iframeRect.width / layoutWidth : 1;
+}
+
+/** A page point in the story's client pixels. */
+export function pageToStory(point: Point, iframeRect: Pick<Rect, 'left' | 'top'>, scale: number): Point {
+  return { x: (point.x - iframeRect.left) / scale, y: (point.y - iframeRect.top) / scale };
+}
+
+/** A rect measured inside the story (its client pixels), in layer pixels. */
+export function storyRectToLayer(
+  rect: Rect,
+  iframeRect: Pick<Rect, 'left' | 'top'>,
+  layerRect: Pick<Rect, 'left' | 'top'>,
+  scale: number,
+): Rect {
+  return {
+    left: iframeRect.left - layerRect.left + rect.left * scale,
+    top: iframeRect.top - layerRect.top + rect.top * scale,
+    width: rect.width * scale,
+    height: rect.height * scale,
+  };
+}
+
+/**
+ * Where a pin goes on the layer and how it is drawn. The pin is a speech bubble whose bottom-left
+ * corner is the anchored point; it is kept inside the layer (so it never covers the frame's header or
+ * spills into the next card), and `clamped` says it had to move. `hidden` is true when the point is
+ * outside the visible story (scrolled away inside the frame), so the pin is drawn at the nearest
+ * edge, dimmed.
+ */
+export interface PinBox {
+  left: number;
+  top: number;
+  clamped: boolean;
+  hidden: boolean;
+}
+
+export function pinBox(point: Point, layer: { width: number; height: number }, size = PIN_SIZE): PinBox {
+  const hidden = point.x < 0 || point.y < 0 || point.x > layer.width || point.y > layer.height;
+  const wantedLeft = point.x;
+  const wantedTop = point.y - size;
+  const left = Math.min(Math.max(0, wantedLeft), Math.max(0, layer.width - size));
+  const top = Math.min(Math.max(0, wantedTop), Math.max(0, layer.height - size));
+  return { left, top, clamped: left !== wantedLeft || top !== wantedTop, hidden };
+}
+
+/** An element's pin point on the layer: its top-right corner. */
+export function elementPinPoint(layerRect: Rect): Point {
+  return { x: layerRect.left + layerRect.width, y: layerRect.top };
+}
+
+/**
+ * A whole-story pin's point on the layer. Its anchor stores where the story was pressed in the
+ * story's document pixels (client pixels plus the story's scroll), so it stays on the same spot of
+ * the story at any scale and scroll position; without an offset the pin sits at the top-left corner.
+ */
+export function storyPinPoint(
+  offset: { x?: number; y?: number },
+  scroll: Point,
+  iframeRect: Pick<Rect, 'left' | 'top'>,
+  layerRect: Pick<Rect, 'left' | 'top'>,
+  scale: number,
+): Point {
+  if (offset.x === undefined || offset.y === undefined) return { x: 0, y: PIN_SIZE };
+  return {
+    x: iframeRect.left - layerRect.left + (offset.x - scroll.x) * scale,
+    y: iframeRect.top - layerRect.top + (offset.y - scroll.y) * scale,
+  };
+}
+
+/** The story-document offset of a press at a story client point (what a story anchor stores). */
+export function storyOffset(storyPoint: Point, scroll: Point): Point {
+  return { x: Math.max(0, Math.round(storyPoint.x + scroll.x)), y: Math.max(0, Math.round(storyPoint.y + scroll.y)) };
+}
+
+/**
+ * Pins that land on the same spot (several threads on one element, detached pins on the corner)
+ * fan out to the right by this much each, still showing most of themselves.
+ */
+export const STACK_STEP = 22;
