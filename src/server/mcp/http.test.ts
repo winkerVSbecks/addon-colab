@@ -62,7 +62,7 @@ describe('MCP over HTTP', () => {
     const client = new Client({ name: 'http-test', version: '0' });
     await client.connect(new StreamableHTTPClientTransport(new URL(url)));
     const { tools } = await client.listTools();
-    expect(tools).toHaveLength(14);
+    expect(tools).toHaveLength(15);
 
     const listed = await client.callTool({ name: 'list_canvases', arguments: {} });
     const { canvases } = JSON.parse((listed.content as { text: string }[])[0]!.text);

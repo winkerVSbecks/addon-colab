@@ -6,7 +6,17 @@
  * touch instead of raw point arrays. Pure functions; no Node or Storybook imports.
  */
 import { isCanvasEntry } from '../../canvas-entry';
-import type { Anchor, Author, CanvasFile, CanvasView, Placement, Point, Stroke, Thread } from '../../canvas-file';
+import type {
+  Anchor,
+  Author,
+  CanvasFile,
+  CanvasView,
+  Placement,
+  Point,
+  Stroke,
+  Thread,
+  ViewportChoice,
+} from '../../canvas-file';
 
 /** What the story index knows about a story id. */
 export interface StoryInfo {
@@ -83,6 +93,8 @@ export interface StorySummary {
   placement?: Placement;
   /** How tall the page last drew the story, when known. */
   renderedHeight?: number;
+  /** This story's own viewport choice on the canvas (set_story_viewport): a viewport name or a width in px. */
+  viewport?: string | number;
 }
 
 export interface StoryRef {
@@ -169,6 +181,8 @@ export interface CanvasOverview {
   name: string;
   description?: string;
   view: CanvasView;
+  /** The viewport for stories without their own (update_canvas): a viewport name or a width in px. */
+  viewport?: string | number;
   /** The canvas page in Storybook; give it to the user. */
   url: string;
   updatedAt: string;
@@ -261,7 +275,13 @@ export function summarizeStory(item: CanvasFile['items'][number], context: Forma
     ...(item.note ? { note: item.note } : {}),
     ...(item.placement ? { placement: item.placement } : {}),
     ...(renderedHeight !== undefined ? { renderedHeight } : {}),
+    ...(item.viewport ? { viewport: viewportValue(item.viewport) } : {}),
   };
+}
+
+/** A stored viewport choice the way the tools take it: the viewport's name, or a width in px. */
+export function viewportValue(choice: ViewportChoice): string | number {
+  return 'name' in choice ? choice.name : choice.width;
 }
 
 export function describeAnchor(
@@ -388,6 +408,7 @@ export function summarizeOverview(canvas: CanvasFile, context: FormatContext): C
     name: canvas.name,
     ...(canvas.description ? { description: canvas.description } : {}),
     view: canvas.view,
+    ...(canvas.viewport ? { viewport: viewportValue(canvas.viewport) } : {}),
     url: context.canvasUrl(canvas.id),
     updatedAt: canvas.updatedAt,
     stories: canvas.items.map((item) => summarizeStory(item, context)),

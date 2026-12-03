@@ -13,6 +13,9 @@ import {
   type Anchor,
   CANVAS_ID_PATTERN,
   type CanvasFile,
+  MAX_VIEWPORT_WIDTH,
+  MIN_VIEWPORT_WIDTH,
+  type ViewportChoice,
   authorSchema,
   canvasDescriptionSchema,
   canvasNameSchema,
@@ -22,6 +25,7 @@ import {
   threadStatusSchema,
 } from '../../canvas-file';
 import { canvasStoryId } from '../../canvas-entry';
+import { parseViewportInput, viewportSize } from '../../viewports';
 import { CanvasStoreError, type CanvasStore } from '../canvas-store';
 import {
   type FormatContext,
@@ -66,7 +70,9 @@ Build a canvas when the user asks to see stories together ("put every Button sta
 1. find_stories to get story ids (search by component, story name or file); every id you add must be in Storybook's index.
 2. create_canvas with a name, an optional description, the stories in the order to show them, and a short note on any story that needs one (what to look at). Or add_stories to an existing canvas.
 3. Give the user the "url" from the result: that link opens the canvas in Storybook.
-Edit with add_stories, remove_story, set_story_note, reorder_stories and update_canvas (name, description, view).
+Edit with add_stories, remove_story, set_story_note, reorder_stories and update_canvas (name, description, view, viewport).
+
+Viewports: stories render at their own Storybook viewport when they set one. update_canvas { viewport } sets one for every other story (a viewport name from the project's Storybook viewport list, or a width in pixels; null = each view's default), and set_story_viewport sets one for a single story, ahead of its own. Use them when the user wants stories at a device size or a breakpoint.
 
 Ask the user something about a story or an element: start_thread anchored to the story ({ type: "story", itemId }) or an element ({ type: "element", itemId, target: { selector, ... } }). The user answers in the thread on the canvas.
 
@@ -82,6 +88,11 @@ const shortId = z.string().min(1).max(100);
 const itemIdInput = shortId.describe('Item id of a story on this canvas (stories[].itemId from get_canvas).');
 const threadIdInput = shortId.describe('Thread id from list_threads or get_canvas.');
 const body = z.string().trim().min(1).max(10_000);
+const viewportInput = z
+  .union([z.string().min(1).max(100), z.number()])
+  .describe(
+    `A viewport name from the project's Storybook viewport list (as in its viewport toolbar, e.g. "mobile1"), or a custom width in pixels (${MIN_VIEWPORT_WIDTH}–${MAX_VIEWPORT_WIDTH}). Unknown names are rejected with the valid ones.`,
+  );
 const MAX_STORIES_PER_CALL = 200;
 
 const storyInput = z.union([
@@ -91,6 +102,7 @@ const storyInput = z.union([
     note: itemNoteSchema
       .optional()
       .describe('Short note shown with the story, e.g. what to look at. Max 500 characters.'),
+    viewport: viewportInput.optional().describe("This story's viewport, ahead of its own (see set_story_viewport)."),
   }),
 ]);
 const storiesInput = z
@@ -178,6 +190,25 @@ export function createColabMcpServer({
   });
   const overview = async (canvas: CanvasFile, index?: IndexSnapshot) =>
     summarizeOverview(canvas, contextFor(index ?? (await readIndex()), canvas.id));
+  /** The agent's viewport input as a stored choice, checked against the project's viewport list. */
+  const toViewport = (input: string | number): ViewportChoice => {
+    const { options, known } = store.viewportOptions();
+    try {
+      return parseViewportInput(input, options, { min: MIN_VIEWPORT_WIDTH, max: MAX_VIEWPORT_WIDTH });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      throw new ToolInputError(
+        known
+          ? message
+          : `${message}. (Checked against Storybook's default viewports: no canvas page has reported this project's own list since Storybook started. If the project configures its own viewports, open any canvas in Storybook and try again.)`,
+      );
+    }
+  };
+  const viewportList = () =>
+    store
+      .viewportOptions()
+      .options.map((option) => `"${option.key}" (${option.name}, ${viewportSize(option)})`)
+      .join(', ');
   const threadResult = async (thread: CanvasFile['threads'][number], canvas: CanvasFile) => ({
     ...summarizeThread(thread, canvas, (await readIndex()).lookup, store.renderedHeights(canvas.id)),
     url: canvasUrl(canvas.id),
@@ -298,15 +329,21 @@ export function createColabMcpServer({
             '"grid" (default: a grid of stories), "rows" (one full-width story per row), "columns" (full-size stories side by side in one row that scrolls sideways, for comparing) or "canvas" (free layout).',
           ),
         id: canvasId.optional().describe('Canvas id (lowercase slug). Omit to derive it from the name.'),
+        viewport: viewportInput
+          .optional()
+          .describe(
+            `The viewport for every story that does not set its own. Omit for each view's default. ${viewportInput.description}`,
+          ),
         stories: storiesInput.optional(),
       },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     },
-    ({ name, description, view, id, stories: input = [] }) =>
+    ({ name, description, view, id, viewport, stories: input = [] }) =>
       run(async () => {
         const index = await readIndex();
-        const items = checkStories(input, index);
-        let canvas = await store.create({ name, description, view, id });
+        const items = checkStories(input, index, toViewport);
+        const canvasViewport = viewport === undefined ? undefined : toViewport(viewport);
+        let canvas = await store.create({ name, description, view, id, viewport: canvasViewport });
         if (items.length) canvas = (await store.addItems({ canvasId: canvas.id, items })).canvas;
         await waitForCanvas?.(canvas.id);
         return overview(canvas, index);
@@ -329,7 +366,7 @@ export function createColabMcpServer({
     ({ canvasId: id, stories: input, index: at }) =>
       run(async () => {
         const index = await readIndex();
-        const items = checkStories(input, index);
+        const items = checkStories(input, index, toViewport);
         const existing = new Set((await store.get({ id })).items.map((item) => item.storyId));
         const { canvas, items: added } = await store.addItems({ canvasId: id, items, index: at });
         const already = [...new Set(items.map((item) => item.storyId).filter((storyId) => existing.has(storyId)))];
@@ -380,6 +417,28 @@ export function createColabMcpServer({
   );
 
   server.registerTool(
+    'set_story_viewport',
+    {
+      title: "Set a story's viewport",
+      description:
+        "Sets the viewport one story on a canvas renders at, ahead of the story's own viewport and the canvas's, in every view: a viewport name from the project's Storybook viewport list or a width in pixels. null resets it to its default (its own viewport, else the canvas's, else the view's). Unknown names are rejected with the valid ones. Returns the canvas.",
+      inputSchema: {
+        canvasId,
+        itemId: itemIdInput,
+        viewport: viewportInput
+          .nullable()
+          .describe(`Viewports: ${viewportList()}, or a width in pixels. null resets the story to its default.`),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    },
+    ({ canvasId: id, itemId, viewport }) =>
+      run(async () => {
+        const choice = viewport === null ? null : toViewport(viewport);
+        return overview((await store.setItemViewport({ canvasId: id, itemId, viewport: choice })).canvas);
+      }),
+  );
+
+  server.registerTool(
     'reorder_stories',
     {
       title: 'Reorder the stories on a canvas',
@@ -410,26 +469,35 @@ export function createColabMcpServer({
   server.registerTool(
     'update_canvas',
     {
-      title: 'Rename, describe or change the view of a canvas',
+      title: 'Rename, describe or change the view or viewport of a canvas',
       description:
-        'Changes a canvas\'s name, description (null removes it) or view ("grid", "rows", "columns" or "canvas"). Give only what changes. Returns the canvas.',
+        'Changes a canvas\'s name, description (null removes it), view ("grid", "rows", "columns" or "canvas") or viewport (the viewport every story without its own renders at; null = each view\'s default). Give only what changes. Returns the canvas.',
       inputSchema: {
         canvasId,
         name: canvasNameSchema.optional(),
         description: z.string().max(2000).nullable().optional().describe('New description, or null to remove it.'),
         view: canvasViewSchema.optional(),
+        viewport: viewportInput
+          .nullable()
+          .optional()
+          .describe(
+            `The viewport for every story that sets none of its own, or null for each view's default. Viewports: ${viewportList()}, or a width in pixels.`,
+          ),
       },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
-    ({ canvasId: id, name, description, view }) =>
+    ({ canvasId: id, name, description, view, viewport }) =>
       run(async () => {
-        if (name === undefined && description === undefined && view === undefined) {
-          throw new ToolInputError('give at least one of name, description or view');
+        if (name === undefined && description === undefined && view === undefined && viewport === undefined) {
+          throw new ToolInputError('give at least one of name, description, view or viewport');
         }
+        // Checked before anything is written, so a bad viewport changes nothing.
+        const choice = viewport === undefined || viewport === null ? viewport : toViewport(viewport);
         let canvas = await store.get({ id });
         if (name !== undefined) canvas = await store.rename({ id, name });
         if (description !== undefined) canvas = await store.setDescription({ id, description });
         if (view !== undefined) canvas = await store.setView({ id, view });
+        if (choice !== undefined) canvas = await store.setViewport({ id, viewport: choice });
         return overview(canvas);
       }),
   );
@@ -579,7 +647,11 @@ function indexUnavailable(): ToolInputError {
  * Turns story input into store items, checking every story id against the index. Unknown ids are
  * named, with stories of the same component suggested, and nothing is written.
  */
-function checkStories(input: readonly StoryInput[], index: IndexSnapshot): { storyId: string; note?: string }[] {
+function checkStories(
+  input: readonly StoryInput[],
+  index: IndexSnapshot,
+  toViewport: (input: string | number) => ViewportChoice,
+): { storyId: string; note?: string; viewport?: ViewportChoice }[] {
   const items = input.map((entry) => (typeof entry === 'string' ? { storyId: entry } : entry));
   if (items.length === 0) return [];
   if (!index.available) throw indexUnavailable();
@@ -596,7 +668,11 @@ function checkStories(input: readonly StoryInput[], index: IndexSnapshot): { sto
       `not in Storybook's index: ${unknown.map((id) => `"${id}"`).join(', ')}. Nothing was changed. Find story ids with find_stories.${hints.length ? ` Known ${hints.join('; ')}.` : ''}`,
     );
   }
-  return items.map(({ storyId, note }) => (note ? { storyId, note } : { storyId }));
+  return items.map(({ storyId, note, viewport }) => ({
+    storyId,
+    ...(note ? { note } : {}),
+    ...(viewport !== undefined ? { viewport: toViewport(viewport) } : {}),
+  }));
 }
 
 /** Turns the agent's anchor input into a stored anchor, checking it against the canvas. */

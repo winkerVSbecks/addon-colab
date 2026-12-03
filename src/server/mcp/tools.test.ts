@@ -113,6 +113,7 @@ describe('tool list', () => {
       'reply_to_thread',
       'resolve_thread',
       'set_story_note',
+      'set_story_viewport',
       'start_thread',
       'update_canvas',
     ]);
@@ -543,6 +544,115 @@ describe('remove_story, set_story_note, reorder_stories, update_canvas', () => {
       view: 'columns',
     });
     expect(await readCanvas('design-review')).toMatchObject({ view: 'columns' });
+  });
+});
+
+describe('viewports', () => {
+  const PROJECT = [
+    { key: 'phone', name: 'Phone', width: 375, height: 667, type: 'mobile' },
+    { key: 'laptop', name: 'Laptop', width: 1366, height: 768, type: 'desktop' },
+  ];
+
+  it('sets the canvas viewport by name or width, and null removes it', async () => {
+    const named = await callJson('update_canvas', { canvasId: 'design-review', viewport: 'mobile1' });
+    expect(named.viewport).toBe('mobile1');
+    expect((await readCanvas('design-review')).viewport).toEqual({ name: 'mobile1' });
+    expect((await callJson('update_canvas', { canvasId: 'design-review', viewport: 1024 })).viewport).toBe(1024);
+    expect((await readCanvas('design-review')).viewport).toEqual({ width: 1024 });
+    expect((await callJson('update_canvas', { canvasId: 'design-review', viewport: '800px' })).viewport).toBe(800);
+    const auto = await callJson('update_canvas', { canvasId: 'design-review', viewport: null });
+    expect(auto).not.toHaveProperty('viewport');
+    expect(await fileText()).not.toContain('viewport');
+  });
+
+  it('rejects an unknown viewport name, naming the valid ones, and writes nothing (not even the other changes)', async () => {
+    const before = await fileText();
+    const { isError, text } = await call('update_canvas', {
+      canvasId: 'design-review',
+      name: 'Renamed',
+      viewport: 'iphone99',
+    });
+    expect(isError).toBe(true);
+    expect(text).toContain(
+      'INVALID_INPUT: unknown viewport "iphone99"; valid viewports: "mobile1" (Small mobile, 320 × 568)',
+    );
+    expect(text).toContain('"desktop" (Desktop, 1280 × 1024), or a width in pixels');
+    expect(text).toContain("Checked against Storybook's default viewports");
+    expect((await call('update_canvas', { canvasId: 'design-review', viewport: 12 })).text).toMatch(/from 40 to 4000/);
+    expect(await fileText()).toBe(before);
+  });
+
+  it("checks names against the project's list once a page has reported it", async () => {
+    await store.reportViewportOptions({ options: PROJECT });
+    const { text } = await call('update_canvas', { canvasId: 'design-review', viewport: 'mobile1' });
+    expect(text).toBe(
+      'INVALID_INPUT: unknown viewport "mobile1"; valid viewports: "phone" (Phone, 375 × 667), "laptop" (Laptop, 1366 × 768), or a width in pixels',
+    );
+    expect((await callJson('update_canvas', { canvasId: 'design-review', viewport: 'Phone' })).viewport).toBe('phone');
+    // A new server (one per request) describes the project's list in its tool inputs.
+    const { tools } = await (await connect()).listTools();
+    const input = tools.find((tool) => tool.name === 'set_story_viewport')?.inputSchema as unknown as {
+      properties: { viewport: { description?: string } };
+    };
+    expect(input.properties.viewport.description).toContain('"phone" (Phone, 375 × 667)');
+  });
+
+  it("sets and resets one story's viewport", async () => {
+    const set = await callJson('set_story_viewport', {
+      canvasId: 'design-review',
+      itemId: 'item-button01',
+      viewport: 'tablet',
+    });
+    expect(set.stories[1]).toMatchObject({ itemId: 'item-button01', viewport: 'tablet' });
+    expect(set.stories[0]).not.toHaveProperty('viewport');
+    expect((await readCanvas('design-review')).items[1]?.viewport).toEqual({ name: 'tablet' });
+    const width = await callJson('set_story_viewport', {
+      canvasId: 'design-review',
+      itemId: 'item-button01',
+      viewport: 390,
+    });
+    expect(width.stories[1].viewport).toBe(390);
+    const reset = await callJson('set_story_viewport', {
+      canvasId: 'design-review',
+      itemId: 'item-button01',
+      viewport: null,
+    });
+    expect(reset.stories[1]).not.toHaveProperty('viewport');
+    expect(await fileText()).not.toContain('viewport');
+    const bad = await call('set_story_viewport', {
+      canvasId: 'design-review',
+      itemId: 'item-button01',
+      viewport: 'watch',
+    });
+    expect(bad.text).toMatch(/unknown viewport "watch"; valid viewports: "mobile1"/);
+    const unknownItem = await call('set_story_viewport', {
+      canvasId: 'design-review',
+      itemId: 'item-x',
+      viewport: 390,
+    });
+    expect(unknownItem.text).toMatch(/^NOT_FOUND/);
+  });
+
+  it('creates a canvas with a viewport and stories with their own, checking every name first', async () => {
+    const created = await callJson('create_canvas', {
+      name: 'Phones',
+      viewport: 'mobile2',
+      stories: ['example-button--primary', { storyId: 'example-button--secondary', viewport: 1280 }],
+    });
+    expect(created.viewport).toBe('mobile2');
+    expect(created.stories.map((story: { viewport?: unknown }) => story.viewport)).toEqual([undefined, 1280]);
+    expect(await readCanvas('phones')).toMatchObject({ viewport: { name: 'mobile2' } });
+    const bad = await call('create_canvas', {
+      name: 'Nope',
+      stories: [{ storyId: 'example-button--primary', viewport: 'pixel' }],
+    });
+    expect(bad.text).toMatch(/unknown viewport "pixel"/);
+    expect((await callJson('list_canvases')).canvases.map((c: { id: string }) => c.id)).not.toContain('nope');
+    const added = await callJson('add_stories', {
+      canvasId: 'phones',
+      stories: [{ storyId: 'example-page--logged-in', viewport: 'tablet' }],
+    });
+    expect(added.stories[2]).toMatchObject({ storyId: 'example-page--logged-in', viewport: 'tablet' });
   });
 });
 
