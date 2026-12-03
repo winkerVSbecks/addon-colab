@@ -382,6 +382,7 @@ const CollectionItem = memo(function CollectionItem({
             storyName={titles.short}
             iframe={frame.iframe}
             status={frame.status}
+            live={live}
             threads={threads}
             mode={commentMode}
             draft={draft}

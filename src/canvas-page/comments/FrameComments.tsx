@@ -10,7 +10,8 @@
  *   was pressed), kept up to date as the story renders, scrolls, resizes, reloads or hot-reloads,
  *   and as the frame is scaled, resized or switched to another view. A pin whose element is gone is
  *   shown dashed in the corner (detached); one whose element is scrolled out of the frame, or out
- *   of a scrolling box inside the story, sits at the nearest edge of what hides it, dimmed;
+ *   of a scrolling box inside the story, sits at the nearest edge of what hides it, dimmed. On a
+ *   live story outside comment mode, pins let presses through to the story under them;
  * - the composer for a new thread, in a Storybook popover on its pin. Pressing a thread's pin opens
  *   the thread in the sidebar (`ThreadSidebar`); the open thread's pin is marked, and when the
  *   sidebar asks for it (`reveal`) the frame scrolls its element and pin into view and flashes it.
@@ -89,6 +90,11 @@ export interface FrameCommentsProps {
   storyName: string;
   iframe: HTMLIFrameElement | null;
   status: FrameStatus;
+  /**
+   * Whether the story is live (takes the pointer). Outside comment mode its thread pins then let
+   * presses through to the story under them; they stay focusable, and open from the sidebar.
+   */
+  live?: boolean;
   /** This frame's threads (open and resolved). */
   threads: readonly Thread[] | undefined;
   mode: boolean;
@@ -126,6 +132,7 @@ const Layer = styled.div({
   zIndex: 1,
   pointerEvents: 'none',
   '&[data-mode]': { pointerEvents: 'auto', cursor: 'crosshair' },
+  '&[data-pass-through] [data-colab-pin]': { pointerEvents: 'none' },
 });
 
 /**
@@ -428,6 +435,7 @@ export const FrameComments = memo(function FrameComments({
   storyName,
   iframe,
   status,
+  live = false,
   threads,
   mode,
   draft,
@@ -641,6 +649,7 @@ export const FrameComments = memo(function FrameComments({
       ref={setLayer}
       data-colab-comment-layer={itemId}
       data-mode={mode && ready ? '' : undefined}
+      data-pass-through={live && !mode ? '' : undefined}
       onPointerMove={onPointerMove}
       onPointerLeave={() => {
         cancelAnimationFrame(hoverFrame.current);

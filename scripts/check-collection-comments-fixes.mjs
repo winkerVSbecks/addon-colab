@@ -10,10 +10,13 @@
 //   list the wheel goes on to the page;
 // - a pin whose element is scrolled out of that list sits dimmed on the list's edge (not over the
 //   text under the list), attaches when the list brings it back, and jumping to its thread from the
-//   sidebar scrolls the list to it.
+//   sidebar scrolls the list to it;
+// - outside comment mode, a pin on a live story lets a press through to the story under it; in
+//   comment mode the same pin opens its thread.
 // Run with `pnpm check:browser collection-comments-fixes`.
 import { CANVAS_URL, check, done, launch, readCanvas, waitForCollection } from './collection-lib.mjs';
 import {
+  commentMode,
   elementPinCheck,
   hoverBox,
   pins,
@@ -80,6 +83,20 @@ await writeCommentCanvas({
         text: 'Reply to message 15',
         role: 'button',
         name: 'Reply to message 15',
+      },
+    }),
+    thread('thread-live-pin', {
+      type: 'element',
+      itemId: 'inbox-live',
+      target: {
+        storyId: INBOX,
+        title: 'Checks/Comment targets',
+        importPath: './scripts/fixtures/CommentTargets.stories.tsx',
+        selector: 'li:nth-of-type(2) > button',
+        html: '<button type="button">Reply to message 2</button>',
+        text: 'Reply to message 2',
+        role: 'button',
+        name: 'Reply to message 2',
       },
     }),
     thread('thread-one-row', {
@@ -339,6 +356,44 @@ try {
     jumped.ok && (await listState('inbox')).list > 0,
     jumped,
   );
+
+  // ---- Pins on a live story outside comment mode -----------------------------------------------------
+  if (await commentMode(page)) await preview.locator('[data-colab-comment-mode-toggle]').click();
+  await showItem(page, 'inbox-live');
+  await setList('inbox-live', 0);
+  await waitForPinState(page, 'thread-live-pin', 'attached').catch(() => undefined);
+  await page.evaluate(() => {
+    const doc = document.querySelector('#storybook-preview-iframe').contentDocument;
+    const story = doc.querySelector('[data-colab-item="inbox-live"] iframe').contentWindow;
+    story.__colabClicks = [];
+    story.document.addEventListener('click', (event) => story.__colabClicks.push(event.target.tagName), true);
+  });
+  const [livePin] = await pins(page, 'thread-live-pin');
+  const openBefore = await preview.locator('[data-colab-pin="thread-live-pin"]').getAttribute('aria-pressed');
+  await page.mouse.click(livePin.left + 14, livePin.top + 14);
+  await page.waitForTimeout(300);
+  const clicks = await page.evaluate(
+    () =>
+      document
+        .querySelector('#storybook-preview-iframe')
+        .contentDocument.querySelector('[data-colab-item="inbox-live"] iframe').contentWindow.__colabClicks,
+  );
+  const openAfter = await preview.locator('[data-colab-pin="thread-live-pin"]').getAttribute('aria-pressed');
+  check(
+    'outside comment mode, a press on a live story’s pin reaches the story under it',
+    clicks.length === 1 && openBefore === 'false' && openAfter === 'false',
+    { clicks, openBefore, openAfter },
+  );
+  await preview.locator('[data-colab-comment-mode-toggle]').click();
+  await page.waitForTimeout(200);
+  await page.mouse.click(livePin.left + 14, livePin.top + 14);
+  await page.waitForTimeout(300);
+  check(
+    'in comment mode, the same pin opens its thread',
+    (await preview.locator('[data-colab-pin="thread-live-pin"]').getAttribute('aria-pressed')) === 'true',
+  );
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
 
   check('no page errors', errors.length === 0, errors.list?.() ?? errors);
 } finally {

@@ -103,3 +103,20 @@ describe('FrameComments: starting a thread from the keyboard', () => {
     expect(renderLayer({ status: { kind: 'loading' } }).surface).toBeNull();
   });
 });
+
+describe('FrameComments: a live story outside comment mode', () => {
+  const passThrough = () => host.querySelector('[data-colab-comment-layer]')!.hasAttribute('data-pass-through');
+
+  it('lets presses through its pins to the story', () => {
+    renderLayer({ live: true, mode: false });
+    expect(passThrough()).toBe(true);
+  });
+
+  it('not in comment mode, nor on a frozen story (which takes no presses anyway)', () => {
+    renderLayer({ live: true, mode: true });
+    expect(passThrough()).toBe(false);
+    act(() => root.render(null));
+    renderLayer({ live: false, mode: false });
+    expect(passThrough()).toBe(false);
+  });
+});
