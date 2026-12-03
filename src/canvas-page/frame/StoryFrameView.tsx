@@ -31,6 +31,10 @@ export interface StoryFrameViewProps {
   onRetry?: () => void;
   /** Called for a plain click on the title instead of following the link. */
   onOpenStory?: (storyId: string) => void;
+  /** The body is drawn at this scale (the story is laid out at `width` × `bodyHeight`). Defaults to 1. */
+  scale?: number;
+  /** Shown at the start of the header, before the title. */
+  headerStart?: ReactNode;
   /** The iframe, while there is one. */
   children?: ReactNode;
 }
@@ -92,6 +96,9 @@ const Body = styled.div(({ theme }) => ({
   '& iframe': { display: 'block', border: 0, width: '100%', height: '100%', background: 'transparent' },
   '&[data-status="loading"] iframe': { visibility: 'hidden' },
 }));
+
+/** Holds the iframe at the story's own size, scaled to fit the body. */
+const Stage = styled.div({ position: 'absolute', top: 0, left: 0, transformOrigin: '0 0' });
 
 const Overlay = styled.div(({ theme }) => ({
   position: 'absolute',
@@ -185,6 +192,8 @@ export function StoryFrameView({
   onRemove,
   onRetry,
   onOpenStory,
+  scale = 1,
+  headerStart,
   children,
 }: StoryFrameViewProps) {
   const onTitleClick = (event: React.MouseEvent<HTMLAnchorElement>) => {
@@ -199,9 +208,10 @@ export function StoryFrameView({
       data-story-frame-status={status.kind}
       data-story-frame-live={live ? '' : undefined}
       aria-label={fullTitle}
-      style={{ width: width + 2 }}
+      style={{ width: Math.round(width * scale) + 2 }}
     >
       <Header>
+        {headerStart}
         <TitleLink
           href={href}
           target="_top"
@@ -235,8 +245,13 @@ export function StoryFrameView({
         </Actions>
       </Header>
       {note && <Note data-story-frame-note="">{note}</Note>}
-      <Body data-status={status.kind} style={{ width, height: bodyHeight }}>
-        {children}
+      <Body
+        data-status={status.kind}
+        style={{ width: Math.round(width * scale), height: Math.round(bodyHeight * scale) }}
+      >
+        <Stage style={{ width, height: bodyHeight, transform: scale === 1 ? undefined : `scale(${scale})` }}>
+          {children}
+        </Stage>
         <StatusOverlay status={status} storyId={storyId} onRemove={onRemove} onRetry={onRetry} />
       </Body>
     </Root>

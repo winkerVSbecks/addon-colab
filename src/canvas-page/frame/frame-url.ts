@@ -5,13 +5,17 @@
 
 /**
  * The preview URL for one story, relative to `base` (the page the frame is on; defaults to the
- * current document). `embed=true` is the mode Storybook's review page uses for its thumbnails (no
- * "preparing" screens, play functions do not run); `freeze=finished` finishes and pauses animations and blocks interaction once the story has
- * rendered. A live frame drops `freeze` so it is interactive and hot-reloads.
+ * current document). A frozen frame uses `embed=true`, the mode Storybook's review page uses for its
+ * thumbnails (no "preparing" screens, play functions do not run), and `freeze=finished`, which
+ * finishes and pauses animations and blocks interaction once the story has rendered. A live frame
+ * drops both: it is interactive, hot-reloads and runs the story's play function, as in Storybook.
  */
 export function storyFrameUrl(storyId: string, { live = false, base }: { live?: boolean; base?: string } = {}) {
-  const params = new URLSearchParams({ id: storyId, viewMode: 'story', embed: 'true' });
-  if (!live) params.set('freeze', 'finished');
+  const params = new URLSearchParams({ id: storyId, viewMode: 'story' });
+  if (!live) {
+    params.set('embed', 'true');
+    params.set('freeze', 'finished');
+  }
   const path = `iframe.html?${params.toString()}`;
   return base ? new URL(path, base).href : path;
 }

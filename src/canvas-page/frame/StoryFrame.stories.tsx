@@ -64,7 +64,8 @@ export const WithNote: Story = {
   decorators: themed,
   args: {
     storyId: 'example-header--logged-in',
-    width: 560,
+    // Narrow enough that the header (and its Live switch) fits each light/dark pane.
+    width: 420,
     note: 'Check the avatar spacing against the new header spec.',
     onRemove: () => {},
   },
@@ -73,7 +74,7 @@ export const WithNote: Story = {
 /** A given height: the story scrolls inside the frame. */
 export const FixedHeight: Story = {
   decorators: themed,
-  args: { storyId: 'example-page--logged-out', width: 560, height: 200 },
+  args: { storyId: 'example-page--logged-out', width: 420, height: 200 },
 };
 
 /** A paused animation: frozen, the spinner stops on its last frame. */
@@ -90,6 +91,12 @@ export const Missing: Story = {
     await waitForStatus(canvasElement, 'missing');
     await expect(within(canvasElement).getAllByText('This story no longer exists')).toHaveLength(2);
   },
+};
+
+/** Laid out at a desktop width and drawn at a quarter of the size, as a grid card does. */
+export const Scaled: Story = {
+  decorators: themed,
+  args: { storyId: 'example-page--logged-out', width: 1280, height: 800, scale: 0.25, onRemove: () => {} },
 };
 
 /** The states below are drawn by the view directly, so they hold still for screenshots. */

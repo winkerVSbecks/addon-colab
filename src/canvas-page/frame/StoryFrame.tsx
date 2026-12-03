@@ -45,6 +45,13 @@ export interface StoryFrameProps {
   story?: { title: string; name: string };
   /** The story's rendered height, whenever it is measured. */
   onMeasure?: (height: number) => void;
+  /**
+   * Draws the story smaller (or larger) than its `width`: the story is laid out at `width` and the
+   * body is scaled, as for a thumbnail. Messages and the header are not scaled. Defaults to 1.
+   */
+  scale?: number;
+  /** Shown at the start of the header, before the title (e.g. a drag handle). */
+  headerStart?: React.ReactNode;
   /** For tests and stories; defaults to the queue all frames share. */
   queue?: LoadQueue;
 }
@@ -76,6 +83,8 @@ export function StoryFrame({
   onOpenStory,
   story,
   onMeasure,
+  scale = 1,
+  headerStart,
   queue = storyFrameQueue,
 }: StoryFrameProps) {
   const rootRef = useRef<HTMLDivElement>(null);
@@ -98,7 +107,10 @@ export function StoryFrame({
   const onMeasureRef = useRef(onMeasure);
   onMeasureRef.current = onMeasure;
 
-  // Near the viewport: wait for a load slot, then mount the iframe. Far away: unmount it.
+  const src = storyFrameUrl(storyId, { live, base: document.baseURI });
+
+  // Near the viewport: wait for a load slot, then mount the iframe. Far away: unmount it. A new src
+  // (Live switched) or Retry loads again from scratch, and so waits for a slot like any other load.
   useEffect(() => {
     if (!near) {
       setStatus({ kind: 'idle' });
@@ -111,15 +123,9 @@ export function StoryFrame({
       handle.release();
       handleRef.current = null;
     };
-  }, [near, queue, storyId]);
+  }, [near, queue, src, boot]);
 
   const mounted = hasIframe(status);
-  const src = storyFrameUrl(storyId, { live, base: document.baseURI });
-
-  // A new src (Live switched, Retry) loads again from scratch.
-  useEffect(() => {
-    setStatus((current) => (hasIframe(current) ? { kind: 'loading' } : current));
-  }, [src, boot]);
 
   // The slot is given back once the story has settled one way or another.
   useEffect(() => {
@@ -215,6 +221,8 @@ export function StoryFrame({
         onRemove={onRemove}
         onRetry={retry}
         onOpenStory={onOpenStory}
+        scale={scale}
+        headerStart={headerStart}
       >
         {mounted && (
           <iframe

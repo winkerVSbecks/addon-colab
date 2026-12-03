@@ -62,14 +62,19 @@ check(
 // Scroll to the bottom: the last frames load, the first ones (now far away) unload.
 await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
 await page.waitForFunction(
-  () => [...document.querySelectorAll('[data-story-frame]')].at(-1)?.getAttribute('data-story-frame-status') === 'ready',
+  () =>
+    [...document.querySelectorAll('[data-story-frame]')].at(-1)?.getAttribute('data-story-frame-status') === 'ready',
   null,
   { timeout: 20000 },
 );
 await page.waitForTimeout(500);
 frames = await loaded();
 withIframe = frames.filter((f) => f.iframe);
-check('after scrolling to the end the last frame is loaded', frames[19].iframe && frames[19].status === 'ready', frames[19]);
+check(
+  'after scrolling to the end the last frame is loaded',
+  frames[19].iframe && frames[19].status === 'ready',
+  frames[19],
+);
 check('… the first frame is unloaded', !frames[0].iframe && frames[0].status === 'idle', frames[0]);
 check(
   '… and still only frames near the viewport have an iframe',
@@ -131,6 +136,7 @@ await page.waitForFunction(
 await page.waitForTimeout(500);
 const live = await spinner();
 check('Live reloads the story without freeze', live && !live.url.includes('freeze'), live?.url);
+check('… and without embed, so its play function runs', live && !live.url.includes('embed'), live?.url);
 check('… and its animation runs', live?.state.playStates.includes('running'), live?.state);
 
 // Height follows the story: each loaded frame's iframe is as tall as the story it shows.

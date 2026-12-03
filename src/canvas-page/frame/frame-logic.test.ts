@@ -75,8 +75,8 @@ describe('storyFrameUrl', () => {
       'iframe.html?id=example-button--primary&viewMode=story&embed=true&freeze=finished',
     );
   });
-  it('drops freeze when live', () => {
-    expect(storyFrameUrl('a--b', { live: true })).toBe('iframe.html?id=a--b&viewMode=story&embed=true');
+  it('drops freeze and embed when live, so the story is interactive and its play function runs', () => {
+    expect(storyFrameUrl('a--b', { live: true })).toBe('iframe.html?id=a--b&viewMode=story');
   });
   it('resolves against a base', () => {
     expect(storyFrameUrl('a--b', { base: 'http://localhost:6006/sb/iframe.html?id=x' })).toBe(
