@@ -8,6 +8,10 @@
  * option, focused when the menu opens), arrow keys and Home/End move between options, and Enter or
  * Space chooses one. The trigger shows the active viewport's name or width when one is chosen, and
  * only an icon for the default.
+ *
+ * In the toolbar the menu also says which stories the setting skips (`others`): those with their own
+ * viewport in this collection, with "Apply to all stories" to clear those in one write, and those
+ * that set one in their story file, which keep it.
  */
 import React, { useEffect, useId, useRef, useState } from 'react';
 
@@ -48,7 +52,49 @@ interface ViewportMenuProps {
   ariaLabel: string;
   /** `data-colab-viewport-menu` on the trigger: `collection` or `item`. */
   scope: 'collection' | 'item';
+  /** The collection menu only: the stories the setting does not reach. */
+  others?: ViewportOthers;
 }
+
+/** The stories a collection-wide viewport skips. */
+export interface ViewportOthers {
+  /** Stories in the collection. */
+  total: number;
+  /** Stories with their own viewport in this collection (frame header menu, canvas width handle). */
+  kept: number;
+  /** Stories without one here that set a viewport in their story file. */
+  fromStoryFile: number;
+  /** Clears every story's own viewport in this collection, in one write. */
+  onApplyToAll: () => void;
+}
+
+function storiesText(count: number): string {
+  return count === 1 ? '1 story' : `${count} stories`;
+}
+
+/** What the toolbar menu says about the stories it skips (`ViewportOthers`), as plain text. */
+export function othersText(others: ViewportOthers): { kept?: string; fromStoryFile?: string } {
+  return {
+    kept: others.kept
+      ? `${others.kept} of ${storiesText(others.total)} ${others.kept === 1 ? 'has its' : 'have their'} own viewport here, so this setting skips ${others.kept === 1 ? 'it' : 'them'}.`
+      : undefined,
+    fromStoryFile: others.fromStoryFile
+      ? `${storiesText(others.fromStoryFile)} ${others.fromStoryFile === 1 ? 'sets a viewport in its' : 'set a viewport in their'} story file and ${others.fromStoryFile === 1 ? 'keeps it' : 'keep it'}.`
+      : undefined,
+  };
+}
+
+const Others = styled.div(({ theme }) => ({
+  display: 'grid',
+  justifyItems: 'start',
+  gap: 6,
+  maxWidth: 260,
+  padding: '4px 8px 6px',
+  color: theme.textMutedColor,
+  fontSize: theme.typography.size.s1,
+  lineHeight: '16px',
+  '& p': { margin: 0 },
+}));
 
 const Divider = styled.hr(({ theme }) => ({
   width: '100%',
@@ -99,6 +145,7 @@ export function ViewportPanel({
   defaultLabel,
   defaultHint,
   onHide,
+  others,
 }: Omit<ViewportMenuProps, 'label' | 'type' | 'ariaLabel' | 'scope'> & { onHide: () => void }) {
   const inputId = useId();
   const [width, setWidth] = useState(value && 'width' in value ? String(value.width) : '');
@@ -201,6 +248,32 @@ export function ViewportPanel({
         </Button>
         {error && <ErrorText role="alert">{error}</ErrorText>}
       </Custom>
+      {others && (others.kept > 0 || others.fromStoryFile > 0) && (
+        <>
+          <Divider />
+          <Others>
+            {others.kept > 0 && (
+              <>
+                <p data-colab-viewport-overrides="">{othersText(others).kept}</p>
+                <Button
+                  variant="outline"
+                  size="small"
+                  ariaLabel={false}
+                  tooltip="Clears their own viewports, so this setting reaches every story"
+                  data-colab-viewport-apply-all=""
+                  onClick={() => {
+                    others.onApplyToAll();
+                    onHide();
+                  }}
+                >
+                  Apply to all stories
+                </Button>
+              </>
+            )}
+            {others.fromStoryFile > 0 && <p data-colab-viewport-story-own="">{othersText(others).fromStoryFile}</p>}
+          </Others>
+        </>
+      )}
     </Panel>
   );
 }

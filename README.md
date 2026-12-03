@@ -138,7 +138,7 @@ The folder is created when the dev server starts. You don't need to add it to `s
 
 By default each view uses its own size: Grid lays every story out at 1280 × 800 and scales it into a card, Rows uses the page's width, and Columns uses 480 pixels. You can render stories at a viewport instead:
 
-- **Every story:** the viewport menu in the collection toolbar (**Auto** = each view's default).
+- **Every story:** the viewport menu in the collection toolbar (**Auto** = each view's default). It skips stories that have their own choice in this collection (set in a story's header, or with its width handle in the Canvas view): the menu says how many, and **Apply to all stories** clears those choices in one go. Stories that set a viewport in their story file keep it; the menu names them too.
 - **One story:** the viewport menu in its header (**Default** = what it would get without this choice; the menu says what that is).
 
 Both menus list your project's Storybook viewports (the toolbar's list: `parameters.viewport.options`, or Storybook's defaults when you haven't set any) and take a **custom width** from 40 to 4000 pixels. Viewports without a pixel width, such as `100%`, aren't offered.

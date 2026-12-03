@@ -112,9 +112,14 @@ export interface CollectionOperations {
   setView: { args: { id: string; view: CollectionView }; result: CollectionFile };
   /**
    * The viewport for every story that has neither its own viewport nor a per-story one; `null` is
-   * "Auto" (each view's default). Names are not checked against the project's list here.
+   * "Auto" (each view's default). Names are not checked against the project's list here. With
+   * `applyToAll`, every per-story viewport is removed in the same write, so the setting reaches every
+   * story that does not set a viewport in its story file.
    */
-  setViewport: { args: { id: string; viewport: ViewportChoice | null }; result: CollectionFile };
+  setViewport: {
+    args: { id: string; viewport: ViewportChoice | null; applyToAll?: boolean };
+    result: CollectionFile;
+  };
   delete: { args: { id: string }; result: { id: string } };
   /**
    * Adds stories at `index` in the list (clamped; the end when absent), in the given order, in one

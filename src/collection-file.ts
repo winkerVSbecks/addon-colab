@@ -456,6 +456,19 @@ export function setCollectionViewport(collection: CollectionFile, viewport: View
   return dropUndefined({ ...collection, viewport: viewport ?? undefined }) as CollectionFile;
 }
 
+/**
+ * Removes every story item's own viewport, so each one falls back to its default (the story's own
+ * viewport from its story file, else the collection-wide one). Returns the same object when no item
+ * has one.
+ */
+export function clearStoryItemViewports(collection: CollectionFile): CollectionFile {
+  if (!collection.items.some((item) => item.viewport)) return collection;
+  return {
+    ...collection,
+    items: collection.items.map((item) => (item.viewport ? dropUndefined({ ...item, viewport: undefined }) : item)),
+  };
+}
+
 /** Sets or (with `null`) removes a story item's own viewport, so it falls back to its default. */
 export function setStoryItemViewport(
   collection: CollectionFile,

@@ -240,6 +240,34 @@ describe('collections', () => {
     await expectStoreError(store.setViewport({ id: 'nope', viewport: null }), 'NOT_FOUND');
   });
 
+  it('with applyToAll, also removes every per-story viewport in the same write', async () => {
+    const created = await store.create({ name: 'Mixed', viewport: { name: 'tablet' } });
+    await store.addItems({
+      collectionId: created.id,
+      items: [
+        { storyId: 'a--one', viewport: { name: 'mobile1' } },
+        { storyId: 'a--two' },
+        { storyId: 'a--three', viewport: { width: 600 } },
+      ],
+    });
+    tick();
+    const rec = recorder(store);
+    const all = await store.setViewport({ id: created.id, viewport: { name: 'tablet' }, applyToAll: true });
+    expect(all.viewport).toEqual({ name: 'tablet' });
+    expect(all.items.every((item) => !item.viewport)).toBe(true);
+    expect(rec.events.filter((event) => event.type === 'changed')).toHaveLength(1);
+    rec.unsubscribe();
+    const file = JSON.parse(await readCollectionText(created.id));
+    expect(file.items.map((item: { viewport?: unknown }) => item.viewport)).toEqual([undefined, undefined, undefined]);
+    tick();
+    const again = await store.setViewport({ id: created.id, viewport: { name: 'tablet' }, applyToAll: true });
+    expect(again.updatedAt).toBe(all.updatedAt);
+    await expectStoreError(
+      store.setViewport({ id: created.id, viewport: null, applyToAll: 'yes' as never }),
+      'INVALID_INPUT',
+    );
+  });
+
   it("keeps the project's viewport list a page reported, in memory, falling back to Storybook's", async () => {
     expect(store.viewportOptions()).toMatchObject({ known: false });
     expect(store.viewportOptions().options.map((option) => option.key)).toEqual([

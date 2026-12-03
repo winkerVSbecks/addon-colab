@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ViewportChoice } from '../../collection-file';
 import { StorybookThemeProvider } from '../../ui-theme';
 import { DEFAULT_VIEWPORT_OPTIONS } from '../../viewports';
-import { ViewportPanel } from './ViewportMenu';
+import { type ViewportOthers, ViewportPanel, othersText } from './ViewportMenu';
 
 const LightTheme = ({ children }: { children?: ReactNode }) =>
   createElement(StorybookThemeProvider as ComponentType<{ theme: 'light' }>, { theme: 'light' }, children);
@@ -27,7 +27,7 @@ afterEach(() => {
   host.remove();
 });
 
-function renderPanel(value?: ViewportChoice) {
+function renderPanel(value?: ViewportChoice, others?: ViewportOthers) {
   const onChange = vi.fn();
   const onHide = vi.fn();
   act(() =>
@@ -42,6 +42,7 @@ function renderPanel(value?: ViewportChoice) {
           onHide,
           defaultLabel: 'Auto',
           defaultHint: "Each view's own size",
+          others,
         }),
       ),
     ),
@@ -133,5 +134,40 @@ describe('ViewportPanel', () => {
       host.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
     });
     expect(onChange).toHaveBeenCalledWith({ width: 390 });
+  });
+
+  it('says nothing about other stories when the setting reaches them all', () => {
+    renderPanel(undefined, { total: 3, kept: 0, fromStoryFile: 0, onApplyToAll: vi.fn() });
+    expect(host.querySelector('[data-colab-viewport-overrides]')).toBeNull();
+    expect(host.querySelector('[data-colab-viewport-apply-all]')).toBeNull();
+    expect(host.querySelector('[data-colab-viewport-story-own]')).toBeNull();
+  });
+
+  it('says how many stories keep their own viewport and applies the setting to all of them', () => {
+    const onApplyToAll = vi.fn();
+    const { onHide } = renderPanel({ name: 'tablet' }, { total: 4, kept: 4, fromStoryFile: 0, onApplyToAll });
+    expect(host.querySelector('[data-colab-viewport-overrides]')?.textContent).toBe(
+      '4 of 4 stories have their own viewport here, so this setting skips them.',
+    );
+    act(() => host.querySelector<HTMLButtonElement>('[data-colab-viewport-apply-all]')!.click());
+    expect(onApplyToAll).toHaveBeenCalledTimes(1);
+    expect(onHide).toHaveBeenCalled();
+  });
+
+  it('names stories whose story file sets a viewport, without offering to change them', () => {
+    renderPanel(undefined, { total: 2, kept: 0, fromStoryFile: 1, onApplyToAll: vi.fn() });
+    expect(host.querySelector('[data-colab-viewport-story-own]')?.textContent).toBe(
+      '1 story sets a viewport in its story file and keeps it.',
+    );
+    expect(host.querySelector('[data-colab-viewport-apply-all]')).toBeNull();
+  });
+});
+
+describe('othersText', () => {
+  it('reads well for one and for several', () => {
+    expect(othersText({ total: 3, kept: 1, fromStoryFile: 2, onApplyToAll: () => {} })).toEqual({
+      kept: '1 of 3 stories has its own viewport here, so this setting skips it.',
+      fromStoryFile: '2 stories set a viewport in their story file and keep it.',
+    });
   });
 });

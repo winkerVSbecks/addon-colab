@@ -25,6 +25,7 @@ import {
   setStoryItemNote,
   sameViewport,
   setCollectionViewport,
+  clearStoryItemViewports,
   setStoryItemViewport,
   setStoryItemPositions,
   samePosition,
@@ -589,6 +590,24 @@ describe('viewports in the file', () => {
     expect(collection).not.toHaveProperty('viewport');
     expect(collection.items[0]).toEqual({ id: 'item-a', storyId: 's--a' });
     expect(() => setStoryItemViewport(collection, 'item-x', null)).toThrow(CollectionEditError);
+  });
+
+  it("clears every story's own viewport in one edit, and returns the same object when there is none", () => {
+    let collection = setCollectionViewport(base(), { name: 'tablet' });
+    collection = addStoryItems(collection, [
+      { id: 'item-a', storyId: 's--a', viewport: { name: 'mobile1' } },
+      { id: 'item-b', storyId: 's--b' },
+      { id: 'item-c', storyId: 's--c', viewport: { width: 600 }, note: 'Keep me' },
+    ]).collection;
+    const cleared = clearStoryItemViewports(collection);
+    expect(cleared.viewport).toEqual({ name: 'tablet' });
+    expect(cleared.items).toEqual([
+      { id: 'item-a', storyId: 's--a' },
+      { id: 'item-b', storyId: 's--b' },
+      { id: 'item-c', storyId: 's--c', note: 'Keep me' },
+    ]);
+    expect(cleared.items[1]).toBe(collection.items[1]);
+    expect(clearStoryItemViewports(cleared)).toBe(cleared);
   });
 
   it('rejects a viewport with both a name and a width, a blank name, or a width out of range', () => {

@@ -63,6 +63,7 @@ import {
   removeStoryItem,
   setCollectionView,
   setCollectionViewport,
+  clearStoryItemViewports,
   setStoryItemViewport,
 } from '../../collection-file';
 import { type ChannelLike, emitCanvasView, requestCollection } from '../../channel';
@@ -732,9 +733,12 @@ export function CollectionPage({ collection, channel, viewports }: CollectionPag
     setNotice({ tone: 'error', message: `${what}: ${errorMessage(error)}` });
   }, []);
 
-  const changeViewport = (choice: ViewportChoice | null) => {
-    apply((current) => setCollectionViewport(current, choice));
-    requestCollection(channel, 'setViewport', { id: collection.id, viewport: choice }).catch((error) =>
+  const changeViewport = (choice: ViewportChoice | null, applyToAll = false) => {
+    apply((current) => {
+      const next = setCollectionViewport(current, choice);
+      return applyToAll ? clearStoryItemViewports(next) : next;
+    });
+    requestCollection(channel, 'setViewport', { id: collection.id, viewport: choice, applyToAll }).catch((error) =>
       fail("Couldn't change the viewport", error),
     );
   };
@@ -1150,6 +1154,12 @@ export function CollectionPage({ collection, channel, viewports }: CollectionPag
             label={collectionViewport?.label}
             type={collectionViewport ? (collectionViewport.key ? typeOf(collectionViewport.key) : 'custom') : undefined}
             ariaLabel="Viewport for stories without their own"
+            others={{
+              total: items.length,
+              kept: items.filter((item) => item.viewport).length,
+              fromStoryFile: items.filter((item) => !item.viewport && own.get(item.storyId)).length,
+              onApplyToAll: () => changeViewport(shown.viewport ?? null, true),
+            }}
           />
         }
       />

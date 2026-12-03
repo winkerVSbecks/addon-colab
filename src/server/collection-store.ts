@@ -50,6 +50,7 @@ import {
   serializeCollectionFile,
   setCollectionDescription,
   setCollectionViewport,
+  clearStoryItemViewports,
   setStoryItemNote,
   setStoryItemPositions,
   setStoryItemViewport,
@@ -549,14 +550,19 @@ export function createCollectionStore(options: CollectionStoreOptions): Collecti
       ).collection;
     },
 
-    async setViewport({ id, viewport }) {
+    async setViewport({ id, viewport, applyToAll }) {
       const input = parseInput(viewportChoiceSchema.nullable(), viewport, 'viewport');
+      const all = parseInput(z.boolean().optional(), applyToAll, 'applyToAll');
       return (
-        await mutate(id, (collection) => ({
-          collection: setCollectionViewport(collection, input),
-          result: null,
-          unchanged: sameViewport(collection.viewport, input ?? undefined),
-        }))
+        await mutate(id, (collection) => {
+          const set = setCollectionViewport(collection, input);
+          const next = all ? clearStoryItemViewports(set) : set;
+          return {
+            collection: next,
+            result: null,
+            unchanged: sameViewport(collection.viewport, input ?? undefined) && next.items === collection.items,
+          };
+        })
       ).collection;
     },
 
