@@ -27,13 +27,21 @@ const preview = page.frameLocator('#storybook-preview-iframe');
 // Remove, then Undo.
 await preview.locator('[data-colab-item="item-1"] [data-story-frame] button[aria-label="Remove"]').click();
 await page.waitForTimeout(800);
-check('the remove button takes the story out of the file', JSON.stringify(itemIds()) === '["item-0","item-2","item-3"]', itemIds());
+check(
+  'the remove button takes the story out of the file',
+  JSON.stringify(itemIds()) === '["item-0","item-2","item-3"]',
+  itemIds(),
+);
 check('… and off the page', (await shownIds(page)).join() === 'item-0,item-2,item-3', await shownIds(page));
 const undo = preview.locator('[data-colab-notice-action]');
 check('a notice offers Undo', (await undo.textContent()) === 'Undo');
 await undo.click();
 await page.waitForTimeout(800);
-check('Undo puts it back in the same place', JSON.stringify(itemIds()) === '["item-0","item-1","item-2","item-3"]', itemIds());
+check(
+  'Undo puts it back in the same place',
+  JSON.stringify(itemIds()) === '["item-0","item-1","item-2","item-3"]',
+  itemIds(),
+);
 await waitForIds(page, ['item-0', 'item-1', 'item-2', 'item-3'], 5000).catch(() => undefined);
 check('… on the page too', (await shownIds(page)).join() === 'item-0,item-1,item-2,item-3', await shownIds(page));
 await waitForCollection(page, 4);
@@ -76,7 +84,11 @@ const before = await marked();
 await dragGrip('item-3', 'item-0', 'grid');
 check('grid: dragging a grip reorders and saves', itemIds().join() === 'item-3,item-0,item-1,item-2', itemIds());
 await waitForIds(page, ['item-3', 'item-0', 'item-1', 'item-2'], 5000).catch(() => undefined);
-check('… the page shows the new order', (await shownIds(page)).join() === 'item-3,item-0,item-1,item-2', await shownIds(page));
+check(
+  '… the page shows the new order',
+  (await shownIds(page)).join() === 'item-3,item-0,item-1,item-2',
+  await shownIds(page),
+);
 const kept = await marked();
 check(
   '… and no story reloaded',
@@ -86,25 +98,45 @@ check(
 
 // Grid: drag the first card after the last.
 await dragGrip('item-3', 'item-2', 'grid', { after: true });
-check('grid: dragging to after the last card moves it to the end', itemIds().join() === 'item-0,item-1,item-2,item-3', itemIds());
+check(
+  'grid: dragging to after the last card moves it to the end',
+  itemIds().join() === 'item-0,item-1,item-2,item-3',
+  itemIds(),
+);
 
 // Rows.
 await preview.locator('[data-colab-view="rows"]').click();
 await page.waitForTimeout(1500);
 await dragGrip('item-0', 'item-2', 'rows');
-check('rows: dragging a grip onto the top of a row puts it before that row', itemIds().join() === 'item-1,item-0,item-2,item-3', itemIds());
+check(
+  'rows: dragging a grip onto the top of a row puts it before that row',
+  itemIds().join() === 'item-1,item-0,item-2,item-3',
+  itemIds(),
+);
 await waitForIds(page, ['item-1', 'item-0', 'item-2', 'item-3'], 5000).catch(() => undefined);
-check('… the page shows the new order', (await shownIds(page)).join() === 'item-1,item-0,item-2,item-3', await shownIds(page));
+check(
+  '… the page shows the new order',
+  (await shownIds(page)).join() === 'item-1,item-0,item-2,item-3',
+  await shownIds(page),
+);
 
 // Dropping a frame where it already is changes nothing.
 await dragGrip('item-0', 'item-0', 'rows');
-check('dropping a frame on its own place changes nothing', itemIds().join() === 'item-1,item-0,item-2,item-3', itemIds());
+check(
+  'dropping a frame on its own place changes nothing',
+  itemIds().join() === 'item-1,item-0,item-2,item-3',
+  itemIds(),
+);
 
 // Keyboard: the grip's arrow keys.
 await preview.locator('[data-colab-item="item-0"] [data-colab-item-grip]').focus();
 await page.keyboard.press('ArrowUp');
 await page.waitForTimeout(600);
-check('ArrowUp on a grip moves the story one place earlier', itemIds().join() === 'item-0,item-1,item-2,item-3', itemIds());
+check(
+  'ArrowUp on a grip moves the story one place earlier',
+  itemIds().join() === 'item-0,item-1,item-2,item-3',
+  itemIds(),
+);
 await page.keyboard.press('ArrowDown');
 await page.keyboard.press('ArrowDown');
 await page.waitForTimeout(800);

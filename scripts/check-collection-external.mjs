@@ -1,0 +1,128 @@
+// Changes made elsewhere show on an open collection page within 2 seconds, without a reload:
+// - a story added and one removed in another tab (through the canvas store, as an MCP agent does);
+// - a story added and a reorder made by editing the file on disk (a person, git);
+// - the view switched in another tab.
+// Run with `pnpm check:browser collection-external`.
+import { writeFileSync } from 'node:fs';
+
+import {
+  CANVAS_URL,
+  COLLECTION_FILE,
+  check,
+  done,
+  itemIds,
+  launch,
+  readCanvas,
+  waitForCollection,
+  waitForIds,
+  writeCanvas,
+} from './collection-lib.mjs';
+
+const LIMIT = 2000;
+
+await writeCanvas({ view: 'grid' });
+const { browser, context, page, errors } = await launch({ dpr: 1, width: 1440, height: 900 });
+await page.goto(CANVAS_URL);
+await waitForCollection(page, 4);
+// Marks the page, to tell later whether it reloaded.
+const markPage = () =>
+  page.evaluate(() => {
+    window.__colabPageMark = 1;
+    document.querySelector('#storybook-preview-iframe').contentWindow.__colabPageMark = 1;
+  });
+const pageKept = () =>
+  page.evaluate(
+    () =>
+      window.__colabPageMark === 1 &&
+      document.querySelector('#storybook-preview-iframe').contentWindow.__colabPageMark === 1,
+  );
+await markPage();
+
+// Another tab on the same canvas.
+const other = await context.newPage();
+await other.goto(CANVAS_URL);
+await waitForCollection(other, 4);
+const otherPreview = other.frameLocator('#storybook-preview-iframe');
+
+// Removed in the other tab.
+let started = Date.now();
+await otherPreview.locator('[data-colab-item="item-2"] [data-story-frame] button[aria-label="Remove"]').click();
+let took = await waitForIds(page, ['item-0', 'item-1', 'item-3'], LIMIT).then(
+  () => Date.now() - started,
+  () => null,
+);
+check(`a story removed in another tab disappears within ${LIMIT}ms`, took !== null, took);
+console.log(`       (${took}ms)`);
+
+// Added in the other tab (through the store, as the agent's MCP tools do).
+started = Date.now();
+await other.evaluate(async () => {
+  const preview = document.querySelector('#storybook-preview-iframe').contentWindow;
+  const channel = preview.__STORYBOOK_ADDONS_CHANNEL__;
+  const id = `check-${Math.random().toString(36).slice(2)}`;
+  const body = { op: 'addItems', args: { canvasId: 'collection', items: [{ storyId: 'example-page--logged-in' }] } };
+  await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('no answer from the canvas store')), 5000);
+    const onResponse = (response) => {
+      if (response?.id !== id) return;
+      clearTimeout(timer);
+      channel.off('addon-colab/canvas-response', onResponse);
+      resolve();
+    };
+    channel.on('addon-colab/canvas-response', onResponse);
+    channel.emit('addon-colab/canvas-request', { id, payload: JSON.stringify(body) });
+  });
+});
+const added = itemIds().at(-1);
+took = await waitForIds(page, ['item-0', 'item-1', 'item-3', added], LIMIT).then(
+  () => Date.now() - started,
+  () => null,
+);
+check(`a story added through the store appears within ${LIMIT}ms`, took !== null && added !== 'item-3', {
+  took,
+  added,
+});
+console.log(`       (${took}ms)`);
+
+// The view switched in the other tab.
+started = Date.now();
+await otherPreview.locator('[data-colab-view="rows"]').click();
+took = await page
+  .waitForFunction(
+    () =>
+      document
+        .querySelector('#storybook-preview-iframe')
+        .contentDocument.querySelector('[data-colab-collection]')
+        ?.getAttribute('data-colab-collection-view') === 'rows',
+    null,
+    { timeout: LIMIT, polling: 50 },
+  )
+  .then(
+    () => Date.now() - started,
+    () => null,
+  );
+check(`the view switched in another tab follows within ${LIMIT}ms`, took !== null, took);
+await other.close();
+
+// Edited on disk: a story added at the start, and two swapped.
+const canvas = readCanvas();
+canvas.items = [
+  { id: 'item-disk', storyId: 'example-button--large' },
+  canvas.items[1],
+  canvas.items[0],
+  ...canvas.items.slice(2),
+];
+const expected = canvas.items.map((item) => item.id);
+started = Date.now();
+writeFileSync(COLLECTION_FILE, JSON.stringify(canvas, null, 2) + '\n');
+took = await waitForIds(page, expected, LIMIT).then(
+  () => Date.now() - started,
+  () => null,
+);
+check(`a story added and a reorder made on disk show within ${LIMIT}ms`, took !== null, took);
+console.log(`       (${took}ms)`);
+
+check('the page never reloaded', await pageKept());
+check('no page errors', errors.length === 0, errors);
+await browser.close();
+done();
