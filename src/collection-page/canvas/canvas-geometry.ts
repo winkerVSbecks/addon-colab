@@ -140,6 +140,26 @@ export function fitViewport(
   };
 }
 
+/** World distance between the background's dots at 100% zoom. */
+export const GRID_STEP = 24;
+/** Zoomed out, the dots thin out (every 2nd, 4th, … world dot) so they stay at least this far apart (screen px). */
+export const GRID_MIN_SPACING = 12;
+
+/** The background dot grid for a view: tile size and offset (screen px), so it pans and zooms with the stories. */
+export interface DotGrid {
+  size: number;
+  x: number;
+  y: number;
+}
+
+export function dotGrid(view: Viewport): DotGrid {
+  let size = GRID_STEP * view.zoom;
+  while (size < GRID_MIN_SPACING) size *= 2;
+  // Each tile has its dot in the middle; shift by half a tile so a dot sits on every world grid point.
+  const offset = (origin: number) => (((origin % size) + size) % size) - size / 2;
+  return { size, x: offset(view.x), y: offset(view.y) };
+}
+
 /** The view with nothing on it yet: 100%, the origin a gap in from the top-left corner. */
 export const START_VIEWPORT: Viewport = { x: LAYOUT_GAP, y: LAYOUT_GAP, zoom: 1 };
 

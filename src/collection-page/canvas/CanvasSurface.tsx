@@ -38,6 +38,7 @@ import {
   START_VIEWPORT,
   type Size,
   type Viewport,
+  dotGrid,
   fitViewport,
   panBy,
   parseStoredViewport,
@@ -98,7 +99,9 @@ const Root = styled.div(({ theme }) => ({
   cursor: 'grab',
   touchAction: 'none',
   background: theme.background.app,
-  backgroundImage: `radial-gradient(${theme.appBorderColor} 1px, transparent 1px)`,
+  // A dot in the middle of each tile (so the tile edges are clear and no seams show at any size);
+  // tile size and position follow the view (`applyGrid`).
+  backgroundImage: `radial-gradient(circle at center, ${theme.appBorderColor} 1px, transparent 1.5px)`,
   '&[data-panning]': { cursor: 'grabbing' },
   '&[data-space]': { cursor: 'grab' },
   '&:focus-visible, &[data-drop-active]': { boxShadow: `inset 0 0 0 2px ${theme.color.secondary}` },
@@ -142,6 +145,12 @@ function transformOf(view: Viewport): string {
   return `translate(${view.x}px, ${view.y}px) scale(${view.zoom})`;
 }
 
+/** The background dot grid's tile size and position for a view. */
+function gridStyle(view: Viewport): { backgroundSize: string; backgroundPosition: string } {
+  const grid = dotGrid(view);
+  return { backgroundSize: `${grid.size}px ${grid.size}px`, backgroundPosition: `${grid.x}px ${grid.y}px` };
+}
+
 export const CanvasSurface = forwardRef<CanvasHandle, CanvasSurfaceProps>(function CanvasSurface(
   { collectionId, label, bounds, readingOrder, interacting, dropActive, onZoomChange, children },
   ref,
@@ -163,7 +172,11 @@ export const CanvasSurface = forwardRef<CanvasHandle, CanvasSurfaceProps>(functi
     if (current.x === next.x && current.y === next.y && current.zoom === next.zoom) return;
     viewRef.current = next;
     if (surfaceRef.current) surfaceRef.current.style.transform = transformOf(next);
-    rootRef.current?.style.setProperty('--colab-unzoom', String(1 / next.zoom));
+    const root = rootRef.current;
+    if (root) {
+      root.style.setProperty('--colab-unzoom', String(1 / next.zoom));
+      Object.assign(root.style, gridStyle(next));
+    }
     storyFrameQueue.hold(MOVE_SETTLE_MS);
     setViewState(next);
   }, []);
@@ -491,7 +504,7 @@ export const CanvasSurface = forwardRef<CanvasHandle, CanvasSurfaceProps>(functi
       aria-roledescription="canvas"
       aria-label={label}
       aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown + - 0 Shift+1"
-      style={{ ['--colab-unzoom' as string]: String(1 / view.zoom) }}
+      style={{ ['--colab-unzoom' as string]: String(1 / view.zoom), ...gridStyle(view) }}
       onPointerDownCapture={onPointerDownCapture}
       onKeyDown={onKeyDown}
       onKeyDownCapture={onKeyDownCapture}

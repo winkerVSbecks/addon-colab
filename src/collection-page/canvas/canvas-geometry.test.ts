@@ -6,7 +6,10 @@ import {
   MAX_ZOOM,
   MIN_ZOOM,
   autoPositions,
+  GRID_MIN_SPACING,
+  GRID_STEP,
   clampWidth,
+  dotGrid,
   fitViewport,
   nextViewportWidth,
   nudgeFor,
@@ -161,5 +164,40 @@ describe('width handle', () => {
     expect(nextViewportWidth(480, -1, options)?.key).toBe('mobile2');
     expect(nextViewportWidth(320, -1, options)).toBeUndefined();
     expect(nextViewportWidth(1280, 1, options)).toBeUndefined();
+  });
+});
+
+describe('dotGrid', () => {
+  it('spaces the dots one grid step apart, scaled by the zoom', () => {
+    expect(dotGrid({ x: 0, y: 0, zoom: 1 }).size).toBe(GRID_STEP);
+    expect(dotGrid({ x: 0, y: 0, zoom: 2 }).size).toBe(GRID_STEP * 2);
+    expect(dotGrid({ x: 0, y: 0, zoom: 4 }).size).toBe(GRID_STEP * 4);
+    expect(dotGrid({ x: 0, y: 0, zoom: 0.5 }).size).toBe(GRID_STEP / 2);
+  });
+
+  it('thins the dots out when zoomed far out, keeping them on world grid points', () => {
+    for (const zoom of [MIN_ZOOM, 0.25, 0.3, 0.45]) {
+      const { size } = dotGrid({ x: 0, y: 0, zoom });
+      expect(size).toBeGreaterThanOrEqual(GRID_MIN_SPACING);
+      expect(size).toBeLessThan(GRID_MIN_SPACING * 2);
+      const worldStep = size / zoom / GRID_STEP;
+      expect(Math.log2(worldStep) % 1).toBeCloseTo(0);
+    }
+  });
+
+  it('puts a dot (the middle of a tile) on the world origin as the view pans', () => {
+    for (const view of [
+      { x: 0, y: 0, zoom: 1 },
+      { x: 37, y: -413.5, zoom: 1 },
+      { x: -1000, y: 250, zoom: 0.5 },
+      { x: 13.25, y: 7, zoom: 2 },
+    ]) {
+      const grid = dotGrid(view);
+      const dotX = grid.x + grid.size / 2;
+      const dotY = grid.y + grid.size / 2;
+      expect(((((view.x - dotX) % grid.size) + grid.size) % grid.size) % grid.size).toBeCloseTo(0);
+      expect(((((view.y - dotY) % grid.size) + grid.size) % grid.size) % grid.size).toBeCloseTo(0);
+      expect(Math.abs(grid.x)).toBeLessThanOrEqual(grid.size / 2);
+    }
   });
 });
