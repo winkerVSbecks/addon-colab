@@ -40,6 +40,13 @@ export interface StoryFrameViewProps {
    * tooltip), and the line is kept even without a note, so frames side by side line up (grid cards).
    */
   noteMode?: 'full' | 'line';
+  /**
+   * The body's size when the story (laid out at `width` × `bodyHeight`) is scaled to fit inside it,
+   * centred horizontally; `scale` is then ignored.
+   */
+  fit?: { width: number; height: number };
+  /** Shown in the header before the Live switch. */
+  headerActions?: ReactNode;
   /** The iframe, while there is one. */
   children?: ReactNode;
 }
@@ -98,13 +105,20 @@ const Body = styled.div(({ theme }) => ({
   borderRadius: theme.appBorderRadius,
   // Stories render on the preview's background (white unless a story sets one), as in Storybook's canvas.
   background: theme.background.preview ?? '#ffffff',
-  '&[data-status="idle"], &[data-status="queued"]': { background: theme.background.app },
+  '&[data-status="idle"], &[data-status="queued"], &[data-fitted]': { background: theme.background.app },
   '& iframe': { display: 'block', border: 0, width: '100%', height: '100%', background: 'transparent' },
   '&[data-status="loading"] iframe': { visibility: 'hidden' },
 }));
 
 /** Holds the iframe at the story's own size, scaled to fit the body. */
-const Stage = styled.div({ position: 'absolute', top: 0, left: 0, transformOrigin: '0 0' });
+const Stage = styled.div(({ theme }) => ({
+  position: 'absolute',
+  top: 0,
+  left: 0,
+  transformOrigin: '0 0',
+  // Fitted into a larger body: the story's own area keeps the preview background, the rest is the app's.
+  '&[data-fitted]': { background: theme.background.preview ?? '#ffffff' },
+}));
 
 const Overlay = styled.div(({ theme }) => ({
   position: 'absolute',
@@ -201,8 +215,16 @@ export function StoryFrameView({
   scale = 1,
   headerStart,
   noteMode = 'full',
+  fit,
+  headerActions,
   children,
 }: StoryFrameViewProps) {
+  // Fitted: the story is scaled down (never up) to the box and centred across it.
+  const fitScale = fit ? Math.min(1, fit.width / width, fit.height / bodyHeight) : undefined;
+  const drawScale = fitScale ?? scale;
+  const bodyWidth = fit ? fit.width : Math.round(width * scale);
+  const bodyBoxHeight = fit ? fit.height : Math.round(bodyHeight * scale);
+  const stageLeft = fit ? Math.max(0, Math.round((fit.width - width * drawScale) / 2)) : 0;
   const onTitleClick = (event: React.MouseEvent<HTMLAnchorElement>) => {
     if (!onOpenStory || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
@@ -215,7 +237,7 @@ export function StoryFrameView({
       data-story-frame-status={status.kind}
       data-story-frame-live={live ? '' : undefined}
       aria-label={fullTitle}
-      style={{ width: Math.round(width * scale) + 2 }}
+      style={{ width: bodyWidth + 2 }}
     >
       <Header>
         {headerStart}
@@ -229,6 +251,7 @@ export function StoryFrameView({
           {title}
         </TitleLink>
         <Actions>
+          {headerActions}
           {onLiveChange && (
             <ToggleButton
               pressed={live}
@@ -260,9 +283,18 @@ export function StoryFrameView({
       )}
       <Body
         data-status={status.kind}
-        style={{ width: Math.round(width * scale), height: Math.round(bodyHeight * scale) }}
+        data-fitted={fit ? '' : undefined}
+        style={{ width: bodyWidth, height: bodyBoxHeight }}
       >
-        <Stage style={{ width, height: bodyHeight, transform: scale === 1 ? undefined : `scale(${scale})` }}>
+        <Stage
+          data-fitted={fit && status.kind !== 'idle' && status.kind !== 'queued' ? '' : undefined}
+          style={{
+            width,
+            height: bodyHeight,
+            left: stageLeft,
+            transform: drawScale === 1 ? undefined : `scale(${drawScale})`,
+          }}
+        >
           {children}
         </Stage>
         <StatusOverlay status={status} storyId={storyId} onRemove={onRemove} onRetry={onRetry} />

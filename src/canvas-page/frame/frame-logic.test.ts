@@ -85,6 +85,14 @@ describe('createLoadQueue', () => {
 });
 
 describe('storyFrameUrl', () => {
+  it("adds Storybook's viewport global when a viewport applies", () => {
+    expect(storyFrameUrl('a--b', { viewport: 'mobile1' })).toBe(
+      'iframe.html?id=a--b&viewMode=story&embed=true&freeze=finished&globals=viewport.value%3Amobile1',
+    );
+    expect(storyFrameUrl('a--b', { live: true, viewport: '390-100pct' })).toBe(
+      'iframe.html?id=a--b&viewMode=story&globals=viewport.value%3A390-100pct',
+    );
+  });
   it('freezes by default and embeds so the preview reports its size', () => {
     expect(storyFrameUrl('example-button--primary')).toBe(
       'iframe.html?id=example-button--primary&viewMode=story&embed=true&freeze=finished',

@@ -9,6 +9,7 @@ import { type ChannelLike, onCanvasChanged, requestCanvas } from '../channel';
 import { type ThemeChoice, StorybookThemeProvider, chooseCanvasTheme } from '../ui-theme';
 import { type CanvasPageState, CanvasPageView } from './CanvasPageView';
 import { CollectionPage } from './collection/CollectionPage';
+import type { ViewportConfig } from './collection/viewport-config';
 import { useManagerTheme } from './manager-theme';
 import { canvasPageStateFromError, initialCanvasPageState } from './page-state';
 
@@ -20,6 +21,8 @@ export interface CanvasPageProps {
   theme?: ThemeChoice;
   /** Used until the manager says which theme it uses (`parameters.docs.theme`). */
   fallback?: ThemeChoice;
+  /** The project's Storybook viewport configuration. */
+  viewports?: ViewportConfig;
 }
 
 export function useCanvasPageState(fileId: string, channel: ChannelLike): CanvasPageState {
@@ -56,12 +59,15 @@ export function useCanvasPageState(fileId: string, channel: ChannelLike): Canvas
   return state;
 }
 
-export function CanvasPage({ fileId, channel, theme, fallback }: CanvasPageProps) {
+export function CanvasPage({ fileId, channel, theme, fallback, viewports }: CanvasPageProps) {
   const state = useCanvasPageState(fileId, channel);
   const manager = useManagerTheme(channel);
   return (
     <StorybookThemeProvider theme={chooseCanvasTheme({ theme, manager, fallback })}>
-      <CanvasPageView state={state} renderCanvas={(canvas) => <CollectionPage canvas={canvas} channel={channel} />} />
+      <CanvasPageView
+        state={state}
+        renderCanvas={(canvas) => <CollectionPage canvas={canvas} channel={channel} viewports={viewports} />}
+      />
     </StorybookThemeProvider>
   );
 }

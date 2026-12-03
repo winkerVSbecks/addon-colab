@@ -5,6 +5,13 @@
  * - Rows: one story per row, at the page's full width and the story's own height;
  * - Columns: stories side by side at full size (`COLUMN_WIDTH` wide, their own height, tops aligned)
  *   in one row that scrolls sideways; the page also scrolls down when a story is taller than it;
+ *
+ * Viewports (`src/viewports.ts`): a story renders at, in order, its per-story viewport (frame
+ * header menu), its own Storybook viewport, the canvas-wide one (toolbar menu), else the view's
+ * default size above. In Grid that is the size the story is laid out at before it is scaled into its
+ * card (with the viewport's height); in Rows the frame's width, centred when narrower than the page;
+ * in Columns the column's width. A frame loads with the matching viewport global in its URL, so only
+ * frames whose viewport changes reload.
  * - Canvas: free layout on a surface that pans and zooms (`../canvas-view`).
  *
  * Stories are added by dragging them from Storybook's sidebar onto the page (they land where they
@@ -21,14 +28,24 @@ import { DragIcon } from '@storybook/icons';
 import { styled } from 'storybook/theming/emotion';
 
 import { STORY_DRAG_TYPE } from '../../board/frame-defaults';
+import {
+  DEFAULT_VIEWPORT_OPTIONS,
+  type ViewportOption,
+  choiceViewport,
+  resolveStoryViewport,
+  viewportOptions,
+} from '../../viewports';
 import { isCanvasStoryId } from '../../canvas-entry';
 import {
   type CanvasFile,
   type CanvasView,
   type StoryItem,
+  type ViewportChoice,
   moveStoryItem,
   removeStoryItem,
   setCanvasView,
+  setCanvasViewport,
+  setStoryItemViewport,
 } from '../../canvas-file';
 import { type ChannelLike, requestCanvas } from '../../channel';
 import { BoardNotice, type BoardNoticeContent } from '../board/BoardNotice';
@@ -36,6 +53,9 @@ import { FreeCanvas } from '../canvas-view/FreeCanvas';
 import { StoryFrame, storyFrameTitles } from '../frame/StoryFrame';
 import { storyFrameQueue } from '../frame/load-queue';
 import { CollectionToolbar } from './CollectionToolbar';
+import { ViewportMenu } from './ViewportMenu';
+import { useStoryViewports } from './use-story-viewports';
+import type { ViewportConfig } from './viewport-config';
 import {
   type Box,
   COLUMN_WIDTH,
@@ -59,6 +79,8 @@ export const ITEM_DRAG_TYPE = 'application/x-colab-item';
 export interface CollectionPageProps {
   canvas: CanvasFile;
   channel: ChannelLike;
+  /** The project's Storybook viewport configuration; Storybook's defaults when absent. */
+  viewports?: ViewportConfig;
 }
 
 const Page = styled.div({
@@ -96,6 +118,8 @@ const List = styled.div({
 const Item = styled.div(({ theme }) => ({
   position: 'relative',
   minWidth: 0,
+  // Rows: a frame at a viewport's width sits in the middle of the page (from its left edge when wider).
+  '[data-view="rows"] > &[data-colab-item-centred]': { width: 'fit-content', marginInline: 'auto' },
   '&[data-dragged] > *': { opacity: 0.4 },
   // Where a dragged story will land: a bar in the gap before (or after) this item.
   '&[data-drop]::before': {
@@ -210,18 +234,40 @@ const errorMessage = (error: unknown) => (error instanceof Error ? error.message
 interface ItemActions {
   remove: (item: StoryItem) => void;
   setLive: (itemId: string, live: boolean) => void;
+  setViewport: (itemId: string, viewport: ViewportChoice | null) => void;
   openStory: (storyId: string) => void;
   step: (itemId: string, step: -1 | 1) => void;
   dragStart: (itemId: string, event: React.DragEvent) => void;
   dragEnd: () => void;
 }
 
+/** How one item's frame is sized and what its header's viewport menu says. */
+interface ItemViewport {
+  /** Width the story is laid out at. */
+  width: number;
+  /** Height the story is laid out at, for views with fixed heights (grid). */
+  height?: number;
+  /** Rows: the frame is narrower or wider than the page and is centred. */
+  centred: boolean;
+  /** The viewport global for the frame's URL. */
+  global?: string;
+  /** Shown in the header when a viewport applies. */
+  label?: string;
+  type?: string;
+  /** What "Default" means for this story. */
+  defaultHint: string;
+  /** Waiting to know the story's own viewport. */
+  pending: boolean;
+}
+
 interface CollectionItemProps {
   item: StoryItem;
   order: number;
   view: ListView;
-  width: number;
-  scale: number;
+  frame: ItemViewport;
+  /** Grid: the card's body box the story is fitted into. */
+  fit?: { width: number; height: number };
+  options: readonly ViewportOption[];
   /** Some story on the page has a note: grid cards keep a note line so they stay equal. */
   notes: boolean;
   live: boolean;
@@ -234,8 +280,9 @@ const CollectionItem = memo(function CollectionItem({
   item,
   order,
   view,
-  width,
-  scale,
+  frame,
+  fit,
+  options,
   notes,
   live,
   drop,
@@ -250,13 +297,29 @@ const CollectionItem = memo(function CollectionItem({
       data-colab-item-story={item.storyId}
       data-drop={drop}
       data-dragged={dragged ? '' : undefined}
+      data-colab-item-centred={frame.centred ? '' : undefined}
       style={{ order }}
     >
       <StoryFrame
         storyId={item.storyId}
-        width={grid ? DESKTOP_WIDTH : width}
-        height={grid ? DESKTOP_HEIGHT : undefined}
-        scale={grid ? scale : 1}
+        width={frame.width}
+        height={grid ? frame.height : undefined}
+        fit={grid ? fit : undefined}
+        viewport={frame.global}
+        hold={frame.pending}
+        headerActions={
+          <ViewportMenu
+            scope="item"
+            options={options}
+            value={item.viewport}
+            onChange={(choice) => actions.current?.setViewport(item.id, choice)}
+            defaultLabel="Default"
+            defaultHint={frame.defaultHint}
+            label={frame.label}
+            type={frame.type}
+            ariaLabel={`Viewport for ${title}`}
+          />
+        }
         note={item.note}
         noteMode={grid && notes ? 'line' : 'full'}
         live={live}
@@ -287,7 +350,7 @@ const CollectionItem = memo(function CollectionItem({
   );
 });
 
-export function CollectionPage({ canvas, channel }: CollectionPageProps) {
+export function CollectionPage({ canvas, channel, viewports }: CollectionPageProps) {
   // Changes this page made, shown until the store's change event brings the canvas back.
   const [optimistic, setOptimistic] = useState<{ base: CanvasFile; canvas: CanvasFile } | null>(null);
   const shown = optimistic && optimistic.base === canvas ? optimistic.canvas : canvas;
@@ -311,6 +374,59 @@ export function CollectionPage({ canvas, channel }: CollectionPageProps) {
   const hasNotes = items.some((item) => !!item.note);
   const byId = useMemo(() => new Map(items.map((item, index) => [item.id, { item, index }])), [items]);
 
+  // Viewports: the project's list, each story's own viewport, and the canvas-wide choice.
+  const viewportMap = viewports?.options;
+  const options = useMemo(() => (viewportMap ? viewportOptions(viewportMap) : DEFAULT_VIEWPORT_OPTIONS), [viewportMap]);
+  const storyIds = useMemo(() => items.map((item) => item.storyId), [items]);
+  const own = useStoryViewports(storyIds, viewports?.initialGlobal);
+  // The agent tools check viewport names against the list this page reports.
+  useEffect(() => {
+    requestCanvas(channel, 'reportViewportOptions', { options: [...options] }).catch(() => undefined);
+  }, [channel, options]);
+  const gridFit = useMemo(
+    () => ({ width: grid.cardWidth - FRAME_BORDER, height: Math.round(DESKTOP_HEIGHT * grid.scale) }),
+    [grid.cardWidth, grid.scale],
+  );
+  const typeOf = (key: string | undefined) => options.find((option) => option.key === key)?.type;
+  const canvasViewport = choiceViewport(shown.viewport, options);
+  const canvasChoice = shown.viewport;
+  // One object per item, kept while nothing it depends on changes, so items only re-render when theirs does.
+  const frames = useMemo(() => {
+    const next = new Map<string, ItemViewport>();
+    if (view === 'canvas') return next;
+    for (const item of items) next.set(item.id, frameFor(item, view));
+    return next;
+    // frameFor reads exactly these.
+  }, [items, own, canvasChoice, options, contentWidth, view]);
+  function frameFor(item: StoryItem, listView: ListView): ItemViewport {
+    const story = own.get(item.storyId);
+    const resolved = resolveStoryViewport({
+      item: item.viewport,
+      story: story ?? undefined,
+      canvas: canvasChoice,
+      options,
+    });
+    const fallback = resolveStoryViewport({ story: story ?? undefined, canvas: canvasChoice, options });
+    const viewDefault =
+      listView === 'grid' ? DESKTOP_WIDTH : listView === 'columns' ? COLUMN_WIDTH : contentWidth - FRAME_BORDER;
+    const width = resolved.width ?? viewDefault;
+    return {
+      width,
+      height: listView === 'grid' ? (resolved.height ?? DESKTOP_HEIGHT) : undefined,
+      centred: listView === 'rows' && resolved.width !== undefined,
+      global: resolved.global,
+      label: resolved.source === 'view' ? undefined : resolved.label,
+      type: resolved.key ? typeOf(resolved.key) : resolved.source === 'view' ? undefined : 'custom',
+      defaultHint:
+        fallback.source === 'story'
+          ? `Its own: ${fallback.label}`
+          : fallback.source === 'canvas'
+            ? `Canvas: ${fallback.label}`
+            : 'View size',
+      pending: story === undefined,
+    };
+  }
+
   const apply = useCallback(
     (change: (current: CanvasFile) => CanvasFile) =>
       setOptimistic((current) => ({
@@ -324,6 +440,13 @@ export function CollectionPage({ canvas, channel }: CollectionPageProps) {
     setOptimistic(null);
     setNotice({ tone: 'error', message: `${what}: ${errorMessage(error)}` });
   }, []);
+
+  const changeViewport = (choice: ViewportChoice | null) => {
+    apply((current) => setCanvasViewport(current, choice));
+    requestCanvas(channel, 'setViewport', { id: canvas.id, viewport: choice }).catch((error) =>
+      fail("Couldn't change the viewport", error),
+    );
+  };
 
   const changeView = (next: CanvasView) => {
     apply((current) => setCanvasView(current, next));
@@ -377,6 +500,12 @@ export function CollectionPage({ canvas, channel }: CollectionPageProps) {
       );
     },
     setLive: (itemId, next) => setLive((current) => ({ ...current, [itemId]: next })),
+    setViewport: (itemId, choice) => {
+      apply((current) => setStoryItemViewport(current, itemId, choice));
+      requestCanvas(channel, 'setItemViewport', { canvasId: canvas.id, itemId, viewport: choice }).catch((error) =>
+        fail("Couldn't change the story's viewport", error),
+      );
+    },
     openStory: (storyId) => channel.emit(SELECT_STORY, { storyId }),
     step: (itemId, step) => {
       const from = byId.get(itemId)?.index;
@@ -508,8 +637,9 @@ export function CollectionPage({ canvas, channel }: CollectionPageProps) {
                 item={item}
                 order={index}
                 view={view}
-                width={view === 'columns' ? COLUMN_WIDTH : contentWidth - FRAME_BORDER}
-                scale={grid.scale}
+                frame={frames.get(id)!}
+                fit={view === 'grid' ? gridFit : undefined}
+                options={options}
                 notes={hasNotes}
                 live={live[id] ?? false}
                 drop={drop === index ? 'before' : isLast && drop === items.length ? 'after' : undefined}
@@ -530,6 +660,21 @@ export function CollectionPage({ canvas, channel }: CollectionPageProps) {
         count={items.length}
         view={view}
         onViewChange={changeView}
+        viewportMenu={
+          view === 'canvas' ? undefined : (
+            <ViewportMenu
+              scope="canvas"
+              options={options}
+              value={shown.viewport}
+              onChange={changeViewport}
+              defaultLabel="Auto"
+              defaultHint="Each view's size"
+              label={canvasViewport?.label}
+              type={canvasViewport ? (canvasViewport.key ? typeOf(canvasViewport.key) : 'custom') : undefined}
+              ariaLabel="Viewport for stories without their own"
+            />
+          )
+        }
       />
       {view === 'canvas' ? (
         <FreeCanvas

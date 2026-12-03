@@ -54,6 +54,20 @@ export interface StoryFrameProps {
   headerStart?: React.ReactNode;
   /** How the note is shown; see `StoryFrameView`. */
   noteMode?: 'full' | 'line';
+  /**
+   * Draws the story (laid out at `width` × `height`) scaled to fit inside a body of this size,
+   * centred, as grid cards do so cards stay equal whatever size their stories render at.
+   */
+  fit?: { width: number; height: number };
+  /**
+   * The value of Storybook's `viewport` global to load the story with (a viewport key, or e.g.
+   * `390-100pct`), so the story's own tooling agrees with `width`. Changing it reloads the frame.
+   */
+  viewport?: string;
+  /** Keeps the frame from loading (e.g. until its viewport is known, so it does not load twice). */
+  hold?: boolean;
+  /** Shown in the header before the Live switch (e.g. the viewport menu). */
+  headerActions?: React.ReactNode;
   /** For tests and stories; defaults to the queue all frames share. */
   queue?: LoadQueue;
 }
@@ -94,6 +108,10 @@ export function StoryFrame({
   scale = 1,
   headerStart,
   noteMode,
+  fit,
+  viewport,
+  hold = false,
+  headerActions,
   queue = storyFrameQueue,
 }: StoryFrameProps) {
   const rootRef = useRef<HTMLDivElement>(null);
@@ -116,12 +134,12 @@ export function StoryFrame({
   const onMeasureRef = useRef(onMeasure);
   onMeasureRef.current = onMeasure;
 
-  const src = storyFrameUrl(storyId, { live, base: document.baseURI });
+  const src = storyFrameUrl(storyId, { live, base: document.baseURI, viewport });
 
   // Near the viewport: wait for a load slot, then mount the iframe. Far away: unmount it. A new src
   // (Live switched) or Retry loads again from scratch, and so waits for a slot like any other load.
   useEffect(() => {
-    if (!near) {
+    if (!near || hold) {
       setStatus({ kind: 'idle' });
       return;
     }
@@ -132,7 +150,7 @@ export function StoryFrame({
       handle.release();
       handleRef.current = null;
     };
-  }, [near, queue, src, boot]);
+  }, [near, hold, queue, src, boot]);
 
   const mounted = hasIframe(status);
 
@@ -232,6 +250,8 @@ export function StoryFrame({
         scale={scale}
         headerStart={headerStart}
         noteMode={noteMode}
+        fit={fit}
+        headerActions={headerActions}
       >
         {mounted && (
           <iframe

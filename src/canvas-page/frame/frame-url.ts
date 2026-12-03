@@ -2,6 +2,7 @@
  * URLs and measurements for a story frame: the nested preview it loads, the manager page its title
  * opens, and the height of the story rendered in it.
  */
+import { viewportGlobalsParam } from '../../viewports';
 
 /**
  * The preview URL for one story, relative to `base` (the page the frame is on; defaults to the
@@ -9,13 +10,21 @@
  * thumbnails (no "preparing" screens, play functions do not run), and `freeze=finished`, which
  * finishes and pauses animations and blocks interaction once the story has rendered. A live frame
  * drops both: it is interactive, hot-reloads and runs the story's play function, as in Storybook.
+ * `viewport` is the value of Storybook's `viewport` global to load the story with (a viewport key, or
+ * `390-100pct` for a width); see `src/viewports.ts`.
  */
-export function storyFrameUrl(storyId: string, { live = false, base }: { live?: boolean; base?: string } = {}) {
+export function storyFrameUrl(
+  storyId: string,
+  { live = false, base, viewport }: { live?: boolean; base?: string; viewport?: string } = {},
+) {
   const params = new URLSearchParams({ id: storyId, viewMode: 'story' });
   if (!live) {
     params.set('embed', 'true');
     params.set('freeze', 'finished');
   }
+  // Storybook's viewport global, as its own URLs set it (`globals=viewport.value:mobile1`), so the
+  // story's tooling agrees with the width the frame draws it at.
+  if (viewport) params.set('globals', viewportGlobalsParam(viewport));
   const path = `iframe.html?${params.toString()}`;
   return base ? new URL(path, base).href : path;
 }

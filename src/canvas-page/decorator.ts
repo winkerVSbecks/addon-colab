@@ -6,6 +6,7 @@ import type { DecoratorFunction, Renderer } from 'storybook/internal/types';
 import { CANVAS_PARAMETER } from '../canvas-entry';
 import { canvasThemeParameters } from '../ui-theme';
 import { CanvasPage } from './CanvasPage';
+import { viewportConfigFromContext } from './collection/viewport-config';
 
 /**
  * Renders the canvas page instead of the story for canvas entries. Their CSF stub (see
@@ -18,6 +19,7 @@ export const withCanvasPage: DecoratorFunction<Renderer> = (Story, context) => {
     key: fileId,
     fileId,
     channel: addons.getChannel(),
+    viewports: viewportConfigFromContext(context),
     ...canvasThemeParameters(context.parameters),
   }) as unknown as ReturnType<typeof Story>;
 };
