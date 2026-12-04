@@ -192,7 +192,6 @@ export const Canvas: Story = {
 export const CanvasPlaced: Story = {
   name: 'Canvas, placed',
   beforeEach: () => {
-    sessionStorage.removeItem('addon-colab/canvas-widths/checkout-review');
     requests.length = 0;
   },
   args: {

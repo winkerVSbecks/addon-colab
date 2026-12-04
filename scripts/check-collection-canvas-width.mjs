@@ -1,5 +1,5 @@
 // Stories on the Canvas view are the same as in the other views, and the width handle sets a
-// TEMPORARY width (this browser tab only; never saved):
+// TEMPORARY width (this page only, while it stays loaded; never saved):
 // - the same story at the same viewport has the same frame URL, the same iframe size and the same
 //   rendered layout in Rows and in Canvas (at 100% zoom);
 // - dragging a story's width handle at 50% zoom changes its width by twice the drag, live (the story
@@ -10,8 +10,9 @@
 //   snapping off; Escape cancels a drag; still nothing written;
 // - the handle is a focusable slider: arrow keys step 10px (50 with Shift), Page Up/Down jump to the
 //   next viewport; nothing written;
-// - the temporary width is Canvas-only (Rows shows the saved size), is kept across view switches and a
-//   reload of the tab (like pan and zoom), and another tab does not have it;
+// - the temporary width is Canvas-only (Rows shows the saved size), is kept across view switches, is
+//   never in sessionStorage, is cleared by a reload of the tab (a 0.2.0 sessionStorage entry is ignored
+//   and deleted), and another tab does not have it;
 // - the marker's reset button and the toolbar's "Reset temporary widths" put stories back; choosing a
 //   viewport in a story's menu saves it and clears that story's temporary width; choosing one in the
 //   toolbar menu clears every story's;
@@ -422,14 +423,31 @@ check(
   'back on the Canvas the temporary width is kept',
   (await frameFacts(page, 'item-b')).width === 414 && (await marker(page, 'item-b')) === '414',
 );
+check(
+  'a temporary width is never stored in the tab',
+  (await inPage(page, (doc) => doc.defaultView.sessionStorage.getItem('addon-colab/canvas-widths/collection'))) ===
+    null,
+);
+// A width an earlier version left in sessionStorage is ignored and deleted on the next load.
+await inPage(page, (doc) =>
+  doc.defaultView.sessionStorage.setItem('addon-colab/canvas-widths/collection', '{"item-b":600}'),
+);
+const beforeReload = fileText();
 await page.reload();
 await waitForCollection(page, 2);
 await waitReady(page, 'item-b');
 await settle(page, 800);
 check(
-  'a reload of the tab keeps it, like pan and zoom',
-  (await frameFacts(page, 'item-b')).width === 414 && (await marker(page, 'item-b')) === '414',
+  'a reload of the tab clears it (and ignores a stored one)',
+  (await frameFacts(page, 'item-b')).width === 480 && (await marker(page, 'item-b')) === null,
+  await frameFacts(page, 'item-b'),
 );
+check(
+  '… and deletes the stored one',
+  (await inPage(page, (doc) => doc.defaultView.sessionStorage.getItem('addon-colab/canvas-widths/collection'))) ===
+    null,
+);
+check('the reload wrote nothing', fileText() === beforeReload);
 const otherTab = await page.context().newPage();
 await otherTab.goto(COLLECTION_URL);
 await waitForCollection(otherTab, 2);
@@ -442,6 +460,11 @@ check(
 await otherTab.close();
 await spyRequests(page);
 saved = fileText();
+// A temporary width again, for the reset below.
+await slider.focus();
+await page.keyboard.press('PageDown');
+await settle(page, 500);
+check('a temporary width can be set again after the reload', (await marker(page, 'item-b')) === '414');
 
 // --- Reset ------------------------------------------------------------------------------------------------
 await preview.locator('[data-colab-item="item-b"] [data-colab-temporary-width-reset]').click();

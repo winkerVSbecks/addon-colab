@@ -3,11 +3,13 @@
  * preview for the person at this browser tab only. It is never written to the collection file or
  * sent over the channel, so other people, other tabs and the agent never see it.
  *
- * It is kept the same way as the canvas pan and zoom: per browser tab in sessionStorage
- * (`addon-colab/canvas-widths/<collection id>`, a JSON object of item id → width in px). So it lasts
- * across view switches and a reload of the tab, and is gone when the tab is closed. A new tab starts
- * without any. Widths of stories no longer in the collection are ignored (Undo of a removal brings a
- * story back with its id, and its temporary width with it).
+ * It is kept only in memory, in the collection page's state, for as long as the page stays loaded:
+ * it lasts across view switches, and a reload, a new tab or opening another collection starts without
+ * any. It is never stored, so an old one can't hide a viewport saved meanwhile by an agent or another
+ * tab. (0.2.0 kept it in sessionStorage under `addon-colab/canvas-widths/<collection id>`; such a
+ * leftover key is ignored and deleted.) The canvas pan and zoom are still kept per tab
+ * (`CanvasSurface`). Widths of stories no longer in the collection are ignored (Undo of a removal
+ * brings a story back with its id, and its temporary width with it).
  *
  * It applies in the Canvas view only, ahead of every saved viewport: temporary width > per-story
  * viewport > the story file's viewport > collection viewport > view default. The other views show
@@ -17,7 +19,7 @@
  * unchanged, so a width step never reloads it; a story file's own viewport would beat a URL global
  * anyway), so a story that reads that global sees the saved viewport. The README says so.
  */
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import { type CollectionFile, MAX_VIEWPORT_WIDTH, MIN_VIEWPORT_WIDTH, sameViewport } from '../../collection-file';
 
@@ -26,32 +28,10 @@ export type TemporaryWidths = ReadonlyMap<string, number>;
 
 const EMPTY: TemporaryWidths = new Map();
 
-export function temporaryWidthsKey(collectionId: string): string {
-  return `addon-colab/canvas-widths/${collectionId}`;
-}
-
 function isWidth(value: unknown): value is number {
   return (
     typeof value === 'number' && Number.isInteger(value) && value >= MIN_VIEWPORT_WIDTH && value <= MAX_VIEWPORT_WIDTH
   );
-}
-
-/** Reads stored widths; anything that is not a whole width in range is dropped. */
-export function parseTemporaryWidths(text: string | null | undefined): TemporaryWidths {
-  if (!text) return EMPTY;
-  try {
-    const value: unknown = JSON.parse(text);
-    if (!value || typeof value !== 'object' || Array.isArray(value)) return EMPTY;
-    const widths = Object.entries(value).filter((entry): entry is [string, number] => isWidth(entry[1]));
-    return widths.length ? new Map(widths) : EMPTY;
-  } catch {
-    return EMPTY;
-  }
-}
-
-/** The stored text, or null when there is nothing to keep. */
-export function serializeTemporaryWidths(widths: TemporaryWidths): string | null {
-  return widths.size ? JSON.stringify(Object.fromEntries(widths)) : null;
 }
 
 /** Sets (or with null, removes) one item's width. Returns `widths` itself when nothing changes. */
@@ -92,21 +72,21 @@ export function clearedByViewportChange(before: CollectionFile, after: Collectio
     .map((item) => item.id);
 }
 
-function read(collectionId: string): TemporaryWidths {
-  try {
-    return parseTemporaryWidths(sessionStorage.getItem(temporaryWidthsKey(collectionId)));
-  } catch {
-    return EMPTY;
-  }
-}
+/** Where 0.2.0 kept temporary widths for the tab (one key per collection). */
+export const LEGACY_STORAGE_PREFIX = 'addon-colab/canvas-widths/';
 
-function write(collectionId: string, widths: TemporaryWidths) {
+/** Deletes any temporary widths an earlier version left in this tab's sessionStorage. */
+export function forgetStoredTemporaryWidths(storage: Storage | undefined = globalThis.sessionStorage) {
   try {
-    const text = serializeTemporaryWidths(widths);
-    if (text === null) sessionStorage.removeItem(temporaryWidthsKey(collectionId));
-    else sessionStorage.setItem(temporaryWidthsKey(collectionId), text);
+    if (!storage) return;
+    const keys: string[] = [];
+    for (let index = 0; index < storage.length; index++) {
+      const key = storage.key(index);
+      if (key?.startsWith(LEGACY_STORAGE_PREFIX)) keys.push(key);
+    }
+    for (const key of keys) storage.removeItem(key);
   } catch {
-    // Storage unavailable: the widths last until the page is closed.
+    // Storage unavailable: there is nothing left over to delete.
   }
 }
 
@@ -119,20 +99,20 @@ export interface TemporaryWidthsState {
   clear: () => void;
 }
 
-/** The collection's temporary widths in this tab. */
+/** The collection's temporary widths, while this page stays loaded. */
 export function useTemporaryWidths(collectionId: string, itemIds: readonly string[]): TemporaryWidthsState {
-  const [state, setState] = useState(() => ({ collectionId, widths: read(collectionId) }));
-  // Another collection opened in the same page: start from what this tab has for it.
-  const stored = state.collectionId === collectionId ? state.widths : read(collectionId);
-  if (state.collectionId !== collectionId) setState({ collectionId, widths: stored });
+  const [state, setState] = useState(() => ({ collectionId, widths: EMPTY }));
+  useEffect(() => forgetStoredTemporaryWidths(), []);
+  // Another collection opened in the same page: it starts without any.
+  const current = state.collectionId === collectionId ? state.widths : EMPTY;
+  if (state.collectionId !== collectionId) setState({ collectionId, widths: EMPTY });
 
   const update = useCallback(
     (change: (widths: TemporaryWidths) => TemporaryWidths) =>
-      setState((current) => {
-        const base = current.collectionId === collectionId ? current.widths : read(collectionId);
+      setState((previous) => {
+        const base = previous.collectionId === collectionId ? previous.widths : EMPTY;
         const next = change(base);
-        if (next === base && current.collectionId === collectionId) return current;
-        write(collectionId, next);
+        if (next === base && previous.collectionId === collectionId) return previous;
         return { collectionId, widths: next };
       }),
     [collectionId],
@@ -142,6 +122,6 @@ export function useTemporaryWidths(collectionId: string, itemIds: readonly strin
     [update],
   );
   const clear = useCallback(() => update((widths) => (widths.size ? EMPTY : widths)), [update]);
-  const widths = useMemo(() => presentTemporaryWidths(stored, itemIds), [stored, itemIds]);
+  const widths = useMemo(() => presentTemporaryWidths(current, itemIds), [current, itemIds]);
   return { widths, set, clear };
 }
