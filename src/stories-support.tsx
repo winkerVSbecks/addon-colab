@@ -49,11 +49,14 @@ export const withThemedPane: Decorator = (Story, context) => {
 
 /**
  * Renders the story under the `theme` global's theme, without a pane. For modals, which portal out to
- * `<body>`: the body gets the theme's font, as it has in the manager, so the dialog text is not the browser's serif.
+ * `<body>`: the body gets the theme's font and text colour, as it has in the manager, so the dialog text
+ * is not the browser's serif, nor black on a dark dialog.
  */
 export const withUiTheme: Decorator = (Story, context) => (
   <StorybookThemeProvider theme={uiTheme(context)}>
-    <Global styles={({ typography }) => ({ body: { fontFamily: typography.fonts.base } })} />
+    <Global
+      styles={({ typography, color }) => ({ body: { fontFamily: typography.fonts.base, color: color.defaultText } })}
+    />
     <Story />
   </StorybookThemeProvider>
 );

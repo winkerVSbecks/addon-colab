@@ -8,9 +8,9 @@
   "updatedAt": "2026-12-04T19:30:00.000Z",
   "items": [
     {
-      "id": "item-dialog",
-      "storyId": "addon-collection-dialogs--delete-confirmation",
-      "note": "Was two stories (DeleteConfirmation and DeleteConfirmationDark); now one, in light and dark."
+      "id": "item-page",
+      "storyId": "addon-collection-page--empty",
+      "note": "Was drawn light and dark side by side in one story; now one theme per mode."
     },
     { "id": "item-menu", "storyId": "addon-collection-menu--on-a-collection" },
     { "id": "item-sidebar", "storyId": "addon-thread-sidebar--conversation" },
