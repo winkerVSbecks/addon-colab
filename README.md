@@ -164,6 +164,47 @@ What a viewport sets depends on the view: Grid lays the story out at the viewpor
 
 The story is loaded with Storybook's `viewport` global set to the chosen viewport, so the story's own tooling sees it too. Storybook's own rule still applies inside the story: a story that sets its own viewport keeps reading its own value from `globals.viewport`, even when a collection choice for that story changes its width.
 
+### Modes
+
+A collection shows a story in each of its [Chromatic modes](https://www.chromatic.com/docs/modes/): one frame per mode, labelled with the mode's name, in every view. Modes are named sets of globals, such as a theme or a viewport. CoLab reads them from `parameters.chromatic.modes`, the same place Chromatic does, so the modes you review are the ones Chromatic snapshots. Define them once in a `modes` file:
+
+```ts
+// .storybook/modes.ts
+export const allModes = {
+  'light mobile': { theme: 'light', viewport: 'mobile1' },
+  'dark mobile': { theme: 'dark', backgrounds: { value: 'dark' }, viewport: 'mobile1' },
+  'light desktop': { theme: 'light', viewport: 'desktop' },
+  'dark desktop': { theme: 'dark', backgrounds: { value: 'dark' }, viewport: 'desktop' },
+  light: { theme: 'light' },
+  dark: { theme: 'dark', backgrounds: { value: 'dark' } },
+} as const;
+```
+
+and pick them on a story, its meta or the project's `preview.ts`:
+
+```ts
+// Button.stories.ts
+import { allModes } from '../../.storybook/modes';
+
+export const Themed: Story = {
+  args: { primary: true, label: 'Button' },
+  parameters: {
+    chromatic: {
+      modes: {
+        'light mobile': allModes['light mobile'],
+        'dark desktop': allModes['dark desktop'],
+      },
+    },
+  },
+};
+```
+
+- Parameters merge as in Storybook (project, then component, then story), so a story can turn off a mode it inherits with `{ dark: { disable: true } }`, as in Chromatic.
+- A mode's `viewport` (a viewport key, a width such as `1200` or `'1200px'`, or `{ value }`) sets the frame's width, as a viewport choice does. Every other key is a global, loaded into the frame's URL (`globals=theme:dark`), so the story renders as it does with that global set in Storybook's toolbar. Your preview has to act on the global (a decorator, or an addon such as backgrounds), as Chromatic needs too. Values Storybook can't put in a URL (functions, arrays) are left out.
+- **Modes** in the collection toolbar (shown when a story has modes) switches between each story in its modes and each story once. The choice is kept in your browser for that collection.
+- A collection can show only some of a story's modes, or the story once without them. An agent sets this with `set_story_modes`; in the file it is the item's `modes`.
+- Collection files only name modes. The definitions stay in your stories, so changing a mode in `modes.ts` changes every collection that shows it.
+
 ### The Canvas view
 
 **Canvas** shows the stories at full size on a surface you can pan and zoom, each where you put it. A story looks exactly as it does in Rows or Columns: the same frame, frozen until you turn on **Live**, with its note, its header menu and its comment pins. At 100% zoom it is the same size, pixel for pixel. Stories you haven't placed are laid out in rows of up to four, below the ones you have.
@@ -319,31 +360,33 @@ The path is different from `@storybook/addon-mcp`'s `/mcp`, so both addons can b
 
 ### Tools
 
-The server has 16 tools:
+The server has 17 tools:
 
-| Tool                  | What it does                                                                                                                                                                                                                                                                              |
-| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `list_collections`    | Every collection with its id, name, view, link (`url`), story count and open/total thread counts. Files in the collection folder that are not valid collections are listed under `invalid`, with the reasons.                                                                             |
-| `get_collection`      | One collection: name, description, view, viewport, link, its stories in order (item id, story id, title, story file, note, viewport) and every thread with its location, replies and who spoke last.                                                                                      |
-| `find_stories`        | Searches Storybook's story index. Every word of the query must appear in the story id, component title, story name or story file. Returns story ids with title, name and story file.                                                                                                      |
-| `create_collection`   | Creates a collection with a name, an optional description, view and viewport, and stories in order, each with an optional note and viewport. Every story id must be in Storybook's index; unknown ids are named, with stories of the same component suggested, and nothing is written.    |
-| `add_stories`         | Adds stories to a collection, at the end or at an index.                                                                                                                                                                                                                                  |
-| `remove_story`        | Removes one story (by item id). Its threads are kept and say the story is no longer in the collection.                                                                                                                                                                                    |
-| `set_story_note`      | Sets or removes the note shown with one story (up to 500 characters).                                                                                                                                                                                                                     |
-| `set_story_viewport`  | Sets the viewport one story renders at, ahead of its own and the collection's; `null` resets it.                                                                                                                                                                                          |
-| `reorder_stories`     | Puts stories in the order of the given item ids; stories not listed keep their order after them.                                                                                                                                                                                          |
-| `set_story_positions` | Places stories in the Canvas view: `{ itemId, position: { x, y } }`, the top-left corner of the story in pixels at 100% zoom; `null` lets the page place it. One write for all of them. `create_collection` and `add_stories` take a `position` per story too.                            |
-| `update_collection`   | Changes a collection's name, description, view (`grid`, `rows`, `columns`, `canvas`) or collection-wide viewport. With `applyToAll: true` it also clears every story's own viewport in the collection in the same write, as the toolbar menu does; without it, those stories keep theirs. |
-| `list_threads`        | Threads, oldest first, in one collection or all of them, filtered by `status` (`open`/`resolved`), `author` (who started it) or `waitingOn`: `"agent"` lists open threads where the user spoke last, `"user"` those where the agent did.                                                  |
-| `start_thread`        | Starts an open thread written by the agent, anchored to a story (`{ type: "story", itemId }`), an element (`{ type: "element", itemId, target: { selector } }`), the collection (`{ type: "collection" }`) or the same place as another thread (`{ type: "sameAs", threadId }`).          |
-| `reply_to_thread`     | Adds a reply written by the agent. Does not change the thread's status.                                                                                                                                                                                                                   |
-| `resolve_thread`      | Marks a thread resolved. Resolving a resolved thread changes nothing and keeps its original `resolvedAt`.                                                                                                                                                                                 |
-| `reopen_thread`       | Marks a resolved thread open again.                                                                                                                                                                                                                                                       |
+| Tool                  | What it does                                                                                                                                                                                                                                                                                                                        |
+| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `list_collections`    | Every collection with its id, name, view, link (`url`), story count and open/total thread counts. Files in the collection folder that are not valid collections are listed under `invalid`, with the reasons.                                                                                                                       |
+| `get_collection`      | One collection: name, description, view, viewport, link, its stories in order (item id, story id, title, story file, note, viewport, `modes`, `shownModes`) and every thread with its location, replies and who spoke last.                                                                                                         |
+| `find_stories`        | Searches Storybook's story index. Every word of the query must appear in the story id, component title, story name or story file. Returns story ids with title, name, story file and `modes` (see below).                                                                                                                           |
+| `create_collection`   | Creates a collection with a name, an optional description, view and viewport, and stories in order, each with an optional note and viewport. Every story id must be in Storybook's index; unknown ids are named, with stories of the same component suggested, and nothing is written.                                              |
+| `add_stories`         | Adds stories to a collection, at the end or at an index.                                                                                                                                                                                                                                                                            |
+| `remove_story`        | Removes one story (by item id). Its threads are kept and say the story is no longer in the collection.                                                                                                                                                                                                                              |
+| `set_story_note`      | Sets or removes the note shown with one story (up to 500 characters).                                                                                                                                                                                                                                                               |
+| `set_story_viewport`  | Sets the viewport one story renders at, ahead of its own and the collection's; `null` resets it.                                                                                                                                                                                                                                    |
+| `set_story_modes`     | Chooses which of a story's modes a collection shows: a list of mode names for only those, `false` for the story once without modes, `null` for every mode. `create_collection` and `add_stories` take `modes` per story too.                                                                                                        |
+| `reorder_stories`     | Puts stories in the order of the given item ids; stories not listed keep their order after them.                                                                                                                                                                                                                                    |
+| `set_story_positions` | Places stories in the Canvas view: `{ itemId, position: { x, y } }`, the top-left corner of the story in pixels at 100% zoom; `null` lets the page place it. One write for all of them. `create_collection` and `add_stories` take a `position` per story too.                                                                      |
+| `update_collection`   | Changes a collection's name, description, view (`grid`, `rows`, `columns`, `canvas`) or collection-wide viewport. With `applyToAll: true` it also clears every story's own viewport in the collection in the same write, as the toolbar menu does; without it, those stories keep theirs.                                           |
+| `list_threads`        | Threads, oldest first, in one collection or all of them, filtered by `status` (`open`/`resolved`), `author` (who started it) or `waitingOn`: `"agent"` lists open threads where the user spoke last, `"user"` those where the agent did.                                                                                            |
+| `start_thread`        | Starts an open thread written by the agent, anchored to a story (`{ type: "story", itemId }`), an element (`{ type: "element", itemId, target: { selector } }`), the collection (`{ type: "collection" }`) or the same place as another thread (`{ type: "sameAs", threadId }`). Story and element anchors take an optional `mode`. |
+| `reply_to_thread`     | Adds a reply written by the agent. Does not change the thread's status.                                                                                                                                                                                                                                                             |
+| `resolve_thread`      | Marks a thread resolved. Resolving a resolved thread changes nothing and keeps its original `resolvedAt`.                                                                                                                                                                                                                           |
+| `reopen_thread`       | Marks a resolved thread open again.                                                                                                                                                                                                                                                                                                 |
 
 - Every result that names a collection includes its link (`url`), built from the address the agent connected to.
 - Each thread says who started it (`author`), who spoke last (`lastAuthor`, `lastMessageAt`) and, while it is open, who is expected to answer (`waitingOn`).
 - Everything the agent writes is marked `author: "agent"` and shows in an open collection at once.
 - **Viewports** are given by key or name (`"mobile1"` or `"Small mobile"`) or as a width in pixels (`390`, or `"390px"`), from 40 to 4000. The tools check names against the viewport list a collection page last reported to the dev server; until a collection page has been opened since Storybook started, they check against Storybook's default list and say so. The list in the tool descriptions is the one known when the agent lists the tools, so an agent that listed them before you opened a collection may see Storybook's defaults there. An unknown name is rejected, the error names the valid ones, and nothing is written.
+- **Modes.** `find_stories` and `get_collection` list a story's mode names under `modes` (`[]` when it has none). The dev server can't read story parameters, so it learns them from the collection page: `modes` is absent until a collection page has shown the story since Storybook started. `set_story_modes`, `modes` on `add_stories` and `create_collection`, and `mode` on a thread anchor are checked against those names once they are known (an unknown name is rejected and the error lists the story's modes); before that they are stored as given, and the page ignores names the story doesn't have. `shownModes` in `get_collection` is the collection's choice for the story: absent for every mode, `false` or a list.
 - Errors come back as text starting with a code, such as `NOT_FOUND:` or `INVALID_INPUT:`.
 
 ### What a thread's location contains
@@ -375,6 +418,8 @@ Every thread returned by the tools has a `location`. For a thread on an element:
 - `match` is what a collection page found for the element when it last showed the pin: `matched` (the pin is on it), `ambiguous` with `matches` (the selector matches that many elements, so the pin is on none of them; start a new thread with a more specific selector), `missing` (no element matches, the one that does has another role, or the element is gone), or `unchecked` (no collection page has shown the pin since Storybook started).
 
 A thread on a whole story has `type: "story"`, `itemId`, `inCollection`, `storyId`, `title`, `storyFile` and, if it was pinned at a spot, `offset: { x, y }` from the story's top-left corner. A thread in the collection has `type: "collection"` and nothing else.
+
+On a story with [modes](#modes), element and story locations add `mode`: the name of the mode whose frame the thread is on, so the agent knows which globals (a theme, a viewport) the user was looking at. It is absent for the story's frame without a mode.
 
 The location describes the element as it was when the thread was started. It does not say whether the pin is currently attached on the page (see [How comment pins find their element](#how-comment-pins-find-their-element-and-when-they-dont)).
 
@@ -472,14 +517,14 @@ One JSON file per collection, named after its id: `.storybook/collections/design
 - `name` is up to 200 characters, `description` (optional) up to 2000.
 - `view` is `"grid"` (the default), `"rows"`, `"columns"` or `"canvas"`.
 - `viewport` (optional, in the collection and on each item) is `{ "name": "<key>" }`, a key in your project's `parameters.viewport.options` (or Storybook's defaults: `mobile1`, `mobile2`, `tablet`, `desktop`), or `{ "width": <40–4000> }` in CSS pixels. Absent means the default; see [Viewports](#viewports) for the order of precedence.
-- **Items** are `{ id, storyId, note?, viewport?, position? }`, in the order the views show them (on the canvas, the reading order comes from the positions). `position` is `{ "x": <integer>, "y": <integer> }`, the story's top-left corner on the canvas in pixels at 100% zoom, from -1,000,000 to 1,000,000; absent means the canvas places it. Only the position is stored: a story's width is its viewport and its height is its own. `note` is up to 500 characters. The same story can appear in more than one item.
+- **Items** are `{ id, storyId, note?, viewport?, position?, modes? }`, in the order the views show them (on the canvas, the reading order comes from the positions). `position` is `{ "x": <integer>, "y": <integer> }`, the story's top-left corner on the canvas in pixels at 100% zoom, from -1,000,000 to 1,000,000; absent means the canvas places it. Only the position is stored: a story's width is its viewport and its height is its own. `note` is up to 500 characters. `modes` is which of the story's [modes](#modes) to show: absent for all of them, `false` for the story once without modes, or a list of mode names (no duplicates). The same story can appear in more than one item.
 - **Threads** are `{ id, author: "user" | "agent", body, status: "open" | "resolved", anchor, createdAt, resolvedAt?, replies }`. `resolvedAt` is present exactly when `status` is `"resolved"`. **Replies** are `{ id, author, body, createdAt }`. A `body` is trimmed text of 1 to 10,000 characters; a file with a longer one is shown as invalid, and the agent tools refuse one with an error that says the limit.
 - **Anchors** are one of:
-  - `{ "type": "element", itemId, target }`: an element inside a story.
-  - `{ "type": "story", itemId, storyId, x?, y? }`: a whole story; `x` and `y` (both or neither) are where it was clicked, in the story's own pixels from its top-left corner.
+  - `{ "type": "element", itemId, target, mode? }`: an element inside a story.
+  - `{ "type": "story", itemId, storyId, x?, y?, mode? }`: a whole story; `x` and `y` (both or neither) are where it was clicked, in the story's own pixels from its top-left corner.
   - `{ "type": "collection" }`: the collection as a whole.
 
-  An `itemId` can point to an item that has since been removed; the target or `storyId` still names the story.
+  `mode` is the name of the mode whose frame the thread is on; absent for the frame without a mode. An `itemId` can point to an item that has since been removed; the target or `storyId` still names the story.
 
 - **Element targets** are `{ storyId, title, importPath, selector, html, text }` plus these optional fields:
   - `role`, `name`: the element's accessible role and name.

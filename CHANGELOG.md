@@ -2,6 +2,14 @@
 
 All notable changes to `storybook-addon-colab` are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Releases are published under npm's default dist-tag, `latest`; only a pre-release version (one with a `-`, such as `1.0.0-rc.1`) goes to `next`.
 
+## [Unreleased]
+
+### Added
+
+- **Modes.** A collection shows each story in its [Chromatic modes](https://www.chromatic.com/docs/modes/) (`parameters.chromatic.modes`): one labelled frame per mode, in every view, with each mode's globals and viewport applied. **Modes** in the collection toolbar switches between stories in their modes and each story once. A collection can show only some of a story's modes, or none (`modes` on an item in the collection file). See [Modes](README.md#modes).
+- **Agent tools for modes.** `find_stories` and `get_collection` list each story's mode names (once a collection page has shown the story: the dev server can't read story parameters). New tool `set_story_modes` narrows the modes a collection shows for a story; `create_collection` and `add_stories` take `modes` per story. `start_thread` takes a `mode` on story and element anchors, and `list_threads` reports a thread's `location.mode`. Reconnect your agent to pick up the new tool.
+- Collection files stay `schemaVersion: 3`; items gain an optional `modes`, and story and element anchors an optional `mode`. Files without them read as before.
+
 ## [0.2.1] - 2026-12-04
 
 ### Fixed
