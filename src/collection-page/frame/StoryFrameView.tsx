@@ -7,10 +7,11 @@
 import React, { type ReactNode } from 'react';
 
 import { Button, ToggleButton } from 'storybook/internal/components';
-import { CloseIcon, LightningIcon, LightningOffIcon } from '@storybook/icons';
+import { CloseIcon, PlayIcon } from '@storybook/icons';
 import { styled } from 'storybook/theming/emotion';
 
 import type { FrameStatus } from './frame-status';
+import { PauseIcon } from './PauseIcon';
 
 interface StoryFrameViewProps {
   storyId: string;
@@ -281,7 +282,7 @@ export function StoryFrameView({
               data-story-frame-live-toggle=""
               onClick={() => onLiveChange(!live)}
             >
-              {live ? <LightningIcon /> : <LightningOffIcon />}
+              {live ? <PlayIcon /> : <PauseIcon />}
               Live
             </ToggleButton>
           )}
