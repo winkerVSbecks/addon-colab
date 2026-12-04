@@ -266,7 +266,8 @@ const GroupNote = styled.p(({ theme }) => ({
  */
 const ModeFrames = styled.div({
   '&[data-view="grid"]': { display: 'grid', gap: MODE_GAP, alignItems: 'start' },
-  '&[data-view="rows"]': { display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: MODE_GAP },
+  // `safe`: a frame wider than the page starts at its left edge and scrolls right, as a single frame does.
+  '&[data-view="rows"]': { display: 'flex', flexWrap: 'wrap', justifyContent: 'safe center', gap: MODE_GAP },
   '&[data-view="columns"], &[data-view="canvas"]': { display: 'flex', alignItems: 'flex-start', gap: MODE_GAP },
   '& > *': { flex: 'none', minWidth: 0 },
 });

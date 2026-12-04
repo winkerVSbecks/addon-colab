@@ -493,7 +493,54 @@ export const ModesRows: Story = {
   name: 'Modes, rows',
   args: { state: { kind: 'ready', collection: modesCollection('rows') } },
   parameters: { paneHeight: 560 },
-  play: async ({ canvasElement }) => expectModeFrames(canvasElement),
+  play: async ({ canvasElement }) => {
+    await expectModeFrames(canvasElement);
+    // Mode frames narrower than the page sit in its middle.
+    const pane = canvasElement.querySelector<HTMLElement>('[data-theme]')!;
+    const frames = pane.querySelector<HTMLElement>('[data-colab-item="item_0"] [data-colab-mode-frames]')!;
+    const box = frames.getBoundingClientRect();
+    const mobile = [...frames.querySelectorAll('[data-colab-mode$="mobile"]')].map((m) => m.getBoundingClientRect());
+    await waitFor(() => expect(mobile[0]!.left - box.left).toBeGreaterThan(20));
+    const line = frames.querySelectorAll('[data-colab-mode]');
+    const lastOnLine = [...line].filter((m) => m.getBoundingClientRect().top === mobile[0]!.top).at(-1)!;
+    const right = box.right - lastOnLine.getBoundingClientRect().right;
+    await expect(Math.abs(mobile[0]!.left - box.left - right)).toBeLessThan(2);
+  },
+};
+
+/**
+ * Rows, with modes, on a page narrower than a desktop mode (as in the manager beside its sidebar):
+ * the wide mode frames start at the page's left edge, with their label and Live switch in view, and
+ * the page scrolls sideways to their right edge.
+ */
+export const ModesRowsNarrowPage: Story = {
+  name: 'Modes, rows, narrow page',
+  args: { state: { kind: 'ready', collection: modesCollection('rows', 'modes-review-narrow') } },
+  // The page is position: fixed; the transform keeps it in this narrower box.
+  decorators: [
+    (Story) => (
+      <div style={{ width: 960, maxWidth: '100%', height: '100%', transform: 'translateZ(0)' }}>{Story()}</div>
+    ),
+  ],
+  parameters: { paneHeight: 560 },
+  play: async ({ canvasElement }) => {
+    await expectModeFrames(canvasElement);
+    const pane = canvasElement.querySelector<HTMLElement>('[data-theme]')!;
+    const scroller = pane.querySelector<HTMLElement>('[data-colab-mode-frames]')!.closest<HTMLElement>('[tabindex]')!;
+    const desktop = pane.querySelector<HTMLElement>('[data-colab-item="item_0"] [data-colab-mode="light desktop"]')!;
+    // Wider than the page, so it can only be reached by scrolling.
+    await waitFor(() => expect(desktop.offsetWidth).toBeGreaterThan(scroller.clientWidth));
+    for (const mode of ['light desktop', 'dark desktop']) {
+      const frame = pane.querySelector<HTMLElement>(`[data-colab-item="item_0"] [data-colab-mode="${mode}"]`)!;
+      const label = frame.querySelector<HTMLElement>('[data-story-frame-mode-label]')!;
+      await expect(label.getBoundingClientRect().left).toBeGreaterThanOrEqual(scroller.getBoundingClientRect().left);
+      scroller.scrollLeft = scroller.scrollWidth;
+      await waitFor(() =>
+        expect(frame.getBoundingClientRect().right).toBeLessThanOrEqual(scroller.getBoundingClientRect().right),
+      );
+      scroller.scrollLeft = 0;
+    }
+  },
 };
 
 /** Columns, with modes: a story's mode frames side by side, in the one row. */
