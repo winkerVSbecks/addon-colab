@@ -9,6 +9,8 @@
 //   "Use story's viewport" / "Use collection viewport" resets it; a custom width works;
 // - the frame's URL carries Storybook's viewport global, and the story sees the same value;
 // - a media query in the story responds to the width;
+// - a story's header viewport menu shows only its icon when the story is narrower than 400px (its
+//   real width, also in Grid, where the card is scaled down), else the viewport's name;
 // - both settings are saved in the file and survive a reload;
 // - light and dark screenshots with the menu open.
 // Run with `pnpm check:browser collection-viewports`.
@@ -78,6 +80,22 @@ const state = () =>
             mq: mq ? win.getComputedStyle(mq, '::after').content.replaceAll('"', '') : undefined,
             sees: story?.querySelector('[data-viewport-global]')?.textContent,
             label: item.querySelector('[data-colab-viewport-menu="item"]')?.getAttribute('data-colab-viewport-label'),
+            menu: (() => {
+              // The header's viewport menu: is its name shown, or only its icon? And does the title
+              // bar fit in the frame, the title cut with an ellipsis when it has to be?
+              const trigger = item.querySelector('[data-colab-viewport-menu="item"]');
+              const name = trigger?.querySelector(':scope > span');
+              const header = frame.querySelector(':scope > header');
+              const title = header.querySelector('[data-story-frame-title]');
+              const style = title.ownerDocument.defaultView.getComputedStyle(title);
+              return {
+                nameShown: !!name && name.getBoundingClientRect().width > 0,
+                frameWidth: Math.round(r.width),
+                headerFits: header.scrollWidth <= header.clientWidth + 1,
+                titleEllipsis: style.textOverflow === 'ellipsis' && style.overflow === 'hidden',
+                titleCut: title.scrollWidth > title.clientWidth,
+              };
+            })(),
             mark: win?.__colabMark,
           },
         ];
@@ -190,6 +208,11 @@ check('grid: cards stay equal', s[OWN].bodyWidth === s[MQ].bodyWidth && s[OWN].b
   s[MQ],
 ]);
 check('grid: default stories laid out at 1280 × 800', s[MQ].innerWidth === 1280 && s[MQ].innerHeight === 800, s[MQ]);
+check(
+  'grid: the story at its own 320 viewport shows only the icon on its viewport menu',
+  s[OWN].label === 'Small mobile' && !s[OWN].menu.nameShown && s[OWN].menu.headerFits,
+  s[OWN],
+);
 
 // --- Collection-wide viewport ---------------------------------------------------------------------------
 await mark();
@@ -218,6 +241,17 @@ check(
     'Tablet',
 );
 check('header names the collection viewport', s[MQ].label === 'Tablet', s[MQ].label);
+// The card is scaled down under 400px, but the story is 834 wide: its menu shows the viewport's name.
+check(
+  'grid: a Tablet story on a card narrower than 400px shows its viewport name',
+  s[MQ].menu.frameWidth < 400 && s[MQ].menu.nameShown && s[MQ].menu.headerFits,
+  s[MQ].menu,
+);
+check(
+  '… and so does a story at the collection viewport without a story-file viewport',
+  s[BUTTON].label === 'Tablet' && s[BUTTON].menu.nameShown && s[BUTTON].menu.headerFits,
+  s[BUTTON].menu,
+);
 
 await switchView('rows');
 s = await state();
@@ -225,6 +259,12 @@ check(
   'rows: collection viewport sets the row width (834), centred',
   s[MQ].innerWidth === 834 && Math.abs(s[MQ].left - s[MQ].right) <= 2,
   s[MQ],
+);
+check('rows: the 834 story shows its viewport name', s[MQ].menu.nameShown, s[MQ].menu);
+check(
+  'rows: the 320 story shows only the icon; its title bar fits, the title cut cleanly',
+  s[OWN].menu.frameWidth === 322 && !s[OWN].menu.nameShown && s[OWN].menu.headerFits && s[OWN].menu.titleEllipsis,
+  s[OWN].menu,
 );
 await switchView('columns');
 s = await state();

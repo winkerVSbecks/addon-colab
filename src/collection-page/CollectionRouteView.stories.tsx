@@ -141,6 +141,45 @@ export const Grid: Story = {
   parameters: { paneHeight: 560 },
 };
 
+/**
+ * Grid with viewports: the collection at Tablet, one story at Small mobile. Each card is scaled down,
+ * but the viewport menu goes by the story's own width: the Tablet stories name their viewport, and
+ * only the 320px story shows just the icon.
+ */
+export const GridViewports: Story = {
+  name: 'Grid, viewports',
+  args: {
+    state: {
+      kind: 'ready',
+      collection: {
+        ...collectionWith('grid'),
+        viewport: { name: 'tablet' },
+        items: [
+          { id: 'item_0', storyId: 'example-button--primary', viewport: { name: 'mobile1' } },
+          { id: 'item_1', storyId: 'example-header--logged-in' },
+          { id: 'item_2', storyId: 'example-button--secondary' },
+        ],
+      },
+    },
+  },
+  parameters: { paneHeight: 560 },
+  play: async ({ canvasElement }) => {
+    const item = (id: string) => canvasElement.querySelector<HTMLElement>(`[data-colab-item="${id}"]`)!;
+    const name = (id: string) => item(id).querySelector<HTMLElement>('[data-colab-viewport-menu="item"] > span')!;
+    await waitFor(() => expect(item('item_1').querySelector('[data-colab-viewport-menu="item"]')).not.toBeNull());
+    for (const id of ['item_1', 'item_2']) {
+      // The card is drawn smaller than the 834px story it holds; the name still shows.
+      await expect(item(id).querySelector('[data-story-frame]')!.getBoundingClientRect().width).toBeLessThan(834);
+      await expect(name(id)).toHaveTextContent('Tablet');
+      await expect(name(id)).toBeVisible();
+    }
+    await expect(name('item_0')).not.toBeVisible();
+    await expect(item('item_0').querySelector('[data-colab-viewport-menu="item"]')).toHaveAccessibleName(
+      /Small mobile/,
+    );
+  },
+};
+
 /** Rows: one story per row at full width and full size. */
 export const Rows: Story = {
   args: { state: { kind: 'ready', collection: collectionWith('rows') } },
