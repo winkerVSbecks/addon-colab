@@ -2,6 +2,14 @@
 
 All notable changes to `storybook-addon-colab` are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Releases are published under npm's default dist-tag, `latest`; only a pre-release version (one with a `-`, such as `1.0.0-rc.1`) goes to `next`.
 
+## [0.2.1] - 2026-12-04
+
+### Fixed
+
+- **Grid shows viewport names again.** In 0.2.0 a story's viewport menu showed only its icon whenever its Grid card was under 400 pixels wide, so at common window sizes no Grid card named its viewport. The menu now goes by the story's own width, in every view: a Tablet or Desktop story names its viewport on any card, and only a story narrower than 400 pixels shows just the icon.
+- **A reload clears temporary canvas widths.** A width set with a story's width handle on the Canvas view is now kept only while the page stays loaded (still across view switches). A reload or a new tab starts without any, so an old temporary width can no longer hide a viewport saved meanwhile by an agent or another tab. Widths 0.2.0 left in the tab's session storage are ignored and deleted. The canvas pan and zoom are still remembered for the tab.
+- The toolbar viewport menu's note about stories that set a viewport in their story file no longer ends with "it." alone on its last line.
+
 ## [0.2.0] - 2026-12-03
 
 What 0.1.0 called a canvas is now a **collection**: stories to review and discuss together, shown as a grid, as rows, as columns or on a canvas. The 0.1.0 board (free-size frames and drawing) and the Chrome 157 requirement are gone; "canvas" is now the name of one view of a collection. Install it with `npm install -D storybook-addon-colab`.
@@ -87,5 +95,6 @@ The first pre-release. Install it with `npm install -D storybook-addon-colab@nex
 
 See [Known limitations](https://github.com/winkerVSbecks/addon-colab#known-limitations) and [How comment pins find their element](https://github.com/winkerVSbecks/addon-colab#how-comment-pins-find-their-element-and-when-they-dont) in the README for the full list.
 
+[0.2.1]: https://github.com/winkerVSbecks/addon-colab/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/winkerVSbecks/addon-colab/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/winkerVSbecks/addon-colab/releases/tag/v0.1.0

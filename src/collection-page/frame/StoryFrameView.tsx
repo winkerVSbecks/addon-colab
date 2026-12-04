@@ -59,6 +59,12 @@ interface StoryFrameViewProps {
  */
 export const STORY_FRAME_CONTAINER = 'story-frame';
 
+/**
+ * A story narrower than this (px, its real width: in Grid, before it is scaled into its card) is a
+ * narrow story; its frame has `data-story-frame-narrow`, and its viewport menu shows only its icon.
+ */
+export const NARROW_STORY_WIDTH = 400;
+
 const Root = styled.article(({ theme }) => ({
   display: 'flex',
   flexDirection: 'column',
@@ -247,6 +253,7 @@ export function StoryFrameView({
       data-story-frame={storyId}
       data-story-frame-status={status.kind}
       data-story-frame-live={live ? '' : undefined}
+      data-story-frame-narrow={width < NARROW_STORY_WIDTH ? '' : undefined}
       aria-label={fullTitle}
       style={{ width: bodyWidth + 2 }}
     >

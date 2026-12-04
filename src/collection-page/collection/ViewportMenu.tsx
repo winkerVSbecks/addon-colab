@@ -83,7 +83,8 @@ export function temporaryText(count: number): string {
 
 /** What the toolbar menu says about stories that set a viewport in their story file. */
 export function storyFileText(count: number): string {
-  return `${storiesText(count)} ${count === 1 ? 'sets a viewport in its' : 'set a viewport in their'} story file and ${count === 1 ? 'keeps it' : 'keep it'}.`;
+  // A no-break space keeps "it." from wrapping onto a line of its own where `text-wrap: pretty` is unsupported.
+  return `${storiesText(count)} ${count === 1 ? 'sets a viewport in its' : 'set a viewport in their'} story file and ${count === 1 ? 'keeps' : 'keep'}\u00a0it.`;
 }
 
 /** What a story's menu says at the top while the story has its own viewport in this collection. */
@@ -100,7 +101,8 @@ const Others = styled.div(({ theme }) => ({
   color: theme.textMutedColor,
   fontSize: theme.typography.size.s1,
   lineHeight: '16px',
-  '& p': { margin: 0 },
+  // `pretty`: no word left alone on a note's last line.
+  '& p': { margin: 0, textWrap: 'pretty' },
 }));
 
 const Divider = styled.hr(({ theme }) => ({

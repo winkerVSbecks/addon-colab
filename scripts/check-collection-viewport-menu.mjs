@@ -8,7 +8,8 @@
 //   at the chosen width; re-choosing the checked entry clears them too; nothing is said about skipped
 //   stories and there is no "Apply to all stories" any more;
 // - a story's own menu marks its own viewport and "Use collection viewport" puts it back;
-// - a story that sets a viewport in its story file is named in the menu as keeping it, and does.
+// - a story that sets a viewport in its story file is named in the menu as keeping it, and does; the
+//   note never ends with "it." alone on its last line.
 // The viewport check (check-collection-viewports) covers widths in detail on a collection where no
 // story has a per-story choice; a collection where every story had one made the menu look broken
 // (it saved the choice, but no story changed), which nothing checked.
@@ -258,6 +259,21 @@ check(
   (await own.count()) ? await own.innerText() : null,
 );
 check('… and offers no "Apply to all stories" for it', (await applyAll.count()) === 0);
+// The note's last line is never "it." alone: the last two words share a line.
+const lastLine = await own.evaluate((p) => {
+  const text = p.firstChild;
+  const value = text.textContent;
+  const top = (start, end) => {
+    const range = p.ownerDocument.createRange();
+    range.setStart(text, start);
+    range.setEnd(text, end);
+    return Math.round(range.getBoundingClientRect().top);
+  };
+  const at = value.lastIndexOf('it.');
+  const before = value.slice(0, at - 1).lastIndexOf(' ') + 1;
+  return { lines: p.getClientRects().length, it: top(at, value.length), previous: top(before, at - 1) };
+});
+check('… its last line is not "it." alone', lastLine.it === lastLine.previous, lastLine);
 await page.screenshot({ path: `${OUT}/collection-viewport-menu.png` });
 await page.keyboard.press('Escape');
 await choose('tablet');

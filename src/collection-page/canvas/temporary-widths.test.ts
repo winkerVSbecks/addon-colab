@@ -7,43 +7,28 @@ import type { CollectionFile, StoryItem } from '../../collection-file';
 import {
   type TemporaryWidthsState,
   clearedByViewportChange,
-  parseTemporaryWidths,
+  forgetStoredTemporaryWidths,
   presentTemporaryWidths,
-  serializeTemporaryWidths,
-  temporaryWidthsKey,
   useTemporaryWidths,
   withTemporaryWidth,
 } from './temporary-widths';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-describe('temporary widths, stored', () => {
-  it('round-trips through the stored text', () => {
-    const widths = new Map([
-      ['item-a', 414],
-      ['item-b', 580],
-    ]);
-    const text = serializeTemporaryWidths(widths);
-    expect(text).toBe('{"item-a":414,"item-b":580}');
-    expect([...parseTemporaryWidths(text)]).toEqual([...widths]);
+describe('forgetStoredTemporaryWidths', () => {
+  it('deletes what 0.2.0 kept in sessionStorage, and nothing else', () => {
+    sessionStorage.clear();
+    sessionStorage.setItem('addon-colab/canvas-widths/one', '{"item-a":414}');
+    sessionStorage.setItem('addon-colab/canvas-widths/two', '{"item-b":600}');
+    sessionStorage.setItem('addon-colab/canvas-view/one', '{"x":0,"y":0,"zoom":1}');
+    forgetStoredTemporaryWidths();
+    expect(sessionStorage.getItem('addon-colab/canvas-widths/one')).toBeNull();
+    expect(sessionStorage.getItem('addon-colab/canvas-widths/two')).toBeNull();
+    expect(sessionStorage.getItem('addon-colab/canvas-view/one')).toBe('{"x":0,"y":0,"zoom":1}');
   });
 
-  it('keeps nothing for no widths', () => {
-    expect(serializeTemporaryWidths(new Map())).toBeNull();
-    expect(parseTemporaryWidths(null).size).toBe(0);
-    expect(parseTemporaryWidths('').size).toBe(0);
-  });
-
-  it('drops anything that is not a whole width in range, and bad text', () => {
-    const parsed = parseTemporaryWidths('{"a":414,"b":"414","c":1.5,"d":-1,"e":100000,"f":null}');
-    expect([...parsed]).toEqual([['a', 414]]);
-    expect(parseTemporaryWidths('not json').size).toBe(0);
-    expect(parseTemporaryWidths('[414]').size).toBe(0);
-    expect(parseTemporaryWidths('414').size).toBe(0);
-  });
-
-  it('is keyed per collection', () => {
-    expect(temporaryWidthsKey('checkout')).toBe('addon-colab/canvas-widths/checkout');
+  it('does nothing without storage', () => {
+    expect(() => forgetStoredTemporaryWidths(undefined)).not.toThrow();
   });
 });
 
@@ -100,26 +85,41 @@ describe('useTemporaryWidths', () => {
     host.remove();
   });
 
-  it('keeps widths in this tab’s session storage, per collection', () => {
+  it('keeps widths in memory only: a new page starts without any, and nothing is stored', () => {
     const ids = ['item-a', 'item-b'];
     render('one', ids);
     expect(state.widths.size).toBe(0);
     act(() => state.set('item-a', 414));
     expect([...state.widths]).toEqual([['item-a', 414]]);
-    expect(sessionStorage.getItem('addon-colab/canvas-widths/one')).toBe('{"item-a":414}');
+    // Re-rendering the same page (a view switch) keeps them.
+    render('one', ids);
+    expect([...state.widths]).toEqual([['item-a', 414]]);
+    expect(sessionStorage.length).toBe(0);
 
-    // Another page in the same tab (a reload, or switching collections) reads them back.
+    // A new page (a reload or a new tab) starts without any.
     act(() => root.unmount());
     root = createRoot(host);
     render('one', ids);
-    expect([...state.widths]).toEqual([['item-a', 414]]);
-    render('two', ids);
     expect(state.widths.size).toBe(0);
-    render('one', ids);
-    expect([...state.widths]).toEqual([['item-a', 414]]);
   });
 
-  it('resets one story, or all of them, and removes the stored entry when empty', () => {
+  it('starts another collection without any', () => {
+    render('one', ['item-a']);
+    act(() => state.set('item-a', 414));
+    render('two', ['item-a']);
+    expect(state.widths.size).toBe(0);
+    act(() => state.set('item-a', 600));
+    expect([...state.widths]).toEqual([['item-a', 600]]);
+  });
+
+  it('ignores and deletes widths an earlier version left in sessionStorage', () => {
+    sessionStorage.setItem('addon-colab/canvas-widths/one', '{"item-a":414}');
+    render('one', ['item-a']);
+    expect(state.widths.size).toBe(0);
+    expect(sessionStorage.getItem('addon-colab/canvas-widths/one')).toBeNull();
+  });
+
+  it('resets one story, or all of them', () => {
     render('one', ['item-a', 'item-b']);
     act(() => state.set('item-a', 414));
     act(() => state.set('item-b', 600));
@@ -127,7 +127,6 @@ describe('useTemporaryWidths', () => {
     expect([...state.widths]).toEqual([['item-b', 600]]);
     act(() => state.clear());
     expect(state.widths.size).toBe(0);
-    expect(sessionStorage.getItem('addon-colab/canvas-widths/one')).toBeNull();
   });
 });
 

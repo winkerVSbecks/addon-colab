@@ -8,22 +8,16 @@ import React, { forwardRef } from 'react';
 import { Button } from 'storybook/internal/components';
 import { styled } from 'storybook/theming/emotion';
 
-import { STORY_FRAME_CONTAINER } from '../frame/StoryFrameView';
-
-/** A story frame narrower than this (px) shows its viewport menu as an icon only. */
-export const NARROW_FRAME_WIDTH = 400;
-
 /** The button that opens a menu: icon and text, the text cut with an ellipsis when long. */
 export const MenuTrigger = styled(Button)(({ theme }) => ({
   maxWidth: 180,
   // A story on its own viewport in the collection (not the toolbar's): the trigger is in the accent.
   '&[data-colab-viewport-own]': { color: theme.color.secondary },
   '& > span': { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
-  // A story's own viewport menu in a narrow story frame (the frame is a `story-frame` container):
-  // only its icon, so the story's title keeps room. The name stays in its tooltip and accessible name.
-  [`@container ${STORY_FRAME_CONTAINER} (max-width: ${NARROW_FRAME_WIDTH - 1}px)`]: {
-    '&[data-colab-viewport-menu="item"] > span': { display: 'none' },
-  },
+  // A story's own viewport menu in the frame of a narrow story (`NARROW_STORY_WIDTH`, its real
+  // width, so a Grid card scaled down from a wide story keeps the name): only its icon, so the story's
+  // title keeps room. The name stays in its tooltip and accessible name.
+  '[data-story-frame-narrow] &[data-colab-viewport-menu="item"] > span': { display: 'none' },
 }));
 
 /**
