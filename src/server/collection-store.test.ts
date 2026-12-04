@@ -511,6 +511,40 @@ describe('story items', () => {
     );
   });
 
+  it('adds items with modes, and sets, narrows and removes them, writing nothing when unchanged', async () => {
+    const a = await addOne('s--a', { modes: ['dark desktop'] });
+    expect(a.modes).toEqual(['dark desktop']);
+    expect(await readCollectionText('board')).toContain('"dark desktop"');
+    tick();
+    const off = await store.setItemModes({ collectionId: 'board', itemId: a.id, modes: false });
+    expect(off.item).toEqual({ ...a, modes: false });
+    expect(off.collection.updatedAt).toBe(clock.toISOString());
+    tick();
+    const same = await store.setItemModes({ collectionId: 'board', itemId: a.id, modes: false });
+    expect(same.collection.updatedAt).toBe(off.collection.updatedAt);
+    const reset = await store.setItemModes({ collectionId: 'board', itemId: a.id, modes: null });
+    expect(reset.item).toEqual({ id: a.id, storyId: 's--a' });
+    expect(await readCollectionText('board')).not.toContain('modes');
+    for (const modes of [true, [], ['x', 'x'], 'dark']) {
+      await expectStoreError(
+        store.setItemModes({ collectionId: 'board', itemId: a.id, modes: modes as never }),
+        'INVALID_INPUT',
+      );
+    }
+    await expectStoreError(
+      store.addItems({ collectionId: 'board', items: [{ storyId: 's', modes: [] }] }),
+      'INVALID_INPUT',
+    );
+    await expectStoreError(store.setItemModes({ collectionId: 'board', itemId: 'item-x', modes: null }), 'NOT_FOUND');
+  });
+
+  it('keeps an item’s modes when it is removed and restored', async () => {
+    const a = await addOne('s--a', { modes: false });
+    const removed = await store.removeItem({ collectionId: 'board', itemId: a.id });
+    const restored = await store.restoreItem({ collectionId: 'board', item: removed.item, index: removed.index });
+    expect(restored.collection.items[0]).toEqual({ id: a.id, storyId: 's--a', modes: false });
+  });
+
   it('rejects invalid items and unknown ids', async () => {
     await expectStoreError(store.addItems({ collectionId: 'board', items: [{ storyId: '' }] }), 'INVALID_INPUT');
     await expectStoreError(store.addItems({ collectionId: 'board', items: [] }), 'INVALID_INPUT');
@@ -608,6 +642,32 @@ describe('threads', () => {
 
     const deleted = await store.deleteThread({ collectionId: 'board', threadId: thread.id });
     expect(deleted.collection.threads).toEqual([]);
+  });
+
+  it('keeps the mode on story and element anchors', async () => {
+    const story = await store.addThread({
+      collectionId: 'board',
+      thread: {
+        author: 'user',
+        body: 'dark',
+        anchor: { type: 'story', itemId: 'item-1', storyId: 's--a', mode: 'dark' },
+      },
+    });
+    const element = await store.addThread({
+      collectionId: 'board',
+      thread: { author: 'user', body: 'mobile', anchor: { ...elementAnchor, mode: 'light mobile' } },
+    });
+    expect(story.thread.anchor).toMatchObject({ mode: 'dark' });
+    expect(element.thread.anchor).toMatchObject({ mode: 'light mobile' });
+    const saved = await store.get({ id: 'board' });
+    expect(saved.threads.map((thread) => thread.anchor)).toEqual([story.thread.anchor, element.thread.anchor]);
+    await expectStoreError(
+      store.addThread({
+        collectionId: 'board',
+        thread: { author: 'user', body: 'x', anchor: { ...elementAnchor, mode: '' } },
+      }),
+      'INVALID_INPUT',
+    );
   });
 
   it('accepts story and position anchors', async () => {

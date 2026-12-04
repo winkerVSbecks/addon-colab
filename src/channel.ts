@@ -15,6 +15,7 @@ import type { Channel } from 'storybook/internal/channels';
 import type {
   CollectionFile,
   CollectionView,
+  ItemModes,
   Reply,
   StoryItem,
   TargetIdentityFacts,
@@ -158,6 +159,14 @@ export interface CollectionOperations {
     result: { collection: CollectionFile; item: StoryItem };
   };
   /**
+   * Which of the story's modes the item shows: mode names, `false` for the story once without modes,
+   * or `null` to go back to every mode the story has.
+   */
+  setItemModes: {
+    args: { collectionId: string; itemId: string; modes: ItemModes | null };
+    result: { collection: CollectionFile; item: StoryItem };
+  };
+  /**
    * Places stories on the canvas view, in one write: each entry sets an item's position, or with
    * `null` removes it (the canvas then lays the story out automatically). Entries that change nothing
    * are skipped; when none changes anything, nothing is written.
@@ -237,6 +246,7 @@ export const COLLECTION_OPERATIONS = [
   'moveItem',
   'setItemNote',
   'setItemViewport',
+  'setItemModes',
   'setItemPositions',
   'addThread',
   'addReply',

@@ -35,6 +35,7 @@ import {
   createId,
   fillThreadTarget,
   isCollectionId,
+  itemModesSchema,
   itemNoteSchema,
   messageBodySchema,
   moveStoryItem,
@@ -45,12 +46,14 @@ import {
   reopenThread,
   reorderStoryItems,
   resolveThread,
+  sameModes,
   samePosition,
   sameViewport,
   serializeCollectionFile,
   setCollectionDescription,
   setCollectionViewport,
   clearStoryItemViewports,
+  setStoryItemModes,
   setStoryItemNote,
   setStoryItemPositions,
   setStoryItemViewport,
@@ -657,6 +660,18 @@ export function createCollectionStore(options: CollectionStoreOptions): Collecti
         const item = next.items.find((i) => i.id === itemId)!;
         const before = current.items.find((i) => i.id === itemId)!;
         return { collection: next, result: item, unchanged: sameViewport(before.viewport, item.viewport) };
+      });
+      return { collection: collection, item: result };
+    },
+
+    async setItemModes({ collectionId, itemId, modes }) {
+      assertItemId(itemId, 'itemId');
+      const input = parseInput(itemModesSchema.nullable(), modes, 'modes');
+      const { collection, result } = await mutate(collectionId, (current) => {
+        const next = setStoryItemModes(current, itemId, input);
+        const item = next.items.find((i) => i.id === itemId)!;
+        const before = current.items.find((i) => i.id === itemId)!;
+        return { collection: next, result: item, unchanged: sameModes(before.modes, item.modes) };
       });
       return { collection: collection, item: result };
     },

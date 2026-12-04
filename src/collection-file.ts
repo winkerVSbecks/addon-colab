@@ -89,6 +89,34 @@ const coordinate = z.number().int().min(-MAX_POSITION).max(MAX_POSITION);
  */
 export const positionSchema = z.strictObject({ x: coordinate, y: coordinate });
 
+/** The longest mode name, and the most modes one story item may list. */
+export const MAX_MODE_NAME_LENGTH = 200;
+export const MAX_ITEM_MODES = 100;
+
+/**
+ * A mode's name: its key in the story's `parameters.chromatic.modes`, e.g. `dark desktop`. Collection
+ * files only name modes; the definitions stay in the story.
+ */
+export const modeNameSchema = z.string().min(1).max(MAX_MODE_NAME_LENGTH);
+
+/**
+ * Which of a story's modes the collection shows for one item. Absent: every mode the story has.
+ * `false`: the story once, without modes. A list: just those modes, by name, in the story's own mode
+ * order (names the story no longer has are kept and ignored).
+ */
+export const itemModesSchema = z.union([
+  z.literal(false),
+  z
+    .array(modeNameSchema)
+    .min(1, 'must name at least one mode; use false to show the story without modes')
+    .max(MAX_ITEM_MODES)
+    .superRefine((names, ctx) => {
+      names.forEach((name, i) => {
+        if (names.indexOf(name) !== i) ctx.addIssue({ code: 'custom', path: [i], message: `duplicate mode "${name}"` });
+      });
+    }),
+]);
+
 /** One story in the collection. */
 export const storyItemSchema = z.object({
   id,
@@ -98,6 +126,8 @@ export const storyItemSchema = z.object({
   viewport: viewportChoiceSchema.optional(),
   /** Its place on the canvas view. Absent: the canvas lays it out automatically, below the placed ones. */
   position: positionSchema.optional(),
+  /** Which of the story's modes to show (see `itemModesSchema`). Absent: all of them. */
+  modes: itemModesSchema.optional(),
 });
 
 /** Identifies one DOM node inside a rendered story, robustly enough for an agent to find it in source. */
@@ -139,6 +169,8 @@ export const elementAnchorSchema = z.object({
   type: z.literal('element'),
   itemId: id,
   target: elementTargetSchema,
+  /** The mode whose frame the thread was started on, by name. Absent: the story's frame without a mode. */
+  mode: modeNameSchema.optional(),
 });
 
 /**
@@ -153,6 +185,8 @@ const storyAnchorSchema = z
     storyId: z.string().min(1),
     x: z.number().nonnegative().optional(),
     y: z.number().nonnegative().optional(),
+    /** The mode whose frame the thread is on, by name. Absent: the story's frame without a mode. */
+    mode: modeNameSchema.optional(),
   })
   .superRefine((anchor, ctx) => {
     if ((anchor.x === undefined) !== (anchor.y === undefined)) {
@@ -239,6 +273,7 @@ export type Author = z.infer<typeof authorSchema>;
 export type CollectionView = z.infer<typeof collectionViewSchema>;
 export type ViewportChoice = z.infer<typeof viewportChoiceSchema>;
 export type Position = z.infer<typeof positionSchema>;
+export type ItemModes = z.infer<typeof itemModesSchema>;
 export type StoryItem = z.infer<typeof storyItemSchema>;
 export type ElementTarget = z.infer<typeof elementTargetSchema>;
 export type ElementAnchor = z.infer<typeof elementAnchorSchema>;
@@ -386,8 +421,8 @@ export function addStoryItems(
   inputs: readonly StoryItemInput[],
   index?: number,
 ): { collection: CollectionFile; items: StoryItem[] } {
-  const items = inputs.map(({ id: itemId, storyId, note, viewport, position }) =>
-    dropUndefined({ id: itemId ?? createId('item'), storyId, note, viewport, position }),
+  const items = inputs.map(({ id: itemId, storyId, note, viewport, position, modes }) =>
+    dropUndefined({ id: itemId ?? createId('item'), storyId, note, viewport, position, modes }),
   );
   const taken = new Set(collection.items.map((item) => item.id));
   for (const item of items) {
@@ -476,6 +511,24 @@ export function setStoryItemViewport(
   viewport: ViewportChoice | null,
 ): CollectionFile {
   return updateItem(collection, itemId, (item) => ({ ...item, viewport: viewport ?? undefined }));
+}
+
+/**
+ * Sets which of a story's modes an item shows: a list of mode names, `false` for the story once
+ * without modes, or `null` to remove the choice (every mode the story has).
+ */
+export function setStoryItemModes(collection: CollectionFile, itemId: string, modes: ItemModes | null): CollectionFile {
+  return updateItem(collection, itemId, (item) => ({ ...item, modes: modes === null ? undefined : copyModes(modes) }));
+}
+
+/** Whether two mode choices are the same (both absent counts; list order matters). */
+export function sameModes(a: ItemModes | undefined, b: ItemModes | undefined): boolean {
+  if (a === undefined || a === false || b === undefined || b === false) return a === b;
+  return a.length === b.length && a.every((name, i) => name === b[i]);
+}
+
+function copyModes(modes: ItemModes): ItemModes {
+  return modes === false ? false : [...modes];
 }
 
 /**
