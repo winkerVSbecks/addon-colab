@@ -162,10 +162,10 @@ describe('ViewportPanel', () => {
   it('names stories whose story file sets a viewport, without offering to change them', () => {
     renderPanel(undefined, 1);
     expect(host.querySelector('[data-colab-viewport-story-own]')?.textContent).toBe(
-      '1 story sets a viewport in its story file and keeps it.',
+      '1 story sets a viewport in its story file and keeps\u00a0it.',
     );
     expect(host.querySelector('[data-colab-viewport-apply-all]')).toBeNull();
-    expect(storyFileText(2)).toBe('2 stories set a viewport in their story file and keep it.');
+    expect(storyFileText(2)).toBe('2 stories set a viewport in their story file and keep\u00a0it.');
   });
 
   it("in a story's header, says when the story has its own viewport, above the way back", () => {
