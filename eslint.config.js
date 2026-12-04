@@ -9,6 +9,8 @@ export default [
     ignores: [
       '.github/dependabot.yml',
       '!.*',
+      // Intent's workspace files (untracked), not part of the addon.
+      '.intent/**',
       '*.tgz',
       'dist/',
       'scripts/',
