@@ -5,7 +5,8 @@ import { expect, userEvent, waitFor, within } from 'storybook/test';
 
 import { COLLECTION_REQUEST, COLLECTION_RESPONSE, decodeCollectionMessage, encodeCollectionMessage } from '../channel';
 import { type CollectionFile, type CollectionView as View, createCollectionFile } from '../collection-file';
-import { withLightAndDark } from '../stories-support';
+import { lightAndDark } from '../../.storybook/modes';
+import { withThemedPane } from '../stories-support';
 import { CollectionRouteView } from './CollectionRouteView';
 import { CollectionPage } from './collection/CollectionPage';
 
@@ -77,8 +78,8 @@ const writes = () => requests.filter((op) => !['list', 'get'].includes(op) && !o
 const meta = {
   title: 'Addon/Collection page',
   component: CollectionRouteView,
-  decorators: [withLightAndDark],
-  parameters: { layout: 'fullscreen', paneHeight: 360 },
+  decorators: [withThemedPane],
+  parameters: { layout: 'fullscreen', paneHeight: 360, chromatic: { modes: lightAndDark } },
   args: {
     state: { kind: 'ready', collection: emptyCollection },
     renderCollection: (collection) => <CollectionPage collection={collection} channel={offline} />,
@@ -96,8 +97,8 @@ type Story = StoryObj<typeof meta>;
 export const Empty: Story = {
   play: async ({ canvasElement }) => {
     const page = within(canvasElement);
-    await expect(page.getAllByText('Checkout review has no stories yet')).toHaveLength(2);
-    const button = page.getAllByRole('button', { name: 'View: Grid' })[0]!;
+    await expect(page.getAllByText('Checkout review has no stories yet')).toHaveLength(1);
+    const button = page.getByRole('button', { name: 'View: Grid' });
     // Left to right (and in Tab order): view controls, a divider, then Comment and Threads.
     const bar = button.closest<HTMLElement>('[data-colab-collection-toolbar]')!;
     const order = [
@@ -454,13 +455,17 @@ function modeFramesOf(pane: HTMLElement) {
  * with its mode's globals and viewport.
  */
 async function expectModeFrames(canvasElement: HTMLElement) {
-  const pane = canvasElement.querySelector<HTMLElement>('[data-theme="light"]')!;
-  await waitFor(() => expect(modeFramesOf(pane).button).toHaveLength(4), { timeout: 5000 });
-  await expect(modeFramesOf(pane)).toEqual({
-    button: ['light mobile', 'dark mobile', 'light desktop', 'dark desktop'],
-    header: ['dark'],
-    plain: [],
-  });
+  const pane = canvasElement.querySelector<HTMLElement>('[data-theme]')!;
+  // Each story's modes load on their own: wait for all of them.
+  await waitFor(
+    () =>
+      expect(modeFramesOf(pane)).toEqual({
+        button: ['light mobile', 'dark mobile', 'light desktop', 'dark desktop'],
+        header: ['dark'],
+        plain: [],
+      }),
+    { timeout: 5000 },
+  );
   const group = pane.querySelector<HTMLElement>('[data-colab-item="item_0"]')!;
   await expect(group.querySelectorAll('[data-colab-group-header] [data-story-frame-title]')).toHaveLength(1);
   await expect(group.querySelector('[data-colab-mode-count]')).toHaveTextContent('4 modes');
@@ -506,7 +511,7 @@ export const ModesCanvas: Story = {
   parameters: { paneHeight: 560 },
   play: async ({ canvasElement }) => {
     await expectModeFrames(canvasElement);
-    const pane = canvasElement.querySelector<HTMLElement>('[data-theme="light"]')!;
+    const pane = canvasElement.querySelector<HTMLElement>('[data-theme]')!;
     const items = [...pane.querySelectorAll<HTMLElement>('[data-colab-item]')];
     await waitFor(() => expect(items.every((item) => item.dataset.colabPosition)).toBe(true));
     const boxes = items.map((item) => item.getBoundingClientRect());
@@ -530,7 +535,7 @@ export const ModesHidden: Story = {
   args: { state: { kind: 'ready', collection: modesCollection('grid', 'modes-review-hidden') } },
   parameters: { paneHeight: 560 },
   play: async ({ canvasElement }) => {
-    const pane = canvasElement.querySelector<HTMLElement>('[data-theme="light"]')!;
+    const pane = canvasElement.querySelector<HTMLElement>('[data-theme]')!;
     const toggle = await within(pane).findByRole('switch', { name: 'Modes' }, { timeout: 5000 });
     await expect(toggle).toHaveAttribute('aria-checked', 'false');
     await expect(modeFramesOf(pane)).toEqual({ button: [], header: [], plain: [] });
@@ -556,7 +561,7 @@ export const ModesNarrowed: Story = {
   },
   parameters: { paneHeight: 560 },
   play: async ({ canvasElement }) => {
-    const pane = canvasElement.querySelector<HTMLElement>('[data-theme="light"]')!;
+    const pane = canvasElement.querySelector<HTMLElement>('[data-theme]')!;
     await waitFor(() => expect(modeFramesOf(pane).button).toHaveLength(2), { timeout: 5000 });
     await expect(modeFramesOf(pane)).toEqual({ button: ['dark mobile', 'dark desktop'], header: [], plain: [] });
   },

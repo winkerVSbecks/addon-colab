@@ -3,14 +3,16 @@ import React from 'react';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { fn } from 'storybook/test';
 
+import { lightAndDark } from '../../.storybook/modes';
 import { withUiTheme } from '../stories-support';
 import { CollectionDeleteDialog, CollectionNameDialog } from './CollectionDialogs';
 
 const meta = {
   title: 'Addon/Collection dialogs',
   decorators: [withUiTheme],
-  // A fixed theme, so snapshots do not follow the capture browser's colour scheme.
-  parameters: { layout: 'fullscreen', uiTheme: 'light' },
+  // The `theme` global's theme (light unless it says dark), so snapshots do not follow the capture
+  // browser's colour scheme; Chromatic snapshots each dialog in both.
+  parameters: { layout: 'fullscreen', chromatic: { modes: lightAndDark } },
 } satisfies Meta;
 
 export default meta;
@@ -41,16 +43,6 @@ export const RenameCollection: NameStory = {
 export const DeleteConfirmation: DeleteStory = {
   render: (args) => <CollectionDeleteDialog {...args} />,
   args: deleteArgs,
-};
-
-export const DeleteConfirmationDark: DeleteStory = {
-  ...DeleteConfirmation,
-  parameters: { uiTheme: 'dark', backgrounds: { value: 'dark' } },
-};
-
-export const NewCollectionDark: NameStory = {
-  ...NewCollection,
-  parameters: { uiTheme: 'dark', backgrounds: { value: 'dark' } },
 };
 
 /** A broken collection: no counts. */

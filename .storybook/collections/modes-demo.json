@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 3,
+  "id": "modes-demo",
+  "name": "Modes demo",
+  "description": "The addon's own UI stories, each in its light and dark modes (parameters.chromatic.modes).",
+  "view": "grid",
+  "createdAt": "2026-12-04T19:30:00.000Z",
+  "updatedAt": "2026-12-04T19:30:00.000Z",
+  "items": [
+    {
+      "id": "item-dialog",
+      "storyId": "addon-collection-dialogs--delete-confirmation",
+      "note": "Was two stories (DeleteConfirmation and DeleteConfirmationDark); now one, in light and dark."
+    },
+    { "id": "item-menu", "storyId": "addon-collection-menu--on-a-collection" },
+    { "id": "item-sidebar", "storyId": "addon-thread-sidebar--conversation" },
+    { "id": "item-composer", "storyId": "addon-comment-composer--long-draft" },
+    { "id": "item-frame", "storyId": "addon-story-frame--error-state" }
+  ],
+  "threads": []
+}

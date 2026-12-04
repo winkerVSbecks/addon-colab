@@ -16,10 +16,11 @@ const preview: Preview = {
     theme: 'light',
   },
   // The demo's theme (light or dark), so the example stories have something for their modes to change
-  // (`modes.ts`). Only the example stories follow it.
+  // (`modes.ts`). The example stories follow it (below), and so do the addon's own UI stories
+  // (`src/stories-support.tsx`).
   globalTypes: {
     theme: {
-      description: 'Theme of the example stories',
+      description: 'Theme of the example stories and the addon UI',
       toolbar: {
         title: 'Theme',
         icon: 'mirror',
