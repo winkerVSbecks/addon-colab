@@ -6,8 +6,10 @@
  * - The toolbar button sets the `colabModes` global to the open story's id. The preview decorator shows
  *   the collection page, on an unsaved collection holding that one story (`draftModesCollection`), when
  *   the global names the story being rendered. Naming the story, not just "on", means a story selected
- *   afterwards renders as itself (and its play function runs on the story, not on the page) before the
- *   manager clears the global.
+ *   afterwards renders as itself before the manager clears the global.
+ * - The page goes over the story, never in its place (`ModesViewLayer`): the story still renders in
+ *   its root, so its play function runs on the story, also on a fresh link or a reload with the global
+ *   in the URL, and the page's mode frames load only once that play function has finished.
  * - Nothing is written to the collection directory unless the page's "Save as collection" is used. The
  *   page then asks the manager to open the new collection (`OPEN_COLLECTION`).
  */

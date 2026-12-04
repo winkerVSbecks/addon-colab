@@ -22,7 +22,7 @@ import { useManagerTheme } from '../manager-theme';
 import { ModesViewBar } from './ModesViewBar';
 import { createDraftChannel, saveDraft } from './draft-channel';
 
-interface ModesViewProps {
+export interface ModesViewProps {
   /** The story whose modes are shown. */
   story: { id: string; title: string; name: string };
   channel: ChannelLike;
@@ -35,6 +35,11 @@ interface ModesViewProps {
   /** Used until the manager says which theme it uses (`parameters.docs.theme`). */
   fallback?: ThemeChoice;
   viewports?: ViewportConfig;
+  /**
+   * While true, the page shows its bar and a note but no mode frames yet: the story underneath is still
+   * rendering or playing (`useStorySettled`).
+   */
+  waiting?: boolean;
 }
 
 const Page = styled.div(({ theme }) => ({
@@ -52,7 +57,14 @@ const Page = styled.div(({ theme }) => ({
 /** Holds the collection page, which fills its nearest positioned box. */
 const Body = styled.div({ position: 'relative', flex: '1 1 auto', minHeight: 0 });
 
-export function ModesView({ story, channel, onClose, canSave, theme, fallback, viewports }: ModesViewProps) {
+const Waiting = styled.p(({ theme }) => ({
+  margin: 0,
+  padding: 24,
+  color: theme.textMutedColor,
+  fontSize: theme.typography.size.s2,
+}));
+
+export function ModesView({ story, channel, onClose, canSave, theme, fallback, viewports, waiting }: ModesViewProps) {
   const { id, title, name } = story;
   const initial = useMemo(() => draftModesCollection(id, { title, name }), [id, title, name]);
   const [draft, setDraft] = useState<CollectionFile>(initial);
@@ -74,8 +86,12 @@ export function ModesView({ story, channel, onClose, canSave, theme, fallback, v
           onSave={save}
           onClose={onClose}
         />
-        <Body>
-          <CollectionPage collection={draft} channel={draftChannel} viewports={viewports} />
+        <Body data-colab-modes-view-waiting={waiting || undefined}>
+          {waiting ? (
+            <Waiting role="status">Showing the modes once the story has finished playing…</Waiting>
+          ) : (
+            <CollectionPage collection={draft} channel={draftChannel} viewports={viewports} />
+          )}
         </Body>
       </Page>
     </StorybookThemeProvider>

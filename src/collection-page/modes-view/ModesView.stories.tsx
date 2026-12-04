@@ -180,3 +180,26 @@ export const View: Story = {
     );
   },
 };
+
+/**
+ * The view while the story underneath (`ModesViewLayer`) is still rendering or playing: the bar and a
+ * note, no mode frames yet, so a frame's play function cannot take the focus from the story's.
+ */
+export const WaitingForStory: Story = {
+  parameters: { paneHeight: 240 },
+  render: (args) => (
+    <ModesView
+      story={{ id: 'example-button--themed', title: 'Example/Button', name: 'Themed' }}
+      channel={serverChannel().channel}
+      canSave
+      onClose={args.onClose}
+      waiting
+    />
+  ),
+  play: async ({ canvasElement }) => {
+    const pane = within(canvasElement);
+    await expect(pane.getByRole('status')).toHaveTextContent('Showing the modes once the story has finished playing');
+    await expect(pane.getByRole('button', { name: 'Save as collection' })).toBeInTheDocument();
+    await expect(canvasElement.querySelector('[data-story-frame-mode]')).toBeNull();
+  },
+};
