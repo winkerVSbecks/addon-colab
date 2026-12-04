@@ -89,6 +89,7 @@ import {
 import { PageNotice, type PageNoticeContent } from './PageNotice';
 import { type FrameCommentActions, FrameComments, ThreadCount } from '../comments/FrameComments';
 import { ThreadSidebar } from '../comments/ThreadSidebar';
+import { threadFrameMode } from '../comments/comment-pins';
 import { scrollIntoScroller } from '../comments/frame-geometry';
 import { openThreadOrder, stepThread } from '../comments/thread-list';
 import { type Draft, isTyping, useCommentModeKeys, useThreads } from '../comments/use-threads';
@@ -476,7 +477,7 @@ interface CollectionItemProps {
   drop?: 'before' | 'after';
   dragged: boolean;
   actions: { readonly current: ItemActions | null };
-  /** The item's threads, open and resolved. */
+  /** The item's threads, open and resolved; each frame draws those on it (`threadFrameMode`). */
   threads: readonly Thread[] | undefined;
   commentMode: boolean;
   /** The thread being written, when it is on this item. */
@@ -492,6 +493,25 @@ interface CollectionItemProps {
 interface ModeFrame {
   mode: StoryMode;
   frame: ItemViewport;
+}
+
+const NO_MODES: readonly string[] = [];
+
+/**
+ * An item's threads by the frame they are drawn on (a mode's name, or `undefined` for the story's one
+ * frame). Threads whose mode is not shown are on no frame.
+ */
+function threadsByFrame(threads: readonly Thread[] | undefined, shown: readonly string[]) {
+  const map = new Map<string | undefined, Thread[]>();
+  for (const thread of threads ?? []) {
+    if (thread.anchor.type === 'collection') continue;
+    const frame = threadFrameMode(thread.anchor, shown);
+    if (frame === false) continue;
+    const list = map.get(frame);
+    if (list) list.push(thread);
+    else map.set(frame, [thread]);
+  }
+  return map;
 }
 
 /** The key a mode frame's Live switch is kept under. */
@@ -542,6 +562,8 @@ const CollectionItem = memo(function CollectionItem({
   const grid = view === 'grid';
   const canvas = view === 'canvas';
   const ref = useRef<HTMLDivElement>(null);
+  const shownModeNames = useMemo(() => modeFrames?.map((entry) => entry.mode.name) ?? NO_MODES, [modeFrames]);
+  const frameThreads = useMemo(() => threadsByFrame(threads, shownModeNames), [threads, shownModeNames]);
   // Canvas: the width the width handle is showing while it is dragged or stepped.
   const [previewWidth, setPreviewWidth] = useState<number | null>(null);
   const width = canvas ? (temporaryWidth ?? frame.width) : frame.width;
@@ -605,22 +627,32 @@ const CollectionItem = memo(function CollectionItem({
       ariaLabel={`Viewport for ${title}`}
     />
   );
-  const comments = (overlay: { iframe: HTMLIFrameElement | null; status: FrameStatus }, isLive: boolean) => (
-    <FrameComments
-      itemId={item.id}
-      storyId={item.storyId}
-      storyName={titles.short}
-      iframe={overlay.iframe}
-      status={overlay.status}
-      live={isLive}
-      threads={threads}
-      mode={commentMode}
-      draft={draft}
-      openId={openThread}
-      reveal={reveal}
-      actions={commentActions}
-    />
-  );
+  // Comments on one frame: the story's one frame (`frameMode` undefined) or one mode's.
+  const comments = (
+    overlay: { iframe: HTMLIFrameElement | null; status: FrameStatus },
+    isLive: boolean,
+    frameMode?: string,
+  ) => {
+    const onFrame = frameThreads.get(frameMode);
+    const isOpenHere = !!openThread && !!onFrame?.some((thread) => thread.id === openThread);
+    return (
+      <FrameComments
+        itemId={item.id}
+        storyId={item.storyId}
+        frameMode={frameMode}
+        storyName={titles.short}
+        iframe={overlay.iframe}
+        status={overlay.status}
+        live={isLive}
+        threads={onFrame}
+        mode={commentMode}
+        draft={draft && threadFrameMode(draft.anchor, shownModeNames) === frameMode ? draft : null}
+        openId={isOpenHere ? openThread : null}
+        reveal={isOpenHere ? reveal : null}
+        actions={commentActions}
+      />
+    );
+  };
   const itemProps = {
     ref,
     'data-colab-item': item.id,
@@ -640,8 +672,8 @@ const CollectionItem = memo(function CollectionItem({
   };
 
   if (modeFrames?.length) {
-    // One story in its modes: the title once, then a frame per mode, labelled with its name. Comments
-    // are on the first frame for now (threads on each mode's frame come with `anchor.mode`).
+    // One story in its modes: the title once, then a frame per mode, labelled with its name. Each
+    // frame has the threads made on its mode (`threadFrameMode`).
     const live = new Set(liveModes ? liveModes.split('\n') : []);
     const span = Math.min(modeFrames.length, gridColumns);
     const anyWithoutViewport = modeFrames.some((entry) => !entry.mode.viewport);
@@ -700,7 +732,7 @@ const CollectionItem = memo(function CollectionItem({
             data-colab-mode-frames=""
             style={grid ? { gridTemplateColumns: `repeat(${span}, ${cardWidth}px)` } : undefined}
           >
-            {modeFrames.map(({ mode, frame: modeFrame }, index) => {
+            {modeFrames.map(({ mode, frame: modeFrame }) => {
               const isLive = live.has(mode.name);
               return (
                 <div key={mode.name} data-colab-mode={mode.name}>
@@ -716,7 +748,7 @@ const CollectionItem = memo(function CollectionItem({
                     live={isLive}
                     onLiveChange={(next) => actions.current?.setLive(liveKey(item.id, mode.name), next)}
                     onOpenStory={(storyId) => actions.current?.openStory(storyId)}
-                    overlay={index === 0 ? (overlay) => comments(overlay, isLive) : undefined}
+                    overlay={(overlay) => comments(overlay, isLive, mode.name)}
                   />
                 </div>
               );
@@ -1286,30 +1318,43 @@ export function CollectionPage({ collection, channel, viewports }: CollectionPag
     },
   };
   const { mode: commentMode, setMode: setCommentMode, draft, openId, byItem, reveal, revealed } = threadState;
+  // Each item's shown modes, by name (empty: the story is one frame); threads go on their mode's frame.
+  const shownModeNames = useMemo(
+    () => new Map(items.map((item) => [item.id, modeFrames.get(item.id)?.map((entry) => entry.mode.name) ?? []])),
+    [items, modeFrames],
+  );
   const openAnchor = openId ? threadState.threads.find((thread) => thread.id === openId)?.anchor : undefined;
-  const openItem =
-    openAnchor && openAnchor.type !== 'collection' && byId.has(openAnchor.itemId) ? openAnchor.itemId : null;
+  // The open thread's frame: its item and, for a story in its modes, the mode. None when the thread
+  // is not on the page (its story was removed, or its mode is not shown).
+  const openFrame =
+    openAnchor && openAnchor.type !== 'collection' && byId.has(openAnchor.itemId)
+      ? threadFrameMode(openAnchor, shownModeNames.get(openAnchor.itemId) ?? [])
+      : false;
+  const openItem = openAnchor && openAnchor.type !== 'collection' && openFrame !== false ? openAnchor.itemId : null;
+  const openMode = openFrame === false ? undefined : openFrame;
 
-  // Jumping to a thread: its story scrolls into view (and so loads); its frame then brings the pin
-  // into view (`FrameComments`). A thread without a story on the page has nothing to show.
+  // Jumping to a thread: its story (its mode's frame, for a story in its modes) scrolls into view (and
+  // so loads); its frame then brings the pin into view (`FrameComments`). A thread without a frame on
+  // the page has nothing to show.
   useEffect(() => {
     if (!reveal) return;
     if (reveal.id !== openId) return revealed(reveal.n);
-    const scroller = scrollerRef.current;
-    const element = openItem
-      ? scroller?.querySelector<HTMLElement>(`[data-colab-item="${CSS.escape(openItem)}"]`)
-      : null;
+    const frameOf = (root: ParentNode | null | undefined) => {
+      const item = openItem ? root?.querySelector<HTMLElement>(`[data-colab-item="${CSS.escape(openItem)}"]`) : null;
+      if (!item || openMode === undefined) return item;
+      return item.querySelector<HTMLElement>(`[data-colab-mode="${CSS.escape(openMode)}"]`) ?? item;
+    };
     if (onCanvas) {
-      const story = openItem
-        ? pageRef.current?.querySelector<HTMLElement>(`[data-colab-item="${CSS.escape(openItem)}"]`)
-        : null;
+      const story = frameOf(pageRef.current);
       if (!story || !canvasRef.current) return revealed(reveal.n);
       canvasRef.current.reveal(story.getBoundingClientRect());
       return;
     }
+    const scroller = scrollerRef.current;
+    const element = frameOf(scroller);
     if (!scroller || !element) return revealed(reveal.n);
     scrollIntoScroller(scroller, element.getBoundingClientRect(), GAP);
-  }, [reveal, openId, openItem, revealed, onCanvas]);
+  }, [reveal, openId, openItem, openMode, revealed, onCanvas]);
 
   // J and K: the next and previous open thread, in the sidebar's order.
   const threadOrder = useMemo(() => openThreadOrder(threadState.threads, items), [threadState.threads, items]);
@@ -1482,6 +1527,7 @@ export function CollectionPage({ collection, channel, viewports }: CollectionPag
           <ThreadSidebar
             threads={threadState.threads}
             items={items}
+            shownModes={shownModeNames}
             openId={openId}
             onJump={threadState.jump}
             onClose={() => threadState.open(null)}

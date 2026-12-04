@@ -4,12 +4,14 @@ import type { Anchor, ElementTarget, Thread as Comment } from '../../collection-
 import {
   type ElementOffset,
   anchorFrameId,
+  anchorMode,
   anchorStoryId,
   describeAnchor,
   describeTarget,
   pinPlacement,
   sortComments,
   stackIndexes,
+  threadFrameMode,
   timeAgo,
 } from './comment-pins';
 
@@ -138,4 +140,35 @@ describe('timeAgo', () => {
     ['2026-10-01T12:00:00.000Z', '2026-10-01'],
     ['2026-11-25T12:05:00.000Z', 'just now'],
   ])('%s is %s', (iso, text) => expect(timeAgo(iso, now)).toBe(text));
+});
+
+describe('threadFrameMode', () => {
+  const story = (mode?: string): Extract<Anchor, { type: 'story' }> => ({
+    type: 'story',
+    itemId: 'item_1',
+    storyId: 'example-button--themed',
+    ...(mode ? { mode } : {}),
+  });
+  const shown = ['light desktop', 'dark desktop'];
+
+  it("puts a thread made on a mode on that mode's frame", () => {
+    expect(threadFrameMode(story('dark desktop'), shown)).toBe('dark desktop');
+    expect(threadFrameMode({ ...elementAnchor, mode: 'light desktop' }, shown)).toBe('light desktop');
+  });
+
+  it('takes a thread whose mode is hidden, narrowed away or gone off the page', () => {
+    expect(threadFrameMode(story('dark mobile'), shown)).toBe(false);
+    expect(threadFrameMode(story('dark desktop'), [])).toBe(false);
+  });
+
+  it("puts a thread without a mode on the story's one frame, or on the first mode's frame", () => {
+    expect(threadFrameMode(story(), [])).toBeUndefined();
+    expect(threadFrameMode(story(), shown)).toBe('light desktop');
+  });
+
+  it('reads the mode of story and element anchors only', () => {
+    expect(anchorMode(story('dark desktop'))).toBe('dark desktop');
+    expect(anchorMode(story())).toBeUndefined();
+    expect(anchorMode({ type: 'collection' })).toBeUndefined();
+  });
 });
