@@ -23,8 +23,11 @@ import {
   collectionNameSchema,
   collectionViewSchema,
   elementTargetSchema,
+  type ItemModes,
+  itemModesSchema,
   itemNoteSchema,
   messageBodySchema,
+  modeNameSchema,
   positionSchema,
   threadStatusSchema,
 } from '../../collection-file';
@@ -36,6 +39,7 @@ import {
   type StoryInfo,
   type StoryLookup,
   lastMessage,
+  modesOf,
   summarizeCollection,
   summarizeOverview,
   summarizeThread,
@@ -82,7 +86,9 @@ Canvas view: update_collection { view: "canvas" } switches a collection to the c
 
 Viewports: stories render at their own Storybook viewport when they set one. update_collection { viewport } sets one for every other story (a viewport name from the project's Storybook viewport list, or a width in pixels; null = each view's default), and set_story_viewport sets one for a single story, ahead of its own. update_collection { viewport, applyToAll: true } also clears every story's set_story_viewport choice in the same write, so the viewport reaches every story except those whose story file sets one (this is what the collection toolbar's viewport menu does). Use them when the user wants stories at a device size or a breakpoint.
 
-Ask the user something about a story or an element: start_thread anchored to the story ({ type: "story", itemId }) or an element ({ type: "element", itemId, target: { selector, ... } }). The user answers in the thread on the collection page. An element thread is pinned only to the one element its selector matches: check location.match with list_threads once the collection is open (matched, ambiguous with the number of matches, missing, or unchecked), and if it is not "matched", start a new thread with a more specific selector.
+Modes: a story with Chromatic modes (parameters.chromatic.modes, named sets of globals such as a theme or a viewport) is shown once per mode, each frame labelled with the mode's name. find_stories and get_collection list a story's mode names under "modes" once a collection page has shown the story (the server cannot read story parameters, so open the collection first; absent means not known yet, [] means none). set_story_modes narrows which modes a collection shows for a story (a list of names, false for the story once without modes, null for all); add_stories and create_collection take the same "modes" per story. Collection files only name modes; define them in the story files.
+
+Ask the user something about a story or an element: start_thread anchored to the story ({ type: "story", itemId }) or an element ({ type: "element", itemId, target: { selector, ... } }). The user answers in the thread on the collection page. An element thread is pinned only to the one element its selector matches: check location.match with list_threads once the collection is open (matched, ambiguous with the number of matches, missing, or unchecked), and if it is not "matched", start a new thread with a more specific selector. For a story with modes, give the anchor a "mode" to pin the thread to that mode's frame; a thread's location.mode says which frame a user's thread is on (look at the code in that mode's globals).
 
 Work through feedback: list_threads with waitingOn "agent" (open threads whose last message is from the user) → find the code from each thread's location (storyFile, storyId, selector, html, text, role/name, context) → fix it → reply_to_thread to say what changed → resolve_thread when done. waitingOn "user" lists the threads where you are waiting for an answer.
 
@@ -106,6 +112,13 @@ const positionInput = positionSchema.describe(
   'Where the story sits in the canvas view: the top-left corner of its frame, { x, y } in whole pixels at 100% zoom (may be negative). Omit to let the page place it below the placed stories.',
 );
 
+const modesInput = itemModesSchema.describe(
+  'Which of the story\'s Chromatic modes to show: a list of mode names (from the story\'s "modes" in find_stories or get_collection) for only those, or false for the story once without modes. Omit for every mode the story has.',
+);
+const modeInput = modeNameSchema.describe(
+  'The mode whose frame the thread is on, by name (from the story\'s "modes"). Omit for the story\'s frame without a mode, or for a story without modes.',
+);
+
 const storyInput = z.union([
   z.string().min(1).max(500).describe('A story id.'),
   z.object({
@@ -119,12 +132,15 @@ const storyInput = z.union([
         "This story's viewport, ahead of its own: a viewport key or name, or a width in pixels. The valid names are listed in set_story_viewport's viewport input.",
       ),
     position: positionInput.optional(),
+    modes: modesInput.optional(),
   }),
 ]);
 const storiesInput = z
   .array(storyInput)
   .max(MAX_STORIES_PER_CALL)
-  .describe('Stories in the order to show them: story ids, or { storyId, note } to add a note.');
+  .describe(
+    'Stories in the order to show them: story ids, or { storyId, note, viewport, position, modes } to set more.',
+  );
 type StoryInput = z.infer<typeof storyInput>;
 
 const elementAnchorInput = z
@@ -143,16 +159,20 @@ const elementAnchorInput = z
       .describe(
         'The element: a CSS selector relative to the story root that matches exactly it, plus what you know of its html, text, role and accessible name. A selector alone is enough when it matches exactly one element: the collection page pins the thread there and fills in the rest. With several matches (or none) the thread is pinned to no element and shows on its story. The collection page cannot be checked from here: once the collection is open, check the thread\'s location.match with list_threads or get_collection, and if it is "ambiguous" (location.match.matches elements) or "missing", start a new thread with a selector that matches only the element you mean (add a class, attribute, :nth-child or a parent). Copy the whole location of an existing element thread to pin to the same element. storyId, title and importPath default to the item\'s story.',
       ),
+    mode: modeInput.optional(),
   })
-  .describe('Pin to one DOM element inside a story.');
+  .describe('Pin to one DOM element inside a story (in one of its modes, with mode).');
 const storyAnchorInput = z
   .object({
     type: z.literal('story'),
     itemId: itemIdInput,
     x: z.number().nonnegative().optional().describe("Offset from the story's left edge; give with y."),
     y: z.number().nonnegative().optional().describe("Offset from the story's top edge; give with x."),
+    mode: modeInput.optional(),
   })
-  .describe('Pin to a whole story (a question or remark about the story, not one element).');
+  .describe(
+    'Pin to a whole story (a question or remark about the story, not one element), in one of its modes with mode.',
+  );
 const collectionAnchorInput = z
   .object({ type: z.literal('collection') })
   .describe('About the collection as a whole, not one story (e.g. what the collection is missing).');
@@ -202,11 +222,25 @@ export function createColabMcpServer({
   };
   const collectionUrl = (id: string) => `${(baseUrl ?? '').replace(/\/+$/, '')}/?path=/story/${collectionStoryId(id)}`;
   const matchOf = (collectionId: string, threadId: string) => store.threadMatch(collectionId, threadId);
+  const storyModesOf = (storyId: string) => store.storyModes(storyId);
+  /** Checks mode names against the story's modes, when a collection page has reported them. */
+  const checkModes = (storyId: string, names: readonly string[], field: string) => {
+    const known = store.storyModes(storyId);
+    if (!known) return;
+    const unknown = names.filter((name) => !known.includes(name));
+    if (!unknown.length) return;
+    throw new ToolInputError(
+      `${field}: story "${storyId}" has no mode ${unknown.map((name) => `"${name}"`).join(', ')}; ${
+        known.length ? `its modes: ${known.map((name) => `"${name}"`).join(', ')}` : 'it has no modes'
+      }`,
+    );
+  };
   const contextFor = (index: IndexSnapshot): FormatContext => ({
     lookup: index.lookup,
     indexAvailable: index.available,
     collectionUrl,
     matchOf,
+    modesOf: storyModesOf,
   });
   const overview = async (collection: CollectionFile, index?: IndexSnapshot) =>
     summarizeOverview(collection, contextFor(index ?? (await readIndex())));
@@ -282,7 +316,7 @@ export function createColabMcpServer({
     {
       title: 'Get a collection',
       description:
-        "Returns one collection: name, description, view, viewport, link (url), its stories in order (item id, story id, title, story file, note, viewport), and every thread with its location, replies and who spoke last. An element thread's location.match says whether the collection page found its element (matched, ambiguous with the number of matches, missing, or unchecked), as for list_threads.",
+        "Returns one collection: name, description, view, viewport, link (url), its stories in order (item id, story id, title, story file, note, viewport, modes: the story's Chromatic mode names once a collection page has shown it, shownModes: the ones set_story_modes narrowed it to), and every thread with its location, replies and who spoke last. An element thread's location.match says whether the collection page found its element (matched, ambiguous with the number of matches, missing, or unchecked), as for list_threads.",
       inputSchema: { collectionId },
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
@@ -298,7 +332,7 @@ export function createColabMcpServer({
     {
       title: 'Find stories',
       description:
-        "Searches Storybook's story index for stories to put in a collection. Every word of the query must appear in the story id, component title, story name or story file (case-insensitive). Returns story ids with title, story name and story file, in index order.",
+        "Searches Storybook's story index for stories to put in a collection. Every word of the query must appear in the story id, component title, story name or story file (case-insensitive). Returns story ids with title, story name and story file, in index order, and modes: the story's Chromatic mode names ([] for none) once a collection page has shown the story (absent until then: the index has no parameters).",
       inputSchema: {
         query: z
           .string()
@@ -325,6 +359,7 @@ export function createColabMcpServer({
             title: story.title,
             storyName: story.name,
             storyFile: story.importPath,
+            ...modesOf(storyId, storyModesOf),
           })),
         };
       }),
@@ -363,7 +398,7 @@ export function createColabMcpServer({
     ({ name, description, view, id, viewport, stories: input = [] }) =>
       run(async () => {
         const index = await readIndex();
-        const items = checkStories(input, index, toViewport);
+        const items = checkStories(input, index, toViewport, checkModes);
         const collectionViewport = viewport === undefined ? undefined : toViewport(viewport);
         let collection = await store.create({ name, description, view, id, viewport: collectionViewport });
         if (items.length) collection = (await store.addItems({ collectionId: collection.id, items })).collection;
@@ -388,7 +423,7 @@ export function createColabMcpServer({
     ({ collectionId: id, stories: input, index: at }) =>
       run(async () => {
         const index = await readIndex();
-        const items = checkStories(input, index, toViewport);
+        const items = checkStories(input, index, toViewport, checkModes);
         const existing = new Set((await store.get({ id })).items.map((item) => item.storyId));
         const { collection: collection, items: added } = await store.addItems({ collectionId: id, items, index: at });
         const already = [...new Set(items.map((item) => item.storyId).filter((storyId) => existing.has(storyId)))];
@@ -455,6 +490,29 @@ export function createColabMcpServer({
       run(async () => {
         const choice = viewport === null ? null : toViewport(viewport);
         return overview((await store.setItemViewport({ collectionId: id, itemId, viewport: choice })).collection);
+      }),
+  );
+
+  server.registerTool(
+    'set_story_modes',
+    {
+      title: "Choose a story's modes",
+      description:
+        "Chooses which of a story's Chromatic modes (parameters.chromatic.modes) a collection shows. By default the collection page shows one frame per mode. A list of mode names shows only those (in the story's own order); false shows the story once, without modes; null goes back to every mode. Names are checked against the story's modes once a collection page has shown the story (see \"modes\" in get_collection); before that they are stored unchecked, and names the story does not have are ignored by the page. Returns the collection.",
+      inputSchema: {
+        collectionId,
+        itemId: itemIdInput,
+        modes: itemModesSchema
+          .nullable()
+          .describe('Mode names to show, false for the story without modes, or null for every mode.'),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    },
+    ({ collectionId: id, itemId, modes }) =>
+      run(async () => {
+        const item = findItem(await store.get({ id }), itemId);
+        if (modes) checkModes(item.storyId, modes, 'modes');
+        return overview((await store.setItemModes({ collectionId: id, itemId, modes })).collection);
       }),
   );
 
@@ -578,7 +636,7 @@ export function createColabMcpServer({
     {
       title: 'List threads',
       description:
-        'Lists discussion threads, oldest first, in one collection or in all collections. Each thread says who started it, who spoke last (lastAuthor) and, when open, who is expected to answer (waitingOn: the other side). Its location says what it is about: for an element, the story id, story file (storyFile), CSS selector relative to the story root, HTML snippet, text, role/name and, for an element in a repeated row or list, context (the text of its row), which is enough to find the code, plus match: whether the collection page found its element (matched; ambiguous with matches = how many elements the selector matches, so the pin is on none of them; missing = no element matches, its role differs or it is gone; unchecked = no collection page has shown the pin since Storybook started); for a story, the story id and story file; type "collection" for a thread about the collection as a whole. Replies are included.',
+        'Lists discussion threads, oldest first, in one collection or in all collections. Each thread says who started it, who spoke last (lastAuthor) and, when open, who is expected to answer (waitingOn: the other side). Its location says what it is about: for an element, the story id, story file (storyFile), CSS selector relative to the story root, HTML snippet, text, role/name and, for an element in a repeated row or list, context (the text of its row), which is enough to find the code, plus match: whether the collection page found its element (matched; ambiguous with matches = how many elements the selector matches, so the pin is on none of them; missing = no element matches, its role differs or it is gone; unchecked = no collection page has shown the pin since Storybook started); for a story, the story id and story file; type "collection" for a thread about the collection as a whole. On a story with modes, location.mode names the mode whose frame the thread is on (absent: the frame without a mode). Replies are included.',
       inputSchema: {
         collectionId: collectionId.optional().describe('Only this collection. Omit for all collections.'),
         status: threadStatusSchema.optional().describe('"open" or "resolved". Omit for both.'),
@@ -627,7 +685,7 @@ export function createColabMcpServer({
     {
       title: 'Start a thread',
       description:
-        'Starts an open thread, written by the agent, in a collection: a question for the user or a remark. It appears on an open collection page immediately and waits on the user. Anchor it to a whole story ({ type: "story", itemId, optional x/y offset }), an element inside a story ({ type: "element", itemId, target: { selector, html, text, role, name } }), the collection as a whole ({ type: "collection" }) or the same place as an existing thread ({ type: "sameAs", threadId }). Returns the thread and the collection link (url). An element thread pins only to the one element its selector matches, never to one of several: its location.match is "unchecked" until a collection page shows the story, then "matched", "ambiguous" (with matches) or "missing"; check it with list_threads and re-anchor with a more specific selector if it is not "matched".',
+        'Starts an open thread, written by the agent, in a collection: a question for the user or a remark. It appears on an open collection page immediately and waits on the user. Anchor it to a whole story ({ type: "story", itemId, optional x/y offset }), an element inside a story ({ type: "element", itemId, target: { selector, html, text, role, name } }), the collection as a whole ({ type: "collection" }) or the same place as an existing thread ({ type: "sameAs", threadId }). Story and element anchors take an optional mode: the name of the story\'s mode whose frame to pin to (it must be one the collection shows for the story). Returns the thread and the collection link (url). An element thread pins only to the one element its selector matches, never to one of several: its location.match is "unchecked" until a collection page shows the story, then "matched", "ambiguous" (with matches) or "missing"; check it with list_threads and re-anchor with a more specific selector if it is not "matched".',
       inputSchema: {
         collectionId,
         body: body.describe(
@@ -645,7 +703,7 @@ export function createColabMcpServer({
           thread: {
             author: 'agent',
             body: text,
-            anchor: resolveAnchor(anchor, collection, (await readIndex()).lookup),
+            anchor: resolveAnchor(anchor, collection, (await readIndex()).lookup, checkModes),
           },
         });
         return threadResult(thread, updated);
@@ -728,7 +786,8 @@ function checkStories(
   input: readonly StoryInput[],
   index: IndexSnapshot,
   toViewport: (input: string | number) => ViewportChoice,
-): { storyId: string; note?: string; viewport?: ViewportChoice; position?: Position }[] {
+  checkModes: (storyId: string, names: readonly string[], field: string) => void,
+): { storyId: string; note?: string; viewport?: ViewportChoice; position?: Position; modes?: ItemModes }[] {
   const items = input.map((entry) => (typeof entry === 'string' ? { storyId: entry } : entry));
   if (items.length === 0) return [];
   if (!index.available) throw indexUnavailable();
@@ -745,16 +804,25 @@ function checkStories(
       `not in Storybook's index: ${unknown.map((id) => `"${id}"`).join(', ')}. Nothing was changed. Find story ids with find_stories.${hints.length ? ` Known ${hints.join('; ')}.` : ''}`,
     );
   }
-  return items.map(({ storyId, note, viewport, position }) => ({
+  for (const item of items) {
+    if ('modes' in item && item.modes) checkModes(item.storyId, item.modes, 'modes');
+  }
+  return items.map(({ storyId, note, viewport, position, modes }) => ({
     storyId,
     ...(note ? { note } : {}),
     ...(viewport !== undefined ? { viewport: toViewport(viewport) } : {}),
     ...(position ? { position } : {}),
+    ...(modes !== undefined ? { modes } : {}),
   }));
 }
 
 /** Turns the agent's anchor input into a stored anchor, checking it against the collection. */
-function resolveAnchor(input: AnchorInput, collection: CollectionFile, lookup: StoryLookup): Anchor {
+function resolveAnchor(
+  input: AnchorInput,
+  collection: CollectionFile,
+  lookup: StoryLookup,
+  checkModes: (storyId: string, names: readonly string[], field: string) => void,
+): Anchor {
   switch (input.type) {
     case 'element': {
       const item = findItem(collection, input.itemId);
@@ -772,10 +840,12 @@ function resolveAnchor(input: AnchorInput, collection: CollectionFile, lookup: S
           `story "${storyId}" is not in Storybook's index; give anchor.target.title and anchor.target.importPath`,
         );
       }
+      checkAnchorMode(item, input.mode, checkModes);
       return {
         type: 'element',
         itemId: item.id,
         target: { storyId, title: fullTitle, importPath: fullPath, html, text, ...rest },
+        ...(input.mode ? { mode: input.mode } : {}),
       };
     }
     case 'story': {
@@ -783,11 +853,13 @@ function resolveAnchor(input: AnchorInput, collection: CollectionFile, lookup: S
       if ((input.x === undefined) !== (input.y === undefined)) {
         throw new ToolInputError('anchor.x and anchor.y must be given together');
       }
+      checkAnchorMode(item, input.mode, checkModes);
       return {
         type: 'story',
         itemId: item.id,
         storyId: item.storyId,
         ...(input.x !== undefined && input.y !== undefined ? { x: input.x, y: input.y } : {}),
+        ...(input.mode ? { mode: input.mode } : {}),
       };
     }
     case 'collection':
@@ -800,6 +872,26 @@ function resolveAnchor(input: AnchorInput, collection: CollectionFile, lookup: S
       return existing.anchor;
     }
   }
+}
+
+/** A thread's mode must be one the story has (when known) and one the collection shows for the item. */
+function checkAnchorMode(
+  item: CollectionFile['items'][number],
+  mode: string | undefined,
+  checkModes: (storyId: string, names: readonly string[], field: string) => void,
+) {
+  if (mode === undefined) return;
+  if (item.modes === false) {
+    throw new ToolInputError(
+      `anchor.mode: item "${item.id}" is shown without modes (set_story_modes false); omit mode, or show its modes first`,
+    );
+  }
+  if (item.modes && !item.modes.includes(mode)) {
+    throw new ToolInputError(
+      `anchor.mode: item "${item.id}" shows only ${item.modes.map((name) => `"${name}"`).join(', ')}; pick one of those or change them with set_story_modes`,
+    );
+  }
+  checkModes(item.storyId, [mode], 'anchor.mode');
 }
 
 function describeItems(collection: CollectionFile): string {

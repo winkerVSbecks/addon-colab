@@ -225,6 +225,13 @@ export interface CollectionOperations {
    * memory only; the latest report wins. An empty list forgets it.
    */
   reportViewportOptions: { args: { options: ViewportOption[] }; result: { count: number } };
+  /**
+   * The page says which Chromatic modes stories have (the names in their `parameters.chromatic.modes`,
+   * in declared order, without disabled ones; an empty list for none), so the agent tools can list
+   * and check them: the server cannot read story parameters. Kept in the dev server's memory only;
+   * the latest report for a story wins.
+   */
+  reportStoryModes: { args: { modes: Record<string, string[]> }; result: { count: number } };
 }
 
 export type CollectionOperation = keyof CollectionOperations;
@@ -257,6 +264,7 @@ export const COLLECTION_OPERATIONS = [
   'deleteThread',
   'restoreThread',
   'reportViewportOptions',
+  'reportStoryModes',
 ] as const satisfies readonly CollectionOperation[];
 
 /**

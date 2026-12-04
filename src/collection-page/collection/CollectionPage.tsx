@@ -840,6 +840,13 @@ export function CollectionPage({ collection, channel, viewports }: CollectionPag
   useEffect(() => {
     requestCollection(channel, 'reportViewportOptions', { options: [...options] }).catch(() => undefined);
   }, [channel, options]);
+  // The agent tools list and check mode names against what this page reports (the server cannot read
+  // story parameters). Each story's modes are reported once they are read.
+  useEffect(() => {
+    if (storyModes.size === 0) return;
+    const modes = Object.fromEntries([...storyModes].map(([storyId, list]) => [storyId, list.map((m) => m.name)]));
+    requestCollection(channel, 'reportStoryModes', { modes }).catch(() => undefined);
+  }, [channel, storyModes]);
   const gridFit = useMemo(
     () => ({ width: grid.cardWidth - FRAME_BORDER, height: Math.round(DESKTOP_HEIGHT * grid.scale) }),
     [grid.cardWidth, grid.scale],

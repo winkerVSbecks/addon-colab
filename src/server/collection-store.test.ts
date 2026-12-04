@@ -285,6 +285,22 @@ describe('collections', () => {
     expect(store.viewportOptions().known).toBe(false);
   });
 
+  it("keeps each story's mode names a page reported, in memory; the latest report for a story wins", async () => {
+    expect(store.storyModes('example-button--primary')).toBeUndefined();
+    expect(
+      await store.reportStoryModes({
+        modes: { 'example-button--primary': ['light', 'dark'], 'example-header--a': [] },
+      }),
+    ).toEqual({ count: 2 });
+    expect(store.storyModes('example-button--primary')).toEqual(['light', 'dark']);
+    expect(store.storyModes('example-header--a')).toEqual([]);
+    await store.reportStoryModes({ modes: { 'example-button--primary': ['dark'] } });
+    expect(store.storyModes('example-button--primary')).toEqual(['dark']);
+    expect(store.storyModes('example-header--a')).toEqual([]);
+    await expectStoreError(store.reportStoryModes({ modes: { 'example-button--primary': [''] } }), 'INVALID_INPUT');
+    expect(store.storyModes('example-button--primary')).toEqual(['dark']);
+  });
+
   it("keeps what a page reported an element thread's target matched, in memory, without writing", async () => {
     await store.create({ name: 'Matches' });
     const before = await readFile(join(dir, 'matches.json'), 'utf8');

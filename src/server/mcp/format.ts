@@ -55,7 +55,12 @@ export interface FormatContext {
   collectionUrl: (collectionId: string) => string;
   /** What a collection page last reported an element thread's target matched (`CollectionStore.threadMatch`). */
   matchOf?: MatchLookup;
+  /** A story's mode names as a collection page last reported them (`CollectionStore.storyModes`). */
+  modesOf?: ModesLookup;
 }
+
+/** A story's mode names (an empty list for none), or `undefined` when no collection page has read the story yet. */
+export type ModesLookup = (storyId: string) => readonly string[] | undefined;
 
 export type MatchLookup = (collectionId: string, threadId: string) => ThreadMatch | undefined;
 
@@ -81,6 +86,16 @@ interface StorySummary {
   viewport?: string | number;
   /** Where it sits in the canvas view (set_story_positions); absent when the page places it. */
   position?: { x: number; y: number };
+  /**
+   * The story's Chromatic modes, by name, in declared order (empty: it has none), as a collection
+   * page last read them; absent when no page has shown the story since Storybook started.
+   */
+  modes?: string[];
+  /**
+   * Which modes the collection shows for this story (set_story_modes): `false` = the story once,
+   * without modes; a list = only those. Absent: every mode the story has.
+   */
+  shownModes?: false | string[];
 }
 
 export type ThreadLocation =
@@ -100,6 +115,8 @@ export type ThreadLocation =
       text: string;
       html: string;
       match: PinMatch;
+      /** The mode whose frame the thread is on; absent for the story's frame without a mode. */
+      mode?: string;
     }
   | {
       type: 'story';
@@ -110,6 +127,8 @@ export type ThreadLocation =
       storyFile?: string;
       /** Pin position relative to the story's top-left corner, when given. */
       offset?: { x: number; y: number };
+      /** The mode whose frame the thread is on; absent for the story's frame without a mode. */
+      mode?: string;
     }
   /** About the collection as a whole, not one story. */
   | { type: 'collection' };
@@ -166,7 +185,15 @@ function summarizeStory(item: CollectionFile['items'][number], context: FormatCo
     ...(item.note ? { note: item.note } : {}),
     ...(item.viewport ? { viewport: viewportValue(item.viewport) } : {}),
     ...(item.position ? { position: { x: item.position.x, y: item.position.y } } : {}),
+    ...modesOf(item.storyId, context.modesOf),
+    ...(item.modes !== undefined ? { shownModes: item.modes === false ? false : [...item.modes] } : {}),
   };
+}
+
+/** `{ modes }` when a collection page has reported the story's modes, else nothing. */
+export function modesOf(storyId: string, lookup: ModesLookup | undefined): { modes?: string[] } {
+  const modes = lookup?.(storyId);
+  return modes ? { modes: [...modes] } : {};
 }
 
 /** A stored viewport choice the way the tools take it: the viewport's name, or a width in px. */
@@ -197,6 +224,7 @@ export function describeAnchor(
         text: target.text,
         html: target.html,
         match,
+        ...(anchor.mode ? { mode: anchor.mode } : {}),
       };
     }
     case 'story': {
@@ -208,6 +236,7 @@ export function describeAnchor(
         storyId: anchor.storyId,
         ...(story ? { title: story.title, storyFile: story.importPath } : {}),
         ...(anchor.x !== undefined && anchor.y !== undefined ? { offset: { x: anchor.x, y: anchor.y } } : {}),
+        ...(anchor.mode ? { mode: anchor.mode } : {}),
       };
     }
     case 'collection':
