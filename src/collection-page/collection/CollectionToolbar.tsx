@@ -1,8 +1,9 @@
 /**
  * The bar at the top of the collection page: the collection name, its description (when it has one) and how
  * many stories it holds; then, on the right, the view controls: the view menu (Grid, Rows, Columns,
- * Canvas; see `ViewMenu`) and the viewport menu (the viewport every story without its own renders at);
- * a divider (Storybook's toolbar `Separator`); and the discussion controls: the Comment button (comment mode; also `C`) and the Threads button, which
+ * Canvas; see `ViewMenu`), the viewport menu (the viewport every story without its own renders at)
+ * and, when a story in the collection has Chromatic modes, the Modes toggle (pressed, the default:
+ * each such story shows a frame per mode; not pressed: every story once); a divider (Storybook's toolbar `Separator`); and the discussion controls: the Comment button (comment mode; also `C`) and the Threads button, which
  * shows or hides the thread sidebar and counts open threads. The bar is the same in every view, and
  * nothing in it moves when the view or the canvas zoom changes (the canvas's zoom floats on the canvas,
  * `CanvasZoomControls`).
@@ -13,7 +14,7 @@
 import React from 'react';
 
 import { Separator, ToggleButton } from 'storybook/internal/components';
-import { CommentAddIcon, CommentsIcon } from '@storybook/icons';
+import { CommentAddIcon, CommentsIcon, MirrorIcon } from '@storybook/icons';
 import { styled } from 'storybook/theming/emotion';
 
 import type { CollectionView } from '../../collection-file';
@@ -36,6 +37,8 @@ interface CollectionToolbarProps {
   onThreadsShownChange?: (shown: boolean) => void;
   /** Open threads in the collection, counted on the Threads button. */
   openThreads?: number;
+  /** Shows the Modes toggle (when some story has modes): whether stories are shown in their modes. */
+  modes?: { shown: boolean; onChange: (shown: boolean) => void };
 }
 
 const Bar = styled.div(({ theme }) => ({
@@ -141,6 +144,7 @@ export function CollectionToolbar({
   threadsShown = false,
   onThreadsShownChange,
   openThreads = 0,
+  modes,
 }: CollectionToolbarProps) {
   return (
     <Bar data-colab-collection-toolbar="">
@@ -154,6 +158,21 @@ export function CollectionToolbar({
       <Right>
         <ViewMenu view={view} onChange={onViewChange} label={ViewLabel} />
         {viewportMenu}
+        {modes && (
+          <ToggleButton
+            variant="ghost"
+            padding="small"
+            pressed={modes.shown}
+            ariaLabel={false}
+            aria-label="Modes"
+            tooltip={modes.shown ? 'Show every story once' : 'Show each story in its modes'}
+            data-colab-modes-toggle=""
+            onClick={() => modes.onChange(!modes.shown)}
+          >
+            <MirrorIcon />
+            <Label collapse="first">Modes</Label>
+          </ToggleButton>
+        )}
         {(onCommentModeChange || onThreadsShownChange) && <Separator data-colab-toolbar-divider="" />}
         {onCommentModeChange && (
           <ToggleButton

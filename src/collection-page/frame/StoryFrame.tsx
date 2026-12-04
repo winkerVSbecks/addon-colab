@@ -64,6 +64,13 @@ interface StoryFrameProps {
    * `390-100pct`), so the story's own tooling agrees with `width`. Changing it reloads the frame.
    */
   viewport?: string;
+  /**
+   * Other globals to load the story with, such as a mode's (`src/modes.ts`). Changing them reloads
+   * the frame.
+   */
+  globals?: Record<string, unknown>;
+  /** The mode this frame shows, as one of a story's mode frames: its header shows this label. */
+  mode?: string;
   /** Keeps the frame from loading (e.g. until its viewport is known, so it does not load twice). */
   hold?: boolean;
   /** Shown in the header before the Live switch (e.g. the viewport menu). */
@@ -122,6 +129,8 @@ export function StoryFrame({
   noteMode,
   fit,
   viewport,
+  globals,
+  mode,
   hold = false,
   headerActions,
   overlay,
@@ -153,7 +162,7 @@ export function StoryFrame({
   const onMeasureRef = useRef(onMeasure);
   onMeasureRef.current = onMeasure;
 
-  const src = storyFrameUrl(storyId, { live, base: document.baseURI, viewport });
+  const src = storyFrameUrl(storyId, { live, base: document.baseURI, viewport, globals });
 
   // Near the viewport: wait for a load slot, then mount the iframe. Far away: unmount it. A new src
   // (Live switched) or Retry loads again from scratch, and so waits for a slot like any other load.
@@ -257,6 +266,7 @@ export function StoryFrame({
         title={titles.short}
         fullTitle={titles.full}
         href={storyManagerUrl(storyId, document.baseURI)}
+        mode={mode}
         width={width}
         bodyHeight={bodyHeight}
         note={note}
@@ -278,7 +288,7 @@ export function StoryFrame({
             key={`${src}#${boot}`}
             ref={setIframe}
             src={src}
-            title={titles.full}
+            title={mode ? `${titles.full}, ${mode}` : titles.full}
             data-story-frame-iframe=""
             // Frozen frames take no input; a live one is a normal, interactive story.
             tabIndex={live ? undefined : -1}

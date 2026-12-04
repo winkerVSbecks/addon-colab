@@ -21,6 +21,11 @@ interface StoryFrameViewProps {
   fullTitle: string;
   /** Link to the story's page in Storybook. */
   href: string;
+  /**
+   * The mode this frame shows (e.g. "dark mobile"), when it is one of a story's mode frames: the
+   * header shows this small label instead of the title, which its group shows once.
+   */
+  mode?: string;
   width: number;
   /** Height of the body (the story, or the placeholder that stands in for it). */
   bodyHeight: number;
@@ -84,7 +89,8 @@ const Header = styled.header({
   minWidth: 0,
 });
 
-const TitleLink = styled.a(({ theme }) => ({
+/** The story's title in a frame's header, a link to the story (also the title of a group of mode frames). */
+export const TitleLink = styled.a(({ theme }) => ({
   flex: '0 1 auto',
   minWidth: 0,
   overflow: 'hidden',
@@ -100,6 +106,19 @@ const TitleLink = styled.a(({ theme }) => ({
   textDecoration: 'none',
   '&:hover': { color: theme.color.secondary },
   '&:focus-visible': { outline: `2px solid ${theme.color.secondary}`, outlineOffset: -2 },
+}));
+
+/** A mode frame's label, where a frame shows its title. */
+const ModeLabel = styled.span(({ theme }) => ({
+  flex: '0 1 auto',
+  minWidth: 0,
+  overflow: 'hidden',
+  textOverflow: 'ellipsis',
+  whiteSpace: 'nowrap',
+  fontSize: theme.typography.size.s1,
+  fontWeight: theme.typography.weight.bold,
+  lineHeight: '20px',
+  color: theme.textMutedColor,
 }));
 
 const Actions = styled.div({ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 2, flex: 'none' });
@@ -220,6 +239,7 @@ export function StoryFrameView({
   title,
   fullTitle,
   href,
+  mode,
   width,
   bodyHeight,
   note,
@@ -255,20 +275,27 @@ export function StoryFrameView({
       data-story-frame-status={status.kind}
       data-story-frame-live={live ? '' : undefined}
       data-story-frame-narrow={width < NARROW_STORY_WIDTH ? '' : undefined}
-      aria-label={fullTitle}
+      data-story-frame-mode={mode}
+      aria-label={mode ? `${fullTitle}, ${mode}` : fullTitle}
       style={{ width: bodyWidth + 2 }}
     >
       <Header>
         {headerStart}
-        <TitleLink
-          href={href}
-          target="_top"
-          title={`${fullTitle}. Open in Storybook`}
-          data-story-frame-title=""
-          onClick={onTitleClick}
-        >
-          {title}
-        </TitleLink>
+        {mode ? (
+          <ModeLabel title={`${fullTitle}, ${mode}`} data-story-frame-mode-label="">
+            {mode}
+          </ModeLabel>
+        ) : (
+          <TitleLink
+            href={href}
+            target="_top"
+            title={`${fullTitle}. Open in Storybook`}
+            data-story-frame-title=""
+            onClick={onTitleClick}
+          >
+            {title}
+          </TitleLink>
+        )}
         <Actions>
           {headerActions}
           {onLiveChange && (
