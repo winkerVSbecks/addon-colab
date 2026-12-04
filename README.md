@@ -204,6 +204,7 @@ export const Themed: Story = {
 - **Modes** in the collection toolbar (shown when a story has modes) switches between each story in its modes and each story once. The choice is kept in your browser for that collection.
 - A collection can show only some of a story's modes, or the story once without them. An agent sets this with `set_story_modes`; in the file it is the item's `modes`.
 - Collection files only name modes. The definitions stay in your stories, so changing a mode in `modes.ts` changes every collection that shows it.
+- **Modes** in Storybook's toolbar (shown on any story that has modes) shows that story's modes side by side on its own page, without making a collection. The page is a collection page that isn't saved: you can switch its view or viewport, and **Save as collection** turns it into a real collection and opens it. Nothing is written to the collection folder until you save. Comments need a saved collection. The button also works in a static build, which can't save.
 
 ### The Canvas view
 
