@@ -171,9 +171,11 @@ export const Columns: Story = {
 };
 
 /**
- * Arrange: the toolbar's menu moves every story into Grid, Rows or Columns once, in one write that
- * saves the arrangement and removes every position, and zooms to fit. It is an action, not a mode:
- * nothing in it is checked. The play function opens it from the keyboard and chooses Rows.
+ * Arrange: the toolbar's menu moves every story into Grid, Rows or Columns once, in their current
+ * reading order, in one write that reorders the list, saves the arrangement and removes every
+ * position, and zooms to fit. It is an action, not a mode: nothing in it is checked. The stories are
+ * placed bottom-up (last added on top); the play function opens the menu from the keyboard, chooses
+ * Rows, and the stories keep that reading order.
  */
 export const Arrange: Story = {
   beforeEach: () => {
@@ -187,7 +189,7 @@ export const Arrange: Story = {
         ...collectionWith('canvas'),
         items: collectionWith('canvas').items.map((item, index) => ({
           ...item,
-          position: { x: (index % 2) * 700, y: index * 60 },
+          position: { x: (index % 2) * 700, y: (STORIES.length - 1 - index) * 200 },
         })),
       },
     },
@@ -213,11 +215,19 @@ export const Arrange: Story = {
     await expect(options[1]).toHaveFocus();
     await userEvent.keyboard('{Enter}');
     await waitFor(() => expect(body.queryByRole('menu', { name: 'Arrange' })).toBeNull());
+    const readingOrder = STORIES.map((_, index) => `item_${STORIES.length - 1 - index}`);
     await expect(sent.filter((request) => request.op === 'setView')).toEqual([
-      { op: 'setView', args: { id: 'checkout-review', view: 'rows', arrange: true } },
+      { op: 'setView', args: { id: 'checkout-review', view: 'rows', arrange: true, order: readingOrder } },
     ]);
     const items = await expectPlacedApart(root, STORIES.length);
     await waitFor(() => expect(new Set(items.map((item) => positionOf(item)[0])).size).toBe(1));
+    await waitFor(() =>
+      expect(
+        [...items]
+          .sort((a, b) => positionOf(a)[1] - positionOf(b)[1])
+          .map((item) => item.getAttribute('data-colab-item')),
+      ).toEqual(readingOrder),
+    );
   },
 };
 

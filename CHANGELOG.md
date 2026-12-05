@@ -9,7 +9,7 @@ Every collection is now a canvas. Grid, Rows and Columns are no longer views you
 ### Changed
 
 - **One canvas for every collection.** The collection page always shows its stories at full size on a surface you pan and zoom, as the Canvas view did. A story you haven't placed is laid out in the collection's arrangement, in list order, below the placed ones. The Grid, Rows and Columns views are gone, and so are Grid's scaled-down cards and the sideways scrolling of Columns.
-- **Arrange replaces the view menu.** **Arrange** in the collection toolbar offers **Grid** (wrapping rows), **Rows** (one story per row) and **Columns** (side by side). Choosing one moves every story into it, in list order, saves the arrangement and clears every position in one write, then zooms to fit. It is an action, not a mode: you can drag any story anywhere afterwards. A file saved with `"view": "canvas"` is laid out as a grid.
+- **Arrange replaces the view menu.** **Arrange** in the collection toolbar offers **Grid** (wrapping rows), **Rows** (one story per row) and **Columns** (side by side). Choosing one moves every story into it in the order they read on the canvas (top to bottom, then left to right), saves that order as the collection's order, saves the arrangement and clears every position in one write, then zooms to fit. It is an action, not a mode: you can drag any story anywhere afterwards. A file saved with `"view": "canvas"` is laid out as a grid.
 - **One Comments button.** **Comment** and **Threads** are now one **Comments** button with the open thread count. It shows the thread sidebar and turns on comment mode together, and turns both off. <kbd>C</kbd> does the same. <kbd>Esc</kbd> closes the open thread first, then turns Comments off. Opening a thread from a pin, or with <kbd>J</kbd>/<kbd>K</kbd>, turns Comments on. A collection page now starts with Comments off; the sidebar no longer remembers whether it was open.
 - **Choosing a thread brings it into view.** Clicking a thread in the sidebar, or moving to one with <kbd>J</kbd>/<kbd>K</kbd>, pans and zooms the canvas so the thread's story fits beside the sidebar (never above 100%), and marks its pin with a ring. A thread on a whole story fits the story; a thread on the collection or on a removed story leaves the canvas where it is.
 - **Storybook's toolbar is hidden on collection pages**, as the addons panel already was. It comes back when you open a story. Storybook's zoom is set to 100% when a collection opens and stays there: the canvas has its own zoom, so there is only one.
@@ -23,7 +23,7 @@ Every collection is now a canvas. Grid, Rows and Columns are no longer views you
 
 ### Removed
 
-- **Reordering on the page.** Dragging a story by its grip, or using the arrow keys on it, now moves the story on the canvas; it no longer changes the collection's order. The order is the order stories were added in, and Arrange uses it. Agents can still change it with `reorder_stories`.
+- **Reordering on the page.** Dragging a story by its grip, or using the arrow keys on it, now moves the story on the canvas; it no longer changes the collection's order. The order starts as the order stories were added in; **Arrange** saves the current reading order as the new order. Agents can still change it with `reorder_stories`.
 
 ## [0.2.1] - 2026-12-04
 

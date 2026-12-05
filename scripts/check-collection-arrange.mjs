@@ -8,6 +8,8 @@
 //   and Space open it on Grid, the arrow keys and Home/End move, Escape closes it with nothing written
 //   and focus back on the button; choosing an arrangement saves it and removes every position in one
 //   write, and zooms to fit (every story in view);
+// - Arrange keeps the current reading order (top to bottom, left to right, as placed on the canvas):
+//   the list is reordered to it in the same write, and arranging again changes nothing;
 // - a story dragged after arranging moves alone: the first move saves every other story where it is shown;
 // - a file from an older version (version 2) does not open and is not rewritten;
 // - an empty collection explains how to add stories, on the canvas, with Arrange disabled;
@@ -243,6 +245,9 @@ check(
   menu,
 );
 
+// The stories are placed out of list order (reading order: item-2, item-0, item-1, item-3), so
+// Columns must reorder the list to that reading order.
+const placedOrder = ['item-2', 'item-0', 'item-1', 'item-3'];
 // Zoom in first, so the fit after arranging is visible.
 await preview.locator('[data-colab-zoom="in"]').click();
 await preview.locator('[data-colab-zoom="in"]').click();
@@ -261,12 +266,25 @@ check(
   file,
 );
 check('… in one write', new Date(file.updatedAt) > new Date(JSON.parse(before).updatedAt));
+check(
+  '… with the list reordered to the reading order the stories had on the canvas',
+  file.items.map((item) => item.id).join() === placedOrder.join(),
+  file.items.map((item) => item.id),
+);
 await settle();
 state = await layout();
 check(
   'the stories are side by side, tops aligned, without overlapping',
   new Set(state.items.map((item) => item.y)).size === 1 && !overlaps(state.items),
   state.items,
+);
+check(
+  '… left to right in that reading order',
+  [...state.items]
+    .sort((a, b) => a.x - b.x)
+    .map((item) => item.id)
+    .join() === placedOrder.join(),
+  state.items.map((item) => [item.id, item.x]),
 );
 check('… and zoomed to fit: every story is in view, at most 100%', inView(state) && state.zoom <= 1, state);
 check(
@@ -291,6 +309,31 @@ check(
   readCollection().view === 'rows' && new Set(state.items.map((item) => item.x)).size === 1 && inView(state),
   state.items,
 );
+check(
+  '… top to bottom in the same order: arranging again keeps it',
+  readCollection()
+    .items.map((item) => item.id)
+    .join() === placedOrder.join() &&
+    [...state.items]
+      .sort((a, b) => a.y - b.y)
+      .map((item) => item.id)
+      .join() === placedOrder.join(),
+  state.items.map((item) => [item.id, item.y]),
+);
+{
+  const settled = readFileSync(COLLECTION_FILE, 'utf8');
+  await menuButton.focus();
+  await page.keyboard.press('Enter');
+  await preview.locator('[data-colab-arrange-panel]').waitFor();
+  await page.waitForTimeout(200);
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await preview.locator('[data-colab-arrange-panel]').waitFor({ state: 'detached' });
+  await page.waitForTimeout(1000);
+  check('choosing Rows again writes nothing', readFileSync(COLLECTION_FILE, 'utf8') === settled);
+  await settle();
+  state = await layout();
+}
 
 // --- Dragging after arranging ------------------------------------------------------------------------
 const shown = Object.fromEntries(state.items.map((item) => [item.id, { x: item.x, y: item.y }]));

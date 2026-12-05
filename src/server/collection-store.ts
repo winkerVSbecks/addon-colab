@@ -541,15 +541,21 @@ export function createCollectionStore(options: CollectionStoreOptions): Collecti
       ).collection;
     },
 
-    async setView({ id, view, arrange }) {
+    async setView({ id, view, arrange, order }) {
       const input = parseInput(collectionViewSchema, view, 'collection view');
       const clear = parseInput(z.boolean().optional(), arrange, 'arrange');
+      const ids = parseInput(z.array(z.string()).max(MAX_ITEMS).optional(), order, 'order');
       return (
-        await mutate(id, (collection) => ({
-          collection: clear ? arrangeCollection(collection, input) : setCollectionView(collection, input),
-          result: null,
-          unchanged: collection.view === input && !(clear && collection.items.some((item) => item.position)),
-        }))
+        await mutate(id, (collection) => {
+          const next = clear ? arrangeCollection(collection, input, ids) : setCollectionView(collection, input);
+          const sameOrder = next.items.every((item, index) => item.id === collection.items[index]!.id);
+          return {
+            collection: next,
+            result: null,
+            unchanged:
+              collection.view === input && sameOrder && !(clear && collection.items.some((item) => item.position)),
+          };
+        })
       ).collection;
     },
 

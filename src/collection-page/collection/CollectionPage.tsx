@@ -575,16 +575,18 @@ export function CollectionPage({ collection, channel, viewports }: CollectionPag
     );
   };
 
-  // Arrange: every story into the arrangement, in one write (the arrangement saved, every position
+  // Arrange: every story into the arrangement in its current reading order (the positions as shown,
+  // made-up ones included), in one write (the list reordered, the arrangement saved, every position
   // removed), then zoom to fit once it is laid out (`fitPending`).
   const fitPending = useRef(false);
   const arrange = (arrangement: Arrangement) => {
+    const order = readingOrder(canvasBoxes());
     pendingPositions.current.clear();
     bumpPending();
     fitPending.current = true;
-    apply((current) => arrangeCollection(current, arrangement));
-    requestCollection(channel, 'setView', { id: collection.id, view: arrangement, arrange: true }).catch((error) =>
-      fail("Couldn't arrange the stories", error),
+    apply((current) => arrangeCollection(current, arrangement, order));
+    requestCollection(channel, 'setView', { id: collection.id, view: arrangement, arrange: true, order }).catch(
+      (error) => fail("Couldn't arrange the stories", error),
     );
   };
   useLayoutEffect(() => {

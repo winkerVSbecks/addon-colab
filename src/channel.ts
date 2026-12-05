@@ -101,9 +101,13 @@ export interface CollectionOperations {
   setDescription: { args: { id: string; description: string | null }; result: CollectionFile };
   /**
    * With `arrange`, every story's position is removed in the same write, so the page lays them all
-   * out in the view's arrangement (the collection page's Arrange menu).
+   * out in the view's arrangement (the collection page's Arrange menu). `order` (item ids, the page's
+   * reading order) puts the items in that order first, so the new layout keeps it.
    */
-  setView: { args: { id: string; view: CollectionView; arrange?: boolean }; result: CollectionFile };
+  setView: {
+    args: { id: string; view: CollectionView; arrange?: boolean; order?: readonly string[] };
+    result: CollectionFile;
+  };
   /**
    * The viewport for every story that has neither its own viewport nor a per-story one; `null` is
    * "Auto" (each view's default). Names are not checked against the project's list here. With

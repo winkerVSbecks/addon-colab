@@ -442,13 +442,27 @@ export function setCollectionView(collection: CollectionFile, view: CollectionVi
 
 /**
  * Arranges the stories once: sets the view (the arrangement the page uses for stories without a
- * position) and removes every story's position, so the page lays them all out in it.
+ * position) and removes every story's position, so the page lays them all out in it. With `order`
+ * (the page's reading order), the items are first put in that order, so they keep it in the new
+ * layout; ids no longer in the collection are skipped and unlisted items keep their relative order
+ * after the listed ones.
  */
-export function arrangeCollection(collection: CollectionFile, view: CollectionView): CollectionFile {
+export function arrangeCollection(
+  collection: CollectionFile,
+  view: CollectionView,
+  order?: readonly string[],
+): CollectionFile {
+  const known = new Set(collection.items.map((item) => item.id));
+  const ordered = order
+    ? reorderStoryItems(
+        collection,
+        order.filter((id) => known.has(id)),
+      )
+    : collection;
   return {
-    ...collection,
+    ...ordered,
     view,
-    items: collection.items.map((item) => (item.position ? dropUndefined({ ...item, position: undefined }) : item)),
+    items: ordered.items.map((item) => (item.position ? dropUndefined({ ...item, position: undefined }) : item)),
   };
 }
 

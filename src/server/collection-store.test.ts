@@ -878,6 +878,38 @@ describe('the canvas view and positions', () => {
     stop();
   });
 
+  it('arranges in the given reading order, in one write; arranging again in that order writes nothing', async () => {
+    await store.create({ name: 'Board' });
+    const { items } = await store.addItems({
+      collectionId: 'board',
+      items: [
+        { storyId: 'a--one', position: { x: 0, y: 500 } },
+        { storyId: 'b--two', position: { x: 0, y: 0 } },
+        { storyId: 'c--three' },
+      ],
+    });
+    const [a, b, c] = items.map((item) => item.id) as [string, string, string];
+    const events: unknown[] = [];
+    const stop = store.subscribe((event) => events.push(event));
+    const arranged = await store.setView({ id: 'board', view: 'rows', arrange: true, order: [b, a, c, 'gone'] });
+    expect(events).toHaveLength(1);
+    expect(arranged.items.map((item) => item.id)).toEqual([b, a, c]);
+    expect(arranged.items.some((item) => item.position)).toBe(false);
+
+    const before = await readCollectionText('board');
+    await store.setView({ id: 'board', view: 'rows', arrange: true, order: [b, a, c] });
+    expect(events).toHaveLength(1);
+    expect(await readCollectionText('board')).toBe(before);
+    await store.setView({ id: 'board', view: 'rows', arrange: true, order: [c] });
+    expect(events).toHaveLength(2);
+    expect((await store.get({ id: 'board' })).items.map((item) => item.id)).toEqual([c, b, a]);
+    await expectStoreError(
+      store.setView({ id: 'board', view: 'rows', arrange: true, order: 'x' as never }),
+      'INVALID_INPUT',
+    );
+    stop();
+  });
+
   it('writes nothing when every position is already right', async () => {
     await store.create({ name: 'Board' });
     const { items } = await store.addItems({
