@@ -4,6 +4,8 @@ All notable changes to `storybook-addon-colab` are recorded here. The format fol
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-05
+
 ### Added
 
 - **Collection icons in the sidebar.** In Storybook's sidebar, the **Collections** row has the Category icon and each collection has the Grid icon, in the tree and in search results, with Storybook's own row colours in light and dark. Storybook has no option for a row's icon, so a stylesheet swaps it; if a Storybook update changes the sidebar's markup, the rows show Storybook's default icons again.
@@ -135,7 +137,8 @@ The first pre-release. Install it with `npm install -D storybook-addon-colab@nex
 
 See [Known limitations](https://github.com/winkerVSbecks/addon-colab#known-limitations) and [How comment pins find their element](https://github.com/winkerVSbecks/addon-colab#how-comment-pins-find-their-element-and-when-they-dont) in the README for the full list.
 
-[Unreleased]: https://github.com/winkerVSbecks/addon-colab/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/winkerVSbecks/addon-colab/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/winkerVSbecks/addon-colab/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/winkerVSbecks/addon-colab/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/winkerVSbecks/addon-colab/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/winkerVSbecks/addon-colab/compare/v0.1.0...v0.2.0
