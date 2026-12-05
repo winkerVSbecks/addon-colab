@@ -1,7 +1,8 @@
 /**
- * A menu to choose the viewport stories render at: the default (each view's own size, or the
- * story's own viewport), one of the project's Storybook viewports, or a custom width in pixels.
- * Used in the page toolbar (every story) and in each frame's header (that story only).
+ * The viewport menu in each story frame's header: the viewport that story renders at, the default
+ * (the collection's viewport, or the story's own from its story file), one of the project's Storybook
+ * viewports, or a custom width in pixels. The collection bar has no viewport menu: a story's menu
+ * also acts on every story.
  *
  * Built from Storybook's `PopoverProvider`, `Button` and `Form.Input`. The options follow the ARIA
  * menu pattern with radio items (`role="menuitemradio"`, `aria-checked`): one tab stop (the checked
@@ -9,19 +10,32 @@
  * Space chooses one. The trigger shows the active viewport's name or width when one is chosen, and
  * only an icon for the default.
  *
- * In the toolbar, choosing any entry (even the checked one) sets the collection's viewport and
- * clears every story's own viewport in this collection, in one write: the page does that in its
- * `onChange`. The menu names the stories that set a viewport in their story file (`fromStoryFile`),
- * which keep it. It also offers "Reset temporary widths" while stories have a temporary width from
- * the Canvas view's width handle (`temporary`).
+ * `own` says the story has its own viewport in this collection: the menu says so at the top, and its
+ * default entry is the way back ("Use collection viewport").
  *
- * In a frame's header, `own` says the story has its own viewport in this collection: the menu says
- * so at the top, and its default entry is the way back ("Use collection viewport").
+ * Below the custom width, a second menu (`role="menuitem"`, same keys) acts on every story, each item
+ * described by the note under it (`aria-describedby`):
+ * - "Apply to all stories" (`applyToAll`) sets the collection viewport to the one this story renders
+ *   at and clears every story's own viewport and temporary width, in one write (the page does that in
+ *   `onApply`). The note names the stories that set a viewport in their story file, which keep it. It
+ *   is disabled (`aria-disabled`, still focusable) while every story already renders at that viewport.
+ * - "Apply Auto to all stories" does the same with no collection viewport, while this story is not at Auto.
+ * - "Reset temporary widths" (`temporary`), while stories have one from the Canvas view's width handle.
  */
 import React, { useEffect, useId, useRef, useState } from 'react';
 
 import { Button, Form, PopoverProvider } from 'storybook/internal/components';
-import { BrowserIcon, CheckIcon, GrowIcon, MobileIcon, RulerIcon, TabletIcon, WatchIcon } from '@storybook/icons';
+import {
+  BrowserIcon,
+  CheckIcon,
+  GrowIcon,
+  MobileIcon,
+  RulerIcon,
+  ShareAltIcon,
+  TabletIcon,
+  UndoIcon,
+  WatchIcon,
+} from '@storybook/icons';
 import { styled } from 'storybook/theming/emotion';
 
 import { MAX_VIEWPORT_WIDTH, MIN_VIEWPORT_WIDTH, type ViewportChoice } from '../../collection-file';
@@ -53,16 +67,27 @@ interface ViewportMenuProps {
   label?: string;
   /** Storybook's viewport type of what is in effect, for the icon. */
   type?: string;
-  /** What the menu sets, for screen readers and the tooltip: "Viewport for every story". */
+  /** What the menu sets, for screen readers and the tooltip: "Viewport for Button". */
   ariaLabel: string;
-  /** `data-colab-viewport-menu` on the trigger: `collection` or `item`. */
-  scope: 'collection' | 'item';
-  /** The collection menu only: stories that set a viewport in their story file, which keep it. */
-  fromStoryFile?: number;
-  /** The story menu only: what the story's own viewport in this collection is, when it has one. */
+  /** What the story's own viewport in this collection is, when it has one. */
   own?: string;
-  /** The collection menu only: stories at a temporary width (Canvas view, this tab only). */
+  /** "Apply to all stories": this story's viewport for every story. */
+  applyToAll?: ApplyToAllSummary;
+  /** Stories at a temporary width (Canvas view, this tab only). */
   temporary?: TemporaryWidthsSummary;
+}
+
+/** "Apply to all stories" from one story's menu. */
+export interface ApplyToAllSummary {
+  /** The viewport this story renders at: "Tablet", "390px" or "Auto". */
+  label: string;
+  /** Every story already renders at it: applying would change nothing. */
+  done: boolean;
+  /** Stories that set a viewport in their story file, which keep it. */
+  fromStoryFile: number;
+  onApply: () => void;
+  /** "Apply Auto to all stories", the way back to no collection viewport: offered while `label` is not Auto. */
+  auto: { hint: string; done: boolean; onApply: () => void };
 }
 
 /** The stories at a temporary width, set with the Canvas view's width handle. */
@@ -76,12 +101,18 @@ function storiesText(count: number): string {
   return count === 1 ? '1 story' : `${count} stories`;
 }
 
-/** What the toolbar menu says about stories at a temporary width. */
+/** What the menu says about stories at a temporary width. */
 export function temporaryText(count: number): string {
-  return `${storiesText(count)} ${count === 1 ? 'has a temporary width' : 'have a temporary width'} on the canvas, in this tab only. Choosing a viewport here resets ${count === 1 ? 'it' : 'them'}.`;
+  return `${storiesText(count)} ${count === 1 ? 'has a temporary width' : 'have a temporary width'} on the canvas, in this tab only.`;
 }
 
-/** What the toolbar menu says about stories that set a viewport in their story file. */
+/** What "Apply to all stories" does, or why it is disabled. Stories that set a viewport in their story file are named after it. */
+export function applyText(label: string, done: boolean, fromStoryFile = 0): string {
+  if (!done) return `Every story renders at ${label}. Clears each story's own viewport and temporary width.`;
+  return `Every ${fromStoryFile > 0 ? 'other ' : ''}story already renders at ${label}.`;
+}
+
+/** What the menu says about stories that set a viewport in their story file. */
 export function storyFileText(count: number): string {
   // A no-break space keeps "it." from wrapping onto a line of its own where `text-wrap: pretty` is unsupported.
   return `${storiesText(count)} ${count === 1 ? 'sets a viewport in its' : 'set a viewport in their'} story file and ${count === 1 ? 'keeps' : 'keep'}\u00a0it.`;
@@ -89,7 +120,7 @@ export function storyFileText(count: number): string {
 
 /** What a story's menu says at the top while the story has its own viewport in this collection. */
 export function ownText(label: string): string {
-  return `Its own viewport in this collection: ${label}. The next choice in the toolbar clears it.`;
+  return `Its own viewport in this collection: ${label}. Applying a viewport to all stories clears it.`;
 }
 
 const Others = styled.div(({ theme }) => ({
@@ -129,6 +160,36 @@ const ErrorText = styled.p(({ theme }) => ({
   fontSize: theme.typography.size.s1,
 }));
 
+/** The label of the collection's default, no viewport. */
+export const AUTO = 'Auto';
+
+const VisuallyHidden = styled.span({
+  position: 'absolute',
+  width: 1,
+  height: 1,
+  overflow: 'hidden',
+  clipPath: 'inset(50%)',
+  whiteSpace: 'nowrap',
+});
+
+// An action, not a choice: aligned with the options' icons and names, under the check column.
+const Action = styled(Option)(({ theme }) => ({
+  '&[aria-disabled="true"]': { color: theme.textMutedColor, cursor: 'default', background: 'transparent' },
+  '& > svg': { gridColumn: 2 },
+}));
+
+/** Arrow keys and Home/End move focus, and the one tab stop, between the items of the menu they are pressed in. */
+function moveInMenu(event: React.KeyboardEvent<HTMLElement>) {
+  const list = [...event.currentTarget.querySelectorAll<HTMLElement>('[role^="menuitem"]')];
+  const index = list.indexOf(document.activeElement as HTMLElement);
+  if (index < 0) return;
+  const next = menuIndexForKey(index, list.length, event.key);
+  if (next === null) return;
+  event.preventDefault();
+  list.forEach((item, i) => (item.tabIndex = i === next ? 0 : -1));
+  list[next]!.focus();
+}
+
 /** The icon for a Storybook viewport type. */
 function ViewportIcon({ type }: { type?: string }) {
   switch (type) {
@@ -154,11 +215,15 @@ export function ViewportPanel({
   defaultLabel,
   defaultHint,
   onHide,
-  fromStoryFile,
   own,
+  applyToAll,
   temporary,
-}: Omit<ViewportMenuProps, 'label' | 'type' | 'ariaLabel' | 'scope'> & { onHide: () => void }) {
+}: Omit<ViewportMenuProps, 'label' | 'type' | 'ariaLabel'> & { onHide: () => void }) {
   const inputId = useId();
+  const applyNoteId = useId();
+  const autoNoteId = useId();
+  const temporaryNoteId = useId();
+  const temporaryCount = temporary?.count ?? 0;
   const [width, setWidth] = useState(value && 'width' in value ? String(value.width) : '');
   const [error, setError] = useState<string | null>(null);
   const choose = (choice: ViewportChoice | null) => {
@@ -174,21 +239,10 @@ export function ViewportPanel({
     keys.findIndex((key) => checked(key)),
   );
   const menuRef = useRef<HTMLDivElement>(null);
-  const items = () => [...(menuRef.current?.querySelectorAll<HTMLElement>('[role="menuitemradio"]') ?? [])];
   useEffect(() => {
     // Only when the menu opens.
-    items()[stop]?.focus();
+    menuRef.current?.querySelectorAll<HTMLElement>('[role="menuitemradio"]')[stop]?.focus();
   }, []);
-  const onKeyDown = (event: React.KeyboardEvent) => {
-    const list = items();
-    const index = list.indexOf(document.activeElement as HTMLElement);
-    if (index < 0) return;
-    const next = menuIndexForKey(index, list.length, event.key);
-    if (next === null) return;
-    event.preventDefault();
-    list.forEach((item, i) => (item.tabIndex = i === next ? 0 : -1));
-    list[next]!.focus();
-  };
 
   return (
     <Panel data-colab-viewport-panel="">
@@ -200,7 +254,7 @@ export function ViewportPanel({
           <Divider />
         </>
       )}
-      <div role="menu" aria-label="Viewports" ref={menuRef} onKeyDown={onKeyDown}>
+      <div role="menu" aria-label="Viewports" ref={menuRef} onKeyDown={moveInMenu}>
         <Option
           type="button"
           role="menuitemradio"
@@ -267,32 +321,89 @@ export function ViewportPanel({
         </Button>
         {error && <ErrorText role="alert">{error}</ErrorText>}
       </Custom>
-      {!!fromStoryFile && (
+      {(applyToAll || temporaryCount > 0) && (
         <>
           <Divider />
+          <div role="menu" aria-label="All stories" onKeyDown={moveInMenu}>
+            {applyToAll && (
+              <Action
+                type="button"
+                role="menuitem"
+                tabIndex={0}
+                aria-disabled={applyToAll.done || undefined}
+                aria-describedby={applyNoteId}
+                data-colab-viewport-apply-all=""
+                onClick={() => {
+                  if (applyToAll.done) return;
+                  applyToAll.onApply();
+                  onHide();
+                }}
+              >
+                <ShareAltIcon />
+                <Name>Apply to all stories</Name>
+                <Hint>{applyToAll.label}</Hint>
+              </Action>
+            )}
+            {applyToAll && applyToAll.label !== AUTO && (
+              <Action
+                type="button"
+                role="menuitem"
+                tabIndex={-1}
+                aria-disabled={applyToAll.auto.done || undefined}
+                aria-describedby={autoNoteId}
+                data-colab-viewport-apply-auto=""
+                onClick={() => {
+                  if (applyToAll.auto.done) return;
+                  applyToAll.auto.onApply();
+                  onHide();
+                }}
+              >
+                <GrowIcon />
+                <Name>Apply Auto to all stories</Name>
+                <Hint>{applyToAll.auto.hint}</Hint>
+              </Action>
+            )}
+            {temporary && temporaryCount > 0 && (
+              <Action
+                type="button"
+                role="menuitem"
+                tabIndex={applyToAll ? -1 : 0}
+                aria-describedby={temporaryNoteId}
+                data-colab-viewport-reset-temporary=""
+                onClick={() => {
+                  temporary.onReset();
+                  onHide();
+                }}
+              >
+                <UndoIcon />
+                <Name>Reset temporary widths</Name>
+                <Hint>{storiesText(temporaryCount)}</Hint>
+              </Action>
+            )}
+          </div>
           <Others>
-            <p data-colab-viewport-story-own="">{storyFileText(fromStoryFile)}</p>
-          </Others>
-        </>
-      )}
-      {temporary && temporary.count > 0 && (
-        <>
-          <Divider />
-          <Others>
-            <p data-colab-viewport-temporary="">{temporaryText(temporary.count)}</p>
-            <Button
-              variant="outline"
-              size="small"
-              ariaLabel={false}
-              tooltip="Puts every story back at its saved viewport"
-              data-colab-viewport-reset-temporary=""
-              onClick={() => {
-                temporary.onReset();
-                onHide();
-              }}
-            >
-              Reset temporary widths
-            </Button>
+            {applyToAll && (
+              <p id={applyNoteId} data-colab-viewport-apply-note="">
+                {applyText(applyToAll.label, applyToAll.done, applyToAll.fromStoryFile)}
+                {applyToAll.fromStoryFile > 0 && (
+                  <>
+                    {' '}
+                    <span data-colab-viewport-story-own="">{storyFileText(applyToAll.fromStoryFile)}</span>
+                  </>
+                )}
+              </p>
+            )}
+            {applyToAll && applyToAll.label !== AUTO && (
+              <VisuallyHidden id={autoNoteId}>
+                {applyText(AUTO, applyToAll.auto.done, applyToAll.fromStoryFile)}
+                {applyToAll.fromStoryFile > 0 && ` ${storyFileText(applyToAll.fromStoryFile)}`}
+              </VisuallyHidden>
+            )}
+            {temporaryCount > 0 && (
+              <p id={temporaryNoteId} data-colab-viewport-temporary="">
+                {temporaryText(temporaryCount)}
+              </p>
+            )}
           </Others>
         </>
       )}
@@ -300,7 +411,7 @@ export function ViewportPanel({
   );
 }
 
-export function ViewportMenu({ label, type, ariaLabel, scope, ...panel }: ViewportMenuProps) {
+export function ViewportMenu({ label, type, ariaLabel, ...panel }: ViewportMenuProps) {
   const shown = label ? (panel.own ? `${label}, its own` : label) : panel.defaultLabel;
   return (
     <PopoverProvider
@@ -315,7 +426,7 @@ export function ViewportMenu({ label, type, ariaLabel, scope, ...panel }: Viewpo
         size="small"
         ariaLabel={`${ariaLabel}: ${shown}`}
         tooltip={label ? `${ariaLabel}: ${shown}` : ariaLabel}
-        data-colab-viewport-menu={scope}
+        data-colab-viewport-menu="item"
         data-colab-viewport-label={label}
         data-colab-viewport-own={panel.own ? '' : undefined}
       >

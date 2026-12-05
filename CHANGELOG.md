@@ -4,6 +4,14 @@ All notable changes to `storybook-addon-colab` are recorded here. The format fol
 
 ## [Unreleased]
 
+### Added
+
+- **Shift moves a story along one axis.** Hold <kbd>Shift</kbd> while you drag a story and it moves only horizontally or only vertically, whichever way you have dragged further; the other coordinate stays where it started. Press or release Shift mid-drag and it takes effect at once. Snapping still works along the free axis, and <kbd>Alt</kbd>/<kbd>⌥</kbd> still turns it off.
+
+### Changed
+
+- **Apply to all stories moves into each story's viewport menu.** The collection toolbar no longer has a viewport menu. Choose a viewport in any story's menu, then **Apply to all stories**: it saves that viewport as the collection's, clears every story's own choice and every temporary width, in one write. Stories that set a viewport in their story file keep it, and the menu says how many. The item is disabled while every story already renders at that viewport. **Apply Auto to all stories** removes the collection's viewport, and **Reset temporary widths** is in the same menu while a story has one. The file's `viewport` field and the agent tools don't change.
+
 ## [0.3.0] - 2026-12-05
 
 Every collection is now a canvas. Grid, Rows and Columns are no longer views you switch between: they are ways to arrange the stories on the canvas, once, from the **Arrange** menu.

@@ -3,7 +3,7 @@
  * arrangements (Grid, Rows, Columns). Choosing one moves every story into it once; it is an action,
  * not a mode, so no option is ever checked and the stories can be dragged anywhere afterwards.
  *
- * Built like the viewport menu next to it (`ViewportMenu`), from Storybook's `PopoverProvider` and
+ * Built like a story's viewport menu (`ViewportMenu`), from Storybook's `PopoverProvider` and
  * `Button` and the shared pieces in `menu-parts`. The options follow the ARIA menu pattern
  * (`role="menuitem"`): the first is focused when the menu opens, the arrow keys and Home/End move
  * between them, Enter or Space chooses one and closes the menu, and Escape closes it with focus back

@@ -4,7 +4,7 @@
  *
  * Each axis snaps on its own: an edge of the dragged story to an edge of another (left or right on x,
  * top or bottom on y), or its centre to another's centre, when within `SNAP_DISTANCE` screen px. The
- * nearest candidate wins.
+ * nearest candidate wins. A story moved along one axis (Shift held, `axis-lock`) snaps only on that axis.
  *
  * A story resized with its width handle (`snapResize`) snaps its right edge to the left or right edge
  * of another story, or its width to a viewport's (`snapWidth`), whichever is nearer; a viewport wins
@@ -91,13 +91,24 @@ function guidesOn(snapped: Rect, others: readonly Rect[], axis: 'x' | 'y'): Snap
 
 /**
  * Where `dragged` goes once snapped to `others` at `zoom`, and the guides to draw. With nothing in
- * range on an axis, that axis is unchanged and has no guides.
+ * range on an axis, that axis is unchanged and has no guides. With `axis`, only that axis snaps and
+ * has guides.
  */
-export function snapRect(dragged: Rect, others: readonly Rect[], { zoom }: { zoom: number }): SnapResult {
-  const dx = snapOffset(dragged, others, 'x', zoom);
-  const dy = snapOffset(dragged, others, 'y', zoom);
+export function snapRect(
+  dragged: Rect,
+  others: readonly Rect[],
+  { zoom, axis }: { zoom: number; axis?: 'x' | 'y' },
+): SnapResult {
+  const onX = axis !== 'y';
+  const onY = axis !== 'x';
+  const dx = onX ? snapOffset(dragged, others, 'x', zoom) : 0;
+  const dy = onY ? snapOffset(dragged, others, 'y', zoom) : 0;
   const snapped = { ...dragged, x: dragged.x + dx, y: dragged.y + dy };
-  return { x: snapped.x, y: snapped.y, guides: [...guidesOn(snapped, others, 'x'), ...guidesOn(snapped, others, 'y')] };
+  return {
+    x: snapped.x,
+    y: snapped.y,
+    guides: [...(onX ? guidesOn(snapped, others, 'x') : []), ...(onY ? guidesOn(snapped, others, 'y') : [])],
+  };
 }
 
 export interface SnappedResize extends SnappedWidth {

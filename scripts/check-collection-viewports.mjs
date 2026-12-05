@@ -1,9 +1,10 @@
 // Viewports and widths on the collection page (src/viewports.ts, src/collection-page/collection):
 // - a story with its own viewport (Checks/Viewports › Own Mobile sets "Small mobile", 320 × 568)
 //   renders at that width on the canvas, in every arrangement, with no URL global (its preview applies it);
-// - the toolbar's collection-wide viewport sets the render width of every story without a viewport
-//   in its story file (it also clears per-story choices, checked in collection-viewport-menu);
-//   frames whose viewport does not change are not reloaded; "Auto" goes back to 480;
+// - the collection bar has no viewport menu; "Apply to all stories" in a story's menu sets the
+//   collection-wide viewport, the render width of every story without a viewport in its story file
+//   (it also clears per-story choices, checked in collection-viewport-menu); frames whose viewport
+//   does not change are not reloaded; "Apply Auto to all stories" goes back to 480;
 // - a per-story viewport from the frame header wins over the story's own and the collection's, and
 //   "Use story's viewport" / "Use collection viewport" resets it; a custom width works;
 // - the frame's URL carries Storybook's viewport global, and the story sees the same value;
@@ -131,12 +132,16 @@ const arrangeAs = async (arrangement) => {
 };
 
 const openMenu = async (scope, storyId) => {
-  const trigger =
-    scope === 'collection'
-      ? preview.locator('[data-colab-viewport-menu="collection"]')
-      : preview.locator(`[data-colab-item-story="${storyId}"] [data-colab-viewport-menu="item"]`);
-  await trigger.click();
+  // From the keyboard: at 834 the stories overlap, and one frame can cover another's menu button.
+  await preview.locator(`[data-colab-item-story="${storyId}"] [data-colab-viewport-menu="item"]`).focus();
+  await page.keyboard.press('Enter');
   await preview.locator('[data-colab-viewport-panel]').waitFor();
+};
+/** "Apply to all stories" (or, with `auto`, "Apply Auto to all stories") in a story's menu. */
+const applyToAll = async (storyId, auto = false) => {
+  await openMenu('item', storyId);
+  await preview.locator(`[data-colab-viewport-panel] [data-colab-viewport-apply-${auto ? 'auto' : 'all'}]`).click();
+  await preview.locator('[data-colab-viewport-panel]').waitFor({ state: 'detached' });
 };
 const choose = async (scope, option, storyId) => {
   await openMenu(scope, storyId);
@@ -194,8 +199,13 @@ check(
 );
 
 // --- Collection-wide viewport ---------------------------------------------------------------------------
+check(
+  'the collection bar has no viewport menu',
+  (await preview.locator('[data-colab-collection-toolbar] [data-colab-viewport-menu]').count()) === 0,
+);
 await mark();
-await choose('collection', 'tablet');
+await choose('item', 'tablet', BUTTON);
+await applyToAll(BUTTON);
 check('collection viewport saved in the file', await waitForFile((c) => c.viewport?.name === 'tablet', 'tablet'));
 await settle();
 s = await state();
@@ -211,9 +221,9 @@ check(
   s[OWN],
 );
 check(
-  'toolbar shows the collection viewport',
-  (await preview.locator('[data-colab-viewport-menu="collection"]').getAttribute('data-colab-viewport-label')) ===
-    'Tablet',
+  'the story it was applied from has no viewport of its own left',
+  !readCollection().items.find((item) => item.storyId === BUTTON).viewport,
+  readCollection().items,
 );
 check('header names the collection viewport', s[MQ].label === 'Tablet', s[MQ].label);
 check('a Tablet story shows its viewport name', s[MQ].menu.nameShown && s[MQ].menu.headerFits, s[MQ].menu);
@@ -296,12 +306,12 @@ await page.screenshot({ path: join(OUT, 'viewports-light.png') });
 await page.keyboard.press('Escape');
 
 // --- Auto -------------------------------------------------------------------------------------------
-await choose('collection', 'default');
+await applyToAll(BUTTON, true);
 check('Auto removes the collection viewport from the file', await waitForFile((c) => !('viewport' in c), 'auto'));
 await settle();
 s = await state();
 check(
-  'Auto: every story back to the column width; the toolbar choice also clears the per-story width',
+  'Auto: every story back to the column width; applying to all also clears the per-story width',
   s[BUTTON].innerWidth === 480 && s[MQ].innerWidth === 480 && s[OWN].innerWidth === 320,
   [s[BUTTON].innerWidth, s[MQ].innerWidth, s[OWN].innerWidth],
 );
@@ -310,10 +320,7 @@ check(
   readCollection().items.every((item) => !item.viewport),
   readCollection().items,
 );
-check(
-  'Auto: the toolbar shows only its icon',
-  (await preview.locator('[data-colab-viewport-menu="collection"]').getAttribute('data-colab-viewport-label')) === null,
-);
+check("Auto: a story's header shows only its icon", s[BUTTON].label == null, s[BUTTON].label);
 
 check('no page errors', errors.length === 0, errors.list?.() ?? errors);
 await browser.close();
@@ -322,7 +329,7 @@ const dark = await launch({ dpr: 2, width: 1440, height: 900, colorScheme: 'dark
 await dark.page.goto(COLLECTION_URL);
 await waitForCollection(dark.page, 3);
 const darkPreview = dark.page.frameLocator('#storybook-preview-iframe');
-await darkPreview.locator('[data-colab-viewport-menu="collection"]').click();
+await darkPreview.locator(`[data-colab-item-story="${MQ}"] [data-colab-viewport-menu="item"]`).click();
 await darkPreview.locator('[data-colab-viewport-panel]').waitFor();
 await dark.page.waitForTimeout(800);
 await dark.page.screenshot({ path: join(OUT, 'viewports-dark.png') });
