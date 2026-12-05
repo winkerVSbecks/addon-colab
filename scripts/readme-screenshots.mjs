@@ -13,15 +13,14 @@
 // over MCP (/colab/mcp), the user comments on the Header's Sign up button in comment mode, and the
 // agent replies and asks a question of its own over MCP. Then every shot is taken twice, in
 // Storybook's light theme (<name>.png) and its dark theme (<name>-dark.png):
-//   hero              the collection in the Grid view with the thread sidebar
+//   hero              the stories placed on the canvas, with Comments on and the thread sidebar
 //   threads           the thread sidebar's list, close up
-//   thread            a conversation open in the sidebar
-//   commenting        comment mode in the Rows view: the new-thread box on the Page story's heading
-//   view-menu         the view menu, open on Rows
+//   thread            a conversation open in the sidebar, its story fitted in view and its pin focused
+//   commenting        comment mode: the new-thread box on the Page story's heading
+//   arrange-menu      the Arrange menu, open
 //   viewport-menu     the collection-wide viewport menu, open
-//   columns           the Columns view, every story at the Small mobile viewport
-//   canvas            the Canvas view, with the Button story's width handle snapping to Large mobile
-//   collections-menu  the Collections menu in Storybook's toolbar
+//   collection-menu   the collection menu, opened from the collection's name
+//   canvas            the Button story dragged by its title bar, snapping to the Header story's left edge
 // Screenshots are taken at 1440×900, device scale factor 2, then scaled to 1600 px wide (close-ups
 // keep their 2x pixels). Optimise
 // them afterwards, for example with `npx -y pngquant-bin` and `npx -y oxipng` (see the README's
@@ -320,18 +319,35 @@ try {
 }
 console.log(`Wrote ${shots.length} screenshot(s) to ${OUT}`);
 
-/** Takes every shot in the current theme, starting from (and leaving) the same collection state. */
-async function shoot() {
-  await mcp('set_story_viewport', { collectionId: COLLECTION_ID, itemId: itemOf(PAGE), viewport: null });
-  await mcp('set_story_viewport', { collectionId: COLLECTION_ID, itemId: itemOf(BUTTON), viewport: null });
-  await mcp('update_collection', { collectionId: COLLECTION_ID, view: 'grid', viewport: null });
+/** Places the stories as the agent would: the Page story at a phone width beside the Header, the Button below it. */
+async function place(button = { x: 0, y: 240 }) {
+  await mcp('set_story_positions', {
+    collectionId: COLLECTION_ID,
+    positions: [
+      { itemId: itemOf(HEADER), position: { x: 0, y: 0 } },
+      { itemId: itemOf(BUTTON), position: button },
+      { itemId: itemOf(PAGE), position: { x: 600, y: 0 } },
+    ],
+  });
+}
 
-  // The hero: the Grid view with the thread list.
+/** Zooms the canvas to fit every story. */
+async function fit(page, preview) {
+  await preview.locator('[data-colab-zoom="fit"]').click();
+  await moveMouseAway(page);
+  await wait(1200);
+}
+
+/** Takes every shot in the current theme, starting from the same collection state. */
+async function shoot() {
+  await mcp('set_story_viewport', { collectionId: COLLECTION_ID, itemId: itemOf(PAGE), viewport: 'mobile1' });
+  await place();
+
+  // The hero: the stories on the canvas, with Comments on (the thread sidebar and comment mode).
   await openCollection(page, 3);
   await preview.locator('[data-colab-comments-toggle]').click();
   await preview.locator('[data-colab-thread-sidebar]').waitFor();
-  await moveMouseAway(page);
-  await wait(1500);
+  await fit(page, preview);
   await shot(page, 'hero');
 
   // The thread list, close up.
@@ -344,22 +360,19 @@ async function shoot() {
     height: Math.round(lastRow.y + lastRow.height - sidebar.y) + 16,
   });
 
-  // The conversation, open in the sidebar.
+  // The conversation, open in the sidebar: its story is fitted in view and its pin focused.
   await preview.locator(`[data-colab-thread-row="${userThread.threadId}"]`).click();
   await preview.locator('[data-colab-composer="reply"]').waitFor();
+  await preview.locator('[data-colab-pin-focused]').waitFor();
   await moveMouseAway(page);
   await wait(1500);
   await shot(page, 'thread');
   await page.keyboard.press('Escape');
 
-  // Commenting in Rows: a new comment on the Page story's heading (cancelled afterwards).
-  await mcp('update_collection', { collectionId: COLLECTION_ID, view: 'rows' });
-  await openCollection(page, 3);
-  await preview.locator('[data-colab-comments-toggle]').click();
-  await preview.locator('[data-colab-collection][data-colab-comment-mode]').waitFor();
-  await wait(300);
+  // Commenting: a new comment on the Page story's heading (cancelled afterwards).
+  await fit(page, preview);
   const heading = await elementRect(page, PAGE, 'h2');
-  const at = { x: heading.x + 120, y: heading.y + heading.height / 2 };
+  const at = { x: heading.x + Math.min(120, heading.width / 3), y: heading.y + heading.height / 2 };
   await page.mouse.move(at.x - 40, at.y + 30);
   await page.mouse.move(at.x, at.y, { steps: 8 });
   await preview.locator('[data-colab-hover]').waitFor();
@@ -370,17 +383,17 @@ async function shoot() {
   await shot(page, 'commenting');
   await preview.locator('[data-colab-cancel="thread"]').click();
   await preview.locator('[data-colab-draft]').waitFor({ state: 'detached' });
-  await page.keyboard.press('Escape');
+  await preview.locator('[data-colab-comments-toggle]').click();
   await preview.locator('[data-colab-collection][data-colab-comment-mode]').waitFor({ state: 'detached' });
 
-  // The view menu, open.
-  await preview.locator('[data-colab-view-menu]').click();
-  await preview.locator('[data-colab-view-panel]').waitFor();
+  // The Arrange menu, open.
+  await preview.locator('[data-colab-arrange-menu]').click();
+  await preview.locator('[data-colab-arrange-panel]').waitFor();
   await moveMouseAway(page);
-  const views = await previewRect(page, '[data-colab-view-panel]');
-  await shot(page, 'view-menu', clipAround(views, Math.round(views.y + views.height + 48)));
+  const arrangements = await previewRect(page, '[data-colab-arrange-panel]');
+  await shot(page, 'arrange-menu', clipAround(arrangements, Math.round(arrangements.y + arrangements.height + 48)));
   await page.keyboard.press('Escape');
-  await preview.locator('[data-colab-view-panel]').waitFor({ state: 'detached' });
+  await preview.locator('[data-colab-arrange-panel]').waitFor({ state: 'detached' });
 
   // The collection-wide viewport menu, open.
   await preview.locator('[data-colab-viewport-menu="collection"]').click();
@@ -391,61 +404,46 @@ async function shoot() {
   await page.keyboard.press('Escape');
   await preview.locator('[data-colab-viewport-panel]').waitFor({ state: 'detached' });
 
-  // Columns, every story at a phone viewport (set for the whole collection), so all three fit.
-  await mcp('update_collection', { collectionId: COLLECTION_ID, view: 'columns', viewport: 'mobile1' });
-  await openCollection(page, 3);
+  // The collection menu, opened from the collection's name.
+  await preview.locator('[data-colab-collection-menu]').click();
+  await preview.locator('[data-colab-collection-menu-panel]').waitFor();
   await moveMouseAway(page);
-  await wait(800);
-  await shot(page, 'columns');
+  const menu = await previewRect(page, '[data-colab-collection-menu-panel]');
+  await shot(page, 'collection-menu', clipAround(menu, Math.round(menu.y + menu.height + 48)));
+  await page.keyboard.press('Escape');
+  await preview.locator('[data-colab-collection-menu-panel]').waitFor({ state: 'detached' });
 
-  // The Canvas view, with only the Page story at a phone viewport: stories placed by the agent, then the Button's width handle dragged until it
-  // snaps to Large mobile (414 px). Released after the shot: the width handle saves nothing.
-  await mcp('update_collection', { collectionId: COLLECTION_ID, viewport: null });
-  await mcp('set_story_viewport', { collectionId: COLLECTION_ID, itemId: itemOf(PAGE), viewport: 'mobile1' });
-  await mcp('set_story_positions', {
-    collectionId: COLLECTION_ID,
-    positions: [
-      { itemId: itemOf(HEADER), position: { x: 0, y: 0 } },
-      { itemId: itemOf(BUTTON), position: { x: 0, y: 200 } },
-      { itemId: itemOf(PAGE), position: { x: 560, y: 0 } },
-    ],
-  });
-  await mcp('update_collection', { collectionId: COLLECTION_ID, view: 'canvas' });
+  // Snapping: the Button story, placed a little to the right, dragged by its title bar until its left
+  // edge snaps to the Header story's (the guide line shows). The drop saves its position; the next
+  // theme's run places the stories again.
+  await place({ x: 48, y: 260 });
   await openCollection(page, 3);
-  await preview.locator('[data-colab-canvas]').waitFor();
-  await wait(800);
-  const handleSelector = `[data-colab-item="${itemOf(BUTTON)}"] [data-colab-width-handle]`;
-  const handle = await previewRect(page, handleSelector);
+  await fit(page, preview);
   const facts = await page.evaluate(
-    ({ handleSelector }) => {
+    ({ button, header }) => {
       const doc = document.querySelector('#storybook-preview-iframe').contentDocument;
+      const position = (id) =>
+        doc.querySelector(`[data-colab-item="${id}"]`).getAttribute('data-colab-position').split(',').map(Number);
       return {
-        width: Number(doc.querySelector(handleSelector).getAttribute('aria-valuenow')),
         zoom: Number(doc.querySelector('[data-colab-zoom-level]').getAttribute('data-colab-zoom-level')),
+        button: position(button),
+        header: position(header),
       };
     },
-    { handleSelector },
+    { button: itemOf(BUTTON), header: itemOf(HEADER) },
   );
-  const grab = { x: handle.x + handle.width / 2, y: handle.y + handle.height / 2 };
-  // 2 px wider than Large mobile, so the drag ends inside the snap distance.
-  const dx = (416 - facts.width) * facts.zoom;
-  await page.mouse.move(grab.x, grab.y);
+  const title = await previewRect(page, `[data-colab-item="${itemOf(BUTTON)}"] [data-story-frame-title]`);
+  const from = { x: title.x + 10, y: title.y + title.height / 2 };
+  // 4 screen px right of the Header story's left edge, 40 px lower, so the drag ends inside the snap distance.
+  const dx = (facts.header[0] - facts.button[0]) * facts.zoom + 4;
+  const dy = 40 * facts.zoom;
+  await page.mouse.move(from.x, from.y);
   await page.mouse.down();
-  await page.mouse.move(grab.x + dx / 2, grab.y, { steps: 4 });
-  await page.mouse.move(grab.x + dx, grab.y, { steps: 4 });
-  await preview.locator('[data-colab-width-label]').waitFor();
+  await page.mouse.move(from.x + dx / 2, from.y + dy / 2, { steps: 4 });
+  await page.mouse.move(from.x + dx, from.y + dy, { steps: 6 });
+  await preview.locator('[data-colab-snap-guide]').first().waitFor();
   await wait(400);
   await shot(page, 'canvas');
   await page.mouse.up();
   await wait(800);
-
-  // The Collections menu, opened on the Button story: Storybook's menus are slightly see-through, and
-  // the story's empty background keeps the menu easy to read.
-  await page.goto(`${SB}/?path=/story/${BUTTON}`);
-  await page.waitForSelector('button[aria-label="Collections"]', { timeout: 60_000 });
-  await wait(800);
-  await page.locator('button[aria-label="Collections"]').click();
-  await page.getByText('New collection…', { exact: true }).waitFor();
-  await shot(page, 'collections-menu', { x: 0, y: 0, width: 800, height: 500 });
-  await page.keyboard.press('Escape');
 }
