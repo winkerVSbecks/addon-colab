@@ -15,15 +15,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 
 import { PopoverProvider } from 'storybook/internal/components';
-import {
-  AddIcon,
-  CategoryIcon,
-  CheckIcon,
-  ChevronSmallDownIcon,
-  EditIcon,
-  PlusIcon,
-  TrashIcon,
-} from '@storybook/icons';
+import { AddIcon, CheckIcon, ChevronSmallDownIcon, EditIcon, GridIcon, PlusIcon, TrashIcon } from '@storybook/icons';
 import { styled } from 'storybook/theming/emotion';
 
 import { type ChannelLike, type CollectionUiRequest, requestCollectionUi } from '../../channel';
@@ -153,7 +145,7 @@ export function CollectionNamePanel({ currentId, listing, onRequest, onHide }: C
                   onClick={() => (current ? onHide() : choose({ action: 'open', id: collection.id }))}
                 >
                   {current ? <CheckIcon /> : <span />}
-                  <CategoryIcon />
+                  <GridIcon />
                   <MenuName>{collection.name}</MenuName>
                   <MenuHint>{storyCount(collection.itemCount)}</MenuHint>
                 </MenuOption>
