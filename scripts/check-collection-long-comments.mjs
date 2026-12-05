@@ -27,7 +27,7 @@ import {
   readCollection,
   waitForCollection,
 } from './collection-lib.mjs';
-import { commentMode, switchView, waitForFramesReady, writeCommentCollection } from './comments-lib.mjs';
+import { commentMode, arrangeStories, waitForFramesReady, writeCommentCollection } from './comments-lib.mjs';
 
 const OUT = process.env.OUT ?? '.';
 const at = (minute) => new Date(Date.UTC(2026, 11, 1, 9, minute)).toISOString();
@@ -212,7 +212,7 @@ async function openThread(page, preview, id) {
 /** The checks for one view and colour scheme. */
 async function checkView(page, preview, view, scheme) {
   const tag = `${view}, ${scheme}`;
-  if (view !== 'grid') await switchView(page, view);
+  if (view !== 'grid') await arrangeStories(page, view);
 
   // The list: rows of long first messages are cut after two lines.
   if (await preview.locator('[data-colab-thread-back]').count())

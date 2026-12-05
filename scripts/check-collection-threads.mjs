@@ -326,6 +326,21 @@ try {
           .querySelector('#storybook-preview-iframe')
           .contentDocument.querySelector('[data-colab-item="item-29"] iframe'),
     );
+  // At 100%, panned to the top, the last of 30 stories in rows is far from the view (the first visit
+  // zoomed out to fit).
+  await preview.locator('[data-colab-zoom="reset"]').click();
+  await preview.locator('[data-colab-canvas]').focus();
+  for (let i = 0; i < 40; i += 1) await page.keyboard.press('Shift+ArrowUp');
+  await page
+    .waitForFunction(
+      () =>
+        !document
+          .querySelector('#storybook-preview-iframe')
+          .contentDocument.querySelector('[data-colab-item="item-29"] iframe'),
+      null,
+      { timeout: 10000 },
+    )
+    .catch(() => undefined);
   check('the far story is not loaded before the jump', !(await farLoaded()));
   const jumpStarted = Date.now();
   await row(FAR.id).click();
@@ -555,11 +570,7 @@ try {
   await filter('open').click();
 
   // ---- A pin opens its thread in the sidebar ---------------------------------------------------------
-  await page.evaluate(() => {
-    document
-      .querySelector('#storybook-preview-iframe')
-      .contentDocument.querySelector('[data-colab-collection-scroller]').scrollTop = 0;
-  });
+  await preview.locator('[data-colab-zoom="fit"]').click();
   await page.waitForFunction(
     (id) =>
       !!document.querySelector('#storybook-preview-iframe').contentDocument.querySelector(`[data-colab-pin="${id}"]`),
@@ -569,7 +580,7 @@ try {
   await page.waitForTimeout(300);
   {
     const [pin] = await pins(page, LONG.id);
-    await page.mouse.click(pin.left + 10, pin.top + 10);
+    await page.mouse.click((pin.left + pin.right) / 2, (pin.top + pin.bottom) / 2);
     await waitForOpen(page, LONG.id);
     check('a pin opens its thread in the sidebar', (await openThreadId(page)) === LONG.id);
     await page.keyboard.press('Escape');

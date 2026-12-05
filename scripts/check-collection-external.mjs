@@ -1,15 +1,15 @@
 // Changes made elsewhere show on an open collection page within 2 seconds, without a reload:
 // - a story added and one removed in another tab (through the collection store, as an MCP agent does);
 // - a story added and a reorder made by editing the file on disk (a person, git);
-// - the view switched in another tab;
+// - the stories arranged in another tab;
 // - the story frames already on the page are not reloaded by those saves (each story iframe's
 //   window is marked and the marks must survive; see 415e2de).
 // Run with `pnpm check:browser collection-external`.
 import { writeFileSync } from 'node:fs';
 
 import {
+  arrange,
   check,
-  chooseView,
   COLLECTION_FILE,
   COLLECTION_URL,
   done,
@@ -130,16 +130,16 @@ check(
   marks,
 );
 
-// The view switched in the other tab.
+// The stories arranged in the other tab.
 started = Date.now();
-await chooseView(otherPreview, 'rows');
+await arrange(otherPreview, 'rows');
 took = await page
   .waitForFunction(
     () =>
       document
         .querySelector('#storybook-preview-iframe')
         .contentDocument.querySelector('[data-colab-collection]')
-        ?.getAttribute('data-colab-collection-view') === 'rows',
+        ?.getAttribute('data-colab-collection-arrangement') === 'rows',
     null,
     { timeout: LIMIT, polling: 50 },
   )
@@ -147,7 +147,7 @@ took = await page
     () => Date.now() - started,
     () => null,
   );
-check(`the view switched in another tab follows within ${LIMIT}ms`, took !== null, took);
+check(`stories arranged in another tab follow within ${LIMIT}ms`, took !== null, took);
 await other.close();
 
 // Edited on disk: a story added at the start, and two swapped.

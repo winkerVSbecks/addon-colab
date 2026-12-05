@@ -99,6 +99,7 @@ describe('ArrangeMenu', () => {
 
   it('does not open with nothing to arrange', () => {
     const button = renderMenu(true);
+    expect(button.getAttribute('aria-disabled')).toBe('true');
     key(button, 'ArrowDown');
     expect(button.getAttribute('aria-expanded')).toBe('false');
   });

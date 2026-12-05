@@ -1,15 +1,13 @@
-// Comments on elements inside story frames (src/collection-page/comments), in every view:
+// Comments on elements inside story frames (src/collection-page/comments), in every arrangement:
 // - comment mode from the toolbar and with C, left with Escape;
-// - Grid (frozen frames, scaled down, at different viewports): the highlight sits on the element
+// - Grid (frozen frames, full size on the canvas, at different viewports): the highlight sits on the element
 //   under the pointer, a press opens the composer, and the thread saved has the 0.1.0 target (story
 //   id, title, story file, selector, HTML, text, role, name); its pin sits on the element's
 //   top-right corner;
-// - a story that scrolls inside its frame: the wheel in comment mode scrolls the story, not the
-//   page; an element scrolled into view can be pinned; its pin follows the story's scroll and is
-//   dimmed at the edge while its element is scrolled away;
+// - a tall story is drawn at its full height on the canvas: it never scrolls inside its frame;
 // - a press on a story's empty area starts a thread on the whole story, pinned where it was pressed;
-// - every pin stays on its element after switching to Rows and Columns (other widths and scales, a
-//   custom width, a centred row), and after resizing the window;
+// - every pin stays on its element after arranging as Rows and Columns (stories moved, a custom
+//   width), and after resizing the window;
 // - a live frame: comment mode takes the press (the story does not react); a look-alike "Delete"
 //   (Row C of four) is told apart by its row; outside comment mode the story is used as usual, and
 //   its pin follows Row C's button as rows are removed, detaches when Row C is filtered out and
@@ -30,11 +28,10 @@ import {
   pinAt,
   pins,
   sameBox,
-  scrollStory,
   showItem,
   startThread,
   storyElement,
-  switchView,
+  arrangeStories,
   waitForFramesReady,
   waitForPinState,
   writeCommentCollection,
@@ -91,7 +88,7 @@ async function allPinsInPlace(label, threads) {
         x: geo.frame.left + (storyPoint.x - geo.frame.scrollX) * geo.frame.scale,
         y: geo.frame.top + (storyPoint.y - geo.frame.scrollY) * geo.frame.scale,
       };
-      const expected = expectedPin(point, geo.body, geo.frame.zoom);
+      const expected = expectedPin(point, geo.body, geo.frame.scale);
       check(`${label}: the whole-story pin is where the story was pressed`, pinAt(pin, expected), { pin, expected });
     }
   }
@@ -115,9 +112,22 @@ try {
     (await preview.locator('[data-colab-comment-mode-toggle]').getAttribute('aria-checked')) === 'true',
   );
 
-  // ---- Grid: frozen, scaled, at a phone viewport --------------------------------------------
+  // ---- Grid: frozen, at a phone viewport, at the canvas zoom ----------------------------------
+  const canvasZoom = () =>
+    page.evaluate(() =>
+      Number(
+        document
+          .querySelector('#storybook-preview-iframe')
+          .contentDocument.querySelector('[data-colab-zoom-level]')
+          .getAttribute('data-colab-zoom-level'),
+      ),
+    );
   const button = await storyElement(page, 'item-0', BUTTON);
-  check('grid draws the phone-sized story scaled down', button.frame.scale < 0.6, button.frame);
+  check(
+    'grid draws the phone-sized story at full size, at the canvas zoom (no scaled card)',
+    Math.abs(button.frame.scale - (await canvasZoom())) < 0.01,
+    { frame: button.frame, zoom: await canvasZoom() },
+  );
   await page.mouse.move(button.element.x, button.element.y);
   await page.waitForTimeout(150);
   const hover = await hoverBox(page);
@@ -146,66 +156,22 @@ try {
     t1.thread.anchor,
   );
   const t1Pin = await elementPinCheck(page, t1.thread.id, 'item-0', BUTTON);
-  check('its pin is on the button in the grid card', t1Pin.ok, t1Pin);
+  check('its pin is on the button', t1Pin.ok, t1Pin);
 
-  // ---- A story scrolled inside its frame -----------------------------------------------------
-  const scrollerTop = () =>
-    page.evaluate(
-      () =>
-        document
-          .querySelector('#storybook-preview-iframe')
-          .contentDocument.querySelector('[data-colab-collection-scroller]').scrollTop,
-    );
-  const storyScroll = () => storyElement(page, 'item-1').then((geo) => geo.frame.scrollY);
-  const tallBody = (await storyElement(page, 'item-1')).body;
-  const pageBefore = await scrollerTop();
-  await page.mouse.move(tallBody.left + 40, (tallBody.top + tallBody.bottom) / 2);
-  for (let i = 0; i < 8; i += 1) {
-    await page.mouse.wheel(0, 120);
-    await page.waitForTimeout(40);
-  }
-  await page.waitForTimeout(300);
-  const scrolled = await storyScroll();
-  check('the wheel in comment mode scrolls the story inside its frame', scrolled > 300, scrolled);
-  check('and not the page', (await scrollerTop()) === pageBefore, { before: pageBefore, after: await scrollerTop() });
-  await scrollStory(page, 'item-1', 520);
-  const item20 = await storyElement(page, 'item-1', ITEM_20);
+  // ---- A tall story: drawn at its full height, it never scrolls inside its frame ----------------
+  const tall = await storyElement(page, 'item-1', ITEM_20);
   check(
-    'the element is inside the visible part of the frame',
-    item20.element.top > item20.body.top && item20.element.bottom < item20.body.bottom,
-    item20,
+    'a tall story is drawn at its full height on the canvas (item 20 is inside its frame, unscrolled)',
+    !!tall?.element && tall.frame.scrollY === 0 && tall.element.bottom <= tall.body.bottom + 0.5,
+    tall,
   );
-  await page.mouse.move(item20.element.x, item20.element.y);
-  await page.waitForTimeout(150);
-  check('the highlight is on the scrolled story’s element', sameBox(await hoverBox(page), item20.element));
-  const t2 = await startThread(page, item20.element, 'Grid: item 20, scrolled');
-  check(
-    'the thread is on the button that was pressed',
-    t2.thread.anchor.target?.name === 'Open item 20',
-    t2.thread.anchor,
-  );
-  check('its pin is on it', (await elementPinCheck(page, t2.thread.id, 'item-1', ITEM_20)).ok);
-  await scrollStory(page, 'item-1', 200);
-  check(
-    'the pin follows the story’s scroll',
-    (await elementPinCheck(page, t2.thread.id, 'item-1', ITEM_20)).ok,
-    await elementPinCheck(page, t2.thread.id, 'item-1', ITEM_20),
-  );
-  await scrollStory(page, 'item-1', 0);
-  await waitForPinState(page, t2.thread.id, 'hidden').catch(() => undefined);
-  const hiddenPin = (await pins(page, t2.thread.id))[0];
-  check(
-    'scrolled out of the frame, the pin is dimmed at the frame’s edge',
-    hiddenPin?.state === 'hidden' && hiddenPin.bottom <= tallBody.bottom + 0.5,
-    hiddenPin,
-  );
-  await scrollStory(page, 'item-1', 520);
 
   // ---- The whole story ------------------------------------------------------------------------
   const edge = await storyElement(page, 'item-2');
+  // The story is drawn at its own height: its empty area is the padding around its content.
   const press = {
     x: (edge.body.left + edge.body.right) / 2,
-    y: edge.body.top + (edge.body.bottom - edge.body.top) * 0.6,
+    y: edge.body.top + 6 * edge.frame.scale,
   };
   await page.mouse.move(press.x, press.y);
   await page.waitForTimeout(150);
@@ -228,7 +194,6 @@ try {
 
   const threads = [
     { id: t1.thread.id, item: 'item-0', find: BUTTON },
-    { id: t2.thread.id, item: 'item-1', find: ITEM_20 },
     { id: t3.thread.id, item: 'item-2', storyPoint },
     { id: t4.thread.id, item: 'item-4', find: LOG_OUT },
   ];
@@ -247,39 +212,38 @@ try {
   check(
     'each frame header shows its open thread count',
     JSON.stringify(counts) ===
-      JSON.stringify({ 'item-0': '1', 'item-1': '1', 'item-2': '1', 'item-3': '0', 'item-4': '1' }),
+      JSON.stringify({ 'item-0': '1', 'item-1': '0', 'item-2': '1', 'item-3': '0', 'item-4': '1' }),
     counts,
   );
 
   // ---- Rows and Columns ------------------------------------------------------------------------
-  await switchView(page, 'rows');
+  await arrangeStories(page, 'rows');
   await waitForFramesReady(page);
-  check('comment mode stays on across views', await commentMode(page));
+  check('comment mode stays on when the stories are arranged', await commentMode(page));
   await allPinsInPlace('rows', threads);
   await showItem(page, 'item-2');
   const edgeRows = await storyElement(page, 'item-2', RIGHT_EDGE);
   check(
-    'rows: the custom-width story is drawn at 1 and centred',
-    Math.abs(edgeRows.frame.scale - 1) < 0.01 && edgeRows.body.left > 400,
+    'rows: the custom-width story is drawn at full size, at the canvas zoom',
+    Math.abs(edgeRows.frame.scale - (await canvasZoom())) < 0.01,
     edgeRows,
   );
   const t5 = await startThread(page, edgeRows.element, 'Rows: the right edge button at 700px');
   check('rows: the thread is on the right-edge button', t5.thread.anchor.target?.name === 'Right edge');
   threads.push({ id: t5.thread.id, item: 'item-2', find: RIGHT_EDGE });
 
-  await switchView(page, 'columns');
+  await arrangeStories(page, 'columns');
   await waitForFramesReady(page);
   await allPinsInPlace('columns', threads);
 
   await page.setViewportSize({ width: 1200, height: 820 });
   await page.waitForTimeout(600);
-  await switchView(page, 'grid');
+  await arrangeStories(page, 'grid');
   await waitForFramesReady(page);
-  await scrollStory(page, 'item-1', 520);
   await allPinsInPlace('grid in a narrower window', threads);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.waitForTimeout(600);
-  await switchView(page, 'columns');
+  await arrangeStories(page, 'columns');
   await waitForFramesReady(page);
 
   // ---- A live frame and look-alikes ----------------------------------------------------------
@@ -361,7 +325,7 @@ try {
   // ---- Reading a thread from its pin -----------------------------------------------------------
   await showItem(page, 'item-0');
   const [p1] = await pins(page, t1.thread.id);
-  await page.mouse.click(p1.left + 10, p1.top + 10);
+  await page.mouse.click((p1.left + p1.right) / 2, (p1.top + p1.bottom) / 2);
   const card = preview.locator(`[data-colab-thread="${t1.thread.id}"]`);
   await card.waitFor({ timeout: 5000 });
   check('a pin opens its thread', (await card.textContent()).includes('Grid: the primary button'));
@@ -392,9 +356,8 @@ try {
   const modeOn = async () => {
     if (!(await commentMode(page))) await preview.locator('[data-colab-comment-mode-toggle]').click();
   };
-  await switchView(page, 'grid');
+  await arrangeStories(page, 'grid');
   await waitForFramesReady(page);
-  await scrollStory(page, 'item-1', 520);
   await modeOn();
   const logo = await storyElement(page, 'item-4', { selector: 'svg' });
   await page.mouse.move(logo.element.x, logo.element.y);
@@ -405,8 +368,9 @@ try {
     await hoverBox(page),
   );
   await page.screenshot({ path: join(OUT, 'comments-light.png') });
+  // The pin's left edge: at the story's right edge its right part sits under the width handle.
   const [p4] = await pins(page, t4.thread.id);
-  await page.mouse.click(p4.left + 10, p4.top + 10);
+  await page.mouse.click(p4.left + 2, (p4.top + p4.bottom) / 2);
   await preview.locator(`[data-colab-thread="${t4.thread.id}"]`).waitFor();
   await page.screenshot({ path: join(OUT, 'comments-thread-light.png') });
 

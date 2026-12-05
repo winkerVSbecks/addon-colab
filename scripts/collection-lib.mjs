@@ -1,5 +1,5 @@
 // Shared helpers for the collection page checks (scripts/check-collection-*.mjs): the collection page
-// in any of its views, on collection file version 3. Uses `collection.json` in $COLLECTION_DIR
+// (always a canvas), on collection file version 3. Uses `collection.json` in $COLLECTION_DIR
 // (the throwaway folder scripts/run-browser-checks.mjs makes), never .storybook/collections.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -85,28 +85,27 @@ export const itemIds = () => readCollection().items.map((item) => item.id);
 /** The collection page's document (inside the manager's preview iframe). */
 export const pageDoc = `document.querySelector('#storybook-preview-iframe')?.contentDocument`;
 
-/** Item ids in the order the page shows them (CSS `order`, not DOM order). */
+/**
+ * Item ids the page shows, sorted as `expected` would be: the page keeps story elements in the order
+ * they were added (moving an iframe in the DOM reloads it), so compare ids as sets in list order.
+ */
 export async function shownIds(page) {
   return page.evaluate(() => {
     const doc = document.querySelector('#storybook-preview-iframe')?.contentDocument;
-    return [...(doc?.querySelectorAll('[data-colab-item]') ?? [])]
-      .map((el) => ({ id: el.getAttribute('data-colab-item'), order: Number(el.style.order) }))
-      .sort((a, b) => a.order - b.order)
-      .map((entry) => entry.id);
+    return [...(doc?.querySelectorAll('[data-colab-item]') ?? [])].map((el) => el.getAttribute('data-colab-item'));
   });
 }
 
-/** Waits until the page shows exactly these item ids, in this order; returns how long it took (ms). */
+/** Waits until the page shows exactly these item ids (in any DOM order); returns how long it took (ms). */
 export async function waitForIds(page, ids, timeout = 20000) {
   const started = Date.now();
   await page.waitForFunction(
     (expected) => {
       const doc = document.querySelector('#storybook-preview-iframe')?.contentDocument;
-      const shown = [...(doc?.querySelectorAll('[data-colab-item]') ?? [])]
-        .map((el) => ({ id: el.getAttribute('data-colab-item'), order: Number(el.style.order) }))
-        .sort((a, b) => a.order - b.order)
-        .map((entry) => entry.id);
-      return JSON.stringify(shown) === JSON.stringify(expected);
+      const shown = [...(doc?.querySelectorAll('[data-colab-item]') ?? [])].map((el) =>
+        el.getAttribute('data-colab-item'),
+      );
+      return JSON.stringify([...shown].sort()) === JSON.stringify([...expected].sort());
     },
     ids,
     { timeout, polling: 50 },
@@ -199,17 +198,18 @@ export async function mouseDrag(page, from, to) {
 }
 
 /**
- * Chooses a view in the collection toolbar's view menu, as a person would: opens the menu, clicks the
- * view, and waits for the menu to close. `preview` is the preview iframe's frame locator.
+ * Arranges the stories from the collection toolbar's Arrange menu, as a person would: opens the menu,
+ * clicks the arrangement (`grid`, `rows` or `columns`), and waits for the menu to close. `preview` is
+ * the preview iframe's frame locator.
  */
-export async function chooseView(preview, view) {
-  const panel = preview.locator('[data-colab-view-panel]');
-  // A press can land while another popover (Storybook's zoom menu, say) is still closing, and only
-  // close that one: press again if the menu has not opened.
+export async function arrange(preview, arrangement) {
+  const panel = preview.locator('[data-colab-arrange-panel]');
+  // A press can land while another popover is still closing, and only close that one: press again if
+  // the menu has not opened.
   for (let attempt = 0; attempt < 3 && !(await panel.isVisible()); attempt++) {
-    await preview.locator('[data-colab-view-menu]').click();
+    await preview.locator('[data-colab-arrange-menu]').click();
     await panel.waitFor({ timeout: 2000 }).catch(() => {});
   }
-  await preview.locator(`[data-colab-view-panel] [data-colab-view="${view}"]`).click();
-  await preview.locator('[data-colab-view-panel]').waitFor({ state: 'detached' });
+  await preview.locator(`[data-colab-arrange-panel] [data-colab-arrange="${arrangement}"]`).click();
+  await panel.waitFor({ state: 'detached' });
 }

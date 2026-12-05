@@ -1,5 +1,5 @@
-// The collection page's Canvas view (src/collection-page/canvas):
-// - the view menu offers Canvas; Canvas is saved in the file and kept on reload;
+// The collection page's canvas (src/collection-page/canvas):
+// - every collection opens on the canvas, a Grid file too;
 // - opening, panning and zooming write nothing; stories without a position are laid out without
 //   overlapping;
 // - pan: drag the background, wheel, Space+drag, arrow keys on the canvas; zoom: Ctrl+wheel around
@@ -7,8 +7,8 @@
 // - the zoom panel floats in the canvas's bottom-right corner, not in the toolbar, clear of the
 //   thread sidebar; it stays put and the same size while the canvas pans and zooms; presses, drags
 //   and the wheel on it never pan; it works in comment mode without starting a comment; Tab reaches
-//   it after the last story and Shift+Tab goes back to that story; the toolbar's buttons are in the
-//   same places in Grid and Canvas and do not move when the zoom changes; the panel fades out only
+//   it after the last story and Shift+Tab goes back to that story; the toolbar's buttons do not move
+//   when the zoom changes; the panel fades out only
 //   while a story's width label is under it;
 // - move a story by its title bar at 50% zoom (the drag is divided by the zoom); the first edit
 //   writes every made-up position in one write, as shown, so nothing jumps;
@@ -16,14 +16,13 @@
 //   announce the position, and keep the story in view;
 // - Tab goes through the stories in reading order, not the order they were added;
 // - a story dragged from the sidebar lands where it is dropped;
-// - positions survive a reload and switching views; pan and zoom are kept for the tab;
+// - positions survive a reload; pan and zoom are kept for the tab;
 // - with 30 stories only stories near the visible area have an iframe; zoom to fit brings them back;
 // - light and dark screenshots.
 // Run with `pnpm check:browser collection-canvas`.
 import {
   boxInPage,
   check,
-  chooseView,
   COLLECTION_FILE,
   COLLECTION_URL,
   done,
@@ -87,9 +86,7 @@ const state = (page) =>
       };
     });
     return {
-      view: doc.querySelector('[data-colab-collection]')?.getAttribute('data-colab-collection-view'),
-      switcher: doc.querySelector('[data-colab-view-menu]')?.getAttribute('aria-label'),
-      checked: doc.querySelector('[data-colab-view-menu]')?.getAttribute('data-colab-view-current'),
+      arrangement: doc.querySelector('[data-colab-collection]')?.getAttribute('data-colab-collection-arrangement'),
       zoom: Number(doc.querySelector('[data-colab-zoom-level]')?.getAttribute('data-colab-zoom-level')),
       transform: surface?.style.transform,
       area: canvas && canvas.getBoundingClientRect().toJSON(),
@@ -143,18 +140,14 @@ await page.goto(COLLECTION_URL);
 await waitForCollection(page, 4);
 const preview = page.frameLocator('#storybook-preview-iframe');
 
-// --- Switching to Canvas -----------------------------------------------------------------------
-const gridChrome = await chrome(page);
-check('no zoom panel in Grid', gridChrome.panel === null);
-await chooseView(preview, 'canvas');
+// --- A Grid file opens on the canvas -------------------------------------------------------------
 await page.waitForFunction(() =>
   document.querySelector('#storybook-preview-iframe').contentDocument.querySelector('[data-colab-canvas]'),
 );
 await page.waitForTimeout(1500);
 let s = await state(page);
-check('the view menu button reads Canvas', s.switcher === 'View: Canvas', s.switcher);
-check('Canvas is selected and the page shows the canvas', s.view === 'canvas' && s.checked === 'canvas', s);
-check('the file says view "canvas"', readCollection().view === 'canvas');
+check('a Grid file opens on the canvas, laid out as a grid', s.arrangement === 'grid', s.arrangement);
+check('opening it leaves the file as it was', readCollection().view === 'grid');
 check('the canvas has its own zoom controls', (await preview.locator('[data-colab-canvas-zoom] button').count()) === 4);
 let c = await chrome(page);
 check(
@@ -168,10 +161,6 @@ check(
   { panel: c.panel, area: s.area },
 );
 check('the zoom panel does not cover the thread sidebar', !c.sidebar || c.panel.x + c.panel.width <= c.sidebar.x, c);
-check('the toolbar buttons are where they were in Grid', same(c.toolbar, gridChrome.toolbar), {
-  grid: gridChrome.toolbar,
-  canvas: c.toolbar,
-});
 check(
   'no file positions were written by opening the canvas',
   readCollection().items.every((item) => !item.position),
@@ -587,27 +576,13 @@ await page.reload();
 await waitForCollection(page, 5);
 await page.waitForTimeout(800);
 s = await state(page);
-check('after a reload the page opens in Canvas', s.view === 'canvas');
+check('after a reload the page opens on the canvas', !!s.area);
 check('after a reload pan and zoom are as they were', s.zoom === kept1.zoom && s.transform === kept1.transform, {
   before: kept1.transform,
   after: s.transform,
 });
 check(
   'after a reload every story is where it was',
-  JSON.stringify(s.items.map((i) => i.position)) === JSON.stringify(kept1.items.map((i) => i.position)),
-);
-const positionsBefore = JSON.stringify(readCollection().items.map((i) => i.position));
-await chooseView(preview, 'rows');
-await page.waitForTimeout(800);
-await chooseView(preview, 'canvas');
-await page.waitForTimeout(800);
-check(
-  'positions survive switching to Rows and back',
-  JSON.stringify(readCollection().items.map((i) => i.position)) === positionsBefore,
-);
-s = await state(page);
-check(
-  'and the page shows them there',
   JSON.stringify(s.items.map((i) => i.position)) === JSON.stringify(kept1.items.map((i) => i.position)),
 );
 await page.screenshot({ path: `${OUT}/collection-canvas-light.png` });

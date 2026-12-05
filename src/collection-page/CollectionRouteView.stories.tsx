@@ -112,7 +112,7 @@ export const Empty: Story = {
     const page = within(canvasElement);
     await expect(page.getAllByText('Checkout review has no stories yet')).toHaveLength(2);
     const button = page.getAllByRole('button', { name: 'Arrange stories' })[0]!;
-    await expect(button).toBeDisabled();
+    await expect(button).toHaveAttribute('aria-disabled', 'true');
     await expect(page.getAllByRole('region', { name: /on a canvas/ })).toHaveLength(2);
     // Left to right (and in Tab order): layout controls, a divider, then Comment and Threads.
     const bar = button.closest<HTMLElement>('[data-colab-collection-toolbar]')!;
