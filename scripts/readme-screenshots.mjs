@@ -21,6 +21,7 @@
 //   viewport-menu     the collection-wide viewport menu, open
 //   collection-menu   the collection menu, opened from the collection's name
 //   canvas            the Button story dragged by its title bar, snapping to the Header story's left edge
+//   sidebar           Storybook's sidebar, close up: the collection icons and the open-thread count
 // Screenshots are taken at 1440×900, device scale factor 2, then scaled to 1600 px wide (close-ups
 // keep their 2x pixels). Optimise
 // them afterwards, for example with `npx -y pngquant-bin` and `npx -y oxipng` (see the README's
@@ -340,6 +341,26 @@ async function fit(page, preview) {
 
 /** Takes every shot in the current theme, starting from the same collection state. */
 async function shoot() {
+  // Storybook's sidebar with a story open, so the collection row is at rest: its icon and open-thread count.
+  if (wanted('sidebar')) {
+    await page.goto(`${SB}/?path=/story/${BUTTON}`);
+    const parent = page.locator('[role="row"][data-item-id="collections"]');
+    const row = page.locator(`[role="row"][data-item-id="colab-collection-${COLLECTION_ID}--collection"]`);
+    await parent.waitFor({ timeout: 60_000 });
+    if (!(await row.count())) await parent.click();
+    await row.locator('[data-colab-thread-count]').waitFor({ timeout: 60_000 });
+    await page.evaluate(() => document.fonts.ready);
+    await moveMouseAway(page);
+    const top = await parent.boundingBox();
+    const bottom = await row.boundingBox();
+    await shot(page, 'sidebar', {
+      x: 0,
+      y: Math.floor(top.y) - 12,
+      width: Math.ceil(bottom.x * 2 + bottom.width),
+      height: Math.ceil(bottom.y + bottom.height - top.y) + 24,
+    });
+  }
+
   await mcp('set_story_viewport', { collectionId: COLLECTION_ID, itemId: itemOf(PAGE), viewport: 'mobile1' });
   await place();
 

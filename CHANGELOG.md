@@ -4,6 +4,15 @@ All notable changes to `storybook-addon-colab` are recorded here. The format fol
 
 ## [Unreleased]
 
+### Added
+
+- **Collection icons in the sidebar.** In Storybook's sidebar, the **Collections** row has the Category icon and each collection has the Grid icon, in the tree and in search results, with Storybook's own row colours in light and dark. Storybook has no option for a row's icon, so a stylesheet swaps it; if a Storybook update changes the sidebar's markup, the rows show Storybook's default icons again.
+- **Open-thread count in the sidebar.** A collection with open threads shows how many after its name (99+ above 99), and none when it has none. It updates without a reload, and screen readers hear it with the name ("Design review, 2 open threads"). It uses `sidebar.renderLabel` and `sidebar.renderAriaLabel` and keeps any you set in `.storybook/manager`; a `setConfig({ sidebar })` that runs after the addon's `register` callback replaces them and removes the count. Search results show the icon but no count.
+
+### Changed
+
+- **Icons in the addon's menus.** Collections listed in the collection menu, the **Collections** toolbar menu and **Add to collection**, and the "added to collection" notification, use the Grid icon, as in the sidebar. **Grid** in the **Arrange** menu now uses the alternate grid icon, as the **Arrange** button does, so the Grid icon means a collection.
+
 ## [0.3.0] - 2026-12-05
 
 Every collection is now a canvas. Grid, Rows and Columns are no longer views you switch between: they are ways to arrange the stories on the canvas, once, from the **Arrange** menu.
