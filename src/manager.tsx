@@ -5,14 +5,25 @@ import { addons, types } from 'storybook/manager-api';
 
 import { type ChannelLike, onCollectionChanged } from './channel';
 import { ADDON_ID } from './constants';
-import { CollectionTool } from './manager/CollectionTool';
+import { CollectionDialogHost, CollectionTool } from './manager/CollectionTool';
 import { registerAddStories } from './manager/add-stories';
 import { trackBrokenCollections } from './manager/broken-status';
-import { installCollectionLayout, resetStorybookZoomOnCollections } from './manager/layout';
+import { holdStorybookZoomOnCollections, installCollectionLayout } from './manager/layout';
 import { leaveCollection, leaveRemovedCollection } from './manager/navigation';
 import { installManagerTheme } from './manager/theme';
 
 const COLLECTION_TOOL_ID = `${ADDON_ID}/collections`;
+const COLLECTION_DIALOGS_ID = `${ADDON_ID}/collection-dialogs`;
+
+/** Wraps the preview so the collection page's menu can open the manager's dialogs with no toolbar shown. */
+function WithCollectionDialogs({ children }: { children?: React.ReactNode }) {
+  return (
+    <>
+      {children}
+      <CollectionDialogHost />
+    </>
+  );
+}
 
 /**
  * Collections live on the dev server (`storybook dev`). A static build (`storybook build`) has no collection
@@ -34,6 +45,12 @@ addons.register(ADDON_ID, (api) => {
     render: () => <CollectionTool />,
   });
 
+  // The collection page's own menu (switch, new, rename, delete, add stories) opens these dialogs.
+  addons.add(COLLECTION_DIALOGS_ID, {
+    type: types.PREVIEW,
+    render: WithCollectionDialogs,
+  });
+
   // A collection deleted elsewhere (another tab, an MCP agent, a hand edit) while it is open: leave its
   // page. The store's event usually comes first; the index check catches deletes it does not see.
   const channel = addons.getChannel();
@@ -46,8 +63,8 @@ addons.register(ADDON_ID, (api) => {
   });
   channel.on(STORY_INDEX_INVALIDATED, () => void leaveRemovedCollection(api));
 
-  // Storybook's zoom is at 100% on collection pages, where its toolbar is hidden.
-  resetStorybookZoomOnCollections(api, [STORY_CHANGED, STORY_SPECIFIED]);
+  // Storybook's zoom stays at 100% on collection pages, where its toolbar is hidden.
+  holdStorybookZoomOnCollections(api, [STORY_CHANGED, STORY_SPECIFIED]);
 
   // Adding stories: drag them from the sidebar onto a collection page, or "Add to collection" in the toolbar.
   registerAddStories(api);

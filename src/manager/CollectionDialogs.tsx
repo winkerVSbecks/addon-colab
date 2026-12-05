@@ -1,13 +1,14 @@
 /**
- * Dialogs for naming and deleting collections. Built like Storybook's own "Create new story" dialog
+ * Dialogs for naming and deleting collections, and for adding stories to one. Built like Storybook's own "Create new story" dialog
  * (`code/core/src/controls/components/SaveStory.tsx`): `Modal` + `Form`, a `Form.Input`, solid
  * primary action, `Modal.Close` for cancel and `Modal.Error` for server errors.
  */
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 
 import { Button, Form, Modal } from 'storybook/internal/components';
 import { styled } from 'storybook/theming/emotion';
 
+import { searchStories } from './story-search';
 import { deleteContents } from './wording';
 
 const NameInput = styled(Form.Input)(({ theme }) => ({
@@ -203,6 +204,140 @@ export function CollectionDeleteDialog({
           </Modal.Close>
         </Modal.Actions>
       </Modal.Content>
+      {error && <Modal.Error>{error}</Modal.Error>}
+    </Modal>
+  );
+}
+
+const StoryList = styled.div(({ theme }) => ({
+  height: 280,
+  overflowY: 'auto',
+  margin: '0 -8px',
+  padding: '0 8px',
+  fontSize: theme.typography.size.s2,
+}));
+
+const StoryRow = styled.label(({ theme }) => ({
+  display: 'grid',
+  gridTemplateColumns: 'auto 1fr',
+  alignItems: 'center',
+  gap: 10,
+  minHeight: 36,
+  padding: '2px 8px',
+  borderRadius: theme.appBorderRadius,
+  cursor: 'pointer',
+  '&:hover': { background: theme.background.hoverable },
+  '& > span': { minWidth: 0, display: 'flex', flexDirection: 'column' },
+  '& span > span': { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
+  '& small': {
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+    fontSize: theme.typography.size.s1,
+    color: theme.textMutedColor,
+  },
+}));
+
+const Empty = styled.p(({ theme }) => ({
+  margin: 0,
+  padding: '12px 8px',
+  fontSize: theme.typography.size.s2 - 1,
+  color: theme.textMutedColor,
+}));
+
+interface AddStoriesDialogProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  /** The collection the stories go to. */
+  collectionName: string;
+  /** Storybook's index (`useStorybookState().index`). */
+  index: Record<string, { type?: string; id: string; title?: string; name?: string; tags?: string[] } | undefined>;
+  /** Adds the chosen stories, in the order they were chosen. */
+  onSubmit: (storyIds: string[]) => Promise<unknown>;
+}
+
+/** Search the project's stories and add the checked ones to the end of a collection. */
+export function AddStoriesDialog({ open, onOpenChange, collectionName, index, onSubmit }: AddStoriesDialogProps) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [query, setQuery] = useState('');
+  const [chosen, setChosen] = useState<string[]>([]);
+  const { pending, error, run } = useSubmit(open);
+  const matches = useMemo(() => searchStories(index, query), [index, query]);
+
+  useEffect(() => {
+    if (!open) return;
+    setQuery('');
+    setChosen([]);
+    const timer = setTimeout(() => inputRef.current?.focus(), 0);
+    return () => clearTimeout(timer);
+  }, [open]);
+
+  const toggle = (id: string) =>
+    setChosen((current) => (current.includes(id) ? current.filter((other) => other !== id) : [...current, id]));
+
+  return (
+    <Modal ariaLabel="Add stories" width={460} open={open} onOpenChange={onOpenChange}>
+      <Form
+        data-colab-add-stories-dialog=""
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (chosen.length === 0) return;
+          void run(async () => {
+            await onSubmit(chosen);
+            onOpenChange(false);
+          });
+        }}
+      >
+        <Modal.Content>
+          <Modal.Header>
+            <Modal.Title>Add stories</Modal.Title>
+            <Modal.Description>
+              To <Strong>{collectionName}</Strong>. They go after the stories it already has.
+            </Modal.Description>
+          </Modal.Header>
+          <NameInput
+            ref={inputRef}
+            type="search"
+            aria-label="Search stories"
+            placeholder="Search stories"
+            value={query}
+            readOnly={pending}
+            onChange={(event: React.ChangeEvent<HTMLInputElement>) => setQuery(event.target.value)}
+          />
+          <StoryList role="group" aria-label="Stories">
+            {matches.length === 0 && <Empty>No stories match.</Empty>}
+            {matches.map((story) => (
+              <StoryRow key={story.id} data-colab-add-story={story.id}>
+                <Form.Checkbox
+                  checked={chosen.includes(story.id)}
+                  disabled={pending}
+                  onChange={() => toggle(story.id)}
+                />
+                <span>
+                  <span>{story.name}</span>
+                  <small>{story.path}</small>
+                </span>
+              </StoryRow>
+            ))}
+          </StoryList>
+          <Modal.Actions>
+            <Button
+              ariaLabel={false}
+              type="submit"
+              variant="solid"
+              size="medium"
+              disabled={pending || chosen.length === 0}
+            >
+              {chosen.length > 1 ? `Add ${chosen.length} stories` : 'Add story'}
+            </Button>
+            <Modal.Close asChild>
+              <Button ariaLabel={false} type="reset" size="medium" disabled={pending}>
+                Cancel
+              </Button>
+            </Modal.Close>
+          </Modal.Actions>
+        </Modal.Content>
+      </Form>
       {error && <Modal.Error>{error}</Modal.Error>}
     </Modal>
   );

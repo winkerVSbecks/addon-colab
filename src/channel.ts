@@ -380,3 +380,38 @@ export function onCollectionChanged(
   channel.on(COLLECTION_CHANGED, handler);
   return () => channel.off(COLLECTION_CHANGED, handler);
 }
+
+/**
+ * Preview → manager: the collection page's menu asks the manager to open a collection or one of its
+ * dialogs (they live in the manager, over the whole window). Payload: an encoded `CollectionUiRequest`;
+ * send with `requestCollectionUi`, subscribe with `onCollectionUiRequest`.
+ */
+export const COLLECTION_UI_REQUEST = `${ADDON_ID}/collection-ui-request`;
+
+export type CollectionUiRequest =
+  | { action: 'open'; id: string }
+  | { action: 'create' }
+  | { action: 'rename'; id: string }
+  | { action: 'delete'; id: string }
+  | { action: 'add-stories'; id: string };
+
+const UI_ACTIONS: readonly CollectionUiRequest['action'][] = ['open', 'create', 'rename', 'delete', 'add-stories'];
+
+export function requestCollectionUi(channel: ChannelLike, request: CollectionUiRequest): void {
+  channel.emit(COLLECTION_UI_REQUEST, encodeCollectionMessage(request));
+}
+
+/** Calls `listener` with every well-formed `CollectionUiRequest`; returns a function that unsubscribes. */
+export function onCollectionUiRequest(
+  channel: ChannelLike,
+  listener: (request: CollectionUiRequest) => void,
+): () => void {
+  const handler = (message: string) => {
+    const request = decodeCollectionMessage<CollectionUiRequest>(message);
+    if (!request || typeof request !== 'object' || !UI_ACTIONS.includes(request.action)) return;
+    if (request.action !== 'create' && typeof request.id !== 'string') return;
+    listener(request);
+  };
+  channel.on(COLLECTION_UI_REQUEST, handler);
+  return () => channel.off(COLLECTION_UI_REQUEST, handler);
+}

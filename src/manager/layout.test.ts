@@ -3,11 +3,12 @@ import { describe, expect, it, vi } from 'vitest';
 import { collectionStoryId } from '../collection-entry';
 import {
   ZOOM_RESET_SHORTCUT,
+  ZOOM_STEP_SHORTCUTS,
   hideOnCollections,
+  holdStorybookZoomOnCollections,
   installCollectionLayout,
   isShowingCollection,
   resetStorybookZoom,
-  resetStorybookZoomOnCollections,
 } from './layout';
 
 type State = Parameters<ReturnType<typeof hideOnCollections>>[0];
@@ -74,24 +75,49 @@ describe("Storybook's zoom on collection pages", () => {
     expect(resetStorybookZoom({ getAddonsShortcuts: () => ({}) })).toBe(false);
   });
 
-  it('is set back to 100% whenever a collection page opens, and left alone on stories', () => {
-    const action = vi.fn();
+  it('is set back to 100% and held there whenever a collection page opens, and left alone on stories', () => {
+    const reset = vi.fn();
+    const zoomIn = vi.fn();
+    const shortcut = (actionName: string, action: () => void) => ({
+      label: actionName,
+      defaultShortcut: [],
+      actionName,
+      action,
+    });
+    const shortcuts: Record<string, ReturnType<typeof shortcut> | undefined> = {
+      [ZOOM_RESET_SHORTCUT]: shortcut('zoomReset', reset),
+      'zoom-zoomIn': shortcut('zoomIn', zoomIn),
+      'zoom-zoomOut': shortcut('zoomOut', zoomIn),
+    };
     const listeners = new Map<string, (payload?: unknown) => void>();
     let urlStoryId = 'example-button--primary';
-    resetStorybookZoomOnCollections(
+    holdStorybookZoomOnCollections(
       {
-        getAddonsShortcuts: () => ({ [ZOOM_RESET_SHORTCUT]: { action } }),
+        getAddonsShortcuts: () => shortcuts,
+        setAddonShortcut: (addon, next) => {
+          shortcuts[`${addon}-${next.actionName}`] = { ...next, defaultShortcut: [] };
+        },
         on: (event, listener) => listeners.set(event, listener),
         getUrlState: () => ({ storyId: urlStoryId }),
       },
       ['storyChanged', 'storySpecified'],
     );
+
     listeners.get('storyChanged')!('example-button--primary');
-    expect(action).not.toHaveBeenCalled();
+    expect(reset).not.toHaveBeenCalled();
+    expect(shortcuts['zoom-zoomIn']!.action).toBe(zoomIn);
+
     listeners.get('storyChanged')!(collectionId);
-    expect(action).toHaveBeenCalledTimes(1);
+    expect(reset).toHaveBeenCalledTimes(1);
+    // Alt+= and Alt+- do nothing on the collection page; the zoom tool registers its own again on a story.
+    for (const key of ZOOM_STEP_SHORTCUTS) {
+      shortcuts[`zoom-${key}`]?.action?.();
+    }
+    expect(zoomIn).not.toHaveBeenCalled();
+    expect(shortcuts['zoom-zoomPlus']).toBeUndefined();
+
     urlStoryId = collectionId;
     listeners.get('storySpecified')!({ storyId: collectionId, viewMode: 'story' });
-    expect(action).toHaveBeenCalledTimes(2);
+    expect(reset).toHaveBeenCalledTimes(2);
   });
 });
