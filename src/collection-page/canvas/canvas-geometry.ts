@@ -7,7 +7,7 @@
  *
  *   screen = world * zoom + (x, y)
  */
-import type { Position } from '../../collection-file';
+import type { CollectionView, Position } from '../../collection-file';
 import { MAX_VIEWPORT_WIDTH, MIN_VIEWPORT_WIDTH } from '../../collection-file';
 import type { ViewportOption } from '../../viewports';
 
@@ -207,18 +207,68 @@ export interface LayoutItem {
  */
 export function autoPositions(items: readonly LayoutItem[]): Map<string, Position> {
   const placed = boundsOf(items.flatMap((item) => (item.position ? [{ ...item.position, ...item.size }] : [])));
-  const left = placed ? placed.x : 0;
-  let y = placed ? placed.y + placed.height + LAYOUT_GAP * 2 : 0;
-  let x = left;
+  const origin = placed ? { x: placed.x, y: placed.y + placed.height + LAYOUT_GAP * 2 } : { x: 0, y: 0 };
+  return gridPositions(
+    items.filter((item) => !item.position),
+    origin,
+  );
+}
+
+/** How Arrange lays the stories out on the canvas: the collection's other views, at full size. */
+export type Arrangement = Exclude<CollectionView, 'canvas'>;
+
+/** A story as an arrangement sees it. `size` is absent until its frame has been measured. */
+export interface ArrangeItem {
+  id: string;
+  size?: Size;
+}
+
+/** The size assumed for a story that has not been measured yet: a default-width frame, header and empty body. */
+export const UNMEASURED_SIZE: Size = { width: 400, height: 200 };
+
+/**
+ * Positions for every story in an arrangement, in list order, `LAYOUT_GAP` apart, from `origin`:
+ * - `grid`: wrapping rows, as the automatic layout (`autoPositions`) lays them out;
+ * - `rows`: one story per row, left edges aligned;
+ * - `columns`: side by side, tops aligned.
+ * A story without a (usable) size takes `fallback`'s, so stories never overlap whatever their sizes.
+ */
+export function arrangePositions(
+  items: readonly ArrangeItem[],
+  arrangement: Arrangement,
+  { origin = { x: 0, y: 0 }, fallback = UNMEASURED_SIZE }: { origin?: Point; fallback?: Size } = {},
+): Map<string, Position> {
+  const sized = items.map((item) => ({ id: item.id, size: usableSize(item.size, fallback) }));
+  if (arrangement === 'grid') return gridPositions(sized, origin);
+  const result = new Map<string, Position>();
+  let offset = 0;
+  for (const item of sized) {
+    const point =
+      arrangement === 'rows' ? { x: origin.x, y: origin.y + offset } : { x: origin.x + offset, y: origin.y };
+    result.set(item.id, roundPosition(point));
+    offset += (arrangement === 'rows' ? item.size.height : item.size.width) + LAYOUT_GAP;
+  }
+  return result;
+}
+
+function usableSize(size: Size | undefined, fallback: Size): Size {
+  const pick = (value: number | undefined, otherwise: number) =>
+    value !== undefined && Number.isFinite(value) && value > 0 ? value : otherwise;
+  return { width: pick(size?.width, fallback.width), height: pick(size?.height, fallback.height) };
+}
+
+/** Wrapping rows of at most `LAYOUT_COLUMNS` stories, about `LAYOUT_MAX_ROW_WIDTH` wide, each as tall as its tallest. */
+function gridPositions(items: readonly { id: string; size: Size }[], origin: Point): Map<string, Position> {
+  let x = origin.x;
+  let y = origin.y;
   let count = 0;
   let rowHeight = 0;
   const result = new Map<string, Position>();
   for (const item of items) {
-    if (item.position) continue;
     const width = item.size.width;
-    if (count > 0 && (count >= LAYOUT_COLUMNS || x - left + width > LAYOUT_MAX_ROW_WIDTH)) {
+    if (count > 0 && (count >= LAYOUT_COLUMNS || x - origin.x + width > LAYOUT_MAX_ROW_WIDTH)) {
       y += rowHeight + LAYOUT_GAP;
-      x = left;
+      x = origin.x;
       count = 0;
       rowHeight = 0;
     }

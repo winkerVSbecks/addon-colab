@@ -5,7 +5,10 @@ import {
   LAYOUT_GAP,
   MAX_ZOOM,
   MIN_ZOOM,
+  UNMEASURED_SIZE,
+  arrangePositions,
   autoPositions,
+  boundsOf,
   GRID_MIN_SPACING,
   GRID_STEP,
   clampWidth,
@@ -108,6 +111,74 @@ describe('autoPositions', () => {
     const after = autoPositions([...items, { id: 'c', size: size(320, 600) }]);
     expect(after.get('a')).toEqual(before.get('a'));
     expect(after.get('b')).toEqual(before.get('b'));
+  });
+});
+
+describe('arrangePositions', () => {
+  const mixed = [
+    { id: 'a', size: size(400, 300) },
+    { id: 'b', size: size(1280, 120) },
+    { id: 'c', size: size(320, 640) },
+    { id: 'd' },
+    { id: 'e', size: size(800, 200) },
+    { id: 'f', size: size(375, 500) },
+  ];
+  const sizeOf = (item: { size?: { width: number; height: number } }) => item.size ?? UNMEASURED_SIZE;
+  const overlaps = (items: typeof mixed, positions: Map<string, { x: number; y: number }>) =>
+    items.some((one, i) =>
+      items.slice(i + 1).some((other) => {
+        const p = positions.get(one.id)!;
+        const q = positions.get(other.id)!;
+        const s = sizeOf(one);
+        const t = sizeOf(other);
+        return p.x < q.x + t.width && q.x < p.x + s.width && p.y < q.y + t.height && q.y < p.y + s.height;
+      }),
+    );
+
+  it.each(['grid', 'rows', 'columns'] as const)('%s: one story sits at the origin', (arrangement) => {
+    expect([...arrangePositions([{ id: 'a', size: size(400, 300) }], arrangement)]).toEqual([['a', { x: 0, y: 0 }]]);
+    expect(arrangePositions([], arrangement).size).toBe(0);
+  });
+
+  it.each(['grid', 'rows', 'columns'] as const)('%s: mixed sizes never overlap, in list order', (arrangement) => {
+    const positions = arrangePositions(mixed, arrangement);
+    expect([...positions.keys()]).toEqual(mixed.map((item) => item.id));
+    expect(overlaps(mixed, positions)).toBe(false);
+  });
+
+  it('grid: wraps like the automatic layout', () => {
+    const positions = arrangePositions(mixed, 'grid');
+    expect(positions).toEqual(autoPositions(mixed.map((item) => ({ id: item.id, size: sizeOf(item) }))));
+    expect(positions.get('b')).toEqual({ x: 400 + LAYOUT_GAP, y: 0 });
+    expect(positions.get('c')).toEqual({ x: 400 + 1280 + 2 * LAYOUT_GAP, y: 0 });
+    // The unmeasured d would make the row too wide, so it starts the next row, below the tallest (c).
+    expect(positions.get('d')).toEqual({ x: 0, y: 640 + LAYOUT_GAP });
+  });
+
+  it('rows: one per row, left edges aligned, a gap below each', () => {
+    const positions = arrangePositions(mixed, 'rows');
+    expect(new Set(mixed.map((item) => positions.get(item.id)!.x))).toEqual(new Set([0]));
+    expect(positions.get('b')!.y).toBe(300 + LAYOUT_GAP);
+    expect(positions.get('c')!.y).toBe(300 + 120 + 2 * LAYOUT_GAP);
+    expect(positions.get('e')!.y).toBe(300 + 120 + 640 + UNMEASURED_SIZE.height + 4 * LAYOUT_GAP);
+  });
+
+  it('columns: side by side, tops aligned, a gap after each', () => {
+    const positions = arrangePositions(mixed, 'columns');
+    expect(new Set(mixed.map((item) => positions.get(item.id)!.y))).toEqual(new Set([0]));
+    expect(positions.get('c')!.x).toBe(400 + 1280 + 2 * LAYOUT_GAP);
+    expect(positions.get('e')!.x).toBe(400 + 1280 + 320 + UNMEASURED_SIZE.width + 4 * LAYOUT_GAP);
+  });
+
+  it('gives unmeasured stories the fallback size, also for unusable sizes, and starts from the origin', () => {
+    const items = [{ id: 'a' }, { id: 'b', size: size(Number.NaN, 0) }, { id: 'c', size: size(300, 100) }];
+    const positions = arrangePositions(items, 'rows', { origin: { x: 10.4, y: -20 }, fallback: size(500, 250) });
+    expect(positions.get('a')).toEqual({ x: 10, y: -20 });
+    expect(positions.get('b')).toEqual({ x: 10, y: -20 + 250 + LAYOUT_GAP });
+    expect(positions.get('c')).toEqual({ x: 10, y: -20 + 2 * (250 + LAYOUT_GAP) });
+    const columns = arrangePositions(items, 'columns', { fallback: size(500, 250) });
+    expect(boundsOf(items.map((item) => ({ ...columns.get(item.id)!, width: 1, height: 1 })))!.x).toBe(0);
+    expect(columns.get('c')).toEqual({ x: 2 * (500 + LAYOUT_GAP), y: 0 });
   });
 });
 
