@@ -81,6 +81,9 @@ const Label = styled.span({
   alignItems: 'center',
   gap: 6,
   minWidth: 0,
+  // Storybook's ⋯ button wrapper has a -2px margin, so the label box ends 2px past the row's clipped edge
+  // (or 2px under the button when it shows). This keeps the badge clear of both, with a little room.
+  paddingInlineEnd: 6,
 });
 
 const Name = styled.span({
