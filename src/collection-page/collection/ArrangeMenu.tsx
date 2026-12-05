@@ -14,7 +14,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 
 import { PopoverProvider } from 'storybook/internal/components';
-import { ChevronSmallDownIcon, GridAltIcon, GridIcon, ListUnorderedIcon, SideBySideIcon } from '@storybook/icons';
+import { ChevronSmallDownIcon, GridAltIcon, ListUnorderedIcon, SideBySideIcon } from '@storybook/icons';
 import { styled } from 'storybook/theming/emotion';
 
 import type { Arrangement } from '../canvas/canvas-geometry';
@@ -37,7 +37,7 @@ const ARRANGEMENT_HINTS: Record<Arrangement, string> = {
 function ArrangementIcon({ arrangement }: { arrangement: Arrangement }) {
   switch (arrangement) {
     case 'grid':
-      return <GridIcon />;
+      return <GridAltIcon />;
     case 'rows':
       return <ListUnorderedIcon />;
     case 'columns':

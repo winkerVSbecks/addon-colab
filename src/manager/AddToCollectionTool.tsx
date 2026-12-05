@@ -11,7 +11,7 @@
 import React, { useMemo, useState } from 'react';
 
 import { ActionList, PopoverProvider, ToggleButton } from 'storybook/internal/components';
-import { CategoryIcon, PlusIcon } from '@storybook/icons';
+import { GridIcon, PlusIcon } from '@storybook/icons';
 import { addons, useStorybookApi, useStorybookState } from 'storybook/manager-api';
 import { styled } from 'storybook/theming/emotion';
 
@@ -72,7 +72,7 @@ export function AddToCollectionTool() {
           headline: `Added to ${collection.name}`,
           subHeadline: `${storyName}. Click to open the collection.`,
         },
-        icon: <CategoryIcon />,
+        icon: <GridIcon />,
         duration: 6000,
         onClick: ({ onDismiss }) => {
           onDismiss();
@@ -118,7 +118,7 @@ export function AddToCollectionTool() {
                     }}
                   >
                     <ActionList.Icon>
-                      <CategoryIcon />
+                      <GridIcon />
                     </ActionList.Icon>
                     <ActionList.Text>
                       <span>{collection.name}</span>
