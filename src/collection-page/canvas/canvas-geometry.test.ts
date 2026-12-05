@@ -15,6 +15,7 @@ import {
   clampWidth,
   dotGrid,
   fitViewport,
+  focusViewport,
   nextViewportWidth,
   nudgeFor,
   parseStoredViewport,
@@ -22,6 +23,7 @@ import {
   screenToWorld,
   snapWidth,
   stepZoom,
+  tweenViewport,
   wheelZoomFactor,
   widthStepFor,
   worldToScreen,
@@ -63,6 +65,35 @@ describe('viewport maths', () => {
     expect(fitted.zoom).toBe(0.5);
     expect(worldToScreen(fitted, { x: 1000, y: 0 })).toEqual({ x: 540, y: LAYOUT_GAP });
     expect(fitViewport({ x: 0, y: 0, width: 100, height: 100 }, size(1000, 1000)).zoom).toBe(1);
+  });
+
+  it('focuses a rect: centred both ways, never past 100%, zoomed out to fit one larger than the view', () => {
+    const small = focusViewport({ x: 500, y: 300, width: 200, height: 100 }, size(1000, 600));
+    expect(small.zoom).toBe(1);
+    expect(worldToScreen(small, { x: 600, y: 350 })).toEqual({ x: 500, y: 300 });
+    const large = focusViewport({ x: 0, y: 0, width: 1840, height: 400 }, size(1000, 600));
+    expect(large.zoom).toBe(0.5);
+    expect(worldToScreen(large, { x: 0, y: 200 })).toEqual({ x: LAYOUT_GAP, y: 300 });
+  });
+
+  it('focuses a rect too tall even at the smallest zoom from its top', () => {
+    const tall = focusViewport({ x: 0, y: 100, width: 100, height: 100_000 }, size(1000, 600));
+    expect(tall.zoom).toBe(0.1);
+    expect(worldToScreen(tall, { x: 0, y: 100 }).y).toBe(LAYOUT_GAP);
+  });
+
+  it('tweens between views from the first to the last, keeping zoom between them', () => {
+    const from = { x: 0, y: 0, zoom: 0.25 };
+    const to = { x: -400, y: -200, zoom: 1 };
+    const area = size(800, 600);
+    expect(tweenViewport(from, to, area, 0)).toEqual(from);
+    expect(tweenViewport(from, to, area, 1)).toEqual(to);
+    const middle = tweenViewport(from, to, area, 0.5);
+    expect(middle.zoom).toBeCloseTo(0.5);
+    // The world point at the middle of the area moves straight from one centre to the other.
+    const centre = (view: typeof from) => screenToWorld(view, { x: 400, y: 300 });
+    expect(centre(middle).x).toBeCloseTo((centre(from).x + centre(to).x) / 2);
+    expect(centre(middle).y).toBeCloseTo((centre(from).y + centre(to).y) / 2);
   });
 
   it('reads back only a valid stored viewport', () => {

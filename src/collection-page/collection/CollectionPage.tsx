@@ -26,7 +26,7 @@
  * On, the thread sidebar on the right (`ThreadSidebar`) is shown and a press on any story starts a
  * thread on the element under the pointer, or on the story as a whole; off, both go (the sidebar's
  * close button does the same). Each frame shows its open threads as pins and their count in its
- * header. The sidebar lists every thread, jumps to one (panning its story into view, which loads it,
+ * header. The sidebar lists every thread, jumps to one (fitting its story in view, which loads it,
  * then its pin) and shows its conversation; a pin opens its thread there too, turning commenting on.
  * J and K open the next and previous open thread; Escape closes the conversation, then leaves
  * commenting. Thread state lives in `useThreads`.
@@ -790,24 +790,38 @@ export function CollectionPage({ collection, channel, viewports }: CollectionPag
   // Threads: comment mode, the draft, the open thread, and their actions.
   const showError = useCallback((message: string) => setNotice({ tone: 'error', message }), []);
   const threadState = useThreads({ collection: shown, channel, onError: showError });
-  const commentActions = useRef<FrameCommentActions | null>(null);
-  commentActions.current = { ...threadState, openThread: threadState.open };
   const { mode: commentMode, setMode: setCommentMode, draft, openId, byItem, reveal, revealed } = threadState;
   const openAnchor = openId ? threadState.threads.find((thread) => thread.id === openId)?.anchor : undefined;
   const openItem =
     openAnchor && openAnchor.type !== 'collection' && byId.has(openAnchor.itemId) ? openAnchor.itemId : null;
 
-  // Jumping to a thread: its story is panned into view (and so loads); its frame then brings the pin
-  // into view (`FrameComments`). A thread without a story on the page has nothing to show.
+  /** Fits a story in the canvas (the area beside the sidebar); false when it is not on the page. */
+  const focusStory = useCallback((itemId: string | null) => {
+    const story = itemId
+      ? pageRef.current?.querySelector<HTMLElement>(`[data-colab-item="${CSS.escape(itemId)}"]`)
+      : null;
+    if (!story || !canvasRef.current) return false;
+    canvasRef.current.focus(story.getBoundingClientRect());
+    return true;
+  }, []);
+
+  // Jumping to a thread: its story is fitted in view (and so loads); its frame then scrolls the pin's
+  // element into view inside the story and marks the pin (`FrameComments`), and calls `revealed`,
+  // which fits the story again in case it grew as it loaded. A thread on the collection, or on a
+  // story no longer on the page, does not move the canvas.
+  const commentActions = useRef<FrameCommentActions | null>(null);
+  commentActions.current = {
+    ...threadState,
+    openThread: threadState.open,
+    revealed: (n) => {
+      focusStory(openItem);
+      revealed(n);
+    },
+  };
   useEffect(() => {
     if (!reveal) return;
-    if (reveal.id !== openId) return revealed(reveal.n);
-    const story = openItem
-      ? pageRef.current?.querySelector<HTMLElement>(`[data-colab-item="${CSS.escape(openItem)}"]`)
-      : null;
-    if (!story || !canvasRef.current) return revealed(reveal.n);
-    canvasRef.current.reveal(story.getBoundingClientRect());
-  }, [reveal, openId, openItem, revealed]);
+    if (reveal.id !== openId || !focusStory(openItem)) revealed(reveal.n);
+  }, [reveal, openId, openItem, revealed, focusStory]);
 
   // J and K: the next and previous open thread, in the sidebar's order.
   const threadOrder = useMemo(() => openThreadOrder(threadState.threads, items), [threadState.threads, items]);

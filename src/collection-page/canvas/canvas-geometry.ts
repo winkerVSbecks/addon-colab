@@ -140,6 +140,45 @@ export function fitViewport(
   };
 }
 
+/**
+ * A viewport that brings one world rect (a story) into view with `padding` around it: centred both
+ * ways, never zoomed in past `maxZoom`, zoomed out to fit one larger than the screen. One still too
+ * tall at the smallest zoom shows from its top.
+ */
+export function focusViewport(
+  rect: Rect,
+  size: Size,
+  { padding = LAYOUT_GAP, maxZoom = 1 }: { padding?: number; maxZoom?: number } = {},
+): Viewport {
+  const availableWidth = Math.max(1, size.width - padding * 2);
+  const availableHeight = Math.max(1, size.height - padding * 2);
+  const zoom = clampZoom(
+    Math.min(maxZoom, availableWidth / Math.max(1, rect.width), availableHeight / Math.max(1, rect.height)),
+  );
+  const height = rect.height * zoom;
+  return {
+    zoom,
+    x: (size.width - rect.width * zoom) / 2 - rect.x * zoom,
+    y: (height > availableHeight ? padding : (size.height - height) / 2) - rect.y * zoom,
+  };
+}
+
+/**
+ * The view part `t` (0 to 1) of the way from one view to another in a screen of `size`: the world
+ * point at the screen's middle moves in a straight line and the zoom changes evenly in scale (so
+ * zooming in from 25% to 100% looks as fast at the start as at the end).
+ */
+export function tweenViewport(from: Viewport, to: Viewport, size: Size, t: number): Viewport {
+  if (t <= 0) return from;
+  if (t >= 1) return to;
+  const middle = { x: size.width / 2, y: size.height / 2 };
+  const a = screenToWorld(from, middle);
+  const b = screenToWorld(to, middle);
+  const zoom = Math.exp(Math.log(from.zoom) + (Math.log(to.zoom) - Math.log(from.zoom)) * t);
+  const centre = { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
+  return { zoom, x: middle.x - centre.x * zoom, y: middle.y - centre.y * zoom };
+}
+
 /** World distance between the background's dots at 100% zoom. */
 export const GRID_STEP = 24;
 /** Zoomed out, the dots thin out (every 2nd, 4th, … world dot) so they stay at least this far apart (screen px). */

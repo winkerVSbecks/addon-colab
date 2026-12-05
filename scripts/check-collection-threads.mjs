@@ -4,7 +4,7 @@
 //   filters, groups and the Comments button;
 // - the thread list scrolls on its own (wheel over it moves neither the stories nor the page);
 // - filters: Open, Waiting on me (the agent spoke last), Resolved, All;
-// - jumping to a thread on a story far down the page, not loaded: the story scrolls into view and
+// - jumping to a thread on a story far down the page, not loaded: the story is fitted in view and
 //   loads, its pin is in view, marked and on its element, and the conversation shows;
 // - Escape closes the conversation, and the next Escape hides the sidebar and leaves comment mode;
 //   J and K open the next and previous open thread;
