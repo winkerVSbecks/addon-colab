@@ -31,7 +31,7 @@ import { flushSync } from 'react-dom';
 
 import { styled } from 'storybook/theming/emotion';
 
-import { PAN_EVENT, type PanEventDetail } from '../comments/frame-geometry';
+import { CANVAS_MOVED_EVENT, PAN_EVENT, type PanEventDetail } from '../comments/frame-geometry';
 import { isTyping } from '../comments/use-threads';
 import { storyFrameQueue } from '../frame/load-queue';
 import {
@@ -187,6 +187,7 @@ export const CanvasSurface = forwardRef<CanvasHandle, CanvasSurfaceProps>(functi
     if (root) {
       root.style.setProperty('--colab-unzoom', String(1 / next.zoom));
       Object.assign(root.style, gridStyle(next));
+      root.dispatchEvent(new Event(CANVAS_MOVED_EVENT, { bubbles: true }));
     }
     storyFrameQueue.hold(MOVE_SETTLE_MS);
     setViewState(next);
