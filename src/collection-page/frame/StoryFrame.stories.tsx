@@ -40,12 +40,19 @@ const waitForStatus = async (canvasElement: HTMLElement, status: string) =>
     { timeout: 10000 },
   );
 
-/** Frozen (the default): animations finished and paused, no interaction. */
-export const Frozen: Story = {
+/** The text the header's Paused/Live button shows, for each frame in the story. */
+const liveLabels = (canvasElement: HTMLElement) =>
+  [...canvasElement.querySelectorAll('[data-story-frame-live-toggle] span > span:not([aria-hidden])')].map(
+    (label) => label.textContent,
+  );
+
+/** Paused (the default): animations finished and paused, no interaction. */
+export const Paused: Story = {
   decorators: themed,
   args: { onRemove: () => {} },
   play: async ({ canvasElement }) => {
     await waitForStatus(canvasElement, 'ready');
+    await expect(liveLabels(canvasElement)).toEqual(['Paused', 'Paused']);
   },
 };
 
@@ -56,6 +63,7 @@ export const Live: Story = {
   play: async ({ canvasElement }) => {
     await waitForStatus(canvasElement, 'ready');
     await expect(canvasElement.querySelector('[data-story-frame-live]')).not.toBeNull();
+    await expect(liveLabels(canvasElement)).toEqual(['Live', 'Live']);
   },
 };
 
@@ -64,7 +72,7 @@ export const WithNote: Story = {
   decorators: themed,
   args: {
     storyId: 'example-header--logged-in',
-    // Narrow enough that the header (and its Live switch) fits each light/dark pane.
+    // Narrow enough that the header (and its Paused/Live switch) fits each light/dark pane.
     width: 420,
     note: 'Check the avatar spacing against the new header spec.',
     onRemove: () => {},
@@ -77,8 +85,8 @@ export const FixedHeight: Story = {
   args: { storyId: 'example-page--logged-out', width: 420, height: 200 },
 };
 
-/** A paused animation: frozen, the spinner stops on its last frame. */
-export const FrozenAnimation: Story = {
+/** A paused animation: the spinner stops on its last frame. */
+export const PausedAnimation: Story = {
   decorators: themed,
   args: { storyId: 'addon-story-frame-animated-target--spinning' },
 };
@@ -165,7 +173,7 @@ function ManyFrames({ count }: { count: number }) {
           key={index}
           storyId={EXAMPLES[index % EXAMPLES.length]!}
           width={480}
-          note={index === 0 ? 'Frozen by default: this spinner should not move.' : undefined}
+          note={index === 0 ? 'Paused by default: this spinner should not move.' : undefined}
           live={live[index] ?? false}
           onLiveChange={(next) => setLive((current) => ({ ...current, [index]: next }))}
         />
