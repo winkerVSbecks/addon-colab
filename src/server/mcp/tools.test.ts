@@ -148,6 +148,7 @@ describe('list_collections', () => {
         collectionId: 'design-review',
         name: 'Design review',
         arrangement: 'grid',
+        view: 'grid',
         url: COLLECTION_URL,
         storyCount: 3,
         threadCount: 3,
@@ -177,6 +178,7 @@ describe('get_collection', () => {
       name: 'Design review',
       description: 'Header and button polish before the 0.2 release.',
       arrangement: 'grid',
+      view: 'grid',
       url: COLLECTION_URL,
       threadCount: 3,
       openThreadCount: 2,
@@ -512,7 +514,7 @@ describe('remove_story, set_story_note, reorder_stories, update_collection', () 
       name: 'Header review',
       description: null,
     });
-    expect(result).toMatchObject({ arrangement: 'rows', name: 'Header review', url: COLLECTION_URL });
+    expect(result).toMatchObject({ arrangement: 'rows', view: 'rows', name: 'Header review', url: COLLECTION_URL });
     expect(result).not.toHaveProperty('description');
     expect(await readCollection('design-review')).toMatchObject({ view: 'rows', name: 'Header review' });
     expect((await call('update_collection', { collectionId: 'design-review' })).text).toMatch(/at least one/);
@@ -523,8 +525,10 @@ describe('remove_story, set_story_note, reorder_stories, update_collection', () 
     expect(refused.text).toMatch(/"grid".*"rows".*"columns".*"canvas"/);
     expect((await readCollection('design-review')).view).toBe('rows');
     // "canvas" is still accepted and reported as the grid it lays out as.
+    // The deprecated `view` result repeats the arrangement, so it is never "canvas".
     expect(await callJson('update_collection', { collectionId: 'design-review', view: 'canvas' })).toMatchObject({
       arrangement: 'grid',
+      view: 'grid',
     });
     expect(await readCollection('design-review')).toMatchObject({ view: 'canvas' });
     expect(await callJson('update_collection', { collectionId: 'design-review', view: 'columns' })).toMatchObject({
@@ -548,6 +552,21 @@ describe('remove_story, set_story_note, reorder_stories, update_collection', () 
     for (const story of arranged.stories) expect(story).not.toHaveProperty('position');
     expect((await readCollection('design-review')).items.every((item) => item.position === undefined)).toBe(true);
     expect(events).toHaveLength(1);
+  });
+
+  it('keeps the reading order when it arranges: placed stories first, then the others in list order', async () => {
+    // List order is header, button, page. On the canvas, page reads first, then button on its right.
+    await callJson('set_story_positions', {
+      collectionId: 'design-review',
+      positions: [
+        { itemId: 'item-button01', position: { x: 600, y: 20 } },
+        { itemId: 'item-page01', position: { x: 0, y: 0 } },
+      ],
+    });
+    const arranged = await callJson('update_collection', { collectionId: 'design-review', view: 'rows' });
+    const order = ['item-page01', 'item-button01', 'item-header01'];
+    expect(arranged.stories.map((story: { itemId: string }) => story.itemId)).toEqual(order);
+    expect((await readCollection('design-review')).items.map((item) => item.id)).toEqual(order);
   });
 });
 

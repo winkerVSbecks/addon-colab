@@ -139,6 +139,8 @@ interface CollectionOverview {
   description?: string;
   /** How the page lays out stories without a position (update_collection { view }). */
   arrangement: Arrangement;
+  /** @deprecated The same value as `arrangement`, kept for readers of 0.2 results. */
+  view: Arrangement;
   /** The viewport for stories without their own (update_collection): a viewport name or a width in px. */
   viewport?: string | number;
   /** The collection page in Storybook; give it to the user. */
@@ -263,6 +265,7 @@ export function summarizeOverview(collection: CollectionFile, context: FormatCon
     name: collection.name,
     ...(collection.description ? { description: collection.description } : {}),
     arrangement: arrangementOf(collection.view),
+    view: arrangementOf(collection.view),
     ...(collection.viewport ? { viewport: viewportValue(collection.viewport) } : {}),
     url: context.collectionUrl(collection.id),
     updatedAt: collection.updatedAt,
