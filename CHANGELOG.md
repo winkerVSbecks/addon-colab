@@ -15,11 +15,11 @@ Every collection is now a canvas. Grid, Rows and Columns are no longer views you
 - **Storybook's toolbar is hidden on collection pages**, as the addons panel already was. It comes back when you open a story. Storybook's zoom is set to 100% when a collection opens and stays there: the canvas has its own zoom, so there is only one.
 - **The collection menu.** The collection's name in the collection toolbar is now a menu: **Add stories…**, **Rename…**, **Delete…**, every other collection to switch to, and **New collection…**. **Add stories…** opens a dialog where you search the project's stories and add the ones you check to the end of the collection. The **Collections** menu and **Add to collection** stay in Storybook's toolbar on story pages.
 - **Agent tools describe arrangements.** `update_collection { view }` now arranges the stories as the Arrange menu does: it puts the list in reading order (placed stories top to bottom, then left to right, then the others in list order), saves the arrangement and removes every story's position in the same write. Collection results report `arrangement` (`"grid"`, `"rows"` or `"columns"`). The `view` input still takes `"grid"`, `"rows"`, `"columns"` and `"canvas"` (laid out as a grid).
+- **Default story width.** A story with no viewport is 480 pixels wide. Grid's 1280 × 800 desktop size and Rows' page width are gone with those views.
 
 ### Deprecated
 
 - **`view` in agent tool results.** Collection results still include `view`, with the same value as `arrangement` (so a collection saved as `"canvas"` reports `"grid"`). Read `arrangement` instead; `view` will be removed from results in a later release. The `view` input of `create_collection` and `update_collection` is not deprecated.
-- **Default story width.** A story with no viewport is 480 pixels wide. Grid's 1280 × 800 desktop size and Rows' page width are gone with those views.
 
 ### Added
 
