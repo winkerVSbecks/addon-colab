@@ -53,7 +53,7 @@ export const Paused: Story = {
   args: { onRemove: () => {} },
   play: async ({ canvasElement }) => {
     await waitForStatus(canvasElement, 'ready');
-    await expect(liveLabels(canvasElement)).toEqual(['Paused', 'Paused']);
+    await expect(liveLabels(canvasElement)).toEqual(['Paused']);
   },
 };
 
@@ -64,7 +64,7 @@ export const Live: Story = {
   play: async ({ canvasElement }) => {
     await waitForStatus(canvasElement, 'ready');
     await expect(canvasElement.querySelector('[data-story-frame-live]')).not.toBeNull();
-    await expect(liveLabels(canvasElement)).toEqual(['Live', 'Live']);
+    await expect(liveLabels(canvasElement)).toEqual(['Live']);
   },
 };
 
@@ -73,7 +73,7 @@ export const WithNote: Story = {
   decorators: themed,
   args: {
     storyId: 'example-header--logged-in',
-    // Narrow enough that the header (and its Paused/Live switch) fits each light/dark pane.
+    // Narrow enough that the header (and its Paused/Live switch) fits the pane.
     width: 420,
     note: 'Check the avatar spacing against the new header spec.',
     onRemove: () => {},
