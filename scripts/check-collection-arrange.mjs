@@ -207,11 +207,11 @@ const menuState = () =>
       (doc.activeElement?.hasAttribute('data-colab-arrange-menu') ? 'button' : null),
     button: doc.querySelector('[data-colab-arrange-menu]')?.getAttribute('aria-label'),
     haspopup: doc.querySelector('[data-colab-arrange-menu]')?.getAttribute('aria-haspopup'),
-    viewportHaspopup: doc.querySelector('[data-colab-viewport-menu="collection"]')?.getAttribute('aria-haspopup'),
+    viewportHaspopup: doc.querySelector('[data-colab-viewport-menu="item"]')?.getAttribute('aria-haspopup'),
   }));
 let menu = await menuState();
 check(
-  'the Arrange button says it opens a menu; the viewport menu (menu + width form) a dialog',
+  "the Arrange button says it opens a menu; a story's viewport menu (menus + width form) a dialog",
   menu.button === 'Arrange stories' && menu.haspopup === 'menu' && menu.viewportHaspopup === 'dialog',
   menu,
 );

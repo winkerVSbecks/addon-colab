@@ -1,5 +1,5 @@
 // Follow-ups from the V2-3b and V2-6 verification:
-// - the viewport menu is one tab stop: it opens with focus on the checked option, arrow keys and
+// - a story's viewport menu is one tab stop: it opens with focus on the checked option, arrow keys and
 //   Home/End move between options without choosing, Enter chooses; the custom width shows its own
 //   message ("Enter a whole number from 40 to 4000.") for an empty, too small, too large or decimal
 //   width, never the browser's;
@@ -82,18 +82,19 @@ try {
   await waitForFramesReady(page);
 
   // ---- Viewport menu keyboard ------------------------------------------------------------------
-  const trigger = preview.locator('[data-colab-viewport-menu="collection"]');
+  const trigger = preview.locator('[data-colab-item="labels"] [data-colab-viewport-menu="item"]');
+  const itemViewport = () => readCollection().items.find((item) => item.id === 'labels').viewport ?? null;
   await trigger.click();
   await preview.locator('[data-colab-viewport-panel]').waitFor();
   await page.waitForTimeout(150);
   check(
-    'the viewport menu opens with focus on the checked option (Auto)',
+    'the viewport menu opens with focus on the checked option (Use collection viewport)',
     (await focused()) === 'default',
     await focused(),
   );
   check('it has one tab stop', JSON.stringify(await tabStops()) === '["default"]', await tabStops());
   await page.keyboard.press('ArrowDown');
-  const afterDown = { focused: await focused(), stops: await tabStops(), viewport: readCollection().viewport ?? null };
+  const afterDown = { focused: await focused(), stops: await tabStops(), viewport: itemViewport() };
   check(
     'ArrowDown moves focus and the tab stop to the next option without choosing it',
     afterDown.focused === 'mobile1' && JSON.stringify(afterDown.stops) === '["mobile1"]' && afterDown.viewport === null,
@@ -110,7 +111,7 @@ try {
   await page.keyboard.press('Enter');
   await preview.locator('[data-colab-viewport-panel]').waitFor({ state: 'detached' });
   await page.waitForTimeout(600);
-  check('Enter chooses the focused option', readCollection().viewport?.name === 'tablet', readCollection().viewport);
+  check('Enter chooses the focused option', itemViewport()?.name === 'tablet', itemViewport());
   await trigger.click();
   await preview.locator('[data-colab-viewport-panel]').waitFor();
   await page.waitForTimeout(150);
@@ -119,7 +120,7 @@ try {
   await page.keyboard.press('Enter');
   await preview.locator('[data-colab-viewport-panel]').waitFor({ state: 'detached' });
   await page.waitForTimeout(600);
-  check('Home, Enter goes back to Auto', readCollection().viewport === undefined, readCollection().viewport);
+  check('Home, Enter goes back to the collection viewport', itemViewport() === null, itemViewport());
   await waitForFramesReady(page);
 
   // ---- Custom width message --------------------------------------------------------------------
@@ -140,7 +141,7 @@ try {
     Object.values(messages).every((message) => message === 'Enter a whole number from 40 to 4000.'),
     messages,
   );
-  check('nothing invalid was saved', readCollection().viewport === undefined, readCollection().viewport);
+  check('nothing invalid was saved', itemViewport() === null, itemViewport());
   await page.keyboard.press('Escape');
   await preview.locator('[data-colab-viewport-panel]').waitFor({ state: 'detached' });
 
