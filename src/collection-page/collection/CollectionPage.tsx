@@ -15,12 +15,12 @@
  * or with the arrow keys on its grip (Shift: larger steps). Its width handle tries it at another width (`../canvas/WidthHandle`): a temporary
  * width in this browser tab only (`../canvas/temporary-widths`), never saved, marked in its title bar
  * with a reset button. Choosing a viewport in a menu is how a width is saved, and clears the temporary
- * width (the toolbar menu: every story's).
+ * width ("Apply to all stories": every story's).
  *
  * Viewports (`src/viewports.ts`): a story renders at, in order, its temporary width, its per-story
- * viewport (frame header menu), its own Storybook viewport, the collection-wide one (toolbar menu),
- * else `STORY_WIDTH`. A frame loads with the matching viewport global in its URL, so only frames whose
- * viewport changes reload.
+ * viewport (frame header menu), its own Storybook viewport, the collection-wide one ("Apply to all
+ * stories" in any frame's menu), else `STORY_WIDTH`. A frame loads with the matching viewport global
+ * in its URL, so only frames whose viewport changes reload.
  *
  * Comments (`../comments`): the toolbar's Comments button (or `C`) turns commenting on and off.
  * On, the thread sidebar on the right (`ThreadSidebar`) is shown and a press on any story starts a
@@ -95,7 +95,8 @@ import { type Draft, isTyping, useCommentModeKeys, useThreads } from '../comment
 import { StoryFrame, storyFrameTitles } from '../frame/StoryFrame';
 import { CollectionNameMenu } from './CollectionNameMenu';
 import { CollectionToolbar } from './CollectionToolbar';
-import { ViewportMenu } from './ViewportMenu';
+import { AUTO, ViewportMenu } from './ViewportMenu';
+import { rendersEverywhere, viewportToApply } from './apply-viewport';
 import { useStoryViewports } from './use-story-viewports';
 import type { ViewportConfig } from './viewport-config';
 import { FRAME_BORDER, STORY_WIDTH } from './collection-layout';
@@ -233,6 +234,10 @@ interface ItemActions {
   setResizeGuides: (guides: readonly SnapGuide[]) => void;
   /** Sets (null: resets) a story's temporary width, in this tab only. */
   setTemporaryWidth: (itemId: string, width: number | null) => void;
+  /** Gives every story the viewport this story renders at, or (`auto`) no collection viewport. */
+  applyViewportToAll: (itemId: string, auto?: boolean) => void;
+  /** Resets every story's temporary width. */
+  resetTemporaryWidths: () => void;
 }
 
 /** How one item's frame is sized and what its header's viewport menu says. */
@@ -253,6 +258,13 @@ interface ItemViewport {
   defaultHint: string;
   /** Waiting to know the story's own viewport. */
   pending: boolean;
+  /** "Apply to all stories": the viewport this story renders at, and whether every story already does. */
+  applyLabel: string;
+  appliedEverywhere: boolean;
+  /** Whether every story already renders at Auto (no collection viewport). */
+  autoEverywhere: boolean;
+  /** Stories that set a viewport in their story file (they keep it when one is applied to all). */
+  fromStoryFile: number;
 }
 
 interface CollectionItemProps {
@@ -263,6 +275,8 @@ interface CollectionItemProps {
   frame: ItemViewport;
   /** The story's temporary width, ahead of every saved viewport. */
   temporaryWidth?: number;
+  /** Stories at a temporary width, in this collection. */
+  temporaryCount: number;
   options: readonly ViewportOption[];
   live: boolean;
   actions: { readonly current: ItemActions | null };
@@ -290,6 +304,7 @@ const CollectionItem = memo(function CollectionItem({
   moving = false,
   frame,
   temporaryWidth,
+  temporaryCount,
   options,
   live,
   actions,
@@ -365,7 +380,6 @@ const CollectionItem = memo(function CollectionItem({
               />
             )}
             <ViewportMenu
-              scope="item"
               options={options}
               value={item.viewport}
               onChange={(choice) => actions.current?.setViewport(item.id, choice)}
@@ -375,6 +389,18 @@ const CollectionItem = memo(function CollectionItem({
               label={frame.label}
               type={frame.type}
               ariaLabel={`Viewport for ${title}`}
+              applyToAll={{
+                label: frame.applyLabel,
+                done: frame.appliedEverywhere && temporaryCount === 0,
+                fromStoryFile: frame.fromStoryFile,
+                onApply: () => actions.current?.applyViewportToAll(item.id),
+                auto: {
+                  hint: `${STORY_WIDTH} wide`,
+                  done: frame.autoEverywhere && temporaryCount === 0,
+                  onApply: () => actions.current?.applyViewportToAll(item.id, true),
+                },
+              }}
+              temporary={{ count: temporaryCount, onReset: () => actions.current?.resetTemporaryWidths() }}
             />
           </>
         }
@@ -459,15 +485,29 @@ export function CollectionPage({ collection, channel, viewports }: CollectionPag
     requestCollection(channel, 'reportViewportOptions', { options: [...options] }).catch(() => undefined);
   }, [channel, options]);
   const typeOf = (key: string | undefined) => options.find((option) => option.key === key)?.type;
-  const collectionViewport = choiceViewport(shown.viewport, options);
   const collectionChoice = shown.viewport;
   // One object per item, and the previous one while its values are the same, so a change to one item
   // (or anything else frameFor reads) only re-renders the items whose frame actually changed.
   const previousFrames = useRef(new Map<string, ItemViewport>());
   const frames = useMemo(() => {
     const next = new Map<string, ItemViewport>();
+    const context = { own, collection: collectionChoice, options };
+    const fromStoryFile = items.filter((item) => own.get(item.storyId)).length;
+    // Stories at the same viewport share the answer.
+    const everywhere = new Map<string, boolean>();
+    const autoEverywhere = rendersEverywhere(null, items, context);
+    everywhere.set('null', autoEverywhere);
     for (const item of items) {
-      const frame = frameFor(item);
+      const choice = viewportToApply(item, context);
+      const key = JSON.stringify(choice);
+      if (!everywhere.has(key)) everywhere.set(key, rendersEverywhere(choice, items, context));
+      const frame = {
+        ...frameFor(item),
+        applyLabel: choiceViewport(choice ?? undefined, options)?.label ?? AUTO,
+        appliedEverywhere: everywhere.get(key)!,
+        autoEverywhere,
+        fromStoryFile,
+      };
       const previous = previousFrames.current.get(item.id);
       next.set(item.id, previous && sameItemViewport(previous, frame) ? previous : frame);
     }
@@ -475,7 +515,9 @@ export function CollectionPage({ collection, channel, viewports }: CollectionPag
     return next;
     // frameFor reads exactly these.
   }, [items, own, collectionChoice, options]);
-  function frameFor(item: StoryItem): ItemViewport {
+  function frameFor(
+    item: StoryItem,
+  ): Omit<ItemViewport, 'applyLabel' | 'appliedEverywhere' | 'autoEverywhere' | 'fromStoryFile'> {
     const story = own.get(item.storyId);
     const resolved = resolveStoryViewport({
       item: item.viewport,
@@ -565,10 +607,10 @@ export function CollectionPage({ collection, channel, viewports }: CollectionPag
     setNotice({ tone: 'error', message: `${what}: ${errorMessage(error)}` });
   }, []);
 
-  // A toolbar choice (even the checked one) reaches every story, in one write: it sets the collection
+  // "Apply to all stories" in a story's menu reaches every story, in one write: it sets the collection
   // viewport and clears each story's own viewport in this collection. Only a viewport set in a story
   // file still wins. It also resets temporary widths, so the choice always visibly takes effect.
-  const changeViewport = (choice: ViewportChoice | null) => {
+  const applyViewportToAll = (choice: ViewportChoice | null) => {
     temporary.clear();
     apply((current) => clearStoryItemViewports(setCollectionViewport(current, choice)));
     requestCollection(channel, 'setViewport', { id: collection.id, viewport: choice, applyToAll: true }).catch(
@@ -764,6 +806,12 @@ export function CollectionPage({ collection, channel, viewports }: CollectionPag
     },
     setResizeGuides,
     setTemporaryWidth: temporary.set,
+    applyViewportToAll: (itemId, auto) => {
+      const item = byId.get(itemId)?.item;
+      if (auto) applyViewportToAll(null);
+      else if (item) applyViewportToAll(viewportToApply(item, { own, collection: collectionChoice, options }));
+    },
+    resetTemporaryWidths: temporary.clear,
   };
 
   // Drops: stories from the sidebar, anywhere on the page; they land where they are dropped.
@@ -882,6 +930,7 @@ export function CollectionPage({ collection, channel, viewports }: CollectionPag
         moving={drag?.itemId === id}
         frame={frames.get(id)!}
         temporaryWidth={temporary.widths.get(id)}
+        temporaryCount={temporary.widths.size}
         options={options}
         live={live[id] ?? false}
         actions={actions}
@@ -911,21 +960,6 @@ export function CollectionPage({ collection, channel, viewports }: CollectionPag
         commenting={commentMode}
         onCommentingChange={setCommentMode}
         openThreads={threadState.threads.filter((thread) => thread.status === 'open').length}
-        viewportMenu={
-          <ViewportMenu
-            scope="collection"
-            options={options}
-            value={shown.viewport}
-            onChange={changeViewport}
-            defaultLabel="Auto"
-            defaultHint={`${STORY_WIDTH}px wide`}
-            label={collectionViewport?.label}
-            type={collectionViewport ? (collectionViewport.key ? typeOf(collectionViewport.key) : 'custom') : undefined}
-            ariaLabel="Viewport for every story"
-            fromStoryFile={items.filter((item) => own.get(item.storyId)).length}
-            temporary={{ count: temporary.widths.size, onReset: temporary.clear }}
-          />
-        }
       />
       <Main>
         <CanvasSurface

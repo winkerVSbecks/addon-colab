@@ -123,7 +123,6 @@ export const Empty: Story = {
     ].map((el) => [...el.attributes].find((attr) => attr.name.startsWith('data-colab-'))!.name);
     await expect(order).toEqual([
       'data-colab-arrange-menu',
-      'data-colab-viewport-menu',
       'data-colab-toolbar-divider',
       'data-colab-comments-toggle',
     ]);
@@ -332,16 +331,16 @@ export const CanvasPlaced: Story = {
     await waitFor(() => expect(marker()).toBeNull());
     await expect(handle.getAttribute('aria-valuetext')).toContain('414 pixels');
 
-    // "Reset temporary widths" in the toolbar's viewport menu resets every story.
+    // "Reset temporary widths" in any story's viewport menu resets every story.
     handle.focus();
     await userEvent.keyboard('{ArrowRight}');
     await waitFor(() => expect(marker()).toHaveAttribute('data-colab-temporary-width', '424'));
     // 424 is no viewport's width, so the marker shows only the width.
     await expect(marker()!.textContent).toBe('424 px');
-    await userEvent.click(canvasElement.querySelector<HTMLElement>('[data-colab-viewport-menu="collection"]')!);
+    await userEvent.click(item('item_0').querySelector<HTMLElement>('[data-colab-viewport-menu="item"]')!);
     const body = within(canvasElement.ownerDocument.body);
     await expect(await body.findByText(/1 story has a temporary width on the canvas/)).toBeVisible();
-    await userEvent.click(body.getByRole('button', { name: 'Reset temporary widths' }));
+    await userEvent.click(body.getByRole('menuitem', { name: /Reset temporary widths/ }));
     await waitFor(() => expect(marker()).toBeNull());
     await expect(handle.getAttribute('aria-valuetext')).toContain('414 pixels');
     await expect(writes().length).toBe(before);
@@ -349,10 +348,10 @@ export const CanvasPlaced: Story = {
 };
 
 /**
- * Every story has its own viewport in the collection. Choosing in the toolbar's viewport menu sets
- * the collection's viewport and clears each story's own, in one write, so every story follows it. A
- * story's own menu marks a viewport of its own and offers "Use collection viewport"; the next
- * toolbar choice (even the checked one) clears it again.
+ * Every story has its own viewport in the collection. "Apply to all stories" in one story's menu sets
+ * the collection's viewport to that story's and clears each story's own, in one write, so every story
+ * follows it. It is disabled while every story already renders at that viewport. A story's own menu
+ * marks a viewport of its own and offers "Use collection viewport".
  */
 export const ViewportForEveryStory: Story = {
   name: 'Viewport for every story',
@@ -380,25 +379,33 @@ export const ViewportForEveryStory: Story = {
     const width = (id: string) => item(id).querySelector('iframe')!.offsetWidth;
     const ids = ['item_0', 'item_1', 'item_2'];
     const itemMenu = (id: string) => item(id).querySelector<HTMLElement>('[data-colab-viewport-menu="item"]')!;
-    const toolbarMenu = () => canvasElement.querySelector<HTMLElement>('[data-colab-viewport-menu="collection"]')!;
     const setViewports = () => sent.filter((request) => request.op === 'setViewport');
+    const applyAll = () => body.findByRole('menuitem', { name: /Apply to all stories/ });
 
     await waitFor(() => expect(ids.map(width)).toEqual([320, 414, 600]));
     for (const id of ids) await expect(itemMenu(id)).toHaveAttribute('data-colab-viewport-own');
+    await expect(canvasElement.querySelector('[data-colab-collection-toolbar] [data-colab-viewport-menu]')).toBeNull();
 
-    // The toolbar names no skipped stories and offers no "Apply to all stories".
-    await userEvent.click(toolbarMenu());
-    await body.findByRole('menu', { name: 'Viewports' });
-    await expect(body.queryByText(/so this setting skips/)).toBeNull();
-    await expect(body.queryByRole('button', { name: 'Apply to all stories' })).toBeNull();
-
-    // Tablet reaches every story, in one write that clears their own viewports.
-    await userEvent.click(body.getByRole('menuitemradio', { name: /Tablet/ }));
+    // A story chooses Tablet, then applies it to every story, in one write that clears their own viewports.
+    await userEvent.click(itemMenu('item_1'));
+    await userEvent.click(await body.findByRole('menuitemradio', { name: /Tablet/ }));
+    await waitFor(() => expect(width('item_1')).toBe(834));
+    await userEvent.click(itemMenu('item_1'));
+    const apply = await applyAll();
+    await expect(apply).toHaveAccessibleDescription(/Every story renders at Tablet/);
+    await userEvent.click(apply);
     await waitFor(() => expect(ids.map(width)).toEqual([834, 834, 834]));
     for (const id of ids) await expect(itemMenu(id)).not.toHaveAttribute('data-colab-viewport-own');
     await expect(setViewports()).toEqual([
       { op: 'setViewport', args: { id: 'checkout-review', viewport: { name: 'tablet' }, applyToAll: true } },
     ]);
+
+    // Now every story renders at Tablet: applying it again would change nothing.
+    await userEvent.click(itemMenu('item_2'));
+    await expect(await applyAll()).toHaveAttribute('aria-disabled', 'true');
+    await expect(await applyAll()).toHaveAccessibleDescription('Every story already renders at Tablet.');
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(body.queryByRole('menu', { name: 'Viewports' })).toBeNull());
 
     // A story's own menu still sets that story apart, and says so.
     await userEvent.click(itemMenu('item_0'));
@@ -408,21 +415,20 @@ export const ViewportForEveryStory: Story = {
     await expect(itemMenu('item_0')).toHaveAccessibleName(/Small mobile, its own/);
     await userEvent.click(itemMenu('item_0'));
     await expect(await body.findByText(/Its own viewport in this collection: Small mobile/)).toBeVisible();
-    // "Use collection viewport" puts it back on the toolbar's choice.
+    // "Use collection viewport" puts it back on the collection's.
     await userEvent.click(body.getByRole('menuitemradio', { name: /Use collection viewport/ }));
     await waitFor(() => expect(width('item_0')).toBe(834));
     await expect(itemMenu('item_0')).not.toHaveAttribute('data-colab-viewport-own');
 
-    // Choosing the checked toolbar entry again clears a story's own viewport too.
+    // "Apply Auto to all stories" clears the collection's viewport.
     await userEvent.click(itemMenu('item_1'));
-    await userEvent.click(await body.findByRole('menuitemradio', { name: /Large mobile/ }));
-    await waitFor(() => expect(width('item_1')).toBe(414));
-    await userEvent.click(toolbarMenu());
-    const tablet = await body.findByRole('menuitemradio', { name: /Tablet/ });
-    await expect(tablet).toHaveAttribute('aria-checked', 'true');
-    await userEvent.click(tablet);
-    await waitFor(() => expect(ids.map(width)).toEqual([834, 834, 834]));
-    await expect(setViewports().at(-1)!.args).toMatchObject({ viewport: { name: 'tablet' }, applyToAll: true });
+    await userEvent.click(await body.findByRole('menuitem', { name: /Apply Auto to all stories/ }));
+    await waitFor(() => expect(ids.map(width)).toEqual([480, 480, 480]));
+    await expect(setViewports().at(-1)!.args).toMatchObject({ viewport: null, applyToAll: true });
+    await userEvent.click(itemMenu('item_1'));
+    await expect(await applyAll()).toHaveAttribute('aria-disabled', 'true');
+    await expect(body.queryByRole('menuitem', { name: /Apply Auto/ })).toBeNull();
+    await userEvent.keyboard('{Escape}');
     await waitFor(() => expect(body.queryByRole('menu', { name: 'Viewports' })).toBeNull());
   },
 };
