@@ -11,6 +11,10 @@ All notable changes to `storybook-addon-colab` are recorded here. The format fol
 - **View modes from any story.** **Modes** in Storybook's toolbar, shown on stories that have modes, shows the open story's modes side by side on its own page. Nothing is saved unless you choose **Save as collection**. Also in static builds, without saving. The story still renders under the page, so its play function runs on the story, also when a link or a reload opens the page.
 - Collection files stay `schemaVersion: 3`; items gain an optional `modes`, and story and element anchors an optional `mode`. Files without them read as before.
 
+### Changed
+
+- **The story header's Live button says Paused.** It names the story's current state: **Paused** with the pause icon (the default), **Live** with the play icon. Its tooltip and accessible name say the state and what pressing does. It keeps its width when you toggle it. When stories load and what Live does are unchanged.
+
 ## [0.4.0] - 2026-12-05
 
 ### Added

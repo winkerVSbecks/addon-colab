@@ -1,6 +1,6 @@
 /**
  * How a story frame looks, without any loading logic: a header (the story's title, which opens the
- * story in Storybook; a Live switch; a remove button), the item's note, and a body of a given size
+ * story in Storybook; a Paused/Live switch; a remove button), the item's note, and a body of a given size
  * that holds the story's iframe or a message. `StoryFrame` drives it; stories render it directly to
  * show every state.
  */
@@ -120,6 +120,13 @@ const ModeLabel = styled.span(({ theme }) => ({
   lineHeight: '20px',
   color: theme.textMutedColor,
 }));
+
+/** Holds both state names in one cell so the button is as wide as the longer one and never moves. */
+const LiveLabel = styled.span({
+  display: 'inline-grid',
+  '& > span': { gridArea: '1 / 1', textAlign: 'center' },
+  '& > [aria-hidden]': { visibility: 'hidden' },
+});
 
 const Actions = styled.div({ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 2, flex: 'none' });
 
@@ -263,6 +270,9 @@ export function StoryFrameView({
   const bodyWidth = fit ? fit.width : Math.round(width * scale);
   const bodyBoxHeight = fit ? fit.height : Math.round(bodyHeight * scale);
   const stageLeft = fit ? Math.max(0, Math.round((fit.width - width * drawScale) / 2)) : 0;
+  const liveHint = live
+    ? 'Live: interactive and hot-reloads. Press to pause'
+    : 'Paused: animations stopped, no interaction. Press to make live';
   const onTitleClick = (event: React.MouseEvent<HTMLAnchorElement>) => {
     if (!onOpenStory || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
@@ -304,13 +314,16 @@ export function StoryFrameView({
               variant="ghost"
               padding="small"
               size="small"
-              ariaLabel={live ? 'Live: interactive and hot-reloads. Press to freeze' : 'Frozen. Press to make live'}
-              tooltip={live ? 'Live' : 'Frozen'}
+              ariaLabel={liveHint}
+              tooltip={liveHint}
               data-story-frame-live-toggle=""
               onClick={() => onLiveChange(!live)}
             >
               {live ? <PlayIcon /> : <PauseIcon />}
-              Live
+              <LiveLabel>
+                <span>{live ? 'Live' : 'Paused'}</span>
+                <span aria-hidden="true">{live ? 'Paused' : 'Live'}</span>
+              </LiveLabel>
             </ToggleButton>
           )}
           {onRemove && (

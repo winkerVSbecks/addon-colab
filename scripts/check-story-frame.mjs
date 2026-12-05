@@ -1,7 +1,9 @@
 // The story frame (src/collection-page/frame): one story per iframe, loaded only near the viewport.
 // - with 20 frames on a page, only the frames near the viewport have an iframe, and scrolling loads
 //   the next ones and unloads the ones left far behind;
-// - a frozen frame (freeze=finished) has its animations paused; Live reloads it without freeze;
+// - a paused frame (freeze=finished) has its animations paused; Live reloads it without freeze;
+// - the header button names the state ("Paused" with the pause icon, "Live" with the play icon)
+//   and keeps its width when toggled;
 // - clicking a frame's title opens that story in Storybook.
 // Uses the story "Addon/Story frame › Many". Run with `pnpm check:browser story-frame`, or:
 //   SB=http://127.0.0.1:6006 COLLECTION_DIR=$TMPDIR/x node scripts/check-story-frame.mjs
@@ -91,7 +93,7 @@ await page.waitForFunction(
 );
 await page.waitForTimeout(1500);
 
-// Frozen: the spinner's animation is paused, and its iframe is frozen (freeze=finished).
+// Paused: the spinner's animation is paused, and its iframe is frozen (freeze=finished).
 const spinner = async () => {
   // The first frame on the page shows the spinner (so do frames 8 and 15).
   const handle = await page.$('[data-story-frame] iframe');
@@ -123,8 +125,30 @@ await page.waitForTimeout(400);
 const after = (await spinner())?.state.transform;
 check('… and does not move', before === after, { before, after });
 
+// The header button names the current state and keeps its width.
+const toggle = page.locator('[data-story-frame]').first().locator('[data-story-frame-live-toggle]');
+const toggleState = () =>
+  toggle.evaluate((el) => {
+    const label = el.querySelector('span > span:not([aria-hidden])');
+    return {
+      name: el.getAttribute('aria-label'),
+      text: label?.textContent,
+      pressed: el.getAttribute('aria-checked'),
+      icon: el.querySelector('svg')?.outerHTML.length,
+      width: el.getBoundingClientRect().width,
+    };
+  });
+const paused = await toggleState();
+const pausedByName = await page
+  .locator('[data-story-frame]')
+  .first()
+  .getByRole('switch', { name: 'Paused: animations stopped, no interaction. Press to make live' })
+  .count();
+check('a paused story\'s button reads "Paused"', paused.text === 'Paused' && paused.pressed === 'false', paused);
+check('… and its accessible name says the state and what pressing does', pausedByName === 1, paused.name);
+
 // Live: reloads without freeze; the animation runs.
-await page.locator('[data-story-frame]').first().locator('[data-story-frame-live-toggle]').click();
+await toggle.click();
 await page.waitForFunction(
   () => {
     const frame = document.querySelector('[data-story-frame]');
@@ -138,6 +162,21 @@ const live = await spinner();
 check('Live reloads the story without freeze', live && !live.url.includes('freeze'), live?.url);
 check('… and without embed, so its play function runs', live && !live.url.includes('embed'), live?.url);
 check('… and its animation runs', live?.state.playStates.includes('running'), live?.state);
+const liveToggle = await toggleState();
+check(
+  'a live story\'s button reads "Live", with a different icon',
+  liveToggle.text === 'Live' && liveToggle.pressed === 'true' && liveToggle.icon !== paused.icon,
+  liveToggle,
+);
+check(
+  '… named "Live: … Press to pause"',
+  liveToggle.name === 'Live: interactive and hot-reloads. Press to pause',
+  liveToggle.name,
+);
+check('… and the button keeps its width', Math.abs(liveToggle.width - paused.width) < 1, {
+  paused: paused.width,
+  live: liveToggle.width,
+});
 
 // Height follows the story: each loaded frame's iframe is as tall as the story it shows.
 const heights = [];
