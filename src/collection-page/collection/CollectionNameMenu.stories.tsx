@@ -103,7 +103,9 @@ export const InTheToolbar: ToolbarStory = {
   ),
   play: async ({ canvasElement, args }) => {
     const body = within(canvasElement.ownerDocument.body);
-    const button = within(canvasElement).getByRole('button', { name: /collection menu/ });
+    // The light toolbar (the story shows a light and a dark one).
+    const bar = canvasElement.querySelector<HTMLElement>('[data-colab-collection-toolbar]')!;
+    const button = within(bar).getByRole('button', { name: /collection menu/ });
     button.focus();
     await userEvent.keyboard('{ArrowDown}');
     let menu = await body.findByRole('menu', { name: 'Collection' });
@@ -127,12 +129,26 @@ export const InTheToolbar: ToolbarStory = {
   },
 };
 
-/** At 300px the other buttons show only their icons and a long name is cut short; nothing overflows. */
+/**
+ * At 300px the other buttons show only their icons, the description and story count are hidden (still
+ * read out), and a long name keeps several characters before its ellipsis; nothing overflows.
+ */
 export const InANarrowToolbar: ToolbarStory = {
   ...InTheToolbar,
   args: { width: 300, name: 'Onboarding flow, second pass with the new illustrations', onRequest: fn() },
   play: async ({ canvasElement }) => {
     const bar = canvasElement.querySelector<HTMLElement>('[data-colab-collection-toolbar]')!;
     await expect(bar.scrollWidth).toBeLessThanOrEqual(bar.clientWidth);
+    const canvas = within(bar);
+    const name = canvas.getByRole('button', { name: /collection menu/ }).querySelector('span')!;
+    await expect(name.getBoundingClientRect().width).toBeGreaterThanOrEqual(80);
+    await expect(name.scrollWidth).toBeGreaterThan(name.clientWidth);
+    await expect(canvas.getByText('6 stories').getBoundingClientRect().width).toBeLessThanOrEqual(1);
+    const barBox = bar.getBoundingClientRect();
+    for (const button of canvas.getAllByRole('button')) {
+      const box = button.getBoundingClientRect();
+      await expect(box.width).toBeGreaterThan(0);
+      await expect(box.right).toBeLessThanOrEqual(barBox.right);
+    }
   },
 };

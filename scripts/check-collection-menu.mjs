@@ -7,6 +7,7 @@
 // - New collection creates one and opens it; picking a collection in the list opens it;
 // - Delete removes the collection and leaves its page;
 // - Storybook's Alt+= / Alt+- zoom shortcuts do nothing on a collection page;
+// - in a 300px toolbar (the InANarrowToolbar story) the name keeps several characters and nothing overflows;
 // - a light screenshot with the menu open, and one of the Add stories dialog.
 // Run with `pnpm check:browser collection-menu`.
 import { existsSync } from 'node:fs';
@@ -159,6 +160,35 @@ try {
     ),
     page.url(),
   );
+
+  // ---- A 300px toolbar: the name keeps several characters; nothing overflows ---------------------
+  await page.goto(`${SB}/iframe.html?id=addon-collection-page-collection-menu--in-a-narrow-toolbar&viewMode=story`);
+  await page.locator('[data-colab-collection-menu]').first().waitFor();
+  const narrow = await page.evaluate(() => {
+    const bar = document.querySelector('[data-colab-collection-toolbar]');
+    const name = document.querySelector('[data-colab-collection-menu] span');
+    const count = document.querySelector('[data-colab-collection-count]');
+    const right = bar.getBoundingClientRect().right;
+    const buttons = [...bar.querySelectorAll('button')].map((b) => b.getBoundingClientRect());
+    return {
+      bar: bar.getBoundingClientRect().width,
+      overflow: bar.scrollWidth - bar.clientWidth,
+      name: Math.round(name.getBoundingClientRect().width),
+      cut: name.scrollWidth > name.clientWidth,
+      count: count.getBoundingClientRect().width,
+      countText: count.textContent,
+      buttons: buttons.length,
+      reachable: buttons.every((box) => box.width > 0 && box.right <= right),
+    };
+  });
+  check('a 300px toolbar does not overflow', narrow.bar === 300 && narrow.overflow <= 0, narrow);
+  check('… the name keeps at least 80px and ends in an ellipsis', narrow.name >= 80 && narrow.cut, narrow);
+  check(
+    '… the story count is hidden but still in the page',
+    narrow.count <= 1 && narrow.countText === '6 stories',
+    narrow,
+  );
+  check('… every button is inside the bar', narrow.buttons >= 3 && narrow.reachable, narrow);
 
   check('no page errors', errors.length === 0, errors.list());
 } catch (error) {

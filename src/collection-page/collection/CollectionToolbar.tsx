@@ -1,7 +1,7 @@
 /**
  * The bar at the top of the collection page: the collection name (the button of the collection menu,
  * `CollectionNameMenu`, which switches, creates, renames and deletes collections and adds stories), its description (when it has one) and how
- * many stories it holds; then, on the right, the layout controls: the Arrange menu (Grid, Rows,
+ * many stories it holds (those two hide in a narrow bar, `NARROW_BAR`); then, on the right, the layout controls: the Arrange menu (Grid, Rows,
  * Columns; see `ArrangeMenu`) and the viewport menu (the viewport every story without its own renders at);
  * a divider (Storybook's toolbar `Separator`); and the Comments button (also `C`), which shows the
  * thread sidebar and turns comment mode on together, or turns both off, and counts open threads. Nothing in it moves when the stories are
@@ -88,9 +88,19 @@ const Title = styled.h1(({ theme }) => ({
   color: theme.color.defaultText,
 }));
 
+/**
+ * Below this bar width the description and the story count are hidden (still read out), so the name
+ * keeps room for several characters next to the icon-only buttons.
+ */
+const NARROW_BAR = 360;
+
+const narrow = `@container (max-width: ${NARROW_BAR}px)`;
+
 const Description = styled.p(({ theme }) => ({
-  flex: '0 1 auto',
+  // Grows from nothing into the room the name leaves, so it gives way before the name loses a pixel.
+  flex: '1 1 0',
   minWidth: 0,
+  maxWidth: 'max-content',
   margin: 0,
   overflow: 'hidden',
   textOverflow: 'ellipsis',
@@ -98,6 +108,7 @@ const Description = styled.p(({ theme }) => ({
   fontSize: theme.typography.size.s2 - 1,
   lineHeight: '20px',
   color: theme.textMutedColor,
+  [narrow]: visuallyHidden,
 }));
 
 const Count = styled.span(({ theme }) => ({
@@ -105,6 +116,7 @@ const Count = styled.span(({ theme }) => ({
   fontSize: theme.typography.size.s2 - 1,
   color: theme.textMutedColor,
   fontVariantNumeric: 'tabular-nums',
+  [narrow]: visuallyHidden,
 }));
 
 const Right = styled.div({ marginLeft: 'auto', flex: 'none', display: 'flex', alignItems: 'center', gap: 8 });
