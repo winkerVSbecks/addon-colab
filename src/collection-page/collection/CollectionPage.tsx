@@ -70,7 +70,9 @@ import { type ChannelLike, requestCollection } from '../../channel';
 import { type CanvasHandle, CanvasSurface } from '../canvas/CanvasSurface';
 import { CanvasZoomControls } from '../canvas/CanvasZoomControls';
 import { TemporaryWidth } from '../canvas/TemporaryWidth';
+import { SnapGuides } from '../canvas/SnapGuides';
 import { WidthHandle } from '../canvas/WidthHandle';
+import { type SnapGuide, snapRect } from '../canvas/canvas-snapping';
 import { clearedByViewportChange, useTemporaryWidths } from '../canvas/temporary-widths';
 import {
   type Arrangement,
@@ -523,7 +525,7 @@ export function CollectionPage({ collection, channel, viewports }: CollectionPag
   const [sizes, setSizes] = useState<ReadonlyMap<string, Size>>(() => new Map());
   const measuredSizes = useRef(new Map<string, Size>());
   const sizeFrame = useRef<number | undefined>(undefined);
-  const [drag, setDrag] = useState<{ itemId: string; position: Position } | null>(null);
+  const [drag, setDrag] = useState<{ itemId: string; position: Position; guides: readonly SnapGuide[] } | null>(null);
   const [resizing, setResizing] = useState(false);
   const pendingPositions = useRef(new Map<string, Position>());
   const [, bumpPending] = useReducer((count: number) => count + 1, 0);
@@ -689,23 +691,43 @@ export function CollectionPage({ collection, channel, viewports }: CollectionPag
       const element = event.currentTarget;
       const scale = canvasRef.current?.zoom() ?? 1;
       const origin = { x: event.clientX, y: event.clientY };
+      // The other stories as they are shown when the drag starts: what the dragged one snaps to.
+      const boxes = canvasBoxes();
+      const size = boxes.find((box) => box.id === itemId)!;
+      const others = boxes.filter((box) => box.id !== itemId);
       let moved = false;
       let position = start;
+      let last = { clientX: event.clientX, clientY: event.clientY, altKey: event.altKey };
       element.setPointerCapture(event.pointerId);
+      // Alt held: no snapping (as on the width handle).
+      const place = () => {
+        const free = { x: start.x + (last.clientX - origin.x) / scale, y: start.y + (last.clientY - origin.y) / scale };
+        const snapped = last.altKey
+          ? { ...free, guides: [] }
+          : snapRect({ ...free, width: size.width, height: size.height }, others, { zoom: scale });
+        position = { x: snapped.x, y: snapped.y };
+        setDrag({ itemId, position, guides: snapped.guides });
+      };
       const onMove = (move: PointerEvent) => {
         if (move.pointerId !== event.pointerId) return;
-        const dx = move.clientX - origin.x;
-        const dy = move.clientY - origin.y;
-        if (!moved && Math.hypot(dx, dy) < MOVE_THRESHOLD) return;
+        last = { clientX: move.clientX, clientY: move.clientY, altKey: move.altKey };
+        if (!moved && Math.hypot(move.clientX - origin.x, move.clientY - origin.y) < MOVE_THRESHOLD) return;
         moved = true;
-        position = { x: start.x + dx / scale, y: start.y + dy / scale };
-        setDrag({ itemId, position });
+        place();
       };
+      const onKey = (key: KeyboardEvent) => {
+        if (key.key !== 'Alt' || key.altKey === last.altKey) return;
+        last = { ...last, altKey: key.altKey };
+        if (moved) place();
+      };
+      const view = element.ownerDocument.defaultView ?? window;
       const onEnd = (end: PointerEvent) => {
         if (end.pointerId !== event.pointerId) return;
         element.removeEventListener('pointermove', onMove);
         element.removeEventListener('pointerup', onEnd);
         element.removeEventListener('pointercancel', onEnd);
+        view.removeEventListener('keydown', onKey);
+        view.removeEventListener('keyup', onKey);
         if (!moved) return;
         // A move is not a click: the title (a link) must not open the story.
         const swallow = (click: MouseEvent) => {
@@ -720,6 +742,8 @@ export function CollectionPage({ collection, channel, viewports }: CollectionPag
       element.addEventListener('pointermove', onMove);
       element.addEventListener('pointerup', onEnd);
       element.addEventListener('pointercancel', onEnd);
+      view.addEventListener('keydown', onKey);
+      view.addEventListener('keyup', onKey);
     },
     nudge: (itemId, by) => {
       const start = positions.get(itemId);
@@ -939,6 +963,7 @@ export function CollectionPage({ collection, channel, viewports }: CollectionPag
           )}
         >
           {domOrder.map(renderItem)}
+          {drag && <SnapGuides guides={drag.guides} />}
         </CanvasSurface>
         {sidebarOpen && (
           <ThreadSidebar
