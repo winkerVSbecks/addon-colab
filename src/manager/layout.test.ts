@@ -3,21 +3,20 @@ import { describe, expect, it, vi } from 'vitest';
 import { collectionStoryId } from '../collection-entry';
 import {
   ZOOM_RESET_SHORTCUT,
-  ZOOM_TOOL_ID,
-  hidePanelOnCollections,
-  hideStorybookZoomOnCanvasView,
+  hideOnCollections,
   installCollectionLayout,
   isShowingCollection,
   resetStorybookZoom,
+  resetStorybookZoomOnCollections,
 } from './layout';
 
-type State = Parameters<ReturnType<typeof hidePanelOnCollections>>[0];
+type State = Parameters<ReturnType<typeof hideOnCollections>>[0];
 
 const collectionId = collectionStoryId('board');
 const state = (storyId: string | undefined, tags?: string[]) =>
   ({ storyId, index: storyId && tags ? { [storyId]: { id: storyId, tags } } : {} }) as unknown as State;
 
-describe('addon panel on collection pages', () => {
+describe('addon panel and Storybook toolbar on collection pages', () => {
   it('recognises collection pages by tag, or by id once the entry has left the index', () => {
     expect(isShowingCollection(state(collectionId, ['colab-collection']))).toBe(true);
     expect(isShowingCollection(state(collectionId))).toBe(true);
@@ -25,27 +24,49 @@ describe('addon panel on collection pages', () => {
     expect(isShowingCollection(state(undefined))).toBe(false);
   });
 
-  it('hides the panel in collections and defers to Storybook (or a previous rule) elsewhere', () => {
-    expect(hidePanelOnCollections()(state(collectionId, ['colab-collection']), true)).toBe(false);
-    expect(hidePanelOnCollections()(state('example-button--primary', ['dev']), true)).toBeUndefined();
+  it('hides in collections and defers to Storybook (or a previous rule) elsewhere', () => {
+    expect(hideOnCollections()(state(collectionId, ['colab-collection']), true)).toBe(false);
+    expect(hideOnCollections()(state('example-button--primary', ['dev']), true)).toBeUndefined();
     const previous = vi.fn(() => false);
-    expect(hidePanelOnCollections(previous)(state('example-button--primary', ['dev']), true)).toBe(false);
+    expect(hideOnCollections(previous)(state('example-button--primary', ['dev']), true)).toBe(false);
     expect(previous).toHaveBeenCalledTimes(1);
   });
 
-  it('keeps other layout customisations when installed', () => {
+  it("installs for the panel and the toolbar, keeping the project's own rules on other pages", () => {
     const showSidebar = () => true;
-    const config: { layoutCustomisations?: Record<string, unknown> } = { layoutCustomisations: { showSidebar } };
+    const showPanel = vi.fn(() => false);
+    const showToolbar = vi.fn(() => false);
+    type Rule = (state: State, defaultValue: boolean) => boolean | undefined;
+    const config: { layoutCustomisations?: Record<string, unknown> } = {
+      layoutCustomisations: { showSidebar, showPanel, showToolbar },
+    };
     installCollectionLayout({
       getConfig: () => config as never,
       setConfig: (next) => Object.assign(config, next),
     });
-    expect(config.layoutCustomisations!.showSidebar).toBe(showSidebar);
-    expect(typeof config.layoutCustomisations!.showPanel).toBe('function');
+    const installed = config.layoutCustomisations as { showSidebar: unknown; showPanel: Rule; showToolbar: Rule };
+    expect(installed.showSidebar).toBe(showSidebar);
+    for (const rule of [installed.showPanel, installed.showToolbar]) {
+      expect(rule(state(collectionId, ['colab-collection']), true)).toBe(false);
+      expect(rule(state('example-button--primary', ['dev']), true)).toBe(false);
+    }
+    expect(showPanel).toHaveBeenCalledTimes(1);
+    expect(showToolbar).toHaveBeenCalledTimes(1);
+  });
+
+  it('installs with no project rules: hidden in collections, Storybook decides elsewhere', () => {
+    const config: { layoutCustomisations?: Record<string, unknown> } = {};
+    installCollectionLayout({
+      getConfig: () => config as never,
+      setConfig: (next) => Object.assign(config, next),
+    });
+    const { showToolbar } = config.layoutCustomisations as { showToolbar: (s: State, d: boolean) => unknown };
+    expect(showToolbar(state(collectionId, ['colab-collection']), true)).toBe(false);
+    expect(showToolbar(state('example-button--primary', ['dev']), true)).toBeUndefined();
   });
 });
 
-describe("Storybook's own zoom and the canvas view", () => {
+describe("Storybook's zoom on collection pages", () => {
   it("is reset through the zoom tool's shortcut, and tolerates the shortcut being absent", () => {
     const action = vi.fn();
     expect(resetStorybookZoom({ getAddonsShortcuts: () => ({ [ZOOM_RESET_SHORTCUT]: { action } }) })).toBe(true);
@@ -53,62 +74,24 @@ describe("Storybook's own zoom and the canvas view", () => {
     expect(resetStorybookZoom({ getAddonsShortcuts: () => ({}) })).toBe(false);
   });
 
-  function setup(toolbar?: Record<string, { hidden?: boolean; title?: string }>) {
+  it('is set back to 100% whenever a collection page opens, and left alone on stories', () => {
     const action = vi.fn();
     const listeners = new Map<string, (payload?: unknown) => void>();
-    const config: { toolbar?: Record<string, { hidden?: boolean }> } = { toolbar };
-    const setConfig = vi.fn((next: typeof config) => void Object.assign(config, next));
-    let current = 'example-button--primary';
-    hideStorybookZoomOnCanvasView(
+    let urlStoryId = 'example-button--primary';
+    resetStorybookZoomOnCollections(
       {
         getAddonsShortcuts: () => ({ [ZOOM_RESET_SHORTCUT]: { action } }),
         on: (event, listener) => listeners.set(event, listener),
-        getUrlState: () => ({ storyId: current }),
+        getUrlState: () => ({ storyId: urlStoryId }),
       },
-      { getConfig: () => config, setConfig },
-      'canvas-view',
-      ['storyChanged'],
+      ['storyChanged', 'storySpecified'],
     );
-    return {
-      action,
-      config,
-      setConfig,
-      page: (collectionId: string, active: boolean) => {
-        current = collectionStoryId(collectionId);
-        listeners.get('canvas-view')!({ collectionId, active });
-      },
-      go: (storyId: string) => {
-        current = storyId;
-        listeners.get('storyChanged')!(storyId);
-      },
-    };
-  }
-
-  it('is hidden and reset to 100% while a collection shows the canvas view, and back in other views', () => {
-    const t = setup();
-    t.page('board', false);
-    expect(t.setConfig).not.toHaveBeenCalled();
-    t.page('board', true);
-    expect(t.config.toolbar![ZOOM_TOOL_ID]).toEqual({ hidden: true });
-    expect(t.action).toHaveBeenCalledTimes(1);
-    t.page('board', false);
-    expect(t.config.toolbar![ZOOM_TOOL_ID]).toEqual({ hidden: false });
-  });
-
-  it('comes back when another page opens, and ignores a stale message from a page that has gone', () => {
-    const t = setup();
-    t.page('board', true);
-    t.go('example-button--primary');
-    expect(t.config.toolbar![ZOOM_TOOL_ID]).toEqual({ hidden: false });
-    t.page('other', true);
-    t.page('board', false);
-    expect(t.config.toolbar![ZOOM_TOOL_ID]).toEqual({ hidden: true });
-  });
-
-  it("keeps the project's own toolbar options", () => {
-    const t = setup({ zoom: { hidden: true, title: 'Zoom' }, remount: { hidden: true } });
-    t.page('board', true);
-    t.page('board', false);
-    expect(t.config.toolbar).toEqual({ zoom: { hidden: true, title: 'Zoom' }, remount: { hidden: true } });
+    listeners.get('storyChanged')!('example-button--primary');
+    expect(action).not.toHaveBeenCalled();
+    listeners.get('storyChanged')!(collectionId);
+    expect(action).toHaveBeenCalledTimes(1);
+    urlStoryId = collectionId;
+    listeners.get('storySpecified')!({ storyId: collectionId, viewMode: 'story' });
+    expect(action).toHaveBeenCalledTimes(2);
   });
 });

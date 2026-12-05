@@ -3,12 +3,12 @@ import React from 'react';
 import { STORY_CHANGED, STORY_INDEX_INVALIDATED, STORY_SPECIFIED } from 'storybook/internal/core-events';
 import { addons, types } from 'storybook/manager-api';
 
-import { CANVAS_VIEW, type ChannelLike, onCollectionChanged } from './channel';
+import { type ChannelLike, onCollectionChanged } from './channel';
 import { ADDON_ID } from './constants';
 import { CollectionTool } from './manager/CollectionTool';
 import { registerAddStories } from './manager/add-stories';
 import { trackBrokenCollections } from './manager/broken-status';
-import { hideStorybookZoomOnCanvasView, installCollectionLayout } from './manager/layout';
+import { installCollectionLayout, resetStorybookZoomOnCollections } from './manager/layout';
 import { leaveCollection, leaveRemovedCollection } from './manager/navigation';
 import { installManagerTheme } from './manager/theme';
 
@@ -20,7 +20,7 @@ const COLLECTION_TOOL_ID = `${ADDON_ID}/collections`;
  */
 const hasCollectionServer = (globalThis as { CONFIG_TYPE?: string }).CONFIG_TYPE !== 'PRODUCTION';
 
-// No addon panel on collection pages: the collection page fills the preview.
+// No addon panel and no Storybook toolbar on collection pages: the collection page has its own toolbar.
 if (hasCollectionServer) installCollectionLayout(addons);
 
 addons.register(ADDON_ID, (api) => {
@@ -46,8 +46,8 @@ addons.register(ADDON_ID, (api) => {
   });
   channel.on(STORY_INDEX_INVALIDATED, () => void leaveRemovedCollection(api));
 
-  // The canvas view has its own zoom: Storybook's zoom buttons are hidden (and at 100%) while it shows.
-  hideStorybookZoomOnCanvasView(api, addons, CANVAS_VIEW, [STORY_CHANGED, STORY_SPECIFIED]);
+  // Storybook's zoom is at 100% on collection pages, where its toolbar is hidden.
+  resetStorybookZoomOnCollections(api, [STORY_CHANGED, STORY_SPECIFIED]);
 
   // Adding stories: drag them from the sidebar onto a collection page, or "Add to collection" in the toolbar.
   registerAddStories(api);
