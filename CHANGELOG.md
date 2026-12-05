@@ -4,6 +4,10 @@ All notable changes to `storybook-addon-colab` are recorded here. The format fol
 
 ## [Unreleased]
 
+### Added
+
+- **Shift moves a story along one axis.** Hold <kbd>Shift</kbd> while you drag a story and it moves only horizontally or only vertically, whichever way you have dragged further; the other coordinate stays where it started. Press or release Shift mid-drag and it takes effect at once. Snapping still works along the free axis, and <kbd>Alt</kbd>/<kbd>⌥</kbd> still turns it off.
+
 ## [0.3.0] - 2026-12-05
 
 Every collection is now a canvas. Grid, Rows and Columns are no longer views you switch between: they are ways to arrange the stories on the canvas, once, from the **Arrange** menu.

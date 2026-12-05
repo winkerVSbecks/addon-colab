@@ -11,8 +11,8 @@
  * It is not a mode: any story can be dragged anywhere afterwards, and the first move saves every
  * other story where it is shown.
  *
- * A story is moved by dragging its title bar (or its grip), or with the arrow keys on its grip (Shift:
- * larger steps). Its width handle tries it at another width (`../canvas/WidthHandle`): a temporary
+ * A story is moved by dragging its title bar (or its grip; Shift: along one axis, `../canvas/axis-lock`),
+ * or with the arrow keys on its grip (Shift: larger steps). Its width handle tries it at another width (`../canvas/WidthHandle`): a temporary
  * width in this browser tab only (`../canvas/temporary-widths`), never saved, marked in its title bar
  * with a reset button. Choosing a viewport in a menu is how a width is saved, and clears the temporary
  * width (the toolbar menu: every story's).
@@ -72,6 +72,7 @@ import { CanvasZoomControls } from '../canvas/CanvasZoomControls';
 import { TemporaryWidth } from '../canvas/TemporaryWidth';
 import { SnapGuides } from '../canvas/SnapGuides';
 import { WidthHandle } from '../canvas/WidthHandle';
+import { lockToAxis } from '../canvas/axis-lock';
 import { type SnapGuide, snapRect } from '../canvas/canvas-snapping';
 import { clearedByViewportChange, useTemporaryWidths } from '../canvas/temporary-widths';
 import {
@@ -679,27 +680,31 @@ export function CollectionPage({ collection, channel, viewports }: CollectionPag
       const others = boxes.filter((box) => box.id !== itemId);
       let moved = false;
       let position = start;
-      let last = { clientX: event.clientX, clientY: event.clientY, altKey: event.altKey };
+      let last = { clientX: event.clientX, clientY: event.clientY, altKey: event.altKey, shiftKey: event.shiftKey };
       element.setPointerCapture(event.pointerId);
-      // Alt held: no snapping (as on the width handle).
+      // Alt held: no snapping (as on the width handle). Shift held: along one axis only.
       const place = () => {
-        const free = { x: start.x + (last.clientX - origin.x) / scale, y: start.y + (last.clientY - origin.y) / scale };
+        const delta = { x: (last.clientX - origin.x) / scale, y: (last.clientY - origin.y) / scale };
+        const free = lockToAxis(start, delta, last.shiftKey);
         const snapped = last.altKey
           ? { ...free, guides: [] }
-          : snapRect({ ...free, width: size.width, height: size.height }, others, { zoom: scale });
+          : snapRect({ x: free.x, y: free.y, width: size.width, height: size.height }, others, {
+              zoom: scale,
+              axis: free.axis,
+            });
         position = { x: snapped.x, y: snapped.y };
         setDrag({ itemId, position, guides: snapped.guides });
       };
       const onMove = (move: PointerEvent) => {
         if (move.pointerId !== event.pointerId) return;
-        last = { clientX: move.clientX, clientY: move.clientY, altKey: move.altKey };
+        last = { clientX: move.clientX, clientY: move.clientY, altKey: move.altKey, shiftKey: move.shiftKey };
         if (!moved && Math.hypot(move.clientX - origin.x, move.clientY - origin.y) < MOVE_THRESHOLD) return;
         moved = true;
         place();
       };
       const onKey = (key: KeyboardEvent) => {
-        if (key.key !== 'Alt' || key.altKey === last.altKey) return;
-        last = { ...last, altKey: key.altKey };
+        if (key.altKey === last.altKey && key.shiftKey === last.shiftKey) return;
+        last = { ...last, altKey: key.altKey, shiftKey: key.shiftKey };
         if (moved) place();
       };
       const view = element.ownerDocument.defaultView ?? window;
