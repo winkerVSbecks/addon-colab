@@ -147,7 +147,7 @@ describe('list_collections', () => {
       expect.objectContaining({
         collectionId: 'design-review',
         name: 'Design review',
-        view: 'grid',
+        arrangement: 'grid',
         url: COLLECTION_URL,
         storyCount: 3,
         threadCount: 3,
@@ -176,7 +176,7 @@ describe('get_collection', () => {
       collectionId: 'design-review',
       name: 'Design review',
       description: 'Header and button polish before the 0.2 release.',
-      view: 'grid',
+      arrangement: 'grid',
       url: COLLECTION_URL,
       threadCount: 3,
       openThreadCount: 2,
@@ -316,7 +316,7 @@ describe('create_collection', () => {
       collectionId: 'button-states',
       name: 'Button states',
       description: 'Every Button variant side by side.',
-      view: 'rows',
+      arrangement: 'rows',
       url: `${BASE_URL}/?path=/story/colab-collection-button-states--collection`,
       threadCount: 0,
     });
@@ -335,14 +335,14 @@ describe('create_collection', () => {
     expect(events.every((event) => event.source === 'store' && event.id === 'button-states')).toBe(true);
   });
 
-  it('defaults to the grid view, an empty collection, and a free id', async () => {
+  it('defaults to the grid arrangement, an empty collection, and a free id', async () => {
     const result = await callJson('create_collection', { name: 'Design review' });
-    expect(result).toMatchObject({ collectionId: 'design-review-2', view: 'grid', stories: [] });
+    expect(result).toMatchObject({ collectionId: 'design-review-2', arrangement: 'grid', stories: [] });
   });
 
-  it('creates a collection in the columns view', async () => {
+  it('creates a collection arranged in columns', async () => {
     const result = await callJson('create_collection', { name: 'Side by side', view: 'columns' });
-    expect(result).toMatchObject({ collectionId: 'side-by-side', view: 'columns' });
+    expect(result).toMatchObject({ collectionId: 'side-by-side', arrangement: 'columns' });
     expect(await readCollection('side-by-side')).toMatchObject({ view: 'columns' });
   });
 
@@ -505,14 +505,14 @@ describe('remove_story, set_story_note, reorder_stories, update_collection', () 
     expect(await fileText()).toBe(before);
   });
 
-  it('sets the view, renames and describes', async () => {
+  it('arranges, renames and describes', async () => {
     const result = await callJson('update_collection', {
       collectionId: 'design-review',
       view: 'rows',
       name: 'Header review',
       description: null,
     });
-    expect(result).toMatchObject({ view: 'rows', name: 'Header review', url: COLLECTION_URL });
+    expect(result).toMatchObject({ arrangement: 'rows', name: 'Header review', url: COLLECTION_URL });
     expect(result).not.toHaveProperty('description');
     expect(await readCollection('design-review')).toMatchObject({ view: 'rows', name: 'Header review' });
     expect((await call('update_collection', { collectionId: 'design-review' })).text).toMatch(/at least one/);
@@ -522,14 +522,32 @@ describe('remove_story, set_story_note, reorder_stories, update_collection', () 
     expect(refused.isError).toBe(true);
     expect(refused.text).toMatch(/"grid".*"rows".*"columns".*"canvas"/);
     expect((await readCollection('design-review')).view).toBe('rows');
+    // "canvas" is still accepted and reported as the grid it lays out as.
     expect(await callJson('update_collection', { collectionId: 'design-review', view: 'canvas' })).toMatchObject({
-      view: 'canvas',
+      arrangement: 'grid',
     });
     expect(await readCollection('design-review')).toMatchObject({ view: 'canvas' });
     expect(await callJson('update_collection', { collectionId: 'design-review', view: 'columns' })).toMatchObject({
-      view: 'columns',
+      arrangement: 'columns',
     });
     expect(await readCollection('design-review')).toMatchObject({ view: 'columns' });
+  });
+
+  it('removes every position when it arranges, in the same write as the arrangement', async () => {
+    await callJson('set_story_positions', {
+      collectionId: 'design-review',
+      positions: [
+        { itemId: 'item-button01', position: { x: 0, y: 0 } },
+        { itemId: 'item-header01', position: { x: 560, y: -40 } },
+      ],
+    });
+    const events: CollectionChangeEvent[] = [];
+    store.subscribe((event) => events.push(event));
+    const arranged = await callJson('update_collection', { collectionId: 'design-review', view: 'grid' });
+    expect(arranged.arrangement).toBe('grid');
+    for (const story of arranged.stories) expect(story).not.toHaveProperty('position');
+    expect((await readCollection('design-review')).items.every((item) => item.position === undefined)).toBe(true);
+    expect(events).toHaveLength(1);
   });
 });
 
@@ -583,7 +601,7 @@ describe('set_story_positions and positions in other tools', () => {
       view: 'canvas',
       stories: [{ storyId: 'example-button--primary', position: { x: 10, y: 20 } }, 'example-header--logged-out'],
     });
-    expect(created.view).toBe('canvas');
+    expect(created.arrangement).toBe('grid');
     expect(created.stories[0].position).toEqual({ x: 10, y: 20 });
     expect(created.stories[1]).not.toHaveProperty('position');
     const added = await callJson('add_stories', {
