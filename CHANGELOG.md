@@ -4,6 +4,10 @@ All notable changes to `storybook-addon-colab` are recorded here. The format fol
 
 ## [Unreleased]
 
+### Changed
+
+- **The story header's Live button says Paused.** It names the story's current state: **Paused** with the pause icon (the default), **Live** with the play icon. Its tooltip and accessible name say the state and what pressing does. It keeps its width when you toggle it. When stories load and what Live does are unchanged.
+
 ## [0.4.0] - 2026-12-05
 
 ### Added
