@@ -1,7 +1,6 @@
 /**
- * The canvas view's surface: an area that pans and zooms, with the story frames placed on it at their
- * world positions. Plain positioned elements under one CSS transform (`translate(x, y) scale(zoom)`);
- * the stories themselves are the same `CollectionItem`s the other views show.
+ * The collection page's canvas: an area that pans and zooms, with the story frames placed on it at
+ * their world positions. Plain positioned elements under one CSS transform (`translate(x, y) scale(zoom)`).
  *
  * - Pan: drag the background, drag anywhere with the middle button or while Space is held, scroll
  *   (Shift+scroll goes sideways), or the arrow keys while the canvas itself has focus.
@@ -9,8 +8,7 @@
  *   + and − (0 for 100%, Shift+1 to fit) while focus is on the canvas and not in a text box.
  * - Pan and zoom are kept for the browser tab (sessionStorage), never in the file. The first visit
  *   zooms to fit.
- * - Frames load near the visible area and unload far from it, as in the other views: the area is
- *   their observer root (`data-story-frame-root`).
+ * - Frames load near the visible area and unload far from it: the area is their observer root (`data-story-frame-root`).
  * - Anything that scrolls "the stories' scroller" to bring something into view (jumping to a thread,
  *   a focused control) pans instead: `scrollIntoScroller` sends a `PAN_EVENT` to an element marked
  *   `data-colab-pan`, and a browser scroll of the area (focus) is turned into a pan.
@@ -90,8 +88,8 @@ interface CanvasSurfaceProps {
   /** Drop target highlight. */
   dropActive: boolean;
   /**
-   * Floating controls (the zoom panel), fixed over the area, given the current zoom. Must carry
-   * `data-colab-canvas-controls`. Rendered with the surface, so the zoom they show changes in the
+   * Floating controls (the zoom panel), fixed over the area, given the current zoom. Controls that
+   * take presses must carry `data-colab-canvas-controls`. Rendered with the surface, so the zoom they show changes in the
    * same frame as the picture.
    */
   controls?: (zoom: number) => React.ReactNode;

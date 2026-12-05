@@ -1,5 +1,5 @@
 /**
- * The pieces the collection toolbar's menus share (the viewport menu and the view menu), so they look
+ * The pieces the collection toolbar's menus share (the viewport menu and the Arrange menu), so they look
  * and behave alike: the trigger, the panel, its option rows (radio menu items: check, icon, name, hint)
  * and the keys that move between options.
  */
@@ -14,9 +14,8 @@ export const MenuTrigger = styled(Button)(({ theme }) => ({
   // A story on its own viewport in the collection (not the toolbar's): the trigger is in the accent.
   '&[data-colab-viewport-own]': { color: theme.color.secondary },
   '& > span': { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
-  // A story's own viewport menu in the frame of a narrow story (`NARROW_STORY_WIDTH`, its real
-  // width, so a Grid card scaled down from a wide story keeps the name): only its icon, so the story's
-  // title keeps room. The name stays in its tooltip and accessible name.
+  // A story's own viewport menu in the frame of a narrow story (`NARROW_STORY_WIDTH`): only its icon,
+  // so the story's title keeps room. The name stays in its tooltip and accessible name.
   '[data-story-frame-narrow] &[data-colab-viewport-menu="item"] > span': { display: 'none' },
 }));
 

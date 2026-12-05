@@ -7,6 +7,7 @@ import {
   MIN_ZOOM,
   UNMEASURED_SIZE,
   arrangePositions,
+  arrangementOf,
   autoPositions,
   boundsOf,
   GRID_MIN_SPACING,
@@ -111,6 +112,26 @@ describe('autoPositions', () => {
     const after = autoPositions([...items, { id: 'c', size: size(320, 600) }]);
     expect(after.get('a')).toEqual(before.get('a'));
     expect(after.get('b')).toEqual(before.get('b'));
+  });
+
+  it("lays them out in the collection's arrangement, below the placed stories", () => {
+    const items = [
+      { id: 'a', position: { x: 10, y: 0 }, size: size(400, 300) },
+      { id: 'b', size: size(480, 200) },
+      { id: 'c', size: size(480, 100) },
+    ];
+    const below = 300 + 2 * LAYOUT_GAP;
+    expect(autoPositions(items, 'rows').get('c')).toEqual({ x: 10, y: below + 200 + LAYOUT_GAP });
+    expect(autoPositions(items, 'columns').get('c')).toEqual({ x: 10 + 480 + LAYOUT_GAP, y: below });
+  });
+});
+
+describe('arrangementOf', () => {
+  it('is the view, and a grid for a file saved with the canvas view', () => {
+    expect(arrangementOf('rows')).toBe('rows');
+    expect(arrangementOf('columns')).toBe('columns');
+    expect(arrangementOf('grid')).toBe('grid');
+    expect(arrangementOf('canvas')).toBe('grid');
   });
 });
 

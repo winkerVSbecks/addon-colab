@@ -200,22 +200,30 @@ export interface LayoutItem {
 }
 
 /**
- * Positions for the stories without one: laid out in rows (at most `LAYOUT_COLUMNS` stories and about
- * `LAYOUT_MAX_ROW_WIDTH` wide), in list order, below every placed story (from the origin when none
- * is placed), so they never overlap a placed story or each other. A row is as tall as its tallest
- * story. Stories added later go at the end, so earlier ones keep their spots.
+ * Positions for the stories without one: laid out in `arrangement` (`arrangePositions`; the grid's
+ * wrapping rows by default), in list order, below every placed story (from the origin when none is
+ * placed), so they never overlap a placed story or each other. Stories added later go at the end, so
+ * earlier ones keep their spots.
  */
-export function autoPositions(items: readonly LayoutItem[]): Map<string, Position> {
+export function autoPositions(items: readonly LayoutItem[], arrangement: Arrangement = 'grid'): Map<string, Position> {
   const placed = boundsOf(items.flatMap((item) => (item.position ? [{ ...item.position, ...item.size }] : [])));
   const origin = placed ? { x: placed.x, y: placed.y + placed.height + LAYOUT_GAP * 2 } : { x: 0, y: 0 };
-  return gridPositions(
+  return arrangePositions(
     items.filter((item) => !item.position),
-    origin,
+    arrangement,
+    { origin },
   );
 }
 
-/** How Arrange lays the stories out on the canvas: the collection's other views, at full size. */
+/**
+ * How Arrange lays the stories out on the canvas: the file's other views, at full size. A file saved
+ * with the `canvas` view lays its unplaced stories out as a grid (`arrangementOf`).
+ */
 export type Arrangement = Exclude<CollectionView, 'canvas'>;
+
+export function arrangementOf(view: CollectionView): Arrangement {
+  return view === 'canvas' ? 'grid' : view;
+}
 
 /** A story as an arrangement sees it. `size` is absent until its frame has been measured. */
 export interface ArrangeItem {

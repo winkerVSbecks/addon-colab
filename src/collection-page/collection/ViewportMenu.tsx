@@ -44,7 +44,7 @@ interface ViewportMenuProps {
   onChange: (choice: ViewportChoice | null) => void;
   /** The default option's name, e.g. "Auto" or "Default". */
   defaultLabel: string;
-  /** What the default means here, e.g. "Each view's own size" or "Its own viewport: Small mobile". */
+  /** What the default means here, e.g. "480px wide" or "Its own viewport: Small mobile". */
   defaultHint: string;
   /**
    * The trigger's text: the active viewport's name or width. Undefined shows only the icon (the
