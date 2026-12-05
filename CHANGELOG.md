@@ -10,10 +10,18 @@ All notable changes to `storybook-addon-colab` are recorded here. The format fol
 - **Agent tools for modes.** `find_stories` and `get_collection` list each story's mode names (once a collection page has shown the story: the dev server can't read story parameters). New tool `set_story_modes` narrows the modes a collection shows for a story; `create_collection` and `add_stories` take `modes` per story. `start_thread` takes a `mode` on story and element anchors, and `list_threads` reports a thread's `location.mode`. Reconnect your agent to pick up the new tool.
 - **View modes from any story.** **Modes** in Storybook's toolbar, shown on stories that have modes, shows the open story's modes side by side on its own page. Nothing is saved unless you choose **Save as collection**. Also in static builds, without saving. The story still renders under the page, so its play function runs on the story, also when a link or a reload opens the page.
 - Collection files stay `schemaVersion: 3`; items gain an optional `modes`, and story and element anchors an optional `mode`. Files without them read as before.
+
+## [0.4.0] - 2026-12-05
+
+### Added
+
+- **Collection icons in the sidebar.** In Storybook's sidebar, the **Collections** row has the Category icon and each collection has the Grid icon, in the tree and in search results, with Storybook's own row colours in light and dark. Storybook has no option for a row's icon, so a stylesheet swaps it; if a Storybook update changes the sidebar's markup, the rows show Storybook's default icons again.
+- **Open-thread count in the sidebar.** A collection with open threads shows how many after its name (99+ above 99), and none when it has none. It updates without a reload, and screen readers hear it with the name ("Design review, 2 open threads"). It uses `sidebar.renderLabel` and `sidebar.renderAriaLabel` and keeps any you set in `.storybook/manager`; a `setConfig({ sidebar })` that runs after the addon's `register` callback replaces them and removes the count. Search results show the icon but no count.
 - **Shift moves a story along one axis.** Hold <kbd>Shift</kbd> while you drag a story and it moves only horizontally or only vertically, whichever way you have dragged further; the other coordinate stays where it started. Press or release Shift mid-drag and it takes effect at once. Snapping still works along the free axis, and <kbd>Alt</kbd>/<kbd>⌥</kbd> still turns it off.
 
 ### Changed
 
+- **Icons in the addon's menus.** Collections listed in the collection menu, the **Collections** toolbar menu and **Add to collection**, and the "added to collection" notification, use the Grid icon, as in the sidebar. **Grid** in the **Arrange** menu now uses the alternate grid icon, as the **Arrange** button does, so the Grid icon means a collection.
 - **Apply to all stories moves into each story's viewport menu.** The collection toolbar no longer has a viewport menu. Choose a viewport in any story's menu, then **Apply to all stories**: it saves that viewport as the collection's, clears every story's own choice and every temporary width, in one write. Stories that set a viewport in their story file keep it, and the menu says how many. The item is disabled while every story already renders at that viewport. **Apply Auto to all stories** removes the collection's viewport, and **Reset temporary widths** is in the same menu while a story has one. The file's `viewport` field and the agent tools don't change.
 
 ## [0.3.0] - 2026-12-05
@@ -136,7 +144,8 @@ The first pre-release. Install it with `npm install -D storybook-addon-colab@nex
 
 See [Known limitations](https://github.com/winkerVSbecks/addon-colab#known-limitations) and [How comment pins find their element](https://github.com/winkerVSbecks/addon-colab#how-comment-pins-find-their-element-and-when-they-dont) in the README for the full list.
 
-[Unreleased]: https://github.com/winkerVSbecks/addon-colab/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/winkerVSbecks/addon-colab/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/winkerVSbecks/addon-colab/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/winkerVSbecks/addon-colab/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/winkerVSbecks/addon-colab/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/winkerVSbecks/addon-colab/compare/v0.1.0...v0.2.0

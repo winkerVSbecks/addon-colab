@@ -6,7 +6,7 @@
 import React from 'react';
 
 import { ActionList } from 'storybook/internal/components';
-import { AlertIcon, CategoryIcon, EditIcon, PlusIcon, TrashIcon } from '@storybook/icons';
+import { AlertIcon, EditIcon, GridIcon, PlusIcon, TrashIcon } from '@storybook/icons';
 import { styled } from 'storybook/theming/emotion';
 
 import { collectionNameKey } from '../collection-entry';
@@ -98,7 +98,7 @@ export function CollectionMenu({ listing, currentFileId, onOpen, onNew, onRename
                 onClick={() => onOpen(collection.id)}
               >
                 <ActionList.Icon>
-                  <CategoryIcon />
+                  <GridIcon />
                 </ActionList.Icon>
                 <ActionList.Text>
                   <span>{collection.name}</span>

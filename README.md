@@ -10,7 +10,7 @@ Each collection is a JSON file in your repository, so collections can be committ
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/winkerVSbecks/addon-colab/main/assets/screenshots/hero-dark.png">
-  <img src="https://raw.githubusercontent.com/winkerVSbecks/addon-colab/main/assets/screenshots/hero.png" alt="A collection named Design review in Storybook: the Header and Button stories on the left and the Page story at the Small mobile viewport on the right, at full size on the canvas, a note on the Header story, a comment pin on the Header's Sign up button, and the thread sidebar on the right listing the collection's threads by story." width="800">
+  <img src="https://raw.githubusercontent.com/winkerVSbecks/addon-colab/main/assets/screenshots/hero.png" alt="A collection named Design review in Storybook: the Header and Button stories on the left and the Page story at the Small mobile viewport on the right, at full size on the canvas, a note on the Header story, a comment pin on the Header's Sign up button, the thread sidebar on the right listing the collection's threads by story, and Design review in Storybook's sidebar with its 2 open threads." width="800">
 </picture>
 
 ## A short walkthrough
@@ -115,6 +115,13 @@ The folder is created when the dev server starts. You don't need to add it to `s
 ## Using a collection
 
 - **Collections** in Storybook's toolbar lists your collections and creates, renames and deletes them. Each collection is also a sidebar entry under **Collections**; its URL stays the same when you rename it. On a collection page Storybook's toolbar is hidden: the collection toolbar replaces it.
+- **In Storybook's sidebar**, the **Collections** row has the Category icon and each collection has the Grid icon (the same icons as in the addon's menus), in the tree and in search results. A collection with open threads shows how many after its name (99+ above 99); one with none shows no number. The number updates as threads are opened and resolved, without a reload, and screen readers hear it with the name ("Design review, 2 open threads"). Search results show the icon but not the number.
+
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/winkerVSbecks/addon-colab/main/assets/screenshots/sidebar-dark.png">
+    <img src="https://raw.githubusercontent.com/winkerVSbecks/addon-colab/main/assets/screenshots/sidebar.png" alt="Storybook's sidebar: the Collections row with the Category icon, and under it the Design review collection with the Grid icon and the number 2 for its two open threads." width="300">
+  </picture>
+
 - The **collection toolbar** shows the collection's name, its description (an agent can set one; hover to read all of it) and how many stories it has. On the right are **Arrange**, a divider, then **Comments** with the open thread count. In a narrow toolbar the buttons show only their icons; their tooltips name them.
 - **The collection menu.** Click the collection's name to open it: **Add stories…**, **Rename…**, **Delete…**, the other collections to switch to, and **New collection…**. **Add stories…** opens a search over your project's stories; the ones you check go to the end of the collection.
 
@@ -548,6 +555,8 @@ One JSON file per collection, named after its id: `.storybook/collections/design
 - To know each story's own viewport, the collection page loads each story's CSF module once (not its rendering), so a story file with side effects at import time runs them on the collection page too.
 - Only one Storybook dev server should use a collection folder at a time. Two servers writing the same files can lose each other's writes.
 - When there are no collections yet, Storybook prints `No story files found for the specified pattern: …/collections/*.json` at startup. It is harmless; Storybook gives addons no way to silence it.
+- **Sidebar icons depend on Storybook's sidebar markup.** Storybook has no option to change a row's icon, so the addon swaps it with a stylesheet. If a Storybook update changes that markup, the rows show Storybook's default icons again; nothing else breaks.
+- **Sidebar counts use `sidebar.renderLabel` and `sidebar.renderAriaLabel`.** If your `.storybook/manager` sets either, the addon keeps your function: your label is shown as you render it, with the number after it. A `setConfig({ sidebar })` that runs later, for example in another addon's `register` callback that runs after this one, replaces the addon's functions, and the number goes away (the icons stay).
 - Real-time multi-user editing, accounts and permissions are out of scope. So are drawing, image export and sending images of the collection to the agent.
 
 ## Development
@@ -565,7 +574,7 @@ The repository ships two example collections in `.storybook/collections/` (`comp
 
 `pnpm check:browser` runs `scripts/check-story-frame.mjs` and every `scripts/check-collection-*.mjs` in the installed Google Chrome through `playwright-core` (set `CHROME` to its executable if it is not in `/Applications`). It starts its own Storybook on port 6190 (set `PORT` to change it) from `scripts/check-storybook`, which loads the addon from `src/` with the example stories and the check-only stories in `scripts/fixtures`, and keeps collections in a temporary `.sb-checks/` folder (set `CHECK_WORK_DIR` to use another one) that is deleted afterwards, so it never touches `.storybook/collections`. Pass words to run some of the checks only: `pnpm check:browser threads viewports`. Some checks edit or delete a story file in `scripts/fixtures` and put it back; the command restores any fixture that is missing (from git) before and after the run, also when it had to kill a check that hung.
 
-`pnpm screenshots` regenerates the README screenshots in `assets/screenshots/` (`scripts/readme-screenshots.mjs`). Like the browser checks, it starts its own Storybook (port 6197, `PORT` to change it; config in `scripts/screenshot-storybook`) with a temporary `.sb-screenshots/` collection folder (`WORK_DIR` to use another; `SB=<url>` uses a Storybook that is already running). It builds the scene the way a person and an agent would (the collection over MCP, a comment through comment mode, the agent's reply over MCP), then takes every shot in Storybook's light theme (`<name>.png`) and dark theme (`<name>-dark.png`): `hero`, `threads`, `thread`, `commenting`, `arrange-menu`, `viewport-menu`, `collection-menu` and `canvas`. It captures at 1440 × 900 at 2x and scales full-window shots to 1600 px wide; close-ups keep their 2x pixels. `ONLY=hero,thread pnpm screenshots` makes some of them. Compress the PNGs before committing, for example with `npx -y pngquant-bin --quality 80-95 --strip --force --ext .png assets/screenshots/*.png` and `npx -y oxipng -o 4 --strip safe assets/screenshots/*.png`.
+`pnpm screenshots` regenerates the README screenshots in `assets/screenshots/` (`scripts/readme-screenshots.mjs`). Like the browser checks, it starts its own Storybook (port 6197, `PORT` to change it; config in `scripts/screenshot-storybook`) with a temporary `.sb-screenshots/` collection folder (`WORK_DIR` to use another; `SB=<url>` uses a Storybook that is already running). It builds the scene the way a person and an agent would (the collection over MCP, a comment through comment mode, the agent's reply over MCP), then takes every shot in Storybook's light theme (`<name>.png`) and dark theme (`<name>-dark.png`): `hero`, `threads`, `thread`, `commenting`, `arrange-menu`, `viewport-menu`, `collection-menu`, `canvas` and `sidebar`. It captures at 1440 × 900 at 2x and scales full-window shots to 1600 px wide; close-ups keep their 2x pixels. `ONLY=hero,thread pnpm screenshots` makes some of them. Compress the PNGs before committing, for example with `npx -y pngquant-bin --quality 80-95 --strip --force --ext .png assets/screenshots/*.png` and `npx -y oxipng -o 4 --strip safe assets/screenshots/*.png`.
 
 ### Visual tests
 

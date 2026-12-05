@@ -11,6 +11,8 @@ import { registerAddStories } from './manager/add-stories';
 import { trackBrokenCollections } from './manager/broken-status';
 import { holdStorybookZoomOnCollections, installCollectionLayout } from './manager/layout';
 import { leaveCollection, leaveRemovedCollection } from './manager/navigation';
+import { installThreadCounts } from './manager/sidebar-count';
+import { installCollectionIcons } from './manager/sidebar-icon';
 import { installManagerTheme } from './manager/theme';
 
 const COLLECTION_TOOL_ID = `${ADDON_ID}/collections`;
@@ -34,6 +36,8 @@ const hasCollectionServer = (globalThis as { CONFIG_TYPE?: string }).CONFIG_TYPE
 
 // No addon panel and no Storybook toolbar on collection pages: the collection page has its own toolbar.
 if (hasCollectionServer) installCollectionLayout(addons);
+// Collection icons on the "Collections" row and each collection row in the sidebar.
+if (hasCollectionServer) installCollectionIcons();
 
 addons.register(ADDON_ID, (api) => {
   // "View modes": a story's modes side by side. Also in a static build, where they cannot be saved.
@@ -61,6 +65,8 @@ addons.register(ADDON_ID, (api) => {
   installManagerTheme(channel as ChannelLike);
   // A warning icon on broken collection files in the sidebar.
   trackBrokenCollections(channel as ChannelLike);
+  // The number of open threads on each collection row in the sidebar.
+  installThreadCounts(addons, api, channel as ChannelLike);
   onCollectionChanged(channel as ChannelLike, (event) => {
     if (event.type === 'deleted') void leaveCollection(api, event.id);
   });
