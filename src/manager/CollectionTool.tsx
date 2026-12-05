@@ -2,27 +2,39 @@
  * The Collections toolbar tool: a menu button (like Storybook's zoom tool) that opens `CollectionMenu`, plus
  * the dialogs it starts. Collections themselves are listed and opened from the sidebar too, where each
  * collection is an entry under "Collections".
+ *
+ * On a collection page Storybook's toolbar is hidden and the page's own collection menu asks for the same
+ * dialogs over the channel (`requestCollectionUi`); `CollectionDialogHost` answers it from the manager.
  */
-import React, { useMemo, useState } from 'react';
+import React, { memo, useEffect, useMemo, useRef, useState } from 'react';
 
 import { PopoverProvider, ToggleButton } from 'storybook/internal/components';
 import { CategoryIcon } from '@storybook/icons';
 import { addons, useStorybookApi, useStorybookState } from 'storybook/manager-api';
 
 import { collectionStoryId } from '../collection-entry';
-import { type CollectionSummary, type ChannelLike, type InvalidCollection, requestCollection } from '../channel';
+import {
+  type CollectionSummary,
+  type ChannelLike,
+  type InvalidCollection,
+  onCollectionUiRequest,
+  requestCollection,
+} from '../channel';
 import { waitForEntryReady } from '../entry-ready';
-import { CollectionDeleteDialog, CollectionNameDialog } from './CollectionDialogs';
+import { AddStoriesDialog, CollectionDeleteDialog, CollectionNameDialog } from './CollectionDialogs';
 import { CollectionMenu } from './CollectionMenu';
 import { leaveCollection, openCollection } from './navigation';
 import { useSyncManagerTheme } from './theme';
-import { useCollectionListing } from './use-collection-listing';
+import { type CollectionListingState, useCollectionListing } from './use-collection-listing';
 
 type Dialog =
   | { kind: 'none' }
   | { kind: 'create' }
   | { kind: 'rename'; collection: CollectionSummary }
-  | { kind: 'delete'; collection?: CollectionSummary; invalid?: InvalidCollection };
+  | { kind: 'delete'; collection?: CollectionSummary; invalid?: InvalidCollection }
+  | { kind: 'add-stories'; collection: CollectionSummary };
+
+const NO_DIALOG: Dialog = { kind: 'none' };
 
 export function CollectionTool() {
   const api = useStorybookApi();
@@ -31,16 +43,13 @@ export function CollectionTool() {
   const listing = useCollectionListing(channel);
   useSyncManagerTheme();
   const [menuOpen, setMenuOpen] = useState(false);
-  const [dialog, setDialog] = useState<Dialog>({ kind: 'none' });
-  const close = (open: boolean) => !open && setDialog({ kind: 'none' });
+  const [dialog, setDialog] = useState<Dialog>(NO_DIALOG);
 
   const currentFileId = useMemo(() => {
     if (listing.status !== 'ready' || !storyId) return undefined;
     const { collections: collections, invalid } = listing.listing;
     return [...collections, ...invalid].find((item) => collectionStoryId(item.id) === storyId)?.id;
   }, [listing, storyId]);
-
-  const deleting = dialog.kind === 'delete' ? (dialog.collection ?? dialog.invalid) : undefined;
 
   return (
     <>
@@ -84,6 +93,20 @@ export function CollectionTool() {
         </ToggleButton>
       </PopoverProvider>
 
+      <DialogSet channel={channel} dialog={dialog} onClose={() => setDialog(NO_DIALOG)} />
+    </>
+  );
+}
+
+/** The dialogs, one at a time, and what each does when confirmed. */
+function DialogSet({ channel, dialog, onClose }: { channel: ChannelLike; dialog: Dialog; onClose: () => void }) {
+  const api = useStorybookApi();
+  const { index } = useStorybookState();
+  const close = (open: boolean) => !open && onClose();
+  const deleting = dialog.kind === 'delete' ? (dialog.collection ?? dialog.invalid) : undefined;
+
+  return (
+    <>
       <CollectionNameDialog
         mode="create"
         open={dialog.kind === 'create'}
@@ -123,6 +146,59 @@ export function CollectionTool() {
           await leaveCollection(api, deleting.id);
         }}
       />
+      <AddStoriesDialog
+        open={dialog.kind === 'add-stories'}
+        onOpenChange={close}
+        collectionName={dialog.kind === 'add-stories' ? dialog.collection.name : ''}
+        index={index ?? {}}
+        onSubmit={(storyIds) =>
+          dialog.kind === 'add-stories'
+            ? requestCollection(channel, 'addItems', {
+                collectionId: dialog.collection.id,
+                items: storyIds.map((storyId) => ({ storyId })),
+              })
+            : Promise.resolve()
+        }
+      />
     </>
   );
 }
+
+/** The dialog a page's request opens, or none when its collection is not in the listing. */
+function dialogFor(
+  request: { action: 'rename' | 'delete' | 'add-stories'; id: string },
+  listing: CollectionListingState,
+): Dialog {
+  if (listing.status !== 'ready') return NO_DIALOG;
+  const collection = listing.listing.collections.find((item) => item.id === request.id);
+  if (request.action === 'delete') {
+    const invalid = listing.listing.invalid.find((item) => item.id === request.id);
+    return collection || invalid ? { kind: 'delete', collection, invalid } : NO_DIALOG;
+  }
+  return collection ? { kind: request.action, collection } : NO_DIALOG;
+}
+
+/**
+ * Opens collections and the dialogs for the collection page's menu, which runs in the preview. Rendered
+ * by a `types.PREVIEW` wrapper, so it is mounted whether or not Storybook's toolbar is shown.
+ */
+export const CollectionDialogHost = memo(function CollectionDialogHost() {
+  const api = useStorybookApi();
+  const channel = useMemo(() => addons.getChannel() as ChannelLike, []);
+  const listing = useCollectionListing(channel);
+  const listingRef = useRef(listing);
+  listingRef.current = listing;
+  const [dialog, setDialog] = useState<Dialog>(NO_DIALOG);
+
+  useEffect(
+    () =>
+      onCollectionUiRequest(channel, (request) => {
+        if (request.action === 'open') api.selectStory(collectionStoryId(request.id));
+        else if (request.action === 'create') setDialog({ kind: 'create' });
+        else setDialog(dialogFor(request, listingRef.current));
+      }),
+    [api, channel],
+  );
+
+  return <DialogSet channel={channel} dialog={dialog} onClose={() => setDialog(NO_DIALOG)} />;
+});

@@ -2,6 +2,33 @@
 
 All notable changes to `storybook-addon-colab` are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Releases are published under npm's default dist-tag, `latest`; only a pre-release version (one with a `-`, such as `1.0.0-rc.1`) goes to `next`.
 
+## [Unreleased]
+
+Every collection is now a canvas. Grid, Rows and Columns are no longer views you switch between: they are ways to arrange the stories on the canvas, once, from the **Arrange** menu.
+
+### Changed
+
+- **One canvas for every collection.** The collection page always shows its stories at full size on a surface you pan and zoom, as the Canvas view did. A story you haven't placed is laid out in the collection's arrangement, in list order, below the placed ones. The Grid, Rows and Columns views are gone, and so are Grid's scaled-down cards and the sideways scrolling of Columns.
+- **Arrange replaces the view menu.** **Arrange** in the collection toolbar offers **Grid** (wrapping rows), **Rows** (one story per row) and **Columns** (side by side). Choosing one moves every story into it in the order they read on the canvas (top to bottom, then left to right), saves that order as the collection's order, saves the arrangement and clears every position in one write, then zooms to fit. It is an action, not a mode: you can drag any story anywhere afterwards. A file saved with `"view": "canvas"` is laid out as a grid.
+- **One Comments button.** **Comment** and **Threads** are now one **Comments** button with the open thread count. It shows the thread sidebar and turns on comment mode together, and turns both off. <kbd>C</kbd> does the same. <kbd>Esc</kbd> closes the open thread first, then turns Comments off. Opening a thread from a pin, or with <kbd>J</kbd>/<kbd>K</kbd>, turns Comments on. A collection page now starts with Comments off; the sidebar no longer remembers whether it was open.
+- **Choosing a thread brings it into view.** Clicking a thread in the sidebar, or moving to one with <kbd>J</kbd>/<kbd>K</kbd>, pans and zooms the canvas so the thread's story fits beside the sidebar (never above 100%), and marks its pin with a ring. A thread on a whole story fits the story; a thread on the collection or on a removed story leaves the canvas where it is.
+- **Storybook's toolbar is hidden on collection pages**, as the addons panel already was. It comes back when you open a story. Storybook's zoom is set to 100% when a collection opens and stays there: the canvas has its own zoom, so there is only one.
+- **The collection menu.** The collection's name in the collection toolbar is now a menu: **Add stories…**, **Rename…**, **Delete…**, every other collection to switch to, and **New collection…**. **Add stories…** opens a dialog where you search the project's stories and add the ones you check to the end of the collection. The **Collections** menu and **Add to collection** stay in Storybook's toolbar on story pages.
+- **Agent tools describe arrangements.** `update_collection { view }` now arranges the stories as the Arrange menu does: it puts the list in reading order (placed stories top to bottom, then left to right, then the others in list order), saves the arrangement and removes every story's position in the same write. Collection results report `arrangement` (`"grid"`, `"rows"` or `"columns"`). The `view` input still takes `"grid"`, `"rows"`, `"columns"` and `"canvas"` (laid out as a grid).
+- **Default story width.** A story with no viewport is 480 pixels wide. Grid's 1280 × 800 desktop size and Rows' page width are gone with those views.
+
+### Deprecated
+
+- **`view` in agent tool results.** Collection results still include `view`, with the same value as `arrangement` (so a collection saved as `"canvas"` reports `"grid"`). Read `arrangement` instead; `view` will be removed from results in a later release. The `view` input of `create_collection` and `update_collection` is not deprecated.
+
+### Added
+
+- **Snapping.** A story you drag by its title bar snaps to the edges and centres of the stories around it, within 8 screen pixels at any zoom, and guide lines show what it lines up with. The width handle snaps to the left and right edges of other stories as well as to your viewports, with a guide line on the shared edge. Hold <kbd>Alt</kbd>/<kbd>⌥</kbd>, before or during a drag, to turn snapping off. Arrow-key moves and width steps don't snap.
+
+### Removed
+
+- **Reordering on the page.** Dragging a story by its grip, or using the arrow keys on it, now moves the story on the canvas; it no longer changes the collection's order. The order starts as the order stories were added in; **Arrange** saves the current reading order as the new order. Agents can still change it with `reorder_stories`.
+
 ## [0.2.1] - 2026-12-04
 
 ### Fixed
@@ -95,6 +122,7 @@ The first pre-release. Install it with `npm install -D storybook-addon-colab@nex
 
 See [Known limitations](https://github.com/winkerVSbecks/addon-colab#known-limitations) and [How comment pins find their element](https://github.com/winkerVSbecks/addon-colab#how-comment-pins-find-their-element-and-when-they-dont) in the README for the full list.
 
+[Unreleased]: https://github.com/winkerVSbecks/addon-colab/compare/v0.2.1...HEAD
 [0.2.1]: https://github.com/winkerVSbecks/addon-colab/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/winkerVSbecks/addon-colab/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/winkerVSbecks/addon-colab/releases/tag/v0.1.0

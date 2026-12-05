@@ -6,6 +6,7 @@ import {
   type CollectionFile,
   CollectionEditError,
   addStoryItems,
+  arrangeCollection,
   anchoredItem,
   collectionIdFromName,
   createCollectionFile,
@@ -494,6 +495,18 @@ describe('story item edits', () => {
 
   it('setCollectionView and setCollectionDescription', () => {
     expect(setCollectionView(fixture(), 'rows').view).toBe('rows');
+    const placed = setStoryItemPositions(fixture(), new Map([['item-page01', { x: 5, y: 6 }]]));
+    expect(setCollectionView(placed, 'rows').items).toEqual(placed.items);
+    const arranged = arrangeCollection(placed, 'columns');
+    expect(arranged.view).toBe('columns');
+    expect(arranged.items.map((item) => 'position' in item)).toEqual(placed.items.map(() => false));
+    expect(arranged.items.map((item) => item.id)).toEqual(placed.items.map((item) => item.id));
+    const ids = placed.items.map((item) => item.id);
+    const reversed = arrangeCollection(placed, 'rows', ['gone', ...ids.toReversed()]);
+    expect(reversed.items.map((item) => item.id)).toEqual(ids.toReversed());
+    expect(reversed.items.some((item) => 'position' in item)).toBe(false);
+    const partial = arrangeCollection(placed, 'rows', [ids[2]!]);
+    expect(partial.items.map((item) => item.id)).toEqual([ids[2], ...ids.filter((id) => id !== ids[2])]);
     expect(setCollectionDescription(fixture(), '  New  ').description).toBe('New');
     expect('description' in setCollectionDescription(fixture(), null)).toBe(false);
     expect('description' in setCollectionDescription(fixture(), '   ')).toBe(false);

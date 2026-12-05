@@ -1,24 +1,24 @@
 // Viewports and widths on the collection page (src/viewports.ts, src/collection-page/collection):
 // - a story with its own viewport (Checks/Viewports › Own Mobile sets "Small mobile", 320 × 568)
-//   renders at that width in grid, rows and columns, with no URL global (its preview applies it);
+//   renders at that width on the canvas, in every arrangement, with no URL global (its preview applies it);
 // - the toolbar's collection-wide viewport sets the render width of every story without a viewport
-//   in its story file (it also clears per-story choices, checked in collection-viewport-menu): the column
-//   width, the row width (centred), and the width (and height) grid lays them out at before scaling;
-//   frames whose viewport does not change are not reloaded; "Auto" goes back to each view's size;
+//   in its story file (it also clears per-story choices, checked in collection-viewport-menu);
+//   frames whose viewport does not change are not reloaded; "Auto" goes back to 480;
 // - a per-story viewport from the frame header wins over the story's own and the collection's, and
 //   "Use story's viewport" / "Use collection viewport" resets it; a custom width works;
 // - the frame's URL carries Storybook's viewport global, and the story sees the same value;
 // - a media query in the story responds to the width;
-// - a story's header viewport menu shows only its icon when the story is narrower than 400px (its
-//   real width, also in Grid, where the card is scaled down), else the viewport's name;
+// - a story's header viewport menu shows only its icon when the story is narrower than 400px, else
+//   the viewport's name;
 // - both settings are saved in the file and survive a reload;
 // - light and dark screenshots with the menu open.
+// Sizes are read from layout boxes (offsetWidth), so they do not depend on the canvas zoom.
 // Run with `pnpm check:browser collection-viewports`.
 import { join } from 'node:path';
 
 import {
+  arrange,
   check,
-  chooseView,
   COLLECTION_URL,
   done,
   launch,
@@ -52,7 +52,6 @@ const inPage = (fn, arg) =>
 /** Every item: frame and body boxes, the iframe's URL globals, and what the story inside reports. */
 const state = () =>
   inPage((doc) => {
-    const scroller = doc.querySelector('[data-colab-collection-scroller]').getBoundingClientRect();
     return Object.fromEntries(
       [...doc.querySelectorAll('[data-colab-item]')].map((item) => {
         const frame = item.querySelector('[data-story-frame]');
@@ -60,18 +59,14 @@ const state = () =>
         const iframe = frame.querySelector('iframe');
         const win = iframe?.contentWindow;
         const story = iframe?.contentDocument;
-        const r = frame.getBoundingClientRect();
-        const b = body.getBoundingClientRect();
         const mq = story?.querySelector('[data-mq]');
         return [
           item.getAttribute('data-colab-item-story'),
           {
             itemId: item.getAttribute('data-colab-item'),
             status: frame.getAttribute('data-story-frame-status'),
-            left: Math.round(r.left - scroller.left),
-            right: Math.round(scroller.right - r.right),
-            bodyWidth: Math.round(b.width),
-            bodyHeight: Math.round(b.height),
+            bodyWidth: body.offsetWidth,
+            bodyHeight: body.offsetHeight,
             stageWidth: parseFloat(body.firstElementChild.style.width),
             stageHeight: parseFloat(body.firstElementChild.style.height),
             globals: iframe ? new URL(iframe.src).searchParams.get('globals') : undefined,
@@ -89,8 +84,8 @@ const state = () =>
               const title = header.querySelector('[data-story-frame-title]');
               const style = title.ownerDocument.defaultView.getComputedStyle(title);
               return {
-                nameShown: !!name && name.getBoundingClientRect().width > 0,
-                frameWidth: Math.round(r.width),
+                nameShown: !!name && name.offsetWidth > 0,
+                frameWidth: frame.offsetWidth,
                 headerFits: header.scrollWidth <= header.clientWidth + 1,
                 titleEllipsis: style.textOverflow === 'ellipsis' && style.overflow === 'hidden',
                 titleCut: title.scrollWidth > title.clientWidth,
@@ -123,14 +118,14 @@ const mark = () =>
     for (const iframe of doc.querySelectorAll('[data-colab-item] iframe')) iframe.contentWindow.__colabMark = true;
   });
 
-const switchView = async (view) => {
-  await chooseView(preview, view);
+const arrangeAs = async (arrangement) => {
+  await arrange(preview, arrangement);
   await page.waitForFunction(
     (v) =>
       document
         .querySelector('#storybook-preview-iframe')
-        ?.contentDocument?.querySelector(`[data-colab-collection-view="${v}"]`),
-    view,
+        ?.contentDocument?.querySelector(`[data-colab-collection-arrangement="${v}"]`),
+    arrangement,
   );
   await settle();
 };
@@ -165,51 +160,35 @@ const waitForFile = (test, what) =>
     return false;
   })();
 
-// --- The story's own viewport, in all three list views ------------------------------------------------
+// --- The story's own viewport ------------------------------------------------
 await settle();
 let s = await state();
 check(
-  'columns: own-viewport story renders at its viewport width (320)',
+  'own-viewport story renders at its viewport width (320)',
   s[OWN].innerWidth === 320 && s[OWN].bodyWidth === 322,
   s[OWN],
 );
 check(
-  'columns: it needs no URL global; the story sees its own value',
+  'it needs no URL global; the story sees its own value',
   s[OWN].globals === null && s[OWN].sees === 'mobile1',
   s[OWN],
 );
-check('columns: its header names the viewport', s[OWN].label === 'Small mobile', s[OWN].label);
-check('columns: other stories keep the view default (480)', s[MQ].innerWidth === 480 && s[MQ].label === null, s[MQ]);
-check('columns: media query responds (480 → narrow)', s[MQ].mq === 'narrow', s[MQ].mq);
-check('columns: no URL global on default frames', s[MQ].globals === null && s[MQ].sees === 'none', s[MQ]);
+check('its header names the viewport', s[OWN].label === 'Small mobile', s[OWN].label);
+check('other stories are 480 wide by default', s[MQ].innerWidth === 480 && s[MQ].label === null, s[MQ]);
+check('media query responds (480 → narrow)', s[MQ].mq === 'narrow', s[MQ].mq);
+check('no URL global on default frames', s[MQ].globals === null && s[MQ].sees === 'none', s[MQ]);
 
-await switchView('rows');
-s = await state();
+for (const arrangement of ['rows', 'grid']) {
+  await arrangeAs(arrangement);
+  s = await state();
+  check(
+    `${arrangement}: the stories keep their widths (320 and 480)`,
+    s[OWN].innerWidth === 320 && s[MQ].innerWidth === 480,
+    [s[OWN].innerWidth, s[MQ].innerWidth],
+  );
+}
 check(
-  'rows: own-viewport story is 320 wide, centred',
-  s[OWN].innerWidth === 320 && Math.abs(s[OWN].left - s[OWN].right) <= 2,
-  s[OWN],
-);
-check(
-  'rows: default stories are full width (media query: wide)',
-  s[MQ].innerWidth > 1000 && s[MQ].mq === 'wide',
-  s[MQ],
-);
-
-await switchView('grid');
-s = await state();
-check(
-  'grid: own-viewport story is laid out at 320 × 568 and fitted into its card',
-  s[OWN].innerWidth === 320 && s[OWN].innerHeight === 568 && s[OWN].stageWidth === 320 && s[OWN].stageHeight === 568,
-  s[OWN],
-);
-check('grid: cards stay equal', s[OWN].bodyWidth === s[MQ].bodyWidth && s[OWN].bodyHeight === s[MQ].bodyHeight, [
-  s[OWN],
-  s[MQ],
-]);
-check('grid: default stories laid out at 1280 × 800', s[MQ].innerWidth === 1280 && s[MQ].innerHeight === 800, s[MQ]);
-check(
-  'grid: the story at its own 320 viewport shows only the icon on its viewport menu',
+  'the story at its own 320 viewport shows only the icon on its viewport menu',
   s[OWN].label === 'Small mobile' && !s[OWN].menu.nameShown && s[OWN].menu.headerFits,
   s[OWN],
 );
@@ -220,18 +199,14 @@ await choose('collection', 'tablet');
 check('collection viewport saved in the file', await waitForFile((c) => c.viewport?.name === 'tablet', 'tablet'));
 await settle();
 s = await state();
+check('collection viewport sets the width (834)', s[MQ].innerWidth === 834 && s[MQ].bodyWidth === 836, s[MQ]);
 check(
-  'grid: collection viewport sets the layout size (834 × 1112)',
-  s[MQ].innerWidth === 834 && s[MQ].innerHeight === 1112,
-  s[MQ],
-);
-check(
-  'grid: frame URL and story agree on the viewport',
+  'frame URL and story agree on the viewport',
   s[MQ].globals === 'viewport.value:tablet' && s[MQ].sees === 'tablet',
   s[MQ],
 );
 check(
-  'grid: own viewport beats the collection one, and that frame did not reload',
+  'own viewport beats the collection one, and that frame did not reload',
   s[OWN].innerWidth === 320 && s[OWN].mark === true,
   s[OWN],
 );
@@ -241,39 +216,19 @@ check(
     'Tablet',
 );
 check('header names the collection viewport', s[MQ].label === 'Tablet', s[MQ].label);
-// The card is scaled down under 400px, but the story is 834 wide: its menu shows the viewport's name.
-check(
-  'grid: a Tablet story on a card narrower than 400px shows its viewport name',
-  s[MQ].menu.frameWidth < 400 && s[MQ].menu.nameShown && s[MQ].menu.headerFits,
-  s[MQ].menu,
-);
+check('a Tablet story shows its viewport name', s[MQ].menu.nameShown && s[MQ].menu.headerFits, s[MQ].menu);
 check(
   '… and so does a story at the collection viewport without a story-file viewport',
   s[BUTTON].label === 'Tablet' && s[BUTTON].menu.nameShown && s[BUTTON].menu.headerFits,
   s[BUTTON].menu,
 );
 
-await switchView('rows');
-s = await state();
 check(
-  'rows: collection viewport sets the row width (834), centred',
-  s[MQ].innerWidth === 834 && Math.abs(s[MQ].left - s[MQ].right) <= 2,
-  s[MQ],
-);
-check('rows: the 834 story shows its viewport name', s[MQ].menu.nameShown, s[MQ].menu);
-check(
-  'rows: the 320 story shows only the icon; its title bar fits, the title cut cleanly',
+  'the 320 story shows only the icon; its title bar fits, the title cut cleanly',
   s[OWN].menu.frameWidth === 322 && !s[OWN].menu.nameShown && s[OWN].menu.headerFits && s[OWN].menu.titleEllipsis,
   s[OWN].menu,
 );
-await switchView('columns');
-s = await state();
-check(
-  'columns: collection viewport sets the column width (834)',
-  s[MQ].innerWidth === 834 && s[MQ].bodyWidth === 836,
-  s[MQ],
-);
-check('columns: media query responds (834 → wide)', s[MQ].mq === 'wide', s[MQ].mq);
+check('media query responds (834 → wide)', s[MQ].mq === 'wide', s[MQ].mq);
 
 // --- Per-story override ---------------------------------------------------------------------------
 await mark();

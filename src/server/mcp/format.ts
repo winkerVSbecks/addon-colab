@@ -79,7 +79,7 @@ interface StorySummary {
   note?: string;
   /** This story's own viewport choice in the collection (set_story_viewport): a viewport name or a width in px. */
   viewport?: string | number;
-  /** Where it sits in the canvas view (set_story_positions); absent when the page places it. */
+  /** Where it sits on the canvas (set_story_positions); absent when the page lays it out. */
   position?: { x: number; y: number };
 }
 
@@ -137,7 +137,10 @@ interface CollectionOverview {
   collectionId: string;
   name: string;
   description?: string;
-  view: CollectionView;
+  /** How the page lays out stories without a position (update_collection { view }). */
+  arrangement: Arrangement;
+  /** @deprecated The same value as `arrangement`, kept for readers of 0.2 results. */
+  view: Arrangement;
   /** The viewport for stories without their own (update_collection): a viewport name or a width in px. */
   viewport?: string | number;
   /** The collection page in Storybook; give it to the user. */
@@ -167,6 +170,13 @@ function summarizeStory(item: CollectionFile['items'][number], context: FormatCo
     ...(item.viewport ? { viewport: viewportValue(item.viewport) } : {}),
     ...(item.position ? { position: { x: item.position.x, y: item.position.y } } : {}),
   };
+}
+
+export type Arrangement = Exclude<CollectionView, 'canvas'>;
+
+/** The arrangement a stored view stands for: files saved with the old `canvas` view lay out as a grid. */
+export function arrangementOf(view: CollectionView): Arrangement {
+  return view === 'canvas' ? 'grid' : view;
 }
 
 /** A stored viewport choice the way the tools take it: the viewport's name, or a width in px. */
@@ -254,7 +264,8 @@ export function summarizeOverview(collection: CollectionFile, context: FormatCon
     collectionId: collection.id,
     name: collection.name,
     ...(collection.description ? { description: collection.description } : {}),
-    view: collection.view,
+    arrangement: arrangementOf(collection.view),
+    view: arrangementOf(collection.view),
     ...(collection.viewport ? { viewport: viewportValue(collection.viewport) } : {}),
     url: context.collectionUrl(collection.id),
     updatedAt: collection.updatedAt,

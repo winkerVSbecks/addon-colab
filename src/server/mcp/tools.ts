@@ -30,8 +30,10 @@ import {
 } from '../../collection-file';
 import { collectionStoryId } from '../../collection-entry';
 import { parseViewportInput, viewportSize } from '../../viewports';
+import { readingOrder } from '../../collection-page/canvas/canvas-geometry';
 import { CollectionStoreError, type CollectionStore } from '../collection-store';
 import {
+  arrangementOf,
   type FormatContext,
   type StoryInfo,
   type StoryLookup,
@@ -70,7 +72,7 @@ export interface ColabMcpServerOptions {
 }
 
 const INSTRUCTIONS = `This server is CoLab (storybook-addon-colab). It builds and edits the story collections of a running Storybook and carries the discussion threads on them.
-A collection is a named, ordered list of stories, each with an optional note, shown as a grid, as full-size rows, as full-size columns side by side, or on a canvas where each story sits at its own position and the user pans and zooms (its "view"). People and agents discuss the stories in threads pinned to a DOM element, a whole story or the collection as a whole.
+A collection is a named, ordered list of stories, each with an optional note. The collection page shows every story full size on a canvas the user pans and zooms. Each story sits at its own position, or, without one, is laid out in the collection's arrangement ("grid", "rows" or "columns", in list order; the "view" input and the "arrangement" result, also reported as "view", which is deprecated). People and agents discuss the stories in threads pinned to a DOM element, a whole story or the collection as a whole.
 
 Build a collection when the user asks to see stories together ("put every Button state in a collection", "show me the checkout flow"):
 1. find_stories to get story ids (search by component, story name or file); every id you add must be in Storybook's index.
@@ -78,9 +80,9 @@ Build a collection when the user asks to see stories together ("put every Button
 3. Give the user the "url" from the result: that link opens the collection in Storybook.
 Edit with add_stories, remove_story, set_story_note, reorder_stories and update_collection (name, description, view, viewport).
 
-Canvas view: update_collection { view: "canvas" } switches a collection to the canvas view. set_story_positions places stories in the canvas view ({ itemId, position: { x, y } }: the top-left corner of the story's frame, in pixels at 100% zoom; null lets the page place it). Stories without a position are laid out automatically below the placed ones. Each story is full size at its viewport's width (480px wide when no viewport applies) and its own height, so leave room between them. Positions are kept in every view; the other views ignore them.
+Layout: update_collection { view: "grid" | "rows" | "columns" } arranges the stories, as the page's Arrange menu does: it puts the list in reading order (placed stories top to bottom, then left to right, then the others in list order), removes every story's position, so all of them are laid out in that arrangement in that order (to choose the order yourself, clear the positions with set_story_positions and use reorder_stories first). set_story_positions places stories on the canvas ({ itemId, position: { x, y } }: the top-left corner of the story's frame, in pixels at 100% zoom; null lets the page place it). Stories without a position are laid out in the arrangement below the placed ones. Each story is full size at its viewport's width (480px wide when no viewport applies) and its own height, so leave room between them.
 
-Viewports: stories render at their own Storybook viewport when they set one. update_collection { viewport } sets one for every other story (a viewport name from the project's Storybook viewport list, or a width in pixels; null = each view's default), and set_story_viewport sets one for a single story, ahead of its own. update_collection { viewport, applyToAll: true } also clears every story's set_story_viewport choice in the same write, so the viewport reaches every story except those whose story file sets one (this is what the collection toolbar's viewport menu does). Use them when the user wants stories at a device size or a breakpoint.
+Viewports: stories render at their own Storybook viewport when they set one. update_collection { viewport } sets one for every other story (a viewport name from the project's Storybook viewport list, or a width in pixels; null = the default, 480px wide), and set_story_viewport sets one for a single story, ahead of its own. update_collection { viewport, applyToAll: true } also clears every story's set_story_viewport choice in the same write, so the viewport reaches every story except those whose story file sets one (this is what the collection toolbar's viewport menu does). Use them when the user wants stories at a device size or a breakpoint.
 
 Ask the user something about a story or an element: start_thread anchored to the story ({ type: "story", itemId }) or an element ({ type: "element", itemId, target: { selector, ... } }). The user answers in the thread on the collection page. An element thread is pinned only to the one element its selector matches: check location.match with list_threads once the collection is open (matched, ambiguous with the number of matches, missing, or unchecked), and if it is not "matched", start a new thread with a more specific selector.
 
@@ -103,7 +105,7 @@ const viewportInput = z
   );
 const MAX_STORIES_PER_CALL = 200;
 const positionInput = positionSchema.describe(
-  'Where the story sits in the canvas view: the top-left corner of its frame, { x, y } in whole pixels at 100% zoom (may be negative). Omit to let the page place it below the placed stories.',
+  'Where the story sits on the canvas: the top-left corner of its frame, { x, y } in whole pixels at 100% zoom (may be negative). Omit to let the page lay it out in the arrangement, below the placed stories.',
 );
 
 const storyInput = z.union([
@@ -251,7 +253,7 @@ export function createColabMcpServer({
     {
       title: 'List collections',
       description:
-        'Lists every collection in this Storybook: id, name, view, link (url), story count and open/total thread counts. Files in the collection directory that are not valid collections are listed under "invalid" with the reasons.',
+        'Lists every collection in this Storybook: id, name, arrangement (also as view, deprecated), link (url), story count and open/total thread counts. Files in the collection directory that are not valid collections are listed under "invalid" with the reasons.',
       inputSchema: {},
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
@@ -263,7 +265,8 @@ export function createColabMcpServer({
             ({ id, name, view, createdAt, updatedAt, itemCount, threadCount, openThreadCount }) => ({
               collectionId: id,
               name,
-              view,
+              arrangement: arrangementOf(view),
+              view: arrangementOf(view),
               url: collectionUrl(id),
               createdAt,
               updatedAt,
@@ -282,7 +285,7 @@ export function createColabMcpServer({
     {
       title: 'Get a collection',
       description:
-        "Returns one collection: name, description, view, viewport, link (url), its stories in order (item id, story id, title, story file, note, viewport), and every thread with its location, replies and who spoke last. An element thread's location.match says whether the collection page found its element (matched, ambiguous with the number of matches, missing, or unchecked), as for list_threads.",
+        "Returns one collection: name, description, arrangement (also as view, deprecated), viewport, link (url), its stories in order (item id, story id, title, story file, note, viewport, position), and every thread with its location, replies and who spoke last. An element thread's location.match says whether the collection page found its element (matched, ambiguous with the number of matches, missing, or unchecked), as for list_threads.",
       inputSchema: { collectionId },
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
@@ -348,13 +351,13 @@ export function createColabMcpServer({
         view: collectionViewSchema
           .optional()
           .describe(
-            '"grid" (default: a grid of stories), "rows" (one full-width story per row), "columns" (full-size stories side by side in one row that scrolls sideways, for comparing) or "canvas" (full-size stories placed freely on a surface the user pans and zooms; see set_story_positions).',
+            'How stories without a position are laid out on the canvas, in list order: "grid" (default: wrapping rows), "rows" (one story per row, left edges aligned) or "columns" (side by side in one row, tops aligned, for comparing). "canvas" is still accepted and lays out as "grid".',
           ),
         id: collectionId.optional().describe('Collection id (lowercase slug). Omit to derive it from the name.'),
         viewport: viewportInput
           .optional()
           .describe(
-            `The viewport for every story that does not set its own. Omit for each view's default. ${viewportChoices()}`,
+            `The viewport for every story that does not set its own. Omit for the default (480px wide). ${viewportChoices()}`,
           ),
         stories: storiesInput.optional(),
       },
@@ -443,7 +446,7 @@ export function createColabMcpServer({
     {
       title: "Set a story's viewport",
       description:
-        "Sets the viewport one story in a collection renders at, ahead of the story's own viewport and the collection's, in every view: a viewport name from the project's Storybook viewport list or a width in pixels. null resets it to its default (its own viewport, else the collection's, else the view's). Unknown names are rejected with the valid ones. Returns the collection.",
+        "Sets the viewport one story in a collection renders at, ahead of the story's own viewport and the collection's: a viewport name from the project's Storybook viewport list or a width in pixels. null resets it to its default (its own viewport, else the collection's, else 480px wide). Unknown names are rejected with the valid ones. Returns the collection.",
       inputSchema: {
         collectionId,
         itemId: itemIdInput,
@@ -461,9 +464,9 @@ export function createColabMcpServer({
   server.registerTool(
     'set_story_positions',
     {
-      title: 'Place stories on the canvas view',
+      title: 'Place stories on the canvas',
       description:
-        'Sets where stories sit in a collection\'s canvas view, in one change: each entry gives an item id and a position (the top-left corner of the story\'s frame, { x, y } in whole pixels at 100% zoom; x grows right, y grows down, negatives allowed), or null to let the page place the story automatically. Each story is shown full size: as wide as its viewport (480px when none applies) and as tall as it renders, with a title bar above it, so leave room between stories (e.g. 40px or more). Positions are kept in every view and only the canvas view uses them; switch to it with update_collection { view: "canvas" }. Unknown item ids are named and nothing changes. Returns the collection.',
+        "Sets where stories sit on a collection's canvas, in one change: each entry gives an item id and a position (the top-left corner of the story's frame, { x, y } in whole pixels at 100% zoom; x grows right, y grows down, negatives allowed), or null to let the page lay the story out in the collection's arrangement. Each story is shown full size: as wide as its viewport (480px when none applies) and as tall as it renders, with a title bar above it, so leave room between stories (e.g. 40px or more). update_collection { view } removes every position (it arranges the stories), so place stories after arranging them. Unknown item ids are named and nothing changes. Returns the collection.",
       inputSchema: {
         collectionId,
         positions: z
@@ -519,19 +522,23 @@ export function createColabMcpServer({
   server.registerTool(
     'update_collection',
     {
-      title: 'Rename, describe or change the view or viewport of a collection',
+      title: 'Rename, describe, arrange or change the viewport of a collection',
       description:
-        'Changes a collection\'s name, description (null removes it), view ("grid", "rows", "columns" or "canvas") or viewport (the viewport every story without its own renders at; null = each view\'s default). With applyToAll: true, every story\'s own viewport in the collection (set_story_viewport) is cleared in the same write, so the viewport reaches every story except those whose story file sets one; without viewport, it keeps the collection\'s viewport and only clears those. Give only what changes. Returns the collection.',
+        'Changes a collection\'s name, description (null removes it) or viewport (the viewport every story without its own renders at; null = the default, 480px wide), or arranges its stories: view ("grid", "rows" or "columns") puts the list in reading order (placed stories top to bottom, then left to right, then the others in list order), saves the arrangement and removes every story\'s position in the same write, so the page lays them all out in it, as the page\'s Arrange menu does. Results report the arrangement as "arrangement" and as "view" (deprecated: read "arrangement"). With applyToAll: true, every story\'s own viewport in the collection (set_story_viewport) is cleared in the same write, so the viewport reaches every story except those whose story file sets one; without viewport, it keeps the collection\'s viewport and only clears those. Give only what changes. Returns the collection.',
       inputSchema: {
         collectionId,
         name: collectionNameSchema.optional(),
         description: z.string().max(2000).nullable().optional().describe('New description, or null to remove it.'),
-        view: collectionViewSchema.optional(),
+        view: collectionViewSchema
+          .optional()
+          .describe(
+            'Arrange the stories: "grid" (wrapping rows), "rows" (one story per row) or "columns" (side by side), in reading order (placed stories top to bottom, then left to right, then the others in list order). Removes every position set with set_story_positions. "canvas" is still accepted and arranges as "grid".',
+          ),
         viewport: viewportInput
           .nullable()
           .optional()
           .describe(
-            `The viewport for every story that sets none of its own, or null for each view's default. ${viewportChoices()}`,
+            `The viewport for every story that sets none of its own, or null for the default (480px wide). ${viewportChoices()}`,
           ),
         applyToAll: z
           .boolean()
@@ -558,7 +565,9 @@ export function createColabMcpServer({
         let collection = await store.get({ id });
         if (name !== undefined) collection = await store.rename({ id, name });
         if (description !== undefined) collection = await store.setDescription({ id, description });
-        if (view !== undefined) collection = await store.setView({ id, view });
+        if (view !== undefined) {
+          collection = await store.setView({ id, view, arrange: true, order: arrangeOrder(collection) });
+        }
         if (applyToAll) {
           const target = choice === undefined ? (collection.viewport ?? null) : choice;
           collection = await store.setViewport({ id, viewport: target, applyToAll: true });
@@ -712,6 +721,16 @@ export function createColabMcpServer({
   server.server.registerCapabilities({ tools: { listChanged: false } });
 
   return server;
+}
+
+/**
+ * The order Arrange keeps, as on the page: the placed stories in reading order, then the stories
+ * without a position in list order (the page lays those out below the placed ones).
+ */
+function arrangeOrder(collection: CollectionFile): string[] {
+  const placed = collection.items.flatMap((item) => (item.position ? [{ id: item.id, ...item.position }] : []));
+  const unplaced = collection.items.filter((item) => !item.position).map((item) => item.id);
+  return [...readingOrder(placed), ...unplaced];
 }
 
 function indexUnavailable(): ToolInputError {

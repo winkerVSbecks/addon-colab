@@ -15,6 +15,8 @@ import { createPortal } from 'react-dom';
 import { Popover } from 'storybook/internal/components';
 import { styled } from 'storybook/theming/emotion';
 
+import { CANVAS_MOVED_EVENT } from './frame-geometry';
+
 const GAP = 8;
 const MARGIN = 8;
 
@@ -91,18 +93,21 @@ export function NonModalPopover({ anchor, ariaLabel, clip, onClose, children }: 
     const observer = new ResizeObserver(schedule);
     observer.observe(element);
     observer.observe(anchor);
-    // On scroll, at once: it is never a frame behind its pin (and never hidden after its pin came
-    // back into view, which matters to whoever focuses something inside it right after scrolling).
+    // On scroll or a canvas pan or zoom, at once: it is never a frame behind its pin (and never
+    // hidden after its pin came back into view, which matters to whoever focuses something inside it
+    // right after scrolling or panning).
     const onScroll = () => {
       if (frame) win.cancelAnimationFrame(frame);
       place();
     };
     doc.addEventListener('scroll', onScroll, true);
+    doc.addEventListener(CANVAS_MOVED_EVENT, onScroll, true);
     win.addEventListener('resize', schedule);
     return () => {
       if (frame) win.cancelAnimationFrame(frame);
       observer.disconnect();
       doc.removeEventListener('scroll', onScroll, true);
+      doc.removeEventListener(CANVAS_MOVED_EVENT, onScroll, true);
       win.removeEventListener('resize', schedule);
     };
   });

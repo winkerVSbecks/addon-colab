@@ -7,7 +7,7 @@
  *
  *   screen = world * zoom + (x, y)
  */
-import type { Position } from '../../collection-file';
+import type { CollectionView, Position } from '../../collection-file';
 import { MAX_VIEWPORT_WIDTH, MIN_VIEWPORT_WIDTH } from '../../collection-file';
 import type { ViewportOption } from '../../viewports';
 
@@ -140,6 +140,45 @@ export function fitViewport(
   };
 }
 
+/**
+ * A viewport that brings one world rect (a story) into view with `padding` around it: centred both
+ * ways, never zoomed in past `maxZoom`, zoomed out to fit one larger than the screen. One still too
+ * tall at the smallest zoom shows from its top.
+ */
+export function focusViewport(
+  rect: Rect,
+  size: Size,
+  { padding = LAYOUT_GAP, maxZoom = 1 }: { padding?: number; maxZoom?: number } = {},
+): Viewport {
+  const availableWidth = Math.max(1, size.width - padding * 2);
+  const availableHeight = Math.max(1, size.height - padding * 2);
+  const zoom = clampZoom(
+    Math.min(maxZoom, availableWidth / Math.max(1, rect.width), availableHeight / Math.max(1, rect.height)),
+  );
+  const height = rect.height * zoom;
+  return {
+    zoom,
+    x: (size.width - rect.width * zoom) / 2 - rect.x * zoom,
+    y: (height > availableHeight ? padding : (size.height - height) / 2) - rect.y * zoom,
+  };
+}
+
+/**
+ * The view part `t` (0 to 1) of the way from one view to another in a screen of `size`: the world
+ * point at the screen's middle moves in a straight line and the zoom changes evenly in scale (so
+ * zooming in from 25% to 100% looks as fast at the start as at the end).
+ */
+export function tweenViewport(from: Viewport, to: Viewport, size: Size, t: number): Viewport {
+  if (t <= 0) return from;
+  if (t >= 1) return to;
+  const middle = { x: size.width / 2, y: size.height / 2 };
+  const a = screenToWorld(from, middle);
+  const b = screenToWorld(to, middle);
+  const zoom = Math.exp(Math.log(from.zoom) + (Math.log(to.zoom) - Math.log(from.zoom)) * t);
+  const centre = { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
+  return { zoom, x: middle.x - centre.x * zoom, y: middle.y - centre.y * zoom };
+}
+
 /** World distance between the background's dots at 100% zoom. */
 export const GRID_STEP = 24;
 /** Zoomed out, the dots thin out (every 2nd, 4th, … world dot) so they stay at least this far apart (screen px). */
@@ -200,25 +239,83 @@ export interface LayoutItem {
 }
 
 /**
- * Positions for the stories without one: laid out in rows (at most `LAYOUT_COLUMNS` stories and about
- * `LAYOUT_MAX_ROW_WIDTH` wide), in list order, below every placed story (from the origin when none
- * is placed), so they never overlap a placed story or each other. A row is as tall as its tallest
- * story. Stories added later go at the end, so earlier ones keep their spots.
+ * Positions for the stories without one: laid out in `arrangement` (`arrangePositions`; the grid's
+ * wrapping rows by default), in list order, below every placed story (from the origin when none is
+ * placed), so they never overlap a placed story or each other. Stories added later go at the end, so
+ * earlier ones keep their spots.
  */
-export function autoPositions(items: readonly LayoutItem[]): Map<string, Position> {
+export function autoPositions(items: readonly LayoutItem[], arrangement: Arrangement = 'grid'): Map<string, Position> {
   const placed = boundsOf(items.flatMap((item) => (item.position ? [{ ...item.position, ...item.size }] : [])));
-  const left = placed ? placed.x : 0;
-  let y = placed ? placed.y + placed.height + LAYOUT_GAP * 2 : 0;
-  let x = left;
+  const origin = placed ? { x: placed.x, y: placed.y + placed.height + LAYOUT_GAP * 2 } : { x: 0, y: 0 };
+  return arrangePositions(
+    items.filter((item) => !item.position),
+    arrangement,
+    { origin },
+  );
+}
+
+/**
+ * How Arrange lays the stories out on the canvas: the file's other views, at full size. A file saved
+ * with the `canvas` view lays its unplaced stories out as a grid (`arrangementOf`).
+ */
+export type Arrangement = Exclude<CollectionView, 'canvas'>;
+
+export function arrangementOf(view: CollectionView): Arrangement {
+  return view === 'canvas' ? 'grid' : view;
+}
+
+/** A story as an arrangement sees it. `size` is absent until its frame has been measured. */
+export interface ArrangeItem {
+  id: string;
+  size?: Size;
+}
+
+/** The size assumed for a story that has not been measured yet: a default-width frame, header and empty body. */
+export const UNMEASURED_SIZE: Size = { width: 400, height: 200 };
+
+/**
+ * Positions for every story in an arrangement, in list order, `LAYOUT_GAP` apart, from `origin`:
+ * - `grid`: wrapping rows, as the automatic layout (`autoPositions`) lays them out;
+ * - `rows`: one story per row, left edges aligned;
+ * - `columns`: side by side, tops aligned.
+ * A story without a (usable) size takes `fallback`'s, so stories never overlap whatever their sizes.
+ */
+export function arrangePositions(
+  items: readonly ArrangeItem[],
+  arrangement: Arrangement,
+  { origin = { x: 0, y: 0 }, fallback = UNMEASURED_SIZE }: { origin?: Point; fallback?: Size } = {},
+): Map<string, Position> {
+  const sized = items.map((item) => ({ id: item.id, size: usableSize(item.size, fallback) }));
+  if (arrangement === 'grid') return gridPositions(sized, origin);
+  const result = new Map<string, Position>();
+  let offset = 0;
+  for (const item of sized) {
+    const point =
+      arrangement === 'rows' ? { x: origin.x, y: origin.y + offset } : { x: origin.x + offset, y: origin.y };
+    result.set(item.id, roundPosition(point));
+    offset += (arrangement === 'rows' ? item.size.height : item.size.width) + LAYOUT_GAP;
+  }
+  return result;
+}
+
+function usableSize(size: Size | undefined, fallback: Size): Size {
+  const pick = (value: number | undefined, otherwise: number) =>
+    value !== undefined && Number.isFinite(value) && value > 0 ? value : otherwise;
+  return { width: pick(size?.width, fallback.width), height: pick(size?.height, fallback.height) };
+}
+
+/** Wrapping rows of at most `LAYOUT_COLUMNS` stories, about `LAYOUT_MAX_ROW_WIDTH` wide, each as tall as its tallest. */
+function gridPositions(items: readonly { id: string; size: Size }[], origin: Point): Map<string, Position> {
+  let x = origin.x;
+  let y = origin.y;
   let count = 0;
   let rowHeight = 0;
   const result = new Map<string, Position>();
   for (const item of items) {
-    if (item.position) continue;
     const width = item.size.width;
-    if (count > 0 && (count >= LAYOUT_COLUMNS || x - left + width > LAYOUT_MAX_ROW_WIDTH)) {
+    if (count > 0 && (count >= LAYOUT_COLUMNS || x - origin.x + width > LAYOUT_MAX_ROW_WIDTH)) {
       y += rowHeight + LAYOUT_GAP;
-      x = left;
+      x = origin.x;
       count = 0;
       rowHeight = 0;
     }

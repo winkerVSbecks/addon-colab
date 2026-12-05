@@ -4,7 +4,7 @@ import type { Meta, StoryObj } from '@storybook/react-vite';
 import { fn } from 'storybook/test';
 
 import { withUiTheme } from '../stories-support';
-import { CollectionDeleteDialog, CollectionNameDialog } from './CollectionDialogs';
+import { AddStoriesDialog, CollectionDeleteDialog, CollectionNameDialog } from './CollectionDialogs';
 
 const meta = {
   title: 'Addon/Collection dialogs',
@@ -57,4 +57,29 @@ export const NewCollectionDark: NameStory = {
 export const DeleteBrokenCollection: DeleteStory = {
   render: (args) => <CollectionDeleteDialog {...args} />,
   args: { ...deleteArgs, name: 'broken.json', fileId: 'broken', counts: undefined },
+};
+
+const storyIndex = Object.fromEntries(
+  [
+    ['Example/Button', ['Primary', 'Secondary', 'Large', 'Small']],
+    ['Example/Header', ['Logged In', 'Logged Out']],
+    ['Example/Page', ['Logged Out', 'Logged In']],
+    ['Checkout/Payment form', ['Empty', 'Filled', 'Card declined', 'Saving']],
+  ].flatMap(([title, names]) =>
+    (names as string[]).map((name) => {
+      const id = `${(title as string).toLowerCase().replace(/[^a-z]+/g, '-')}--${name.toLowerCase().replace(/ /g, '-')}`;
+      return [id, { type: 'story', id, title: title as string, name }];
+    }),
+  ),
+);
+
+export const AddStories: StoryObj<typeof AddStoriesDialog> = {
+  render: (args) => <AddStoriesDialog {...args} />,
+  args: {
+    open: true,
+    onOpenChange: fn(),
+    onSubmit: fn(async () => {}),
+    collectionName: 'Checkout review',
+    index: storyIndex,
+  },
 };

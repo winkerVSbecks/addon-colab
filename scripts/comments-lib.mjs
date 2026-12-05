@@ -3,7 +3,7 @@
 // iframes' rects), and the steps a user takes (comment mode, hover, press, write, send).
 import { writeFileSync } from 'node:fs';
 
-import { chooseView, COLLECTION_FILE, readCollection } from './collection-lib.mjs';
+import { arrange, COLLECTION_FILE, readCollection } from './collection-lib.mjs';
 
 /** Writes the test collection with `items` ({ id, storyId, viewport? }), `view` and `threads`. */
 export async function writeCommentCollection({ items, view = 'grid', threads = [] }) {
@@ -148,12 +148,12 @@ export function pinAt(pin, expected, tolerance = 1.5) {
   return !!pin && Math.abs(pin.left - expected.left) <= tolerance && Math.abs(pin.top - expected.top) <= tolerance;
 }
 
-/** The pin of an element thread should sit on the element's top-right corner. */
+/** The pin of an element thread should sit on the element's top-right corner; pins scale with the canvas zoom. */
 export async function elementPinCheck(page, threadId, itemId, find) {
   const [pin] = await pins(page, threadId);
   const geo = await storyElement(page, itemId, find);
   if (!pin || !geo?.element) return { ok: false, pin, geo };
-  const expected = expectedPin({ x: geo.element.right, y: geo.element.top }, geo.body, geo.frame.zoom, geo.element);
+  const expected = expectedPin({ x: geo.element.right, y: geo.element.top }, geo.body, geo.frame.scale, geo.element);
   return { ok: pin.state === 'attached' && pinAt(pin, expected), pin, expected, element: geo.element };
 }
 
@@ -190,9 +190,21 @@ export async function waitForFramesReady(page, timeout = 60000) {
 
 /** Scrolls the page until an item is in view and waits for its story to render. */
 export async function showItem(page, itemId, timeout = 30000) {
+  // Pans the canvas (its `colab-pan-by` event, as the page's own reveal does) so the story's top-left
+  // part is in view: a browser scroll cannot reach stories above or left of the view.
   await page.evaluate((itemId) => {
     const doc = document.querySelector('#storybook-preview-iframe').contentDocument;
-    doc.querySelector(`[data-colab-item="${itemId}"]`).scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    const canvas = doc.querySelector('[data-colab-canvas]');
+    const item = doc.querySelector(`[data-colab-item="${itemId}"]`).getBoundingClientRect();
+    const view = canvas.getBoundingClientRect();
+    const margin = 24;
+    const along = (start, size, viewStart, viewSize) => {
+      if (start >= viewStart + margin && start + size <= viewStart + viewSize - margin) return 0;
+      return start - (viewStart + margin);
+    };
+    const dx = along(item.left, item.width, view.left, view.width);
+    const dy = along(item.top, item.height, view.top, view.height);
+    if (dx || dy) canvas.dispatchEvent(new CustomEvent('colab-pan-by', { detail: { dx, dy } }));
   }, itemId);
   await page.waitForFunction(
     (itemId) =>
@@ -266,16 +278,16 @@ export async function startThread(page, point, body) {
   return { thread: threads[threads.length - 1], label };
 }
 
-/** Switches the view with the toolbar's switcher and waits for the frames to settle. */
-export async function switchView(page, view) {
+/** Arranges the stories (grid, rows or columns) from the toolbar's Arrange menu and waits for the frames to settle. */
+export async function arrangeStories(page, arrangement) {
   const preview = page.frameLocator('#storybook-preview-iframe');
-  await chooseView(preview, view);
+  await arrange(preview, arrangement);
   await page.waitForFunction(
-    (view) =>
+    (arrangement) =>
       document
         .querySelector('#storybook-preview-iframe')
-        ?.contentDocument?.querySelector(`[data-colab-collection-view="${view}"]`),
-    view,
+        ?.contentDocument?.querySelector(`[data-colab-collection-arrangement="${arrangement}"]`),
+    arrangement,
   );
   await page.waitForTimeout(500);
 }
