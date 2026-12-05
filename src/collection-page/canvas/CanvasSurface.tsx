@@ -93,6 +93,11 @@ interface CanvasSurfaceProps {
   label: string;
   /** The world box around every story, for zoom to fit; undefined while there are none. */
   bounds: () => Rect | undefined;
+  /**
+   * False while the stories' sizes are still to come (a story's modes not known yet): the first
+   * visit's zoom to fit waits for it. Default true.
+   */
+  settled?: boolean;
   /** Ids of the stories in reading order, for Tab. */
   readingOrder: () => readonly string[];
   /** Something is being moved or resized: live stories let the pointer through. */
@@ -175,7 +180,7 @@ function gridStyle(view: Viewport): { backgroundSize: string; backgroundPosition
 }
 
 export const CanvasSurface = forwardRef<CanvasHandle, CanvasSurfaceProps>(function CanvasSurface(
-  { collectionId, label, bounds, readingOrder, interacting, dropActive, controls, children },
+  { collectionId, label, bounds, settled = true, readingOrder, interacting, dropActive, controls, children },
   ref,
 ) {
   const rootRef = useRef<HTMLDivElement>(null);
@@ -241,7 +246,7 @@ export const CanvasSurface = forwardRef<CanvasHandle, CanvasSurfaceProps>(functi
   // The first visit (nothing kept for this tab) zooms to fit, once the stories have been laid out.
   const fitted = useRef(!!stored.current);
   useLayoutEffect(() => {
-    if (fitted.current) return;
+    if (fitted.current || !settled) return;
     const area = size();
     if (!area.width || !area.height) return;
     if (!latest.current.bounds()) return;

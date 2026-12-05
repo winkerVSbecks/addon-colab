@@ -5,7 +5,8 @@ import { styled } from 'storybook/theming/emotion';
 import { fn } from 'storybook/test';
 
 import type { CollectionListing } from '../channel';
-import { withLightAndDark } from '../stories-support';
+import { lightAndDark } from '../../.storybook/modes';
+import { withThemedPane } from '../stories-support';
 import { CollectionMenu } from './CollectionMenu';
 
 const listing: CollectionListing = {
@@ -64,8 +65,9 @@ const meta = {
         <Story />
       </Popover>
     ),
-    withLightAndDark,
+    withThemedPane,
   ],
+  parameters: { chromatic: { modes: lightAndDark } },
   args: {
     listing: { status: 'ready', listing },
     onOpen: fn(),

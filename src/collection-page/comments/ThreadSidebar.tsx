@@ -24,7 +24,7 @@ import { Badge, Button, ToggleButton } from 'storybook/internal/components';
 import { ChevronLeftIcon, CommentIcon, SidebarAltIcon } from '@storybook/icons';
 import { styled } from 'storybook/theming/emotion';
 
-import { describeTarget, timeAgo } from './comment-pins';
+import { timeAgo } from './comment-pins';
 import type { StoryItem, Thread } from '../../collection-file';
 import { storyFrameTitles } from '../frame/StoryFrame';
 import {
@@ -41,6 +41,7 @@ import {
   waitingBadge,
   waitingOnUser,
   spokenExcerpt,
+  threadAbout,
 } from './thread-list';
 import { AuthorIcon, AuthorName, Composer, Muted, agentText, authorLabel } from './thread-ui';
 
@@ -50,6 +51,11 @@ const THREAD_SIDEBAR_WIDTH = 320;
 export interface ThreadSidebarProps {
   threads: readonly Thread[];
   items: readonly StoryItem[];
+  /**
+   * Each item's modes shown as frames, by name (empty: the story is one frame). A thread made on a
+   * mode that is not shown is listed as not on the page. Absent: not known, so not said.
+   */
+  shownModes?: ReadonlyMap<string, readonly string[]>;
   /** The thread whose conversation is shown. */
   openId: string | null;
   /** A thread was picked in the list: open it and bring it into view. */
@@ -319,21 +325,6 @@ function groupTitle(group: ThreadGroup, storyName: (storyId: string) => string):
   return storyName(group.item!.storyId);
 }
 
-/** What a thread is about: "button “Log in” in Header / Logged In", a story's name, or the collection. */
-function threadAbout(
-  thread: Thread,
-  items: readonly StoryItem[],
-  storyName: (storyId: string) => string = defaultStoryName,
-): string {
-  const { anchor } = thread;
-  if (anchor.type === 'collection') return 'The whole collection';
-  const storyId = anchor.type === 'element' ? anchor.target.storyId : anchor.storyId;
-  const name = storyName(storyId);
-  const removed = items.some((item) => item.id === anchor.itemId) ? '' : ' (no longer in the collection)';
-  if (anchor.type === 'element') return `${describeTarget(anchor.target)} in ${name}${removed}`;
-  return `${name}${removed}`;
-}
-
 function fullTime(iso: string): string {
   const date = new Date(iso);
   return Number.isNaN(date.getTime()) ? iso : date.toLocaleString();
@@ -544,6 +535,7 @@ function Conversation({
 export function ThreadSidebar({
   threads,
   items,
+  shownModes,
   openId,
   onJump,
   onClose,
@@ -653,7 +645,7 @@ export function ThreadSidebar({
         <Pane data-colab-thread={open.id}>
           <Conversation
             thread={open}
-            about={threadAbout(open, items, storyName)}
+            about={threadAbout(open, items, storyName, shownModes)}
             initialReply={replyDrafts.current.get(open.id) ?? ''}
             onReplyTextChange={(text) => {
               if (text) replyDrafts.current.set(open.id, text);
@@ -702,7 +694,7 @@ export function ThreadSidebar({
                       <ThreadRowButton
                         key={thread.id}
                         thread={thread}
-                        about={threadAbout(thread, items, storyName)}
+                        about={threadAbout(thread, items, storyName, shownModes)}
                         onJump={jumpFromRow}
                       />
                     ))}

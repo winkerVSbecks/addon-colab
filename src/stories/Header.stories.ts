@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
+import { allModes } from '../../.storybook/modes';
 import { Header } from './Header';
 
 const meta: Meta<typeof Header> = {
@@ -22,3 +23,17 @@ export const LoggedIn: Story = {
 };
 
 export const LoggedOut: Story = {};
+
+/** In one Chromatic mode, dark (`.storybook/modes.ts`): a collection shows it as a single, labelled mode frame. */
+export const Themed: Story = {
+  args: {
+    user: {
+      name: 'Jane Doe',
+    },
+  },
+  parameters: {
+    chromatic: {
+      modes: { dark: allModes.dark },
+    },
+  },
+};

@@ -1,12 +1,20 @@
-/** Decorators for this addon's own UI stories: render under Storybook's light and dark themes. */
+/**
+ * Decorators for this addon's own UI stories: render under Storybook's light or dark theme, whichever the
+ * `theme` global says (the Theme toolbar, or a Chromatic mode; see `.storybook/modes.ts`).
+ */
 import React from 'react';
 
-import type { Decorator } from '@storybook/react-vite';
+import type { Decorator, StoryContext } from '@storybook/react-vite';
 import { Global, styled } from 'storybook/theming/emotion';
 
 import { StorybookThemeProvider } from './ui-theme';
 
-const Row = styled.div({ display: 'flex', flexWrap: 'wrap', gap: 16, padding: 16 });
+/** The addon UI's theme for a story: the `theme` global, light unless it says dark. */
+export function uiTheme(context: Pick<StoryContext, 'globals'>): 'light' | 'dark' {
+  return context.globals.theme === 'dark' ? 'dark' : 'light';
+}
+
+const Row = styled.div({ display: 'flex', padding: 16 });
 
 const Pane = styled.div<{ height?: number }>(({ theme, height }) => ({
   flex: '1 1 320px',
@@ -22,29 +30,33 @@ const Pane = styled.div<{ height?: number }>(({ theme, height }) => ({
   borderRadius: theme.appBorderRadius,
 }));
 
-/** Renders the story twice, light and dark. `parameters.paneHeight` sets the pane height. */
-export const withLightAndDark: Decorator = (Story, context) => {
-  const height = context.parameters.paneHeight as number | undefined;
+/**
+ * Renders the story in a pane under the `theme` global's theme. `parameters.paneHeight` sets the pane
+ * height. The pane has `data-theme` (`light` or `dark`).
+ */
+export const withThemedPane: Decorator = (Story, context) => {
+  const theme = uiTheme(context);
   return (
-    <Row>
-      {(['light', 'dark'] as const).map((theme) => (
-        <StorybookThemeProvider key={theme} theme={theme}>
-          <Pane height={height} data-theme={theme}>
-            <Story />
-          </Pane>
-        </StorybookThemeProvider>
-      ))}
-    </Row>
+    <StorybookThemeProvider theme={theme}>
+      <Row>
+        <Pane height={context.parameters.paneHeight as number | undefined} data-theme={theme}>
+          <Story />
+        </Pane>
+      </Row>
+    </StorybookThemeProvider>
   );
 };
 
 /**
- * Renders the story under one theme, `parameters.uiTheme` (`'light'` or `'dark'`). For modals, which portal out
- * to `<body>`: the body gets the theme's font, as it has in the manager, so the dialog text is not the browser's serif.
+ * Renders the story under the `theme` global's theme, without a pane. For modals, which portal out to
+ * `<body>`: the body gets the theme's font and text colour, as it has in the manager, so the dialog text
+ * is not the browser's serif, nor black on a dark dialog.
  */
 export const withUiTheme: Decorator = (Story, context) => (
-  <StorybookThemeProvider theme={context.parameters.uiTheme as 'light' | 'dark' | undefined}>
-    <Global styles={({ typography }) => ({ body: { fontFamily: typography.fonts.base } })} />
+  <StorybookThemeProvider theme={uiTheme(context)}>
+    <Global
+      styles={({ typography, color }) => ({ body: { fontFamily: typography.fonts.base, color: color.defaultText } })}
+    />
     <Story />
   </StorybookThemeProvider>
 );

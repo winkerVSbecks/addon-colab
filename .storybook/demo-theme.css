@@ -1,0 +1,16 @@
+/* The example stories in the demo's dark theme (the `theme` global, see preview.ts). */
+html[data-demo-theme='dark'],
+html[data-demo-theme='dark'] body {
+  background: #1b1c1d;
+  color: #e8e8e8;
+}
+html[data-demo-theme='dark'] .storybook-button--secondary {
+  color: #e8e8e8;
+  box-shadow: rgba(255, 255, 255, 0.3) 0px 0px 0px 1px inset;
+}
+html[data-demo-theme='dark'] .wrapper {
+  border-bottom-color: rgba(255, 255, 255, 0.12);
+}
+html[data-demo-theme='dark'] .welcome {
+  color: #c8c8c8;
+}

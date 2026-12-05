@@ -5,7 +5,8 @@ import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 import { styled } from 'storybook/theming/emotion';
 
 import type { Anchor, Author, StoryItem, Thread } from '../../collection-file';
-import { withLightAndDark } from '../../stories-support';
+import { lightAndDark } from '../../../.storybook/modes';
+import { withThemedPane } from '../../stories-support';
 import { LONG_AGENT_REPLY, LONG_DRAFT, LONG_URL, LONG_USER_COMMENT, URL_COMMENT } from './long-comment-text';
 import { ThreadSidebar, type ThreadSidebarProps } from './ThreadSidebar';
 
@@ -137,7 +138,7 @@ const sidebars = (canvasElement: HTMLElement) => [
   ...canvasElement.querySelectorAll<HTMLElement>('[data-colab-thread-sidebar]'),
 ];
 
-/** In each sidebar (light and dark): no message is wider than its box, and the reply box is in view. */
+/** In the sidebar: no message is wider than its box, and the reply box is in view. */
 async function expectLongConversation(canvasElement: HTMLElement) {
   for (const sidebar of sidebars(canvasElement)) {
     const pane = sidebar.querySelector<HTMLElement>('[data-colab-thread-messages]')!;
@@ -206,8 +207,8 @@ function Stateful(props: ThreadSidebarProps) {
 const meta = {
   title: 'Addon/Thread sidebar',
   component: ThreadSidebar,
-  decorators: [withLightAndDark],
-  parameters: { layout: 'fullscreen', paneHeight: 520 },
+  decorators: [withThemedPane],
+  parameters: { layout: 'fullscreen', paneHeight: 520, chromatic: { modes: lightAndDark } },
   render: (args) => <Stateful {...args} />,
   args: {
     threads: populated,
@@ -231,40 +232,40 @@ export const Empty: Story = {
   args: { threads: [] },
   play: async ({ canvasElement }) => {
     const page = within(canvasElement);
-    await expect(page.getAllByText('No threads yet')).toHaveLength(2);
+    await expect(page.getAllByText('No threads yet')).toHaveLength(1);
   },
 };
 
 /** Threads grouped by where they are, open first, with counts on the filters and groups. */
 export const Populated: Story = {
   play: async ({ canvasElement, args }) => {
-    const [light] = canvasElement.querySelectorAll<HTMLElement>('[data-colab-thread-sidebar]');
-    const sidebar = within(light!);
+    const root = canvasElement.querySelector<HTMLElement>('[data-colab-thread-sidebar]')!;
+    const sidebar = within(root);
     await expect(sidebar.getByRole('radio', { name: 'Open: 4' })).toHaveAttribute('aria-checked', 'true');
-    const groups = [...light!.querySelectorAll('[data-colab-thread-group]')].map((group) =>
+    const groups = [...root.querySelectorAll('[data-colab-thread-group]')].map((group) =>
       group.getAttribute('data-colab-thread-group'),
     );
     await expect(groups).toEqual(['collection', 'item-button', 'item-header', 'removed']);
     await userEvent.click(sidebar.getByRole('radio', { name: 'Waiting on me: 3' }));
-    await expect(light!.querySelectorAll('[data-colab-thread-row]')).toHaveLength(3);
+    await expect(root.querySelectorAll('[data-colab-thread-row]')).toHaveLength(3);
     await userEvent.click(sidebar.getByRole('radio', { name: 'Resolved: 1' }));
-    await expect(light!.querySelector('[data-colab-thread-row]')).toHaveAttribute('data-colab-thread-row', 't-header');
+    await expect(root.querySelector('[data-colab-thread-row]')).toHaveAttribute('data-colab-thread-row', 't-header');
     await userEvent.click(sidebar.getByRole('radio', { name: 'Open: 4' }));
-    await userEvent.click(light!.querySelector<HTMLElement>('[data-colab-thread-row="t-logout"]')!);
+    await userEvent.click(root.querySelector<HTMLElement>('[data-colab-thread-row="t-logout"]')!);
     await expect(args.onJump).toHaveBeenCalledWith('t-logout');
-    await waitFor(() => expect(light!.querySelectorAll('[data-colab-message]')).toHaveLength(3));
+    await waitFor(() => expect(root.querySelectorAll('[data-colab-message]')).toHaveLength(3));
     // The pressed row is gone: focus moves to the conversation, so Escape reaches the sidebar.
     await waitFor(() => expect(sidebar.getByRole('region', { name: 'Messages' })).toHaveFocus());
     await userEvent.keyboard('{Escape}');
-    await waitFor(() => expect(light!.querySelector('[data-colab-thread]')).toBeNull());
+    await waitFor(() => expect(root.querySelector('[data-colab-thread]')).toBeNull());
     await expect(args.onClose).toHaveBeenCalled();
     // Back in the list, focus is on the thread's row again.
-    await waitFor(() => expect(light!.querySelector('[data-colab-thread-row="t-logout"]')).toHaveFocus());
+    await waitFor(() => expect(root.querySelector('[data-colab-thread-row="t-logout"]')).toHaveFocus());
     // The same with the Back button.
     await userEvent.keyboard('{Enter}');
     await waitFor(() => expect(sidebar.getByRole('region', { name: 'Messages' })).toHaveFocus());
     await userEvent.click(sidebar.getByRole('button', { name: 'All threads' }));
-    await waitFor(() => expect(light!.querySelector('[data-colab-thread-row="t-logout"]')).toHaveFocus());
+    await waitFor(() => expect(root.querySelector('[data-colab-thread-row="t-logout"]')).toHaveFocus());
   },
 };
 
@@ -278,17 +279,17 @@ export const Conversation: Story = { args: { openId: 't-logout' } };
 export const LongThread: Story = {
   args: { threads: [long, ...populated], openId: 't-long' },
   play: async ({ canvasElement }) => {
-    const [light] = canvasElement.querySelectorAll<HTMLElement>('[data-colab-thread-sidebar]');
-    const pane = light!.querySelector<HTMLElement>('[data-colab-thread-messages]')!;
-    const box = light!.querySelector<HTMLElement>('[data-colab-reply-box]')!;
-    await expect(light!.querySelectorAll('[data-colab-message]')).toHaveLength(40);
+    const root = canvasElement.querySelector<HTMLElement>('[data-colab-thread-sidebar]')!;
+    const pane = root.querySelector<HTMLElement>('[data-colab-thread-messages]')!;
+    const box = root.querySelector<HTMLElement>('[data-colab-reply-box]')!;
+    await expect(root.querySelectorAll('[data-colab-message]')).toHaveLength(40);
     await expect(pane.scrollHeight).toBeGreaterThan(pane.clientHeight);
     await waitFor(() => expect(pane.scrollTop + pane.clientHeight).toBeGreaterThanOrEqual(pane.scrollHeight - 1));
-    const sidebarRect = light!.getBoundingClientRect();
+    const sidebarRect = root.getBoundingClientRect();
     await expect(box.getBoundingClientRect().bottom).toBeLessThanOrEqual(sidebarRect.bottom + 1);
     await userEvent.type(within(box).getByRole('textbox'), 'Message 41: fixed now.');
     await userEvent.click(within(box).getByRole('button', { name: 'Reply' }));
-    await waitFor(() => expect(light!.querySelectorAll('[data-colab-message]')).toHaveLength(41));
+    await waitFor(() => expect(root.querySelectorAll('[data-colab-message]')).toHaveLength(41));
     await waitFor(() => expect(pane.scrollTop + pane.clientHeight).toBeGreaterThanOrEqual(pane.scrollHeight - 1));
   },
 };

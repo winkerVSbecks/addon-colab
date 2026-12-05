@@ -4,8 +4,8 @@ import type { Decorator, Meta, StoryObj } from '@storybook/react-vite';
 import { expect, waitFor, within } from 'storybook/test';
 import { styled } from 'storybook/theming/emotion';
 
-import { withLightAndDark } from '../../stories-support';
-import { StorybookThemeProvider } from '../../ui-theme';
+import { lightAndDark } from '../../../.storybook/modes';
+import { withThemedPane, withUiTheme } from '../../stories-support';
 import { StoryFrame } from './StoryFrame';
 import { StoryFrameView } from './StoryFrameView';
 
@@ -15,6 +15,7 @@ const meta = {
   title: 'Addon/Story frame',
   component: StoryFrame,
   args: { storyId: 'example-button--primary', width: 320 },
+  parameters: { chromatic: { modes: lightAndDark } },
 } satisfies Meta<typeof StoryFrame>;
 
 export default meta;
@@ -26,8 +27,8 @@ const padded: Decorator = (Story) => (
   </div>
 );
 
-/** Light and dark side by side, with room around the frame. */
-const themed: Decorator[] = [padded, withLightAndDark];
+/** In a pane of the `theme` global's theme, with room around the frame. */
+const themed: Decorator[] = [padded, withThemedPane];
 
 /** Waits until every frame in the story has reached `status`. */
 const waitForStatus = async (canvasElement: HTMLElement, status: string) =>
@@ -52,7 +53,7 @@ export const Paused: Story = {
   args: { onRemove: () => {} },
   play: async ({ canvasElement }) => {
     await waitForStatus(canvasElement, 'ready');
-    await expect(liveLabels(canvasElement)).toEqual(['Paused', 'Paused']);
+    await expect(liveLabels(canvasElement)).toEqual(['Paused']);
   },
 };
 
@@ -63,7 +64,7 @@ export const Live: Story = {
   play: async ({ canvasElement }) => {
     await waitForStatus(canvasElement, 'ready');
     await expect(canvasElement.querySelector('[data-story-frame-live]')).not.toBeNull();
-    await expect(liveLabels(canvasElement)).toEqual(['Live', 'Live']);
+    await expect(liveLabels(canvasElement)).toEqual(['Live']);
   },
 };
 
@@ -72,7 +73,7 @@ export const WithNote: Story = {
   decorators: themed,
   args: {
     storyId: 'example-header--logged-in',
-    // Narrow enough that the header (and its Paused/Live switch) fits each light/dark pane.
+    // Narrow enough that the header (and its Paused/Live switch) fits the pane.
     width: 420,
     note: 'Check the avatar spacing against the new header spec.',
     onRemove: () => {},
@@ -97,7 +98,7 @@ export const Missing: Story = {
   args: { storyId: 'example-gone--no-longer-here', onRemove: () => {} },
   play: async ({ canvasElement }) => {
     await waitForStatus(canvasElement, 'missing');
-    await expect(within(canvasElement).getAllByText('This story no longer exists')).toHaveLength(2);
+    await expect(within(canvasElement).getAllByText('This story no longer exists')).toHaveLength(1);
   },
 };
 
@@ -187,13 +188,7 @@ function ManyFrames({ count }: { count: number }) {
  * same-size placeholders until scrolled to. Used by scripts/check-story-frame.mjs.
  */
 export const Many: Story = {
-  decorators: [
-    (Story) => (
-      <StorybookThemeProvider theme="light">
-        <Story />
-      </StorybookThemeProvider>
-    ),
-  ],
+  decorators: [withUiTheme],
   parameters: { layout: 'fullscreen', chromatic: { disableSnapshot: true } },
   render: () => <ManyFrames count={20} />,
 };

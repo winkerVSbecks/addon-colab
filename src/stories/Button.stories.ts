@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 
+import { allModes } from '../../.storybook/modes';
 import { Button } from './Button';
 import { fn } from 'storybook/test';
 
@@ -46,5 +47,26 @@ export const Small: Story = {
   args: {
     size: 'small',
     label: 'Button',
+  },
+};
+
+/**
+ * In four Chromatic modes (light and dark, at mobile and desktop widths; see `.storybook/modes.ts`).
+ * A collection shows it as one frame per mode.
+ */
+export const Themed: Story = {
+  args: {
+    primary: true,
+    label: 'Button',
+  },
+  parameters: {
+    chromatic: {
+      modes: {
+        'light mobile': allModes['light mobile'],
+        'dark mobile': allModes['dark mobile'],
+        'light desktop': allModes['light desktop'],
+        'dark desktop': allModes['dark desktop'],
+      },
+    },
   },
 };

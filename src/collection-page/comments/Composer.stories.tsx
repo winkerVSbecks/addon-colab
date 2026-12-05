@@ -5,7 +5,8 @@ import { expect, fn, waitFor } from 'storybook/test';
 import { styled } from 'storybook/theming/emotion';
 
 import { MAX_MESSAGE_LENGTH } from '../../collection-file';
-import { withLightAndDark } from '../../stories-support';
+import { lightAndDark } from '../../../.storybook/modes';
+import { withThemedPane } from '../../stories-support';
 import { LONG_DRAFT, LONG_USER_COMMENT, URL_COMMENT } from './long-comment-text';
 import { NonModalPopover } from './NonModalPopover';
 import { Composer, ComposerCard, Muted } from './thread-ui';
@@ -60,8 +61,8 @@ function NewThread({ label, draft, onSubmit, onCancel }: NewThreadProps) {
 const meta = {
   title: 'Addon/Comment composer',
   component: NewThread,
-  decorators: [withLightAndDark],
-  parameters: { layout: 'fullscreen', paneHeight: 460 },
+  decorators: [withThemedPane],
+  parameters: { layout: 'fullscreen', paneHeight: 460, chromatic: { modes: lightAndDark } },
   args: {
     label: 'button “Pay”',
     draft: LONG_USER_COMMENT,
@@ -78,9 +79,9 @@ const popovers = (canvasElement: HTMLElement) => {
   return [...doc.querySelectorAll<HTMLElement>('[data-colab-popover]')];
 };
 
-/** Each composer (light and dark): the box scrolls inside a popover of fixed width, its buttons in it. */
+/** The composer: the box scrolls inside a popover of fixed width, its buttons in it. */
 async function expectContained(canvasElement: HTMLElement) {
-  await waitFor(() => expect(popovers(canvasElement)).toHaveLength(2));
+  await waitFor(() => expect(popovers(canvasElement)).toHaveLength(1));
   for (const popover of popovers(canvasElement)) {
     const card = popover.querySelector<HTMLElement>('[data-colab-draft]')!;
     const field = card.querySelector<HTMLTextAreaElement>('textarea')!;

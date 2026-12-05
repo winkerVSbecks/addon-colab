@@ -2,7 +2,9 @@
  * The bar at the top of the collection page: the collection name (the button of the collection menu,
  * `CollectionNameMenu`, which switches, creates, renames and deletes collections and adds stories), its description (when it has one) and how
  * many stories it holds (those two hide in a narrow bar, `NARROW_BAR`); then, on the right, the layout controls: the Arrange menu (Grid, Rows,
- * Columns; see `ArrangeMenu`); a divider (Storybook's toolbar `Separator`); and the Comments button (also `C`), which shows the
+ * Columns; see `ArrangeMenu`), and, when a story in the collection has Chromatic modes, the Modes switch
+ * (on, the default: each such story shows a frame per mode, side by side as one unit on the canvas; off:
+ * every story once); a divider (Storybook's toolbar `Separator`); and the Comments button (also `C`), which shows the
  * thread sidebar and turns comment mode on together, or turns both off, and counts open threads. Nothing in it moves when the stories are
  * arranged or the canvas zooms (the canvas's zoom floats on the canvas, `CanvasZoomControls`).
  *
@@ -12,7 +14,7 @@
 import React from 'react';
 
 import { Separator, ToggleButton } from 'storybook/internal/components';
-import { CommentsIcon } from '@storybook/icons';
+import { CommentsIcon, MirrorIcon } from '@storybook/icons';
 import { styled } from 'storybook/theming/emotion';
 
 import type { Arrangement } from '../canvas/canvas-geometry';
@@ -32,6 +34,8 @@ interface CollectionToolbarProps {
   onCommentingChange?: (on: boolean) => void;
   /** Open threads in the collection, counted on the Comments button. */
   openThreads?: number;
+  /** Shows the Modes toggle (when some story has modes): whether stories are shown in their modes. */
+  modes?: { shown: boolean; onChange: (shown: boolean) => void };
 }
 
 const Bar = styled.div(({ theme }) => ({
@@ -146,6 +150,7 @@ export function CollectionToolbar({
   commenting = false,
   onCommentingChange,
   openThreads = 0,
+  modes,
 }: CollectionToolbarProps) {
   return (
     <Bar data-colab-collection-toolbar="">
@@ -158,6 +163,21 @@ export function CollectionToolbar({
       <Count data-colab-collection-count="">{storyCount(count)}</Count>
       <Right>
         <ArrangeMenu onArrange={onArrange} disabled={count === 0} label={ArrangeLabel} />
+        {modes && (
+          <ToggleButton
+            variant="ghost"
+            padding="small"
+            pressed={modes.shown}
+            ariaLabel={false}
+            aria-label="Modes"
+            tooltip={modes.shown ? 'Show every story once' : 'Show each story in its modes'}
+            data-colab-modes-toggle=""
+            onClick={() => modes.onChange(!modes.shown)}
+          >
+            <MirrorIcon />
+            <Label collapse="first">Modes</Label>
+          </ToggleButton>
+        )}
         {onCommentingChange && (
           <>
             <Separator data-colab-toolbar-divider="" />

@@ -35,8 +35,11 @@ import {
   createId,
   fillThreadTarget,
   isCollectionId,
+  itemModesSchema,
   itemNoteSchema,
+  MAX_ITEM_MODES,
   messageBodySchema,
+  modeNameSchema,
   moveStoryItem,
   parseCollectionFile,
   type Position,
@@ -45,6 +48,7 @@ import {
   reopenThread,
   reorderStoryItems,
   resolveThread,
+  sameModes,
   samePosition,
   sameViewport,
   serializeCollectionFile,
@@ -53,6 +57,7 @@ import {
   setCollectionView,
   setCollectionViewport,
   clearStoryItemViewports,
+  setStoryItemModes,
   setStoryItemNote,
   setStoryItemPositions,
   setStoryItemViewport,
@@ -112,6 +117,12 @@ export interface CollectionStore extends CollectionStoreOperations {
    * `undefined` when no page has placed its pin since the dev server started. In memory only.
    */
   threadMatch(collectionId: string, threadId: string): ThreadMatch | undefined;
+  /**
+   * A story's mode names as a collection page last reported them (`reportStoryModes`): an empty list
+   * when it has none, `undefined` when no page has read the story since the dev server started. In
+   * memory only.
+   */
+  storyModes(storyId: string): readonly string[] | undefined;
 }
 
 interface CollectionStoreOptions {
@@ -145,6 +156,8 @@ const MAX_DESCRIPTION_INPUT = 10_000;
 const MAX_NOTE_INPUT = 10_000;
 /** Thread match reports kept in memory; the oldest are forgotten past this (they read as unchecked). */
 const MAX_THREAD_MATCHES = 10_000;
+/** Stories whose reported modes are kept in memory; the oldest are forgotten past this (they read as unknown). */
+const MAX_STORY_MODES = 10_000;
 const matchKey = (collectionId: string, threadId: string) => `${collectionId}\u0000${threadId}`;
 
 const stores = new Map<string, CollectionStore>();
@@ -163,6 +176,9 @@ export function getCollectionStore(options: CollectionStoreOptions): CollectionS
 const itemInputSchema = storyItemSchema.omit({ id: true }).strict();
 /** Items per call; a collection with more stories than this is not realistic. */
 const MAX_ITEMS = 1000;
+const storyModesReportSchema = z
+  .record(z.string().min(1).max(500), z.array(modeNameSchema).max(MAX_ITEM_MODES))
+  .refine((modes) => Object.keys(modes).length <= MAX_ITEMS, `at most ${MAX_ITEMS} stories per report`);
 const viewportOptionsSchema = z
   .array(
     z.strictObject({
@@ -195,6 +211,8 @@ export function createCollectionStore(options: CollectionStoreOptions): Collecti
   let reportedViewports: ViewportOption[] | undefined;
   /** Element threads' match reports by collection and thread (`reportThreadMatch`), oldest first. */
   const threadMatches = new Map<string, ThreadMatch>();
+  /** Each story's mode names (`reportStoryModes`), oldest report first. */
+  const reportedModes = new Map<string, readonly string[]>();
   let watcher: FSWatcher | undefined;
   const timers = new Map<string, ReturnType<typeof setTimeout>>();
 
@@ -670,6 +688,18 @@ export function createCollectionStore(options: CollectionStoreOptions): Collecti
       return { collection: collection, item: result };
     },
 
+    async setItemModes({ collectionId, itemId, modes }) {
+      assertItemId(itemId, 'itemId');
+      const input = parseInput(itemModesSchema.nullable(), modes, 'modes');
+      const { collection, result } = await mutate(collectionId, (current) => {
+        const next = setStoryItemModes(current, itemId, input);
+        const item = next.items.find((i) => i.id === itemId)!;
+        const before = current.items.find((i) => i.id === itemId)!;
+        return { collection: next, result: item, unchanged: sameModes(before.modes, item.modes) };
+      });
+      return { collection: collection, item: result };
+    },
+
     async setItemPositions({ collectionId, positions }) {
       const input = parseInput(
         z
@@ -807,6 +837,21 @@ export function createCollectionStore(options: CollectionStoreOptions): Collecti
       const input = parseInput(viewportOptionsSchema, options, 'viewport options');
       reportedViewports = input.length ? input : undefined;
       return { count: input.length };
+    },
+
+    async reportStoryModes({ modes }) {
+      const input = parseInput(storyModesReportSchema, modes, 'story modes');
+      for (const [storyId, names] of Object.entries(input)) {
+        // Re-inserted so the map keeps the most recently reported stories when it is trimmed.
+        reportedModes.delete(storyId);
+        reportedModes.set(storyId, [...new Set(names)]);
+        if (reportedModes.size > MAX_STORY_MODES) reportedModes.delete(reportedModes.keys().next().value!);
+      }
+      return { count: Object.keys(input).length };
+    },
+
+    storyModes(storyId) {
+      return reportedModes.get(storyId);
     },
 
     viewportOptions() {
