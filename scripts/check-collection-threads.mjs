@@ -1,19 +1,22 @@
 // The thread sidebar on the collection page (src/collection-page/comments/ThreadSidebar.tsx):
-// - shown at first in a collection with threads; threads grouped (whole collection, then stories in collection
-//   order), with open counts on the filters, groups and the toolbar's Threads button;
+// - hidden at first; the toolbar's Comments button shows it and turns comment mode on together;
+//   threads grouped (whole collection, then stories in collection order), with open counts on the
+//   filters, groups and the Comments button;
 // - the thread list scrolls on its own (wheel over it moves neither the stories nor the page);
 // - filters: Open, Waiting on me (the agent spoke last), Resolved, All;
 // - jumping to a thread on a story far down the page, not loaded: the story scrolls into view and
 //   loads, its pin is in view, marked and on its element, and the conversation shows;
-// - Escape closes the conversation; J and K open the next and previous open thread;
+// - Escape closes the conversation, and the next Escape hides the sidebar and leaves comment mode;
+//   J and K open the next and previous open thread;
 // - a 40-message thread: the messages scroll inside the sidebar, the latest is shown, the reply box
 //   stays fully in view (also after scrolling the messages and after sending), a sent reply is saved
 //   and scrolls into view, and the page itself never scrolls (the 0.1.0 bug: threads didn't scroll);
 // - an agent reply written to the file shows in the open conversation within 2 s, set apart as the
 //   agent's; a new agent thread shows in the list within 2 s;
 // - Resolve and Reopen from the conversation, saved to the file, and the filters follow;
-// - a pin opens its thread in the sidebar;
-// - hidden from its button or the toolbar, and remembered after a reload;
+// - a pin opens its thread in the sidebar, also with the sidebar hidden (turning comment mode on);
+// - the Comments button again, or the sidebar's close button, hides it and leaves comment mode;
+//   a reload starts with both off;
 // - screenshots, light and dark.
 // Run with `pnpm check:browser collection-threads`.
 import { writeFileSync } from 'node:fs';
@@ -28,7 +31,7 @@ import {
   readCollection,
   waitForCollection,
 } from './collection-lib.mjs';
-import { elementPinCheck, pins, waitForFramesReady, writeCommentCollection } from './comments-lib.mjs';
+import { commentMode, elementPinCheck, pins, waitForFramesReady, writeCommentCollection } from './comments-lib.mjs';
 
 const OUT = process.env.OUT ?? '.';
 const at = (minute) => new Date(Date.UTC(2026, 11, 1, 9, minute)).toISOString();
@@ -229,6 +232,15 @@ const waitForOpen = (page, id, timeout = 5000) =>
 const { browser, page, errors } = await launch({ dpr: 1, width: 1440, height: 900 });
 const preview = page.frameLocator('#storybook-preview-iframe');
 const row = (id) => preview.locator(`[data-colab-thread-row="${id}"]`);
+const toggle = preview.locator('[data-colab-comments-toggle]');
+const sidebarShown = async () => (await preview.locator('[data-colab-thread-sidebar]').count()) > 0;
+/** Whether the sidebar and comment mode are both on, or both off. */
+const commenting = async (on) =>
+  (await sidebarShown()) === on &&
+  (await commentMode(page)) === on &&
+  (await toggle.getAttribute('aria-checked')) === String(on);
+const waitForCommenting = (on, timeout = 3000) =>
+  preview.locator('[data-colab-thread-sidebar]').waitFor({ state: on ? 'visible' : 'detached', timeout });
 const filter = (name) => preview.locator(`[data-colab-thread-filter="${name}"]`);
 
 try {
@@ -237,8 +249,16 @@ try {
   await waitForFramesReady(page);
 
   // ---- The list ---------------------------------------------------------------------------------------
-  await preview.locator('[data-colab-thread-sidebar]').waitFor({ timeout: 5000 });
-  check('a collection with threads shows the sidebar at first', true);
+  check(
+    'the bar has one comments control',
+    (await preview.locator('[data-colab-collection-toolbar] [role="switch"]').count()) === 1 &&
+      (await preview.locator('[data-colab-collection-toolbar] [aria-label^="Comments"]').count()) === 1 &&
+      (await preview.locator('[data-colab-threads-toggle]').count()) === 0,
+  );
+  check('the sidebar and comment mode are off at first', await commenting(false));
+  await toggle.click();
+  await waitForCommenting(true, 5000);
+  check('one click on Comments shows the sidebar and turns comment mode on', await commenting(true));
   const counts = await filterCounts(page);
   check(
     'the filters count open, waiting on me, resolved and all',
@@ -252,8 +272,8 @@ try {
     'the header and the toolbar button count open threads',
     (await preview.locator('[data-colab-thread-total]').getAttribute('data-colab-thread-total')) ===
       String(EXPECTED.open) &&
-      (await preview.locator('[data-colab-threads-toggle]').getAttribute('aria-label')) ===
-        `Threads, ${EXPECTED.open} open`,
+      (await toggle.getAttribute('aria-label')) ===
+        `Comments: show threads and comment on stories, ${EXPECTED.open} open`,
   );
   const groups = await page.evaluate(() =>
     [
@@ -585,23 +605,35 @@ try {
     check('a pin opens its thread in the sidebar', (await openThreadId(page)) === LONG.id);
     await page.keyboard.press('Escape');
     await waitForOpen(page, null);
+    check('Escape closes the conversation first, and keeps commenting', await commenting(true));
+    await page.screenshot({ path: join(OUT, 'threads-list-light.png') });
+    await page.keyboard.press('Escape');
+    await waitForCommenting(false);
+    check('the next Escape hides the sidebar and leaves comment mode', await commenting(false));
   }
 
-  // ---- Hidden, and remembered ----------------------------------------------------------------------------
-  await page.screenshot({ path: join(OUT, 'threads-list-light.png') });
+  // ---- A pin with the sidebar hidden, the toggle, the close button --------------------------------------
+  {
+    const [pin] = await pins(page, LONG.id);
+    await page.mouse.click((pin.left + pin.right) / 2, (pin.top + pin.bottom) / 2);
+    await waitForOpen(page, LONG.id);
+    check('a pin with the sidebar hidden opens its thread there, and turns commenting on', await commenting(true));
+  }
+  await toggle.click();
+  await waitForCommenting(false);
+  check('a second click on Comments hides the sidebar and leaves comment mode', await commenting(false));
+  await toggle.click();
+  await waitForCommenting(true);
+  check('and the open conversation was closed', (await openThreadId(page)) === null);
   await preview.locator('[data-colab-thread-sidebar-collapse]').click();
-  await preview.locator('[data-colab-thread-sidebar]').waitFor({ state: 'detached', timeout: 3000 });
-  check('the sidebar hides', true);
+  await waitForCommenting(false);
+  check("the sidebar's close button hides it and leaves comment mode", await commenting(false));
+  await toggle.click();
+  await waitForCommenting(true);
   await page.reload();
   await waitForCollection(page, ITEMS.length);
   await page.waitForTimeout(500);
-  check('hidden stays hidden after a reload', (await preview.locator('[data-colab-thread-sidebar]').count()) === 0);
-  await preview.locator('[data-colab-threads-toggle]').click();
-  await preview.locator('[data-colab-thread-sidebar]').waitFor({ timeout: 3000 });
-  await page.reload();
-  await waitForCollection(page, ITEMS.length);
-  await preview.locator('[data-colab-thread-sidebar]').waitFor({ timeout: 5000 });
-  check('shown again from the toolbar, and that is remembered too', true);
+  check('a reload starts with both off', await commenting(false));
 
   check('no page errors', errors.length === 0, errors.list?.() ?? errors);
 } finally {
@@ -616,6 +648,7 @@ try {
     await page.goto(COLLECTION_URL);
     await waitForCollection(page, ITEMS.length);
     await waitForFramesReady(page);
+    await preview.locator('[data-colab-comments-toggle]').click();
     await preview.locator(`[data-colab-thread-row="${LONG.id}"]`).click();
     await waitForOpen(page, LONG.id);
     await page.waitForTimeout(500);

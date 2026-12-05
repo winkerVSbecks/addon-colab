@@ -27,7 +27,7 @@ import {
   readCollection,
   waitForCollection,
 } from './collection-lib.mjs';
-import { commentMode, arrangeStories, waitForFramesReady, writeCommentCollection } from './comments-lib.mjs';
+import { arrangeStories, waitForFramesReady, writeCommentCollection } from './comments-lib.mjs';
 
 const OUT = process.env.OUT ?? '.';
 const at = (minute) => new Date(Date.UTC(2026, 11, 1, 9, minute)).toISOString();
@@ -323,8 +323,7 @@ async function checkView(page, preview, view, scheme) {
   );
   await reply.fill('');
 
-  // The new-thread composer with a very long draft.
-  await preview.locator('[data-colab-comment-mode-toggle]').click();
+  // The new-thread composer with a very long draft (commenting is already on: the sidebar is shown).
   const surface = preview.locator('[data-colab-item="item-a"] [data-colab-comment-surface]');
   await surface.focus();
   await page.keyboard.press('Enter');
@@ -388,8 +387,6 @@ async function checkView(page, preview, view, scheme) {
     geo.threadCount,
   );
   await preview.locator('[data-colab-cancel="thread"]').click();
-  const toggle = preview.locator('[data-colab-comment-mode-toggle]');
-  if (await commentMode(page)) await toggle.click();
 
   // The reply box past the limit.
   await openThread(page, preview, USER_LONG.id);
@@ -417,6 +414,7 @@ for (const scheme of ['light', 'dark']) {
     await page.goto(COLLECTION_URL);
     await waitForCollection(page, ITEMS.length);
     await waitForFramesReady(page);
+    await preview.locator('[data-colab-comments-toggle]').click();
     await preview.locator('[data-colab-thread-sidebar]').waitFor({ timeout: 5000 });
     for (const view of ['grid', 'rows', 'columns']) await checkView(page, preview, view, scheme);
     // A long message the user sends is saved whole, line breaks included.

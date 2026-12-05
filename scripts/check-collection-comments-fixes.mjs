@@ -279,7 +279,7 @@ try {
         visible: element?.matches(':focus-visible') ?? false,
       };
     });
-  await preview.locator('[data-colab-comment-mode-toggle]').click();
+  await preview.locator('[data-colab-comments-toggle]').click();
   await page.waitForFunction(() =>
     document.querySelector('#storybook-preview-iframe')?.contentDocument?.querySelector('[data-colab-comment-surface]'),
   );
@@ -450,6 +450,8 @@ try {
   );
   await setList('inbox', 0);
   await waitForPinState(page, 'thread-inbox', 'hidden').catch(() => undefined);
+  // The sidebar is shown only while commenting.
+  if (!(await commentMode(page))) await preview.locator('[data-colab-comments-toggle]').click();
   await preview.locator('[data-colab-thread-row="thread-inbox"]').click();
   await waitForPinState(page, 'thread-inbox', 'attached').catch(() => undefined);
   const jumped = await elementPinCheck(page, 'thread-inbox', 'inbox', {
@@ -463,7 +465,7 @@ try {
   );
 
   // ---- Pins on a live story outside comment mode -----------------------------------------------------
-  if (await commentMode(page)) await preview.locator('[data-colab-comment-mode-toggle]').click();
+  if (await commentMode(page)) await preview.locator('[data-colab-comments-toggle]').click();
   await showItem(page, 'inbox-live');
   await setList('inbox-live', 0);
   await waitForPinState(page, 'thread-live-pin', 'attached').catch(() => undefined);
@@ -489,7 +491,7 @@ try {
     clicks.length === 1 && openBefore === 'false' && openAfter === 'false',
     { clicks, openBefore, openAfter },
   );
-  await preview.locator('[data-colab-comment-mode-toggle]').click();
+  await preview.locator('[data-colab-comments-toggle]').click();
   await page.waitForTimeout(200);
   await page.mouse.click((livePin.left + livePin.right) / 2, (livePin.top + livePin.bottom) / 2);
   await page.waitForTimeout(300);
@@ -501,7 +503,7 @@ try {
   await page.keyboard.press('Escape');
 
   // ---- A press elsewhere while the draft has text ------------------------------------------------------
-  if (!(await commentMode(page))) await preview.locator('[data-colab-comment-mode-toggle]').click();
+  if (!(await commentMode(page))) await preview.locator('[data-colab-comments-toggle]').click();
   await showItem(page, 'button');
   const primary = await storyElement(page, 'button', { selector: 'button', text: 'Button' });
   await page.mouse.move(primary.element.x, primary.element.y);

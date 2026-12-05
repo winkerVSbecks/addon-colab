@@ -22,14 +22,14 @@
  * else `STORY_WIDTH`. A frame loads with the matching viewport global in its URL, so only frames whose
  * viewport changes reload.
  *
- * Comments (`../comments`): comment mode (the toolbar's Comment button, or `C`) lets a press on any
- * story start a thread on the element under the pointer, or on the story as a whole; each frame
- * shows its open threads as pins and their count in its header. The thread sidebar on the right
- * (`ThreadSidebar`; hidden and shown from the toolbar's Threads button, remembered in this browser)
- * lists every thread, jumps to one (panning its story into view, which loads it, then its pin)
- * and shows its conversation; a pin opens its thread there too. J and K open the next and previous
- * open thread; Escape closes the conversation, then leaves comment mode. Thread state lives in
- * `useThreads`.
+ * Comments (`../comments`): the toolbar's Comments button (or `C`) turns commenting on and off.
+ * On, the thread sidebar on the right (`ThreadSidebar`) is shown and a press on any story starts a
+ * thread on the element under the pointer, or on the story as a whole; off, both go (the sidebar's
+ * close button does the same). Each frame shows its open threads as pins and their count in its
+ * header. The sidebar lists every thread, jumps to one (panning its story into view, which loads it,
+ * then its pin) and shows its conversation; a pin opens its thread there too, turning commenting on.
+ * J and K open the next and previous open thread; Escape closes the conversation, then leaves
+ * commenting. Thread state lives in `useThreads`.
  *
  * Stories are added by dragging them from Storybook's sidebar onto the canvas (they land where they
  * are dropped) or with "Add to collection" in the manager toolbar, and removed from a frame's header
@@ -201,35 +201,6 @@ function useStableOrder(ids: readonly string[]): string[] {
     order.current = next;
     return next;
   }, [ids]);
-}
-
-/** Where the thread sidebar's shown or hidden state is remembered (this browser, every collection). */
-const THREAD_SIDEBAR_KEY = 'addon-colab/thread-sidebar';
-
-function rememberedSidebar(): boolean | null {
-  try {
-    const value = globalThis.localStorage?.getItem(THREAD_SIDEBAR_KEY);
-    return value === 'open' ? true : value === 'closed' ? false : null;
-  } catch {
-    return null;
-  }
-}
-
-/**
- * Whether the thread sidebar is shown: as last left in this browser; until then, shown when the
- * collection has threads.
- */
-function useSidebarOpen(hasThreads: boolean) {
-  const [open, setOpenState] = useState(() => rememberedSidebar() ?? hasThreads);
-  const setOpen = useCallback((next: boolean) => {
-    setOpenState(next);
-    try {
-      globalThis.localStorage?.setItem(THREAD_SIDEBAR_KEY, next ? 'open' : 'closed');
-    } catch {
-      // Not remembered.
-    }
-  }, []);
-  return [open, setOpen] as const;
 }
 
 function carries(event: DragEvent, type: string): boolean {
@@ -819,15 +790,8 @@ export function CollectionPage({ collection, channel, viewports }: CollectionPag
   // Threads: comment mode, the draft, the open thread, and their actions.
   const showError = useCallback((message: string) => setNotice({ tone: 'error', message }), []);
   const threadState = useThreads({ collection: shown, channel, onError: showError });
-  const [sidebarOpen, setSidebarOpen] = useSidebarOpen(shown.threads.length > 0);
   const commentActions = useRef<FrameCommentActions | null>(null);
-  commentActions.current = {
-    ...threadState,
-    openThread: (threadId) => {
-      if (!sidebarOpen) setSidebarOpen(true);
-      threadState.open(threadId);
-    },
-  };
+  commentActions.current = { ...threadState, openThread: threadState.open };
   const { mode: commentMode, setMode: setCommentMode, draft, openId, byItem, reveal, revealed } = threadState;
   const openAnchor = openId ? threadState.threads.find((thread) => thread.id === openId)?.anchor : undefined;
   const openItem =
@@ -847,8 +811,8 @@ export function CollectionPage({ collection, channel, viewports }: CollectionPag
 
   // J and K: the next and previous open thread, in the sidebar's order.
   const threadOrder = useMemo(() => openThreadOrder(threadState.threads, items), [threadState.threads, items]);
-  const keys = useRef({ threadOrder, openId, jump: threadState.jump, sidebarOpen, setSidebarOpen });
-  keys.current = { threadOrder, openId, jump: threadState.jump, sidebarOpen, setSidebarOpen };
+  const keys = useRef({ threadOrder, openId, jump: threadState.jump });
+  keys.current = { threadOrder, openId, jump: threadState.jump };
   useEffect(() => {
     if (typeof document === 'undefined') return;
     const onKeyDown = (event: KeyboardEvent) => {
@@ -859,7 +823,6 @@ export function CollectionPage({ collection, channel, viewports }: CollectionPag
       const next = stepThread(current.threadOrder, current.openId, key === 'j' ? 1 : -1);
       if (!next) return;
       event.preventDefault();
-      if (!current.sidebarOpen) current.setSidebarOpen(true);
       current.jump(next);
     };
     document.addEventListener('keydown', onKeyDown);
@@ -869,11 +832,7 @@ export function CollectionPage({ collection, channel, viewports }: CollectionPag
   useCommentModeKeys(
     typeof document === 'undefined' ? null : document,
     () => setCommentMode((on) => !on),
-    () => {
-      // Escape closes the conversation first, then leaves comment mode.
-      if (threadState.openId) threadState.open(null);
-      else setCommentMode(false);
-    },
+    threadState.escape,
   );
 
   const renderItem = (id: string) => {
@@ -914,11 +873,9 @@ export function CollectionPage({ collection, channel, viewports }: CollectionPag
         description={shown.description}
         count={items.length}
         onArrange={arrange}
-        commentMode={commentMode}
-        onCommentModeChange={setCommentMode}
+        commenting={commentMode}
+        onCommentingChange={setCommentMode}
         openThreads={threadState.threads.filter((thread) => thread.status === 'open').length}
-        threadsShown={sidebarOpen}
-        onThreadsShownChange={setSidebarOpen}
         viewportMenu={
           <ViewportMenu
             scope="collection"
@@ -967,7 +924,7 @@ export function CollectionPage({ collection, channel, viewports }: CollectionPag
           {domOrder.map(renderItem)}
           {drag && <SnapGuides guides={drag.guides} />}
         </CanvasSurface>
-        {sidebarOpen && (
+        {commentMode && (
           <ThreadSidebar
             threads={threadState.threads}
             items={items}
@@ -977,7 +934,7 @@ export function CollectionPage({ collection, channel, viewports }: CollectionPag
             onReply={threadState.reply}
             onResolve={threadState.resolve}
             onReopen={threadState.reopen}
-            onCollapse={() => setSidebarOpen(false)}
+            onCollapse={() => setCommentMode(false)}
           />
         )}
       </Main>

@@ -105,11 +105,11 @@ try {
   check('C turns comment mode on', await commentMode(page));
   await page.keyboard.press('Escape');
   check('Escape leaves comment mode', !(await commentMode(page)));
-  await preview.locator('[data-colab-comment-mode-toggle]').click();
+  await preview.locator('[data-colab-comments-toggle]').click();
   check('the toolbar button turns comment mode on', await commentMode(page));
   check(
     'the toolbar button says it is on',
-    (await preview.locator('[data-colab-comment-mode-toggle]').getAttribute('aria-checked')) === 'true',
+    (await preview.locator('[data-colab-comments-toggle]').getAttribute('aria-checked')) === 'true',
   );
 
   // ---- Grid: frozen, at a phone viewport, at the canvas zoom ----------------------------------
@@ -289,7 +289,7 @@ try {
 
   await page.keyboard.press('Escape');
   await page.waitForTimeout(100);
-  if (await commentMode(page)) await preview.locator('[data-colab-comment-mode-toggle]').click();
+  if (await commentMode(page)) await preview.locator('[data-colab-comments-toggle]').click();
   check('comment mode is off', !(await commentMode(page)));
   const action = async (name) => {
     const geo = await storyElement(page, 'item-3', { selector: `[data-action="${name}"]` });
@@ -354,7 +354,7 @@ try {
 
   // ---- Screenshots (light: hover and an open thread) -------------------------------------------
   const modeOn = async () => {
-    if (!(await commentMode(page))) await preview.locator('[data-colab-comment-mode-toggle]').click();
+    if (!(await commentMode(page))) await preview.locator('[data-colab-comments-toggle]').click();
   };
   await arrangeStories(page, 'grid');
   await waitForFramesReady(page);
@@ -387,7 +387,7 @@ try {
     await page.goto(COLLECTION_URL);
     await waitForCollection(page, ITEMS.length);
     await waitForFramesReady(page);
-    await preview.locator('[data-colab-comment-mode-toggle]').click();
+    await preview.locator('[data-colab-comments-toggle]').click();
     const logo = await storyElement(page, 'item-4', { selector: 'svg' });
     await page.mouse.click(logo.element.x, logo.element.y);
     await preview.locator('[data-colab-composer="thread"]').fill('Should the logo link home?');

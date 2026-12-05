@@ -272,7 +272,7 @@ try {
   await openCollection(page, 3);
 
   // 2. The user comments on the Header's Sign up button.
-  await preview.locator('[data-colab-comment-mode-toggle]').click();
+  await preview.locator('[data-colab-comments-toggle]').click();
   await preview.locator('[data-colab-collection][data-colab-comment-mode]').waitFor();
   await wait(300);
   const signUp = await elementRect(page, HEADER, 'button.storybook-button--primary');
@@ -328,6 +328,7 @@ async function shoot() {
 
   // The hero: the Grid view with the thread list.
   await openCollection(page, 3);
+  await preview.locator('[data-colab-comments-toggle]').click();
   await preview.locator('[data-colab-thread-sidebar]').waitFor();
   await moveMouseAway(page);
   await wait(1500);
@@ -351,13 +352,10 @@ async function shoot() {
   await shot(page, 'thread');
   await page.keyboard.press('Escape');
 
-  // Comment mode in Rows: a new comment on the Page story's heading (cancelled afterwards). The
-  // sidebar is hidden from here on (the page remembers it), so the stories get the whole width.
+  // Commenting in Rows: a new comment on the Page story's heading (cancelled afterwards).
   await mcp('update_collection', { collectionId: COLLECTION_ID, view: 'rows' });
   await openCollection(page, 3);
-  await preview.locator('[data-colab-threads-toggle]').click();
-  await preview.locator('[data-colab-thread-sidebar]').waitFor({ state: 'detached' });
-  await preview.locator('[data-colab-comment-mode-toggle]').click();
+  await preview.locator('[data-colab-comments-toggle]').click();
   await preview.locator('[data-colab-collection][data-colab-comment-mode]').waitFor();
   await wait(300);
   const heading = await elementRect(page, PAGE, 'h2');

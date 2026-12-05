@@ -114,19 +114,18 @@ export const Empty: Story = {
     const button = page.getAllByRole('button', { name: 'Arrange stories' })[0]!;
     await expect(button).toHaveAttribute('aria-disabled', 'true');
     await expect(page.getAllByRole('region', { name: /on a canvas/ })).toHaveLength(2);
-    // Left to right (and in Tab order): layout controls, a divider, then Comment and Threads.
+    // Left to right (and in Tab order): layout controls, a divider, then Comments.
     const bar = button.closest<HTMLElement>('[data-colab-collection-toolbar]')!;
     const order = [
       ...bar.querySelectorAll(
-        '[data-colab-arrange-menu], [data-colab-viewport-menu], [data-colab-toolbar-divider], [data-colab-comment-mode-toggle], [data-colab-threads-toggle]',
+        '[data-colab-arrange-menu], [data-colab-viewport-menu], [data-colab-toolbar-divider], [data-colab-comments-toggle]',
       ),
     ].map((el) => [...el.attributes].find((attr) => attr.name.startsWith('data-colab-'))!.name);
     await expect(order).toEqual([
       'data-colab-arrange-menu',
       'data-colab-viewport-menu',
       'data-colab-toolbar-divider',
-      'data-colab-comment-mode-toggle',
-      'data-colab-threads-toggle',
+      'data-colab-comments-toggle',
     ]);
   },
 };

@@ -79,3 +79,57 @@ describe('useThreads: byItem', () => {
     collection = createCollectionFile({ id: 'c', name: 'C' });
   });
 });
+
+describe('useThreads: commenting (the sidebar and comment mode together)', () => {
+  beforeEach(() => {
+    collection = {
+      ...createCollectionFile({ id: 'c', name: 'C' }),
+      threads: [
+        {
+          id: 't-a',
+          author: 'user',
+          body: 'A',
+          status: 'open',
+          anchor: storyA,
+          createdAt: '2026-12-03T00:00:00.000Z',
+          replies: [],
+        },
+      ],
+    };
+    act(() => root.render(createElement(Probe)));
+  });
+  afterEach(() => void (collection = createCollectionFile({ id: 'c', name: 'C' })));
+
+  it('turns on when a thread is opened from its pin, and when one is jumped to', () => {
+    act(() => state.open('t-a'));
+    expect(state.mode).toBe(true);
+    expect(state.openId).toBe('t-a');
+    act(() => state.setMode(false));
+    act(() => state.jump('t-a'));
+    expect(state.mode).toBe(true);
+  });
+
+  it('Escape closes the open conversation first, then leaves commenting', () => {
+    act(() => state.open('t-a'));
+    act(() => state.escape());
+    expect(state.openId).toBe(null);
+    expect(state.mode).toBe(true);
+    act(() => state.escape());
+    expect(state.mode).toBe(false);
+  });
+
+  it('turning off closes the open conversation and drops an empty draft, but keeps one with text', () => {
+    act(() => state.open('t-a'));
+    act(() => state.setMode(false));
+    expect(state.openId).toBe(null);
+    act(() => state.setMode(true));
+    act(() => void state.startDraft(storyB, 'B'));
+    act(() => state.setMode(false));
+    expect(state.draft).toBe(null);
+    act(() => state.setMode(true));
+    act(() => void state.startDraft(storyB, 'B'));
+    act(() => state.setDraftText('Keep me'));
+    act(() => state.setMode(false));
+    expect(state.draft?.text).toBe('Keep me');
+  });
+});

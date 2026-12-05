@@ -96,8 +96,7 @@ export const InTheToolbar: ToolbarStory = {
         description="Payment and confirmation states before the release."
         count={6}
         onArrange={fn()}
-        onCommentModeChange={fn()}
-        onThreadsShownChange={fn()}
+        onCommentingChange={fn()}
         openThreads={3}
       />
     </Frame>

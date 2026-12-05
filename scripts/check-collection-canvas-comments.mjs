@@ -115,7 +115,7 @@ const { browser, page, errors } = await launch({ dpr: 1, width: 1440, height: 90
 await page.goto(COLLECTION_URL);
 await waitForCollection(page, 4);
 const preview = page.frameLocator('#storybook-preview-iframe');
-await preview.locator('[data-colab-comment-mode-toggle]').click();
+await preview.locator('[data-colab-comments-toggle]').click();
 await settle(page);
 const threads = [];
 for (const level of [0.5, 1, 2]) {
@@ -146,7 +146,7 @@ for (const level of [0.5, 1, 2]) {
 await preview.locator('[data-colab-canvas]').focus();
 check(
   'comment mode is still on',
-  (await preview.locator('[data-colab-comment-mode-toggle]').getAttribute('aria-checked')) === 'true',
+  (await preview.locator('[data-colab-comments-toggle]').getAttribute('aria-checked')) === 'true',
 );
 await page.keyboard.press('ArrowLeft');
 await page.keyboard.press('ArrowUp');
@@ -282,7 +282,7 @@ await zoomTo(page, 1);
 const farBefore = await inPage(page, (doc) => !!doc.querySelector('[data-colab-item="item-c"] iframe'));
 check('the far story is not loaded before the jump', !farBefore);
 if ((await preview.locator('[data-colab-thread-sidebar]').count()) === 0) {
-  await preview.locator('[data-colab-threads-toggle]').click();
+  await preview.locator('[data-colab-comments-toggle]').click();
 }
 await preview.locator('[data-colab-thread-row="thread-far"]').click();
 await page.waitForFunction(
