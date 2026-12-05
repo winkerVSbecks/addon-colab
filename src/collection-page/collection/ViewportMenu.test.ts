@@ -222,6 +222,15 @@ describe('the actions on every story', () => {
     expect(storyFileText(2)).toBe('2 stories set a viewport in their story file and keep\u00a0it.');
   });
 
+  it('says every other story already renders at it while stories whose story file sets a viewport keep theirs', () => {
+    renderPanel(undefined, applyToAll({ done: true, fromStoryFile: 1 }));
+    const [button] = actions();
+    expect(button!.getAttribute('aria-disabled')).toBe('true');
+    expect(description(button!)).toBe(
+      'Every other story already renders at Tablet. 1 story sets a viewport in its story file and keeps\u00a0it.',
+    );
+  });
+
   it('offers Auto for all stories unless this story is at Auto', () => {
     const apply = applyToAll();
     renderPanel(undefined, apply);

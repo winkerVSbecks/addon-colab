@@ -106,11 +106,10 @@ export function temporaryText(count: number): string {
   return `${storiesText(count)} ${count === 1 ? 'has a temporary width' : 'have a temporary width'} on the canvas, in this tab only.`;
 }
 
-/** What "Apply to all stories" does, or why it is disabled. */
-export function applyText(label: string, done: boolean): string {
-  return done
-    ? `Every story already renders at ${label}.`
-    : `Every story renders at ${label}. Clears each story's own viewport and temporary width.`;
+/** What "Apply to all stories" does, or why it is disabled. Stories that set a viewport in their story file are named after it. */
+export function applyText(label: string, done: boolean, fromStoryFile = 0): string {
+  if (!done) return `Every story renders at ${label}. Clears each story's own viewport and temporary width.`;
+  return `Every ${fromStoryFile > 0 ? 'other ' : ''}story already renders at ${label}.`;
 }
 
 /** What the menu says about stories that set a viewport in their story file. */
@@ -385,7 +384,7 @@ export function ViewportPanel({
           <Others>
             {applyToAll && (
               <p id={applyNoteId} data-colab-viewport-apply-note="">
-                {applyText(applyToAll.label, applyToAll.done)}
+                {applyText(applyToAll.label, applyToAll.done, applyToAll.fromStoryFile)}
                 {applyToAll.fromStoryFile > 0 && (
                   <>
                     {' '}
@@ -395,7 +394,10 @@ export function ViewportPanel({
               </p>
             )}
             {applyToAll && applyToAll.label !== AUTO && (
-              <VisuallyHidden id={autoNoteId}>{applyText(AUTO, applyToAll.auto.done)}</VisuallyHidden>
+              <VisuallyHidden id={autoNoteId}>
+                {applyText(AUTO, applyToAll.auto.done, applyToAll.fromStoryFile)}
+                {applyToAll.fromStoryFile > 0 && ` ${storyFileText(applyToAll.fromStoryFile)}`}
+              </VisuallyHidden>
             )}
             {temporaryCount > 0 && (
               <p id={temporaryNoteId} data-colab-viewport-temporary="">
