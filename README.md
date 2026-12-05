@@ -143,7 +143,7 @@ By default a story is 480 pixels wide and as tall as it renders. You can render 
 
 A story's viewport menu is how a viewport is saved in the collection file, for everyone who opens it. A story's width handle only tries a width in your browser tab.
 
-The menu lists your project's Storybook viewports (the toolbar's list: `parameters.viewport.options`, or Storybook's defaults when you haven't set any) and take a **custom width** from 40 to 4000 pixels. Viewports without a pixel width, such as `100%`, aren't offered.
+The menu lists your project's Storybook viewports (the toolbar's list: `parameters.viewport.options`, or Storybook's defaults when you haven't set any) and takes a **custom width** from 40 to 4000 pixels. Viewports without a pixel width, such as `100%`, aren't offered.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/winkerVSbecks/addon-colab/main/assets/screenshots/viewport-menu-dark.png">
