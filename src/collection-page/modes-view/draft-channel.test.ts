@@ -73,6 +73,28 @@ describe('createDraftChannel', () => {
     expect(real.emitted.filter((entry) => entry.event === COLLECTION_REQUEST)).toEqual([]);
   });
 
+  it('arranges the draft as the store does: the given order, the arrangement saved, every position cleared', async () => {
+    const channel = createDraftChannel(fakeReal().channel, draft());
+    const collectionId = draft().id;
+    await requestCollection(channel, 'addItems', {
+      collectionId,
+      items: [{ storyId: 'example-header--themed', position: { x: 0, y: 0 } }],
+    });
+    const added = channel.current().items[1]!.id;
+
+    await requestCollection(channel, 'setView', {
+      id: collectionId,
+      view: 'rows',
+      arrange: true,
+      order: [added, 'item-modes-view'],
+    });
+
+    const arranged = channel.current();
+    expect(arranged.view).toBe('rows');
+    expect(arranged.items.map((item) => item.id)).toEqual([added, 'item-modes-view']);
+    expect(arranged.items.every((item) => item.position === undefined)).toBe(true);
+  });
+
   it('keeps item edits: modes, viewport, position and the collection viewport', async () => {
     const channel = createDraftChannel(fakeReal().channel, draft());
     const collectionId = draft().id;

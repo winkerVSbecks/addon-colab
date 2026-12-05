@@ -4,16 +4,24 @@
 // - a thread from the file without a mode stays on the first mode's frame;
 // - after a reload both pins are back on their frames;
 // - the sidebar names the mode after the story;
+// - choosing the mode's thread in the sidebar fits that mode's frame in the canvas area (at 100%),
+//   not the whole group, and focuses its pin;
 // - with modes hidden (the toolbar's Modes switch), the mode's thread has no pin and the sidebar says
 //   its mode is not on the page; the thread without a mode is on the story's one frame.
 // Run with `pnpm check:browser collection-mode-comments`.
 import { COLLECTION_URL, check, done, launch, waitForCollection } from './collection-lib.mjs';
-import { commentMode, pins, waitForFramesReady, waitForThreads, writeCommentCollection } from './comments-lib.mjs';
+import {
+  commentMode,
+  pins,
+  showItem,
+  waitForFramesReady,
+  waitForThreads,
+  writeCommentCollection,
+} from './comments-lib.mjs';
 
 const ITEMS = [{ id: 'themed', storyId: 'example-button--themed' }];
 await writeCommentCollection({
   items: ITEMS,
-  view: 'rows',
   threads: [
     {
       id: 'thread-plain',
@@ -68,11 +76,42 @@ const waitForPins = (threadId) =>
     { timeout: 15000, polling: 100 },
   );
 const rowAbout = (threadId) => preview.locator(`[data-colab-thread-row="${threadId}"]`).getAttribute('aria-label');
-const openSidebar = async () => {
-  const list = preview.locator('[data-colab-thread-list]');
-  if (!(await list.isVisible().catch(() => false))) await preview.locator('[data-colab-threads-toggle]').click();
-  await list.waitFor({ timeout: 5000 });
+/** Turns Comments (the thread sidebar and comment mode) on. */
+const commentsOn = async () => {
+  if (!(await commentMode(page))) await preview.locator('[data-colab-comments-toggle]').click();
+  await preview.locator('[data-colab-thread-list]').waitFor({ timeout: 5000 });
 };
+/** Pans the canvas so one mode's frame starts at the canvas area's top-left (as `showItem` does). */
+const showMode = (mode) =>
+  page.evaluate((mode) => {
+    const doc = document.querySelector('#storybook-preview-iframe').contentDocument;
+    const canvas = doc.querySelector('[data-colab-canvas]').getBoundingClientRect();
+    const frame = doc.querySelector(`[data-colab-item="themed"] [data-colab-mode="${mode}"]`).getBoundingClientRect();
+    const dx = frame.left - (canvas.left + 24);
+    const dy = frame.top - (canvas.top + 24);
+    doc.querySelector('[data-colab-canvas]').dispatchEvent(new CustomEvent('colab-pan-by', { detail: { dx, dy } }));
+  }, mode);
+/** The canvas area, one mode's frame, the zoom and the focused pins, in the collection page's pixels. */
+const measure = (mode) =>
+  page.evaluate((mode) => {
+    const doc = document.querySelector('#storybook-preview-iframe').contentDocument;
+    const box = (element) => {
+      const r = element.getBoundingClientRect();
+      return { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+    };
+    return {
+      canvas: box(doc.querySelector('[data-colab-canvas]')),
+      frame: box(doc.querySelector(`[data-colab-item="themed"] [data-colab-mode="${mode}"]`)),
+      group: box(doc.querySelector('[data-colab-item="themed"]')),
+      zoom: Number(doc.querySelector('[data-colab-zoom-level]').getAttribute('data-colab-zoom-level')),
+      focused: [...doc.querySelectorAll('[data-colab-pin-focused]')].map((pin) => pin.getAttribute('data-colab-pin')),
+    };
+  }, mode);
+const inside = (inner, outer, slack = 1) =>
+  inner.left >= outer.left - slack &&
+  inner.top >= outer.top - slack &&
+  inner.right <= outer.right + slack &&
+  inner.bottom <= outer.bottom + slack;
 
 try {
   await page.goto(COLLECTION_URL);
@@ -94,23 +133,9 @@ try {
     await pinModes('thread-plain'),
   );
 
-  // Start a thread on the dark desktop frame's button.
-  // The sidebar opens by default (the collection has a thread); closed, the desktop frames fit.
-  if (
-    await preview
-      .locator('[data-colab-thread-list]')
-      .isVisible()
-      .catch(() => false)
-  ) {
-    await preview.locator('[data-colab-threads-toggle]').click();
-  }
-  if (!(await commentMode(page))) await preview.locator('[data-colab-comment-mode-toggle]').click();
-  await page.evaluate((mode) => {
-    const doc = document.querySelector('#storybook-preview-iframe').contentDocument;
-    doc
-      .querySelector(`[data-colab-item="themed"] [data-colab-mode="${mode}"]`)
-      .scrollIntoView({ block: 'center', inline: 'nearest' });
-  }, MODE);
+  // Start a thread on the dark desktop frame's button (Comments on, the frame panned into view).
+  await commentsOn();
+  await showMode(MODE);
   await page.waitForTimeout(400);
   check('comment mode is on', await commentMode(page));
   const button = await buttonIn(MODE);
@@ -153,26 +178,51 @@ try {
   await page.reload();
   await waitForCollection(page, 4);
   await waitForFramesReady(page);
+  // The tab keeps its pan, and frames far from view unload: show each frame before its pin.
+  await showMode(MODE);
   await waitForPins(made.id);
-  await waitForPins('thread-plain');
   check(
     'after a reload the mode thread is on the dark desktop frame',
     JSON.stringify(await pinModes(made.id)) === JSON.stringify([MODE]),
     await pinModes(made.id),
   );
+  await showMode('light mobile');
+  await waitForPins('thread-plain');
   check(
     'after a reload the plain thread is on the first frame',
     JSON.stringify(await pinModes('thread-plain')) === '["light mobile"]',
     await pinModes('thread-plain'),
   );
 
-  await openSidebar();
+  await commentsOn();
   const about = await rowAbout(made.id);
   check(
     'the sidebar names the mode after the story',
     about?.includes(`· ${MODE}`) && !about.includes('not on the page'),
     about,
   );
+
+  // Choosing the mode's thread fits its frame, not the whole group. Start with the frame out of view.
+  await showMode('light mobile');
+  await page.waitForTimeout(300);
+  await preview.locator(`[data-colab-thread-row="${made.id}"]`).click();
+  await page.waitForFunction(
+    (id) =>
+      !!document
+        .querySelector('#storybook-preview-iframe')
+        .contentDocument.querySelector(`[data-colab-pin="${id}"][data-colab-pin-focused]`),
+    made.id,
+    { timeout: 15000, polling: 50 },
+  );
+  await page.waitForTimeout(500);
+  const fitted = await measure(MODE);
+  check('choosing the mode thread puts its frame inside the canvas area', inside(fitted.frame, fitted.canvas), fitted);
+  check(
+    'it fits the mode frame, not the group (the group is wider than the area)',
+    fitted.zoom === 1 && fitted.group.right - fitted.group.left > fitted.canvas.right - fitted.canvas.left,
+    fitted,
+  );
+  check('its pin is focused', fitted.focused.join() === made.id, fitted.focused);
 
   // Modes hidden: the story is one frame; the mode's thread is not on the page.
   await preview.locator('[data-colab-modes-toggle]').click();
@@ -182,7 +232,8 @@ try {
         .querySelector('#storybook-preview-iframe')
         .contentDocument.querySelector('[data-colab-item="themed"] [data-colab-mode]'),
   );
-  await waitForFramesReady(page);
+  // Panned to where the dark desktop frame was: bring the one frame into view so it loads.
+  await showItem(page, 'themed');
   await waitForPins('thread-plain');
   check('with modes hidden the mode thread has no pin', (await pins(page, made.id)).length === 0);
   check(

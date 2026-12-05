@@ -167,6 +167,11 @@ export function nearestScroll(
  * canvas view, which pans rather than scrolls). `dx`/`dy` are how far it would have scrolled.
  */
 export const PAN_EVENT = 'colab-pan-by';
+/**
+ * Sent (bubbling) by the canvas whenever it pans or zooms. A pan is a CSS transform, not a scroll, so
+ * whatever follows an element on the canvas (a popover next to its pin) listens for this too.
+ */
+export const CANVAS_MOVED_EVENT = 'colab-canvas-moved';
 export interface PanEventDetail {
   dx: number;
   dy: number;

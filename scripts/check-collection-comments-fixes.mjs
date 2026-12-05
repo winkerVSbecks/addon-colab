@@ -279,7 +279,7 @@ try {
         visible: element?.matches(':focus-visible') ?? false,
       };
     });
-  await preview.locator('[data-colab-comment-mode-toggle]').click();
+  await preview.locator('[data-colab-comments-toggle]').click();
   await page.waitForFunction(() =>
     document.querySelector('#storybook-preview-iframe')?.contentDocument?.querySelector('[data-colab-comment-surface]'),
   );
@@ -344,7 +344,12 @@ try {
       return {
         list: story.document.querySelector('[data-testid="inbox-list"]').scrollTop,
         story: story.scrollY,
-        page: doc.querySelector('[data-colab-collection-scroller]').scrollTop,
+        // How far the canvas has panned down (its surface moves up).
+        page: -Number(
+          /translate\([-\d.]+px, ([-\d.]+)px\)/.exec(
+            doc.querySelector('[data-colab-canvas]').firstElementChild.style.transform,
+          )?.[1] ?? 0,
+        ),
       };
     }, itemId);
   const setList = (itemId, top) =>
@@ -400,7 +405,7 @@ try {
   await page.mouse.wheel(0, 120);
   await page.waitForTimeout(400);
   const chained = await listState('inbox');
-  check('at the end of the list, the wheel scrolls the page', chained.page > atEnd.page, { atEnd, chained });
+  check('at the end of the list, the wheel pans the canvas', chained.page > atEnd.page, { atEnd, chained });
 
   await preview.locator('[data-colab-item="inbox-live"] [data-story-frame-live-toggle]').click();
   await page.waitForFunction(() => {
@@ -445,6 +450,8 @@ try {
   );
   await setList('inbox', 0);
   await waitForPinState(page, 'thread-inbox', 'hidden').catch(() => undefined);
+  // The sidebar is shown only while commenting.
+  if (!(await commentMode(page))) await preview.locator('[data-colab-comments-toggle]').click();
   await preview.locator('[data-colab-thread-row="thread-inbox"]').click();
   await waitForPinState(page, 'thread-inbox', 'attached').catch(() => undefined);
   const jumped = await elementPinCheck(page, 'thread-inbox', 'inbox', {
@@ -458,7 +465,7 @@ try {
   );
 
   // ---- Pins on a live story outside comment mode -----------------------------------------------------
-  if (await commentMode(page)) await preview.locator('[data-colab-comment-mode-toggle]').click();
+  if (await commentMode(page)) await preview.locator('[data-colab-comments-toggle]').click();
   await showItem(page, 'inbox-live');
   await setList('inbox-live', 0);
   await waitForPinState(page, 'thread-live-pin', 'attached').catch(() => undefined);
@@ -470,7 +477,7 @@ try {
   });
   const [livePin] = await pins(page, 'thread-live-pin');
   const openBefore = await preview.locator('[data-colab-pin="thread-live-pin"]').getAttribute('aria-pressed');
-  await page.mouse.click(livePin.left + 14, livePin.top + 14);
+  await page.mouse.click((livePin.left + livePin.right) / 2, (livePin.top + livePin.bottom) / 2);
   await page.waitForTimeout(300);
   const clicks = await page.evaluate(
     () =>
@@ -484,9 +491,9 @@ try {
     clicks.length === 1 && openBefore === 'false' && openAfter === 'false',
     { clicks, openBefore, openAfter },
   );
-  await preview.locator('[data-colab-comment-mode-toggle]').click();
+  await preview.locator('[data-colab-comments-toggle]').click();
   await page.waitForTimeout(200);
-  await page.mouse.click(livePin.left + 14, livePin.top + 14);
+  await page.mouse.click((livePin.left + livePin.right) / 2, (livePin.top + livePin.bottom) / 2);
   await page.waitForTimeout(300);
   check(
     'in comment mode, the same pin opens its thread',
@@ -496,7 +503,7 @@ try {
   await page.keyboard.press('Escape');
 
   // ---- A press elsewhere while the draft has text ------------------------------------------------------
-  if (!(await commentMode(page))) await preview.locator('[data-colab-comment-mode-toggle]').click();
+  if (!(await commentMode(page))) await preview.locator('[data-colab-comments-toggle]').click();
   await showItem(page, 'button');
   const primary = await storyElement(page, 'button', { selector: 'button', text: 'Button' });
   await page.mouse.move(primary.element.x, primary.element.y);

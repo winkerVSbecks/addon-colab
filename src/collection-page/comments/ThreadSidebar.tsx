@@ -65,7 +65,7 @@ export interface ThreadSidebarProps {
   onReply: (threadId: string, body: string) => Promise<boolean>;
   onResolve: (threadId: string) => Promise<boolean> | void;
   onReopen: (threadId: string) => Promise<boolean> | void;
-  /** Hides the sidebar. */
+  /** Closes the sidebar; on the collection page this also leaves comment mode. */
   onCollapse?: () => void;
   initialFilter?: ThreadFilter;
   /** A story's name for headings; Storybook's index by default. */
@@ -632,8 +632,8 @@ export function ThreadSidebar({
           <Button
             variant="ghost"
             padding="small"
-            ariaLabel="Hide threads"
-            tooltip="Hide threads"
+            ariaLabel="Hide threads and stop commenting"
+            tooltip="Hide threads and stop commenting (Esc)"
             data-colab-thread-sidebar-collapse=""
             onClick={onCollapse}
           >

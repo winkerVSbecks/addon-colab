@@ -32,6 +32,7 @@ import {
   type Position,
   type StoryItem,
   addStoryItems,
+  arrangeCollection,
   clearStoryItemViewports,
   moveStoryItem,
   removeStoryItem,
@@ -95,7 +96,11 @@ function applyOperation(current: CollectionFile, op: CollectionOperation, args: 
       return { collection: next, result: next };
     }
     case 'setView': {
-      const next = setCollectionView(current, args.view as CollectionFile['view']);
+      // Arrange (`arrange: true`): the list in the given order, every position cleared, as the store does.
+      const view = args.view as CollectionFile['view'];
+      const next = args.arrange
+        ? arrangeCollection(current, view, args.order as string[] | undefined)
+        : setCollectionView(current, view);
       return { collection: next, result: next };
     }
     case 'setViewport': {

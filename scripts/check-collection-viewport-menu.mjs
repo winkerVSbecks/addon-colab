@@ -1,9 +1,9 @@
 // The collection toolbar's viewport menu (src/collection-page/collection/ViewportMenu.tsx):
-// - in every view (Grid, Rows, Columns, Canvas) the menu opens; a named viewport, a custom width and
+// - in every arrangement (Grid, Rows, Columns) the menu opens; a named viewport, a custom width and
 //   Default are saved in the file, and every story without a viewport of its own renders at once at
 //   the chosen width (its iframe's width);
 // - starting from a collection where every story has its own viewport (a per-story choice from the
-//   frame header or an agent's set_story_viewport), choosing in the toolbar in every view sets the
+//   frame header or an agent's set_story_viewport), choosing in the toolbar in every arrangement sets the
 //   collection viewport and clears every per-story choice in one write, and every story then renders
 //   at the chosen width; re-choosing the checked entry clears them too; nothing is said about skipped
 //   stories and there is no "Apply to all stories" any more;
@@ -17,8 +17,8 @@
 import { writeFileSync } from 'node:fs';
 
 import {
+  arrange,
   check,
-  chooseView,
   COLLECTION_FILE,
   COLLECTION_URL,
   done,
@@ -117,13 +117,13 @@ async function choose(key) {
   await panel.waitFor({ state: 'detached' });
 }
 
-// --- Every view, no per-story choices ------------------------------------------------------------
+// --- Every arrangement, no per-story choices -------------------------------------------------------
 await writeTest();
 await page.goto(COLLECTION_URL);
 await waitForCollection(page, 3);
-for (const view of ['grid', 'rows', 'columns', 'canvas']) {
-  if (view !== 'grid') await chooseView(preview, view);
-  await preview.locator(`[data-colab-collection-view="${view}"]`).waitFor();
+for (const view of ['grid', 'rows', 'columns']) {
+  if (view !== 'grid') await arrange(preview, view);
+  await preview.locator(`[data-colab-collection-arrangement="${view}"]`).waitFor();
   await page.waitForTimeout(800);
   check(`${view}: the toolbar viewport menu opens`, await openMenu());
   await page.keyboard.press('Escape');
@@ -136,12 +136,7 @@ for (const view of ['grid', 'rows', 'columns', 'canvas']) {
   await preview.locator('[data-colab-viewport-apply]').click();
   await panel.waitFor({ state: 'detached' });
   check(`${view}: a custom width is saved`, await waitFor(() => readCollection().viewport?.width === 700));
-  // Columns keeps far columns unloaded; the first two are near.
-  check(
-    `${view}: … and stories render at 700`,
-    await allAt(700, view === 'columns' ? ['item-0', 'item-1'] : undefined),
-    await widths(),
-  );
+  check(`${view}: … and stories render at 700`, await allAt(700), await widths());
   await choose('default');
   check(`${view}: Default removes it from the file`, await waitFor(() => !('viewport' in readCollection())));
 }
@@ -155,14 +150,13 @@ for (const view of ['rows', 'grid', 'columns', 'canvas']) {
   await writeTest({ view, viewports: EVERY_OWN });
   await page.goto(COLLECTION_URL);
   await waitForCollection(page, 3);
-  await preview.locator(`[data-colab-collection-view="${view}"]`).waitFor();
+  await preview.locator(`[data-colab-collection-arrangement="${view === 'canvas' ? 'grid' : view}"]`).waitFor();
   await page.waitForTimeout(800);
-  // Columns keeps far columns unloaded; the first two are near.
-  const ids = view === 'columns' ? ['item-0', 'item-1'] : ['item-0', 'item-1', 'item-2'];
+  const ids = ['item-0', 'item-1', 'item-2'];
   let w = await widths();
   check(
     `${view}: every story starts at its own viewport (320, 414, 600)`,
-    w['item-0'] === 320 && w['item-1'] === 414 && (view === 'columns' || w['item-2'] === 600),
+    w['item-0'] === 320 && w['item-1'] === 414 && w['item-2'] === 600,
     w,
   );
   await openMenu();

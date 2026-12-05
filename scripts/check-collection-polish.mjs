@@ -178,7 +178,7 @@ try {
   );
 
   // ---- Highlight clipped by a box inside the story, and its label ---------------------------
-  await preview.locator('[data-colab-comment-mode-toggle]').click();
+  await preview.locator('[data-colab-comments-toggle]').click();
   const geo = await storyElement(page, 'labels', { selector: '[data-testid="clip"]' });
   const clip = geo.element;
   await page.keyboard.down('Alt');

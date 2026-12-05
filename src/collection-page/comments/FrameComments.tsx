@@ -14,8 +14,10 @@
  *   live story outside comment mode, pins let presses through to the story under them;
  * - the composer for a new thread, in a non-modal popover next to its pin (`NonModalPopover`), so the
  *   sidebar and the rest of the page stay usable while it is open. Pressing a thread's pin opens
- *   the thread in the sidebar (`ThreadSidebar`); the open thread's pin is marked, and when the
- *   sidebar asks for it (`reveal`) the frame scrolls its element and pin into view and flashes it.
+ *   the thread in the sidebar (`ThreadSidebar`); the open thread's pin is marked. When the sidebar
+ *   or J/K asks for it (`reveal`; the page fits the story in view) the frame scrolls its element into
+ *   view inside the story, and the pin is focused (`data-colab-pin-focused`) and flashes. A thread on
+ *   the story as a whole is not marked: the story itself is what is shown.
  * Pins appear once the story has rendered; an unloaded frame shows its count in its header
  * (`ThreadCount`).
  */
@@ -213,6 +215,7 @@ const PinButton = styled.button(({ theme }) => ({
   '&[data-state="detached"]': { borderStyle: 'dashed', borderColor: theme.color.warning },
   '&[data-state="hidden"]': { opacity: 0.55 },
   '&[data-open]': { outline: `2px solid ${theme.color.secondary}`, outlineOffset: 2, zIndex: 1 },
+  '&[data-colab-pin-focused]': { boxShadow: `0 0 0 6px ${theme.color.secondary}40, 0 1px 4px rgba(0, 0, 0, 0.25)` },
   '&[data-flash]': { animation: `${pulse} 0.6s ease-out 2` },
   '@media (prefers-reduced-motion: reduce)': { '&[data-flash]': { animation: 'none' } },
   '&:focus-visible': { outline: `2px solid ${theme.color.secondary}`, outlineOffset: 2 },
@@ -669,9 +672,14 @@ export const FrameComments = memo(function FrameComments({
     return () => layer.removeEventListener('wheel', onWheel);
   }, [layer, mode, iframe]);
 
-  // Bringing the open thread into view, once its pin is placed: the element inside the story (when
-  // the story has scrolled it away), then the pin inside the page, and a short flash on the pin.
+  // Bringing the open thread into view, once its pin is placed (the page has fitted its story): the
+  // element inside the story (when the story has scrolled it away), then the pin is focused and
+  // flashes. The page fits the story again when told (`revealed`), in case it grew as it loaded.
   const [flash, setFlash] = useState<string | null>(null);
+  const [focused, setFocused] = useState<string | null>(null);
+  useEffect(() => {
+    if (focused && focused !== openId) setFocused(null);
+  }, [focused, openId]);
   useEffect(() => {
     if (reveal === null || !openId || !layer || !ready) return;
     const pin = pins.find((entry) => entry.id === openId);
@@ -687,13 +695,9 @@ export const FrameComments = memo(function FrameComments({
         }
       }
     }
-    const pinElement = layer.querySelector(`[data-colab-pin="${CSS.escape(openId)}"]`);
-    const scroller = layer.closest('[data-colab-collection-scroller]');
-    if (pinElement && scroller) {
-      const box = pinElement.getBoundingClientRect();
-      scrollIntoScroller(scroller, { left: box.left, top: box.top, width: box.width, height: box.height }, 24);
-    }
-    setFlash(openId);
+    const onStory = thread?.anchor.type === 'story';
+    setFlash(onStory ? null : openId);
+    setFocused(onStory ? null : openId);
     actions.current?.revealed(reveal);
   }, [reveal, openId, layer, ready, pins, shown, iframe, actions]);
   useEffect(() => {
@@ -825,6 +829,7 @@ export const FrameComments = memo(function FrameComments({
             data-state={pin.state}
             data-matches={pin.matches}
             data-open={isOpen ? '' : undefined}
+            data-colab-pin-focused={isOpen && focused === thread.id ? '' : undefined}
             data-flash={flash === thread.id ? '' : undefined}
             style={style}
             onClick={(event) => {

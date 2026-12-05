@@ -4,7 +4,7 @@
  * memory by a draft channel (`./draft-channel`). The bar above it saves the view as a real collection,
  * which the manager then opens, or closes it and shows the story again.
  *
- * Everything the page lets you change (view, viewports, which modes show, even adding stories by dragging
+ * Everything the page lets you change (arrangement, positions, viewports, which modes show, even adding stories by dragging
  * them in) changes the draft only, and is what gets saved. Threads need a saved collection.
  */
 import React, { useMemo, useState } from 'react';
@@ -90,7 +90,7 @@ export function ModesView({ story, channel, onClose, canSave, theme, fallback, v
           {waiting ? (
             <Waiting role="status">Showing the modes once the story has finished playing…</Waiting>
           ) : (
-            <CollectionPage collection={draft} channel={draftChannel} viewports={viewports} />
+            <CollectionPage collection={draft} channel={draftChannel} viewports={viewports} collectionMenu={false} />
           )}
         </Body>
       </Page>

@@ -33,16 +33,6 @@ export const COLLECTION_REQUEST = `${ADDON_ID}/collection-request`;
 export const COLLECTION_RESPONSE = `${ADDON_ID}/collection-response`;
 /** Server → browser, broadcast on every change. Payload: an encoded `CollectionChangeEvent`; subscribe with `onCollectionChanged`. */
 export const COLLECTION_CHANGED = `${ADDON_ID}/collection-changed`;
-/**
- * Preview → manager: whether a collection page is showing the canvas view, which has its own zoom.
- * Payload: `CanvasViewMessage`. While one is, the manager hides Storybook's own zoom buttons.
- */
-export const CANVAS_VIEW = `${ADDON_ID}/canvas-view`;
-
-export interface CanvasViewMessage {
-  collectionId: string;
-  active: boolean;
-}
 
 /** One row of the collection list. */
 export interface CollectionSummary {
@@ -110,7 +100,15 @@ export interface CollectionOperations {
   rename: { args: { id: string; name: string }; result: CollectionFile };
   /** `null` or blank text removes the description. */
   setDescription: { args: { id: string; description: string | null }; result: CollectionFile };
-  setView: { args: { id: string; view: CollectionView }; result: CollectionFile };
+  /**
+   * With `arrange`, every story's position is removed in the same write, so the page lays them all
+   * out in the view's arrangement (the collection page's Arrange menu). `order` (item ids, the page's
+   * reading order) puts the items in that order first, so the new layout keeps it.
+   */
+  setView: {
+    args: { id: string; view: CollectionView; arrange?: boolean; order?: readonly string[] };
+    result: CollectionFile;
+  };
   /**
    * The viewport for every story that has neither its own viewport nor a per-story one; `null` is
    * "Auto" (each view's default). Names are not checked against the project's list here. With
@@ -389,11 +387,6 @@ export function requestCollection<Op extends CollectionOperation>(
   });
 }
 
-/** Tells the manager whether a collection page shows the canvas view (see `CANVAS_VIEW`). */
-export function emitCanvasView(channel: ChannelLike, message: CanvasViewMessage): void {
-  channel.emit(CANVAS_VIEW, message);
-}
-
 /**
  * Calls `listener` with every `CollectionChangeEvent` the server broadcasts, decoded. Returns a function
  * that unsubscribes. Use this instead of listening to `COLLECTION_CHANGED` directly.
@@ -408,4 +401,39 @@ export function onCollectionChanged(
   };
   channel.on(COLLECTION_CHANGED, handler);
   return () => channel.off(COLLECTION_CHANGED, handler);
+}
+
+/**
+ * Preview → manager: the collection page's menu asks the manager to open a collection or one of its
+ * dialogs (they live in the manager, over the whole window). Payload: an encoded `CollectionUiRequest`;
+ * send with `requestCollectionUi`, subscribe with `onCollectionUiRequest`.
+ */
+export const COLLECTION_UI_REQUEST = `${ADDON_ID}/collection-ui-request`;
+
+export type CollectionUiRequest =
+  | { action: 'open'; id: string }
+  | { action: 'create' }
+  | { action: 'rename'; id: string }
+  | { action: 'delete'; id: string }
+  | { action: 'add-stories'; id: string };
+
+const UI_ACTIONS: readonly CollectionUiRequest['action'][] = ['open', 'create', 'rename', 'delete', 'add-stories'];
+
+export function requestCollectionUi(channel: ChannelLike, request: CollectionUiRequest): void {
+  channel.emit(COLLECTION_UI_REQUEST, encodeCollectionMessage(request));
+}
+
+/** Calls `listener` with every well-formed `CollectionUiRequest`; returns a function that unsubscribes. */
+export function onCollectionUiRequest(
+  channel: ChannelLike,
+  listener: (request: CollectionUiRequest) => void,
+): () => void {
+  const handler = (message: string) => {
+    const request = decodeCollectionMessage<CollectionUiRequest>(message);
+    if (!request || typeof request !== 'object' || !UI_ACTIONS.includes(request.action)) return;
+    if (request.action !== 'create' && typeof request.id !== 'string') return;
+    listener(request);
+  };
+  channel.on(COLLECTION_UI_REQUEST, handler);
+  return () => channel.off(COLLECTION_UI_REQUEST, handler);
 }

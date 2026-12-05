@@ -181,12 +181,10 @@ try {
         .contentDocument.querySelector('[data-colab-item="button"] [data-colab-thread-count]')
         ?.getAttribute('data-colab-thread-count'),
     );
-  await page.evaluate(() => {
-    const scroller = document
-      .querySelector('#storybook-preview-iframe')
-      .contentDocument.querySelector('[data-colab-collection-scroller]');
-    scroller.scrollTop = scroller.scrollHeight;
-  });
+  // Pan far away at 100%.
+  await preview.locator('[data-colab-zoom="reset"]').click();
+  await preview.locator('[data-colab-canvas]').focus();
+  for (let i = 0; i < 40; i += 1) await page.keyboard.press('Shift+ArrowDown');
   await page.waitForFunction(
     () =>
       !document

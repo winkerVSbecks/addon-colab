@@ -1,7 +1,9 @@
 /**
  * Thread state for the collection page: which threads there are (the file's, plus ones just started here
- * that the store has not echoed back yet), comment mode, the thread being written (the draft), the
- * thread open from its pin, and the actions, all saved through the collection channel.
+ * that the store has not echoed back yet), commenting (`mode`: the thread sidebar shown and comment
+ * mode on, always together), the thread being written (the draft), the thread open from its pin, and
+ * the actions, all saved through the collection channel. Opening a thread turns commenting on;
+ * turning it off closes the open thread.
  *
  * One instance lives in `CollectionPage`; frames read it through `FrameComments` (pins, the draft's
  * composer) and the thread sidebar (`ThreadSidebar`) lists `threads`, shows the open one (`openId`)
@@ -216,10 +218,15 @@ export function useThreads({ collection, channel, onError }: UseThreadsOptions) 
   const resolve = useCallback((threadId: string) => setStatus(threadId, 'resolveThread'), [setStatus]);
   const reopen = useCallback((threadId: string) => setStatus(threadId, 'reopenThread'), [setStatus]);
 
-  const open = useCallback((threadId: string | null) => setOpenId(threadId), []);
+  /** Opens a thread in the sidebar (turning commenting on), or closes the open one (`null`). */
+  const open = useCallback((threadId: string | null) => {
+    if (threadId) setMode(true);
+    setOpenId(threadId);
+  }, []);
 
   /** Opens a thread and brings it into view: its story, then its pin. */
   const jump = useCallback((threadId: string) => {
+    setMode(true);
     setOpenId(threadId);
     setReveal((current) => ({ id: threadId, n: (current?.n ?? 0) + 1 }));
   }, []);
@@ -227,18 +234,33 @@ export function useThreads({ collection, channel, onError }: UseThreadsOptions) 
   /** The page has brought request `n` into view (or given up on it). */
   const revealed = useCallback((n: number) => setReveal((current) => (current?.n === n ? null : current)), []);
 
-  // Leaving comment mode drops an empty draft (one with text stays until it is sent or cancelled).
+  // Leaving commenting closes the open thread and drops an empty draft (one with text stays until it
+  // is sent or cancelled).
   useEffect(() => {
-    if (!mode && draftRef.current && !draftRef.current.text.trim()) setDraft(null);
+    if (mode) return;
+    setOpenId(null);
+    if (draftRef.current && !draftRef.current.text.trim()) setDraft(null);
   }, [mode]);
+
+  const openIdRef = useRef(openId);
+  openIdRef.current = openId;
+  /** Escape: closes the open conversation first; with none open, leaves commenting. */
+  const escape = useCallback(() => {
+    if (openIdRef.current) setOpenId(null);
+    else setMode(false);
+  }, []);
 
   return {
     /** Every thread: the file's, then ones started here that the file does not have yet. */
     threads,
     byItem,
-    /** Comment mode: pressing a story starts a thread instead of reaching the story. */
+    /**
+     * Commenting: the thread sidebar is shown and a press on a story starts a thread instead of
+     * reaching the story.
+     */
     mode,
     setMode,
+    escape,
     draft,
     startDraft,
     nudgeDraft,
@@ -271,9 +293,9 @@ export function isTyping(event: KeyboardEvent): boolean {
 }
 
 /**
- * `C` toggles comment mode and Escape leaves it, on the collection page's document and in every story
- * frame on it (a live story has focus once it is pressed). Escape is left to whatever handles it
- * first (a composer, a popover).
+ * `C` toggles commenting and Escape steps out of it (`escape`), on the collection page's document and
+ * in every story frame on it (a live story has focus once it is pressed). Escape is left to whatever
+ * handles it first (a composer, a popover, the sidebar's open conversation).
  */
 export function useCommentModeKeys(doc: Document | null, toggle: () => void, leave: () => void) {
   const latest = useRef({ toggle, leave });

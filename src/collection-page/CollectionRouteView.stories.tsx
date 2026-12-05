@@ -90,65 +90,162 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 /**
- * A new collection: the toolbar, and how to add stories. The play function opens the view menu from
- * the keyboard: the current view is checked and focused, the arrow keys move, and Escape closes the
- * menu with focus back on its button.
+ * No two stories overlap, once every one has a place and the layout has caught up with their measured
+ * sizes (a frame grows as its story loads, and the stories below move down a frame later).
+ */
+async function expectPlacedApart(root: HTMLElement, count: number) {
+  const items = [...root.querySelectorAll<HTMLElement>('[data-colab-item]')];
+  await expect(items).toHaveLength(count);
+  await waitFor(() => expect(items.every((item) => item.dataset.colabPosition)).toBe(true));
+  await waitFor(
+    () => {
+      const boxes = items.map((item) => item.getBoundingClientRect());
+      const overlap = boxes.some((a, i) =>
+        boxes.some((b, j) => i < j && a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom),
+      );
+      return expect(overlap).toBe(false);
+    },
+    { timeout: 5000 },
+  );
+  return items;
+}
+
+const positionOf = (item: HTMLElement) => item.dataset.colabPosition!.split(',').map(Number) as [number, number];
+
+/**
+ * A new collection: the toolbar, and how to add stories. Arrange has nothing to arrange yet; the
+ * canvas still pans and zooms, and a story dropped on it lands where it is dropped.
  */
 export const Empty: Story = {
   play: async ({ canvasElement }) => {
     const page = within(canvasElement);
     await expect(page.getAllByText('Checkout review has no stories yet')).toHaveLength(1);
-    const button = page.getByRole('button', { name: 'View: Grid' });
-    // Left to right (and in Tab order): view controls, a divider, then Comment and Threads.
+    const button = page.getAllByRole('button', { name: 'Arrange stories' })[0]!;
+    await expect(button).toHaveAttribute('aria-disabled', 'true');
+    await expect(page.getAllByRole('region', { name: /on a canvas/ })).toHaveLength(1);
+    // Left to right (and in Tab order): layout controls, a divider, then Comments.
     const bar = button.closest<HTMLElement>('[data-colab-collection-toolbar]')!;
     const order = [
       ...bar.querySelectorAll(
-        '[data-colab-view-menu], [data-colab-viewport-menu], [data-colab-toolbar-divider], [data-colab-comment-mode-toggle], [data-colab-threads-toggle]',
+        '[data-colab-arrange-menu], [data-colab-viewport-menu], [data-colab-toolbar-divider], [data-colab-comments-toggle]',
       ),
     ].map((el) => [...el.attributes].find((attr) => attr.name.startsWith('data-colab-'))!.name);
     await expect(order).toEqual([
-      'data-colab-view-menu',
+      'data-colab-arrange-menu',
       'data-colab-viewport-menu',
       'data-colab-toolbar-divider',
-      'data-colab-comment-mode-toggle',
-      'data-colab-threads-toggle',
+      'data-colab-comments-toggle',
     ]);
-    button.focus();
-    await userEvent.keyboard('{ArrowDown}');
-    const body = within(canvasElement.ownerDocument.body);
-    const menu = await body.findByRole('menu', { name: 'Views' });
-    const items = within(menu).getAllByRole('menuitemradio');
-    await expect(items.map((item) => item.textContent)).toEqual([
-      expect.stringContaining('Grid'),
-      expect.stringContaining('Rows'),
-      expect.stringContaining('Columns'),
-      expect.stringContaining('Canvas'),
-    ]);
-    await expect(items[0]).toHaveAttribute('aria-checked', 'true');
-    await waitFor(() => expect(items[0]).toHaveFocus());
-    await userEvent.keyboard('{ArrowDown}');
-    await expect(items[1]).toHaveFocus();
-    await userEvent.keyboard('{End}');
-    await expect(items[3]).toHaveFocus();
-    await userEvent.keyboard('{Escape}');
-    await waitFor(() => expect(body.queryByRole('menu', { name: 'Views' })).toBeNull());
-    await waitFor(() => expect(button).toHaveFocus());
   },
 };
 
-/** Grid: each story laid out at a desktop width and scaled down into equal cards. */
+/**
+ * A collection saved as Grid, with no positions: its stories open in wrapping rows on the canvas,
+ * full size. Nothing is written until a story is moved.
+ */
 export const Grid: Story = {
   args: { state: { kind: 'ready', collection: collectionWith('grid') } },
   parameters: { paneHeight: 560 },
+  play: async ({ canvasElement }) => {
+    const root = canvasElement.querySelector<HTMLElement>('[data-colab-canvas]')!;
+    // The zoom floats on the canvas (bottom-right), outside the part that pans and zooms.
+    const zoom = within(root).getByRole('group', { name: 'Canvas zoom' });
+    await expect(zoom).toBeVisible();
+    await expect(zoom.closest('[data-view="canvas"]')).toBeNull();
+    const items = await expectPlacedApart(root, STORIES.length);
+    await expect(positionOf(items[0]!)[1]).toBe(positionOf(items[1]!)[1]);
+  },
+};
+
+/** A collection saved as Rows: one story under the other, left edges aligned. */
+export const Rows: Story = {
+  args: { state: { kind: 'ready', collection: collectionWith('rows') } },
+  parameters: { paneHeight: 560 },
+  play: async ({ canvasElement }) => {
+    const root = canvasElement.querySelector<HTMLElement>('[data-colab-canvas]')!;
+    const items = await expectPlacedApart(root, STORIES.length);
+    await expect(new Set(items.map((item) => positionOf(item)[0])).size).toBe(1);
+  },
+};
+
+/** A collection saved as Columns: side by side, tops aligned. */
+export const Columns: Story = {
+  args: { state: { kind: 'ready', collection: collectionWith('columns') } },
+  parameters: { paneHeight: 560 },
+  play: async ({ canvasElement }) => {
+    const root = canvasElement.querySelector<HTMLElement>('[data-colab-canvas]')!;
+    const items = await expectPlacedApart(root, STORIES.length);
+    await expect(new Set(items.map((item) => positionOf(item)[1])).size).toBe(1);
+  },
 };
 
 /**
- * Grid with viewports: the collection at Tablet, one story at Small mobile. Each card is scaled down,
- * but the viewport menu goes by the story's own width: the Tablet stories name their viewport, and
- * only the 320px story shows just the icon.
+ * Arrange: the toolbar's menu moves every story into Grid, Rows or Columns once, in their current
+ * reading order, in one write that reorders the list, saves the arrangement and removes every
+ * position, and zooms to fit. It is an action, not a mode: nothing in it is checked. The stories are
+ * placed bottom-up (last added on top); the play function opens the menu from the keyboard, chooses
+ * Rows, and the stories keep that reading order.
  */
-export const GridViewports: Story = {
-  name: 'Grid, viewports',
+export const Arrange: Story = {
+  beforeEach: () => {
+    sent.length = 0;
+  },
+  args: {
+    renderCollection: (collection) => <CollectionPage collection={collection} channel={answering} />,
+    state: {
+      kind: 'ready',
+      collection: {
+        ...collectionWith('canvas'),
+        items: collectionWith('canvas').items.map((item, index) => ({
+          ...item,
+          position: { x: (index % 2) * 700, y: (STORIES.length - 1 - index) * 200 },
+        })),
+      },
+    },
+  },
+  parameters: { paneHeight: 560 },
+  play: async ({ canvasElement }) => {
+    const root = canvasElement.querySelector<HTMLElement>('[data-colab-canvas]')!;
+    const page = within(root.closest('[data-colab-collection]') as HTMLElement);
+    const button = page.getByRole('button', { name: 'Arrange stories' });
+    button.focus();
+    await userEvent.keyboard('{ArrowDown}');
+    const body = within(canvasElement.ownerDocument.body);
+    const menu = await body.findByRole('menu', { name: 'Arrange' });
+    const options = within(menu).getAllByRole('menuitem');
+    await expect(options.map((option) => option.textContent)).toEqual([
+      expect.stringContaining('Grid'),
+      expect.stringContaining('Rows'),
+      expect.stringContaining('Columns'),
+    ]);
+    await expect(menu.querySelector('[aria-checked]')).toBeNull();
+    await waitFor(() => expect(options[0]).toHaveFocus());
+    await userEvent.keyboard('{ArrowDown}');
+    await expect(options[1]).toHaveFocus();
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() => expect(body.queryByRole('menu', { name: 'Arrange' })).toBeNull());
+    const readingOrder = STORIES.map((_, index) => `item_${STORIES.length - 1 - index}`);
+    await expect(sent.filter((request) => request.op === 'setView')).toEqual([
+      { op: 'setView', args: { id: 'checkout-review', view: 'rows', arrange: true, order: readingOrder } },
+    ]);
+    const items = await expectPlacedApart(root, STORIES.length);
+    await waitFor(() => expect(new Set(items.map((item) => positionOf(item)[0])).size).toBe(1));
+    await waitFor(() =>
+      expect(
+        [...items]
+          .sort((a, b) => positionOf(a)[1] - positionOf(b)[1])
+          .map((item) => item.getAttribute('data-colab-item')),
+      ).toEqual(readingOrder),
+    );
+  },
+};
+
+/**
+ * Viewports on the canvas: the collection at Tablet, one story at Small mobile. The Tablet stories
+ * name their viewport in their title bar; the 320px story shows only the icon (its name stays in the
+ * accessible name).
+ */
+export const Viewports: Story = {
   args: {
     state: {
       kind: 'ready',
@@ -169,57 +266,12 @@ export const GridViewports: Story = {
     const name = (id: string) => item(id).querySelector<HTMLElement>('[data-colab-viewport-menu="item"] > span')!;
     await waitFor(() => expect(item('item_1').querySelector('[data-colab-viewport-menu="item"]')).not.toBeNull());
     for (const id of ['item_1', 'item_2']) {
-      // The card is drawn smaller than the 834px story it holds; the name still shows.
-      await expect(item(id).querySelector('[data-story-frame]')!.getBoundingClientRect().width).toBeLessThan(834);
       await expect(name(id)).toHaveTextContent('Tablet');
-      await expect(name(id)).toBeVisible();
     }
     await expect(name('item_0')).not.toBeVisible();
     await expect(item('item_0').querySelector('[data-colab-viewport-menu="item"]')).toHaveAccessibleName(
       /Small mobile/,
     );
-  },
-};
-
-/** Rows: one story per row at full width and full size. */
-export const Rows: Story = {
-  args: { state: { kind: 'ready', collection: collectionWith('rows') } },
-  parameters: { paneHeight: 560 },
-};
-
-/** Columns: stories side by side at full size, in one row that scrolls sideways. */
-export const Columns: Story = {
-  args: { state: { kind: 'ready', collection: collectionWith('columns') } },
-  parameters: { paneHeight: 560 },
-};
-
-/**
- * Canvas: stories at full size on a surface that pans and zooms. Stories without a position are laid
- * out in rows from the top-left; nothing is written until a story is moved.
- */
-export const Canvas: Story = {
-  args: { state: { kind: 'ready', collection: collectionWith('canvas') } },
-  parameters: { paneHeight: 560 },
-  play: async ({ canvasElement }) => {
-    const root = canvasElement.querySelector<HTMLElement>('[data-colab-canvas]')!;
-    const page = within(root.closest('[data-colab-collection-view]') as HTMLElement);
-    await expect(page.getByRole('button', { name: 'View: Canvas' })).toBeVisible();
-    // The zoom floats on the canvas (bottom-right), outside the part that pans and zooms; the
-    // toolbar has the same controls as in every other view.
-    const zoom = page.getByRole('group', { name: 'Canvas zoom' });
-    await expect(zoom).toBeVisible();
-    await expect(root.contains(zoom)).toBe(true);
-    await expect(zoom.closest('[data-view="canvas"]')).toBeNull();
-    await expect(zoom.closest('[data-colab-collection-toolbar]')).toBeNull();
-    const items = [...root.querySelectorAll<HTMLElement>('[data-colab-item]')];
-    await expect(items).toHaveLength(STORIES.length);
-    // Every story has a place, and no two overlap.
-    await waitFor(() => expect(items.every((item) => item.dataset.colabPosition)).toBe(true));
-    const boxes = items.map((item) => item.getBoundingClientRect());
-    const overlap = boxes.some((a, i) =>
-      boxes.some((b, j) => i < j && a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom),
-    );
-    await expect(overlap).toBe(false);
   },
 };
 
@@ -480,92 +532,84 @@ async function expectModeFrames(canvasElement: HTMLElement) {
   );
 }
 
-/** Grid, with modes: a story's mode frames are cards side by side, under its title. */
+/** No two stories overlap, and each story's mode frames sit inside its own group, side by side. */
+async function expectGroupsApart(canvasElement: HTMLElement) {
+  const pane = canvasElement.querySelector<HTMLElement>('[data-theme]')!;
+  const root = pane.querySelector<HTMLElement>('[data-colab-canvas]')!;
+  const items = await expectPlacedApart(root, MODE_STORIES.length);
+  const group = items[0]!.getBoundingClientRect();
+  const modes = [...items[0]!.querySelectorAll('[data-colab-mode]')].map((mode) => mode.getBoundingClientRect());
+  await expect(modes.every((mode) => mode.left >= group.left && mode.right <= group.right + 0.5)).toBe(true);
+  await expect(new Set(modes.map((mode) => Math.round(mode.top))).size).toBe(1);
+  return items;
+}
+
+/**
+ * Laid out as a grid (no positions), with modes: each story with modes is one unit on the canvas, its
+ * title once and its mode frames side by side; the grid makes room for the whole group.
+ */
 export const ModesGrid: Story = {
   name: 'Modes, grid',
   args: { state: { kind: 'ready', collection: modesCollection('grid') } },
   parameters: { paneHeight: 560 },
-  play: async ({ canvasElement }) => expectModeFrames(canvasElement),
+  play: async ({ canvasElement }) => {
+    await expectModeFrames(canvasElement);
+    await expectGroupsApart(canvasElement);
+  },
 };
 
-/** Rows, with modes: narrow mode frames side by side, a full-width one on its own line. */
+/** Laid out as rows, with modes: one unit under the other, left edges aligned. */
 export const ModesRows: Story = {
   name: 'Modes, rows',
-  args: { state: { kind: 'ready', collection: modesCollection('rows') } },
+  args: { state: { kind: 'ready', collection: modesCollection('rows', 'modes-review-rows') } },
   parameters: { paneHeight: 560 },
   play: async ({ canvasElement }) => {
     await expectModeFrames(canvasElement);
-    // Mode frames narrower than the page sit in its middle.
-    const pane = canvasElement.querySelector<HTMLElement>('[data-theme]')!;
-    const frames = pane.querySelector<HTMLElement>('[data-colab-item="item_0"] [data-colab-mode-frames]')!;
-    const box = frames.getBoundingClientRect();
-    const mobile = [...frames.querySelectorAll('[data-colab-mode$="mobile"]')].map((m) => m.getBoundingClientRect());
-    await waitFor(() => expect(mobile[0]!.left - box.left).toBeGreaterThan(20));
-    const line = frames.querySelectorAll('[data-colab-mode]');
-    const lastOnLine = [...line].filter((m) => m.getBoundingClientRect().top === mobile[0]!.top).at(-1)!;
-    const right = box.right - lastOnLine.getBoundingClientRect().right;
-    await expect(Math.abs(mobile[0]!.left - box.left - right)).toBeLessThan(2);
+    const items = await expectGroupsApart(canvasElement);
+    await waitFor(() => expect(new Set(items.map((item) => positionOf(item)[0])).size).toBe(1));
   },
 };
 
-/**
- * Rows, with modes, on a page narrower than a desktop mode (as in the manager beside its sidebar):
- * the wide mode frames start at the page's left edge, with their label and Live switch in view, and
- * the page scrolls sideways to their right edge.
- */
-export const ModesRowsNarrowPage: Story = {
-  name: 'Modes, rows, narrow page',
-  args: { state: { kind: 'ready', collection: modesCollection('rows', 'modes-review-narrow') } },
-  // The page is position: fixed; the transform keeps it in this narrower box.
-  decorators: [
-    (Story) => (
-      <div style={{ width: 960, maxWidth: '100%', height: '100%', transform: 'translateZ(0)' }}>{Story()}</div>
-    ),
-  ],
-  parameters: { paneHeight: 560 },
-  play: async ({ canvasElement }) => {
-    await expectModeFrames(canvasElement);
-    const pane = canvasElement.querySelector<HTMLElement>('[data-theme]')!;
-    const scroller = pane.querySelector<HTMLElement>('[data-colab-mode-frames]')!.closest<HTMLElement>('[tabindex]')!;
-    const desktop = pane.querySelector<HTMLElement>('[data-colab-item="item_0"] [data-colab-mode="light desktop"]')!;
-    // Wider than the page, so it can only be reached by scrolling.
-    await waitFor(() => expect(desktop.offsetWidth).toBeGreaterThan(scroller.clientWidth));
-    for (const mode of ['light desktop', 'dark desktop']) {
-      const frame = pane.querySelector<HTMLElement>(`[data-colab-item="item_0"] [data-colab-mode="${mode}"]`)!;
-      const label = frame.querySelector<HTMLElement>('[data-story-frame-mode-label]')!;
-      await expect(label.getBoundingClientRect().left).toBeGreaterThanOrEqual(scroller.getBoundingClientRect().left);
-      scroller.scrollLeft = scroller.scrollWidth;
-      await waitFor(() =>
-        expect(frame.getBoundingClientRect().right).toBeLessThanOrEqual(scroller.getBoundingClientRect().right),
-      );
-      scroller.scrollLeft = 0;
-    }
-  },
-};
-
-/** Columns, with modes: a story's mode frames side by side, in the one row. */
+/** Laid out as columns, with modes: units side by side, tops aligned. */
 export const ModesColumns: Story = {
   name: 'Modes, columns',
-  args: { state: { kind: 'ready', collection: modesCollection('columns') } },
-  parameters: { paneHeight: 560 },
-  play: async ({ canvasElement }) => expectModeFrames(canvasElement),
-};
-
-/** Canvas, with modes: a story's mode frames are placed as one unit, side by side. */
-export const ModesCanvas: Story = {
-  name: 'Modes, canvas',
-  args: { state: { kind: 'ready', collection: modesCollection('canvas') } },
+  args: { state: { kind: 'ready', collection: modesCollection('columns', 'modes-review-columns') } },
   parameters: { paneHeight: 560 },
   play: async ({ canvasElement }) => {
     await expectModeFrames(canvasElement);
-    const pane = canvasElement.querySelector<HTMLElement>('[data-theme]')!;
-    const items = [...pane.querySelectorAll<HTMLElement>('[data-colab-item]')];
-    await waitFor(() => expect(items.every((item) => item.dataset.colabPosition)).toBe(true));
-    const boxes = items.map((item) => item.getBoundingClientRect());
-    const overlap = boxes.some((a, i) =>
-      boxes.some((b, j) => i < j && a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom),
-    );
-    await expect(overlap).toBe(false);
+    const items = await expectGroupsApart(canvasElement);
+    await waitFor(() => expect(new Set(items.map((item) => positionOf(item)[1])).size).toBe(1));
+  },
+};
+
+/** Placed, with modes: a group sits at its item's position, its frames side by side. */
+export const ModesPlaced: Story = {
+  name: 'Modes, placed',
+  args: {
+    state: {
+      kind: 'ready',
+      collection: {
+        ...modesCollection('grid', 'modes-review-placed'),
+        items: modesCollection('grid').items.map((item, index) => ({
+          ...item,
+          position: [
+            { x: 0, y: 0 },
+            { x: 0, y: 1200 },
+            { x: 900, y: 1200 },
+          ][index],
+        })),
+      },
+    },
+  },
+  parameters: { paneHeight: 560 },
+  play: async ({ canvasElement }) => {
+    await expectModeFrames(canvasElement);
+    const items = await expectGroupsApart(canvasElement);
+    await expect(items.map(positionOf)).toEqual([
+      [0, 0],
+      [0, 1200],
+      [900, 1200],
+    ]);
   },
 };
 

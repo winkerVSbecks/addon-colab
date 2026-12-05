@@ -1,7 +1,6 @@
 /**
- * The canvas view's surface: an area that pans and zooms, with the story frames placed on it at their
- * world positions. Plain positioned elements under one CSS transform (`translate(x, y) scale(zoom)`);
- * the stories themselves are the same `CollectionItem`s the other views show.
+ * The collection page's canvas: an area that pans and zooms, with the story frames placed on it at
+ * their world positions. Plain positioned elements under one CSS transform (`translate(x, y) scale(zoom)`).
  *
  * - Pan: drag the background, drag anywhere with the middle button or while Space is held, scroll
  *   (Shift+scroll goes sideways), or the arrow keys while the canvas itself has focus.
@@ -9,10 +8,10 @@
  *   + and − (0 for 100%, Shift+1 to fit) while focus is on the canvas and not in a text box.
  * - Pan and zoom are kept for the browser tab (sessionStorage), never in the file. The first visit
  *   zooms to fit.
- * - Frames load near the visible area and unload far from it, as in the other views: the area is
- *   their observer root (`data-story-frame-root`).
- * - Anything that scrolls "the stories' scroller" to bring something into view (jumping to a thread,
- *   a focused control) pans instead: `scrollIntoScroller` sends a `PAN_EVENT` to an element marked
+ * - Frames load near the visible area and unload far from it: the area is their observer root (`data-story-frame-root`).
+ * - Jumping to a thread fits its story in view (`focus`: a short pan and zoom, up to 100%).
+ * - Anything that scrolls "the stories' scroller" to bring something into view (a focused control,
+ *   a pin inside a story) pans instead: `scrollIntoScroller` sends a `PAN_EVENT` to an element marked
  *   `data-colab-pan`, and a browser scroll of the area (focus) is turned into a pan.
  * - Tab moves through the stories in reading order (top to bottom, left to right), not the order
  *   their elements were added in, then to the floating controls (`controls`, the zoom panel).
@@ -33,7 +32,7 @@ import { flushSync } from 'react-dom';
 
 import { styled } from 'storybook/theming/emotion';
 
-import { PAN_EVENT, type PanEventDetail } from '../comments/frame-geometry';
+import { CANVAS_MOVED_EVENT, PAN_EVENT, type PanEventDetail } from '../comments/frame-geometry';
 import { isTyping } from '../comments/use-threads';
 import { storyFrameQueue } from '../frame/load-queue';
 import {
@@ -44,10 +43,12 @@ import {
   type Viewport,
   dotGrid,
   fitViewport,
+  focusViewport,
   panBy,
   parseStoredViewport,
   screenToWorld,
   stepZoom,
+  tweenViewport,
   viewportStorageKey,
   wheelDeltaToPixels,
   wheelZoomFactor,
@@ -61,6 +62,8 @@ const KEY_PAN = 50;
 const KEY_PAN_LARGE = 200;
 /** Margin kept around something brought into view (screen px). */
 const REVEAL_MARGIN = 24;
+/** How long `focus` takes to move the view. */
+const FOCUS_MS = 240;
 
 /** What the page can do with the canvas. */
 export interface CanvasHandle {
@@ -75,14 +78,26 @@ export interface CanvasHandle {
   /** The current zoom. */
   zoom: () => number;
   /** Pans so that a client rect is in view (with a margin), moving as little as possible. */
-  reveal: (client: { left: number; top: number; width: number; height: number }) => void;
+  reveal: (client: ClientBox) => void;
+  /**
+   * Pans and zooms so a client rect (a story) fits in view, centred, at up to 100%: a short move,
+   * or at once with reduced motion. Any other pan or zoom stops it.
+   */
+  focus: (client: ClientBox) => void;
 }
+
+type ClientBox = { left: number; top: number; width: number; height: number };
 
 interface CanvasSurfaceProps {
   collectionId: string;
   label: string;
   /** The world box around every story, for zoom to fit; undefined while there are none. */
   bounds: () => Rect | undefined;
+  /**
+   * False while the stories' sizes are still to come (a story's modes not known yet): the first
+   * visit's zoom to fit waits for it. Default true.
+   */
+  settled?: boolean;
   /** Ids of the stories in reading order, for Tab. */
   readingOrder: () => readonly string[];
   /** Something is being moved or resized: live stories let the pointer through. */
@@ -90,8 +105,8 @@ interface CanvasSurfaceProps {
   /** Drop target highlight. */
   dropActive: boolean;
   /**
-   * Floating controls (the zoom panel), fixed over the area, given the current zoom. Must carry
-   * `data-colab-canvas-controls`. Rendered with the surface, so the zoom they show changes in the
+   * Floating controls (the zoom panel), fixed over the area, given the current zoom. Controls that
+   * take presses must carry `data-colab-canvas-controls`. Rendered with the surface, so the zoom they show changes in the
    * same frame as the picture.
    */
   controls?: (zoom: number) => React.ReactNode;
@@ -165,7 +180,7 @@ function gridStyle(view: Viewport): { backgroundSize: string; backgroundPosition
 }
 
 export const CanvasSurface = forwardRef<CanvasHandle, CanvasSurfaceProps>(function CanvasSurface(
-  { collectionId, label, bounds, readingOrder, interacting, dropActive, controls, children },
+  { collectionId, label, bounds, settled = true, readingOrder, interacting, dropActive, controls, children },
   ref,
 ) {
   const rootRef = useRef<HTMLDivElement>(null);
@@ -180,7 +195,10 @@ export const CanvasSurface = forwardRef<CanvasHandle, CanvasSurfaceProps>(functi
   const latest = useRef({ bounds, readingOrder });
   latest.current = { bounds, readingOrder };
 
-  const setView = useCallback((next: Viewport) => {
+  // The running `focus` move: its frame and where it ends.
+  const move = useRef<{ frame: number; to: Viewport } | null>(null);
+
+  const applyView = useCallback((next: Viewport) => {
     const current = viewRef.current;
     if (current.x === next.x && current.y === next.y && current.zoom === next.zoom) return;
     viewRef.current = next;
@@ -189,10 +207,21 @@ export const CanvasSurface = forwardRef<CanvasHandle, CanvasSurfaceProps>(functi
     if (root) {
       root.style.setProperty('--colab-unzoom', String(1 / next.zoom));
       Object.assign(root.style, gridStyle(next));
+      root.dispatchEvent(new Event(CANVAS_MOVED_EVENT, { bubbles: true }));
     }
     storyFrameQueue.hold(MOVE_SETTLE_MS);
     setViewState(next);
   }, []);
+
+  const setView = useCallback(
+    (next: Viewport) => {
+      if (move.current) cancelAnimationFrame(move.current.frame);
+      move.current = null;
+      applyView(next);
+    },
+    [applyView],
+  );
+  useEffect(() => () => cancelAnimationFrame(move.current?.frame ?? 0), []);
 
   useEffect(() => {
     try {
@@ -217,7 +246,7 @@ export const CanvasSurface = forwardRef<CanvasHandle, CanvasSurfaceProps>(functi
   // The first visit (nothing kept for this tab) zooms to fit, once the stories have been laid out.
   const fitted = useRef(!!stored.current);
   useLayoutEffect(() => {
-    if (fitted.current) return;
+    if (fitted.current || !settled) return;
     const area = size();
     if (!area.width || !area.height) return;
     if (!latest.current.bounds()) return;
@@ -235,7 +264,7 @@ export const CanvasSurface = forwardRef<CanvasHandle, CanvasSurfaceProps>(functi
   );
 
   const reveal = useCallback(
-    (client: { left: number; top: number; width: number; height: number }) => {
+    (client: ClientBox) => {
       const root = rootRef.current;
       if (!root) return;
       const box = root.getBoundingClientRect();
@@ -253,6 +282,38 @@ export const CanvasSurface = forwardRef<CanvasHandle, CanvasSurfaceProps>(functi
     [setView],
   );
 
+  const focus = useCallback(
+    (client: ClientBox) => {
+      const root = rootRef.current;
+      const area = size();
+      if (!root || !area.width || !area.height) return;
+      const box = root.getBoundingClientRect();
+      const from = viewRef.current;
+      const world = {
+        x: (client.left - box.left - from.x) / from.zoom,
+        y: (client.top - box.top - from.y) / from.zoom,
+        width: client.width / from.zoom,
+        height: client.height / from.zoom,
+      };
+      const to = focusViewport(world, area);
+      const near = (a: Viewport, b: Viewport) =>
+        Math.abs(a.x - b.x) < 0.5 && Math.abs(a.y - b.y) < 0.5 && Math.abs(a.zoom - b.zoom) < 1e-3;
+      if (move.current && near(move.current.to, to)) return;
+      if (near(from, to) || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return setView(to);
+      if (move.current) cancelAnimationFrame(move.current.frame);
+      const start = performance.now();
+      const step = (now: number) => {
+        const t = Math.min(1, (now - start) / FOCUS_MS);
+        const eased = 1 - (1 - t) ** 3;
+        applyView(tweenViewport(from, to, area, eased));
+        if (t < 1 && move.current) move.current.frame = requestAnimationFrame(step);
+        else move.current = null;
+      };
+      move.current = { frame: requestAnimationFrame(step), to };
+    },
+    [applyView, setView, size],
+  );
+
   useImperativeHandle(
     ref,
     () => ({
@@ -266,8 +327,9 @@ export const CanvasSurface = forwardRef<CanvasHandle, CanvasSurfaceProps>(functi
       },
       zoom: () => viewRef.current.zoom,
       reveal,
+      focus,
     }),
-    [zoomAround, fit, reveal],
+    [zoomAround, fit, reveal, focus],
   );
 
   // While a story's width is set (drag or keys) its width label shows; the floating controls fade

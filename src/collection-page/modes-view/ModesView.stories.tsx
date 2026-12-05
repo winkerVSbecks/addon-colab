@@ -133,8 +133,9 @@ export const WithoutServer: Story = {
 };
 
 /**
- * The whole view for Button › Themed: the collection page, in Columns, with a frame per mode (four).
- * Switching the view changes the unsaved collection only: nothing reaches the collection server until
+ * The whole view for Button › Themed: the collection page, laid out as Columns, with a frame per mode
+ * (four) as one unit on the canvas, and the name as plain text (no collection menu: there is no saved
+ * collection to rename). Arranging changes the unsaved collection only: nothing reaches the collection server until
  * Save, which creates the collection with the story and asks the manager to open it.
  */
 export const View: Story = {
@@ -162,11 +163,12 @@ export const View: Story = {
         ).toEqual(['light mobile', 'dark mobile', 'light desktop', 'dark desktop']),
       { timeout: 5000 },
     );
-    await expect(page.querySelector('[data-view="columns"]')).not.toBeNull();
+    await expect(page.querySelector('[data-colab-collection-arrangement="columns"]')).not.toBeNull();
+    await expect(pane.queryByRole('button', { name: /collection menu/ })).toBeNull();
 
-    await userEvent.click(pane.getByRole('button', { name: /^View: / }));
-    await userEvent.click(await within(document.body).findByRole('menuitemradio', { name: /Rows/ }));
-    await waitFor(() => expect(page.querySelector('[data-view="rows"]')).not.toBeNull());
+    await userEvent.click(pane.getByRole('button', { name: 'Arrange stories' }));
+    await userEvent.click(await within(document.body).findByRole('menuitem', { name: /Rows/ }));
+    await waitFor(() => expect(page.querySelector('[data-colab-collection-arrangement="rows"]')).not.toBeNull());
     await expect(server.writes()).toEqual([]);
 
     await userEvent.click(pane.getByRole('button', { name: 'Save as collection' }));

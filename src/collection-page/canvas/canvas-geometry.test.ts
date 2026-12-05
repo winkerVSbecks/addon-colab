@@ -5,12 +5,17 @@ import {
   LAYOUT_GAP,
   MAX_ZOOM,
   MIN_ZOOM,
+  UNMEASURED_SIZE,
+  arrangePositions,
+  arrangementOf,
   autoPositions,
+  boundsOf,
   GRID_MIN_SPACING,
   GRID_STEP,
   clampWidth,
   dotGrid,
   fitViewport,
+  focusViewport,
   nextViewportWidth,
   nudgeFor,
   parseStoredViewport,
@@ -18,6 +23,7 @@ import {
   screenToWorld,
   snapWidth,
   stepZoom,
+  tweenViewport,
   wheelZoomFactor,
   widthStepFor,
   worldToScreen,
@@ -59,6 +65,35 @@ describe('viewport maths', () => {
     expect(fitted.zoom).toBe(0.5);
     expect(worldToScreen(fitted, { x: 1000, y: 0 })).toEqual({ x: 540, y: LAYOUT_GAP });
     expect(fitViewport({ x: 0, y: 0, width: 100, height: 100 }, size(1000, 1000)).zoom).toBe(1);
+  });
+
+  it('focuses a rect: centred both ways, never past 100%, zoomed out to fit one larger than the view', () => {
+    const small = focusViewport({ x: 500, y: 300, width: 200, height: 100 }, size(1000, 600));
+    expect(small.zoom).toBe(1);
+    expect(worldToScreen(small, { x: 600, y: 350 })).toEqual({ x: 500, y: 300 });
+    const large = focusViewport({ x: 0, y: 0, width: 1840, height: 400 }, size(1000, 600));
+    expect(large.zoom).toBe(0.5);
+    expect(worldToScreen(large, { x: 0, y: 200 })).toEqual({ x: LAYOUT_GAP, y: 300 });
+  });
+
+  it('focuses a rect too tall even at the smallest zoom from its top', () => {
+    const tall = focusViewport({ x: 0, y: 100, width: 100, height: 100_000 }, size(1000, 600));
+    expect(tall.zoom).toBe(0.1);
+    expect(worldToScreen(tall, { x: 0, y: 100 }).y).toBe(LAYOUT_GAP);
+  });
+
+  it('tweens between views from the first to the last, keeping zoom between them', () => {
+    const from = { x: 0, y: 0, zoom: 0.25 };
+    const to = { x: -400, y: -200, zoom: 1 };
+    const area = size(800, 600);
+    expect(tweenViewport(from, to, area, 0)).toEqual(from);
+    expect(tweenViewport(from, to, area, 1)).toEqual(to);
+    const middle = tweenViewport(from, to, area, 0.5);
+    expect(middle.zoom).toBeCloseTo(0.5);
+    // The world point at the middle of the area moves straight from one centre to the other.
+    const centre = (view: typeof from) => screenToWorld(view, { x: 400, y: 300 });
+    expect(centre(middle).x).toBeCloseTo((centre(from).x + centre(to).x) / 2);
+    expect(centre(middle).y).toBeCloseTo((centre(from).y + centre(to).y) / 2);
   });
 
   it('reads back only a valid stored viewport', () => {
@@ -108,6 +143,94 @@ describe('autoPositions', () => {
     const after = autoPositions([...items, { id: 'c', size: size(320, 600) }]);
     expect(after.get('a')).toEqual(before.get('a'));
     expect(after.get('b')).toEqual(before.get('b'));
+  });
+
+  it("lays them out in the collection's arrangement, below the placed stories", () => {
+    const items = [
+      { id: 'a', position: { x: 10, y: 0 }, size: size(400, 300) },
+      { id: 'b', size: size(480, 200) },
+      { id: 'c', size: size(480, 100) },
+    ];
+    const below = 300 + 2 * LAYOUT_GAP;
+    expect(autoPositions(items, 'rows').get('c')).toEqual({ x: 10, y: below + 200 + LAYOUT_GAP });
+    expect(autoPositions(items, 'columns').get('c')).toEqual({ x: 10 + 480 + LAYOUT_GAP, y: below });
+  });
+});
+
+describe('arrangementOf', () => {
+  it('is the view, and a grid for a file saved with the canvas view', () => {
+    expect(arrangementOf('rows')).toBe('rows');
+    expect(arrangementOf('columns')).toBe('columns');
+    expect(arrangementOf('grid')).toBe('grid');
+    expect(arrangementOf('canvas')).toBe('grid');
+  });
+});
+
+describe('arrangePositions', () => {
+  const mixed = [
+    { id: 'a', size: size(400, 300) },
+    { id: 'b', size: size(1280, 120) },
+    { id: 'c', size: size(320, 640) },
+    { id: 'd' },
+    { id: 'e', size: size(800, 200) },
+    { id: 'f', size: size(375, 500) },
+  ];
+  const sizeOf = (item: { size?: { width: number; height: number } }) => item.size ?? UNMEASURED_SIZE;
+  const overlaps = (items: typeof mixed, positions: Map<string, { x: number; y: number }>) =>
+    items.some((one, i) =>
+      items.slice(i + 1).some((other) => {
+        const p = positions.get(one.id)!;
+        const q = positions.get(other.id)!;
+        const s = sizeOf(one);
+        const t = sizeOf(other);
+        return p.x < q.x + t.width && q.x < p.x + s.width && p.y < q.y + t.height && q.y < p.y + s.height;
+      }),
+    );
+
+  it.each(['grid', 'rows', 'columns'] as const)('%s: one story sits at the origin', (arrangement) => {
+    expect([...arrangePositions([{ id: 'a', size: size(400, 300) }], arrangement)]).toEqual([['a', { x: 0, y: 0 }]]);
+    expect(arrangePositions([], arrangement).size).toBe(0);
+  });
+
+  it.each(['grid', 'rows', 'columns'] as const)('%s: mixed sizes never overlap, in list order', (arrangement) => {
+    const positions = arrangePositions(mixed, arrangement);
+    expect([...positions.keys()]).toEqual(mixed.map((item) => item.id));
+    expect(overlaps(mixed, positions)).toBe(false);
+  });
+
+  it('grid: wraps like the automatic layout', () => {
+    const positions = arrangePositions(mixed, 'grid');
+    expect(positions).toEqual(autoPositions(mixed.map((item) => ({ id: item.id, size: sizeOf(item) }))));
+    expect(positions.get('b')).toEqual({ x: 400 + LAYOUT_GAP, y: 0 });
+    expect(positions.get('c')).toEqual({ x: 400 + 1280 + 2 * LAYOUT_GAP, y: 0 });
+    // The unmeasured d would make the row too wide, so it starts the next row, below the tallest (c).
+    expect(positions.get('d')).toEqual({ x: 0, y: 640 + LAYOUT_GAP });
+  });
+
+  it('rows: one per row, left edges aligned, a gap below each', () => {
+    const positions = arrangePositions(mixed, 'rows');
+    expect(new Set(mixed.map((item) => positions.get(item.id)!.x))).toEqual(new Set([0]));
+    expect(positions.get('b')!.y).toBe(300 + LAYOUT_GAP);
+    expect(positions.get('c')!.y).toBe(300 + 120 + 2 * LAYOUT_GAP);
+    expect(positions.get('e')!.y).toBe(300 + 120 + 640 + UNMEASURED_SIZE.height + 4 * LAYOUT_GAP);
+  });
+
+  it('columns: side by side, tops aligned, a gap after each', () => {
+    const positions = arrangePositions(mixed, 'columns');
+    expect(new Set(mixed.map((item) => positions.get(item.id)!.y))).toEqual(new Set([0]));
+    expect(positions.get('c')!.x).toBe(400 + 1280 + 2 * LAYOUT_GAP);
+    expect(positions.get('e')!.x).toBe(400 + 1280 + 320 + UNMEASURED_SIZE.width + 4 * LAYOUT_GAP);
+  });
+
+  it('gives unmeasured stories the fallback size, also for unusable sizes, and starts from the origin', () => {
+    const items = [{ id: 'a' }, { id: 'b', size: size(Number.NaN, 0) }, { id: 'c', size: size(300, 100) }];
+    const positions = arrangePositions(items, 'rows', { origin: { x: 10.4, y: -20 }, fallback: size(500, 250) });
+    expect(positions.get('a')).toEqual({ x: 10, y: -20 });
+    expect(positions.get('b')).toEqual({ x: 10, y: -20 + 250 + LAYOUT_GAP });
+    expect(positions.get('c')).toEqual({ x: 10, y: -20 + 2 * (250 + LAYOUT_GAP) });
+    const columns = arrangePositions(items, 'columns', { fallback: size(500, 250) });
+    expect(boundsOf(items.map((item) => ({ ...columns.get(item.id)!, width: 1, height: 1 })))!.x).toBe(0);
+    expect(columns.get('c')).toEqual({ x: 2 * (500 + LAYOUT_GAP), y: 0 });
   });
 });
 

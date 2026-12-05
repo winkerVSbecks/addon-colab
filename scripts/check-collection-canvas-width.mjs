@@ -1,7 +1,7 @@
-// Stories on the Canvas view are the same as in the other views, and the width handle sets a
-// TEMPORARY width (this page only, while it stays loaded; never saved):
-// - the same story at the same viewport has the same frame URL, the same iframe size and the same
-//   rendered layout in Rows and in Canvas (at 100% zoom);
+// Stories on the canvas render at their viewport, and the width handle sets a TEMPORARY width (this
+// page only, while it stays loaded; never saved):
+// - a story at a viewport loads with that viewport in its frame URL, and its iframe is that wide (at
+//   100% zoom); one with no viewport is 480 wide;
 // - dragging a story's width handle at 50% zoom changes its width by twice the drag, live (the story
 //   re-lays out; its iframe is not reloaded), shows the width beside the handle, does not move the
 //   story or pan; on release the story keeps the width, its title bar marks it, and NOTHING is
@@ -10,8 +10,7 @@
 //   snapping off; Escape cancels a drag; still nothing written;
 // - the handle is a focusable slider: arrow keys step 10px (50 with Shift), Page Up/Down jump to the
 //   next viewport; nothing written;
-// - the temporary width is Canvas-only (Rows shows the saved size), is kept across view switches, is
-//   never in sessionStorage, is cleared by a reload of the tab (a 0.2.0 sessionStorage entry is ignored
+// - the temporary width is kept when the stories are arranged, is never in sessionStorage, is cleared by a reload of the tab (a 0.2.0 sessionStorage entry is ignored
 //   and deleted), and another tab does not have it;
 // - the marker's reset button and the toolbar's "Reset temporary widths" put stories back; choosing a
 //   viewport in a story's menu saves it and clears that story's temporary width; choosing one in the
@@ -27,8 +26,8 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import {
   SB,
   boxInPage,
+  arrange,
   check,
-  chooseView,
   COLLECTION_FILE,
   COLLECTION_URL,
   done,
@@ -208,36 +207,23 @@ await waitForCollection(page, 2);
 await waitReady(page, 'item-h');
 await settle(page, 800);
 const preview = page.frameLocator('#storybook-preview-iframe');
-const inRows = await frameFacts(page, 'item-h');
 
-// --- Same story, same frame in Rows and in Canvas ------------------------------------------------------
-await chooseView(preview, 'canvas');
-await page.waitForFunction(() =>
-  document.querySelector('#storybook-preview-iframe').contentDocument.querySelector('[data-colab-canvas]'),
-);
+// --- A story at its viewport ------------------------------------------------------------------------
 await preview.locator('[data-colab-zoom="reset"]').click();
 await waitReady(page, 'item-h');
 await settle(page, 800);
-const inCanvas = await frameFacts(page, 'item-h');
-check('Rows and Canvas load the same frame URL', inRows.src === inCanvas.src, {
-  rows: inRows.src,
-  canvas: inCanvas.src,
-});
+const header = await frameFacts(page, 'item-h');
 check(
-  'Rows and Canvas give the iframe the same size',
-  inRows.width === inCanvas.width && inRows.height === inCanvas.height && inCanvas.width === 414,
-  { rows: [inRows.width, inRows.height], canvas: [inCanvas.width, inCanvas.height] },
+  'a story at a viewport loads with it in its frame URL',
+  decodeURIComponent(header.src).includes('mobile2'),
+  header.src,
 );
-check(
-  'Rows and Canvas render the same layout at 100%',
-  JSON.stringify(inRows.layout) === JSON.stringify(inCanvas.layout),
-  {
-    rows: inRows.layout.slice(0, 6),
-    canvas: inCanvas.layout.slice(0, 6),
-  },
-);
+check('… and its iframe is that wide at 100%', header.width === 414 && header.innerWidth === 414, [
+  header.width,
+  header.innerWidth,
+]);
 const button = await frameFacts(page, 'item-b');
-check('a story with no viewport is 480 wide on the canvas, as in Columns', button.width === 480, button.width);
+check('a story with no viewport is 480 wide on the canvas', button.width === 480, button.width);
 
 // From here on, nothing the width handle does may write.
 await spyRequests(page);
@@ -405,24 +391,16 @@ check('Page Down jumps to the next smaller viewport', (await frameFacts(page, 'i
 check('the handle keeps focus', await slider.evaluate((el) => el === el.ownerDocument.activeElement));
 await nothingWritten(page, 'width keys', saved);
 
-// --- Other views, reload, other tab ----------------------------------------------------------------------
-// The temporary width is Canvas-only: Rows shows the saved (default) size.
-await chooseView(preview, 'rows');
-await waitReady(page, 'item-b');
-await settle(page, 500);
-const rowsWidth = (await frameFacts(page, 'item-b')).width;
-check('Rows shows the story at its saved size, not the temporary width', rowsWidth > 600, rowsWidth);
-check('Rows shows no marker', (await marker(page, 'item-b')) === null);
-await chooseView(preview, 'canvas');
-await page.waitForFunction(() =>
-  document.querySelector('#storybook-preview-iframe').contentDocument.querySelector('[data-colab-canvas]'),
-);
+// --- Arranging, reload, other tab --------------------------------------------------------------------------
+// Arranging moves stories, not widths: the temporary width is kept.
+await arrange(preview, 'rows');
 await waitReady(page, 'item-b');
 await settle(page, 500);
 check(
-  'back on the Canvas the temporary width is kept',
+  'after arranging the temporary width is kept',
   (await frameFacts(page, 'item-b')).width === 414 && (await marker(page, 'item-b')) === '414',
 );
+saved = fileText();
 check(
   'a temporary width is never stored in the tab',
   (await inPage(page, (doc) => doc.defaultView.sessionStorage.getItem('addon-colab/canvas-widths/collection'))) ===
