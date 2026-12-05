@@ -49,6 +49,8 @@ import {
   sameViewport,
   serializeCollectionFile,
   setCollectionDescription,
+  arrangeCollection,
+  setCollectionView,
   setCollectionViewport,
   clearStoryItemViewports,
   setStoryItemNote,
@@ -539,13 +541,14 @@ export function createCollectionStore(options: CollectionStoreOptions): Collecti
       ).collection;
     },
 
-    async setView({ id, view }) {
+    async setView({ id, view, arrange }) {
       const input = parseInput(collectionViewSchema, view, 'collection view');
+      const clear = parseInput(z.boolean().optional(), arrange, 'arrange');
       return (
         await mutate(id, (collection) => ({
-          collection: { ...collection, view: input },
+          collection: clear ? arrangeCollection(collection, input) : setCollectionView(collection, input),
           result: null,
-          unchanged: collection.view === input,
+          unchanged: collection.view === input && !(clear && collection.items.some((item) => item.position)),
         }))
       ).collection;
     },

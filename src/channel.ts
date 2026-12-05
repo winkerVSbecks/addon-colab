@@ -32,16 +32,6 @@ export const COLLECTION_REQUEST = `${ADDON_ID}/collection-request`;
 export const COLLECTION_RESPONSE = `${ADDON_ID}/collection-response`;
 /** Server → browser, broadcast on every change. Payload: an encoded `CollectionChangeEvent`; subscribe with `onCollectionChanged`. */
 export const COLLECTION_CHANGED = `${ADDON_ID}/collection-changed`;
-/**
- * Preview → manager: whether a collection page is showing the canvas view, which has its own zoom.
- * Payload: `CanvasViewMessage`. While one is, the manager hides Storybook's own zoom buttons.
- */
-export const CANVAS_VIEW = `${ADDON_ID}/canvas-view`;
-
-export interface CanvasViewMessage {
-  collectionId: string;
-  active: boolean;
-}
 
 /** One row of the collection list. */
 export interface CollectionSummary {
@@ -109,7 +99,11 @@ export interface CollectionOperations {
   rename: { args: { id: string; name: string }; result: CollectionFile };
   /** `null` or blank text removes the description. */
   setDescription: { args: { id: string; description: string | null }; result: CollectionFile };
-  setView: { args: { id: string; view: CollectionView }; result: CollectionFile };
+  /**
+   * With `arrange`, every story's position is removed in the same write, so the page lays them all
+   * out in the view's arrangement (the collection page's Arrange menu).
+   */
+  setView: { args: { id: string; view: CollectionView; arrange?: boolean }; result: CollectionFile };
   /**
    * The viewport for every story that has neither its own viewport nor a per-story one; `null` is
    * "Auto" (each view's default). Names are not checked against the project's list here. With
@@ -369,11 +363,6 @@ export function requestCollection<Op extends CollectionOperation>(
     channel.on(COLLECTION_RESPONSE, onResponse);
     channel.emit(COLLECTION_REQUEST, request);
   });
-}
-
-/** Tells the manager whether a collection page shows the canvas view (see `CANVAS_VIEW`). */
-export function emitCanvasView(channel: ChannelLike, message: CanvasViewMessage): void {
-  channel.emit(CANVAS_VIEW, message);
 }
 
 /**

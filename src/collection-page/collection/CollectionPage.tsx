@@ -70,7 +70,7 @@ import {
   clearStoryItemViewports,
   setStoryItemViewport,
 } from '../../collection-file';
-import { type ChannelLike, emitCanvasView, requestCollection } from '../../channel';
+import { type ChannelLike, requestCollection } from '../../channel';
 import { type CanvasHandle, CanvasSurface } from '../canvas/CanvasSurface';
 import { CanvasZoomControls } from '../canvas/CanvasZoomControls';
 import { TemporaryWidth } from '../canvas/TemporaryWidth';
@@ -754,12 +754,6 @@ export function CollectionPage({ collection, channel, viewports }: CollectionPag
   canvasLayout.current = { boxes: canvasBoxes };
   const canvasBounds = useCallback(() => boundsOf(canvasLayout.current.boxes()), []);
   const canvasOrder = useCallback(() => readingOrder(canvasLayout.current.boxes()), []);
-
-  // The manager hides Storybook's own zoom while the canvas view (with its own zoom) is shown.
-  useEffect(() => {
-    emitCanvasView(channel, { collectionId: collection.id, active: onCanvas });
-    return () => emitCanvasView(channel, { collectionId: collection.id, active: false });
-  }, [channel, collection.id, onCanvas]);
 
   const apply = useCallback(
     (change: (current: CollectionFile) => CollectionFile) =>

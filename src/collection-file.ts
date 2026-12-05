@@ -440,6 +440,18 @@ export function setCollectionView(collection: CollectionFile, view: CollectionVi
   return { ...collection, view };
 }
 
+/**
+ * Arranges the stories once: sets the view (the arrangement the page uses for stories without a
+ * position) and removes every story's position, so the page lays them all out in it.
+ */
+export function arrangeCollection(collection: CollectionFile, view: CollectionView): CollectionFile {
+  return {
+    ...collection,
+    view,
+    items: collection.items.map((item) => (item.position ? dropUndefined({ ...item, position: undefined }) : item)),
+  };
+}
+
 /** Sets or (with `null` or blank text) removes the collection description. */
 export function setCollectionDescription(collection: CollectionFile, description: string | null): CollectionFile {
   const next = { ...collection, description: description?.trim() || undefined };
