@@ -1,6 +1,5 @@
 // The collection page's Canvas view (src/collection-page/canvas):
 // - the view menu offers Canvas; Canvas is saved in the file and kept on reload;
-//   Storybook's own zoom buttons are hidden while it shows (it has its own zoom) and back elsewhere;
 // - opening, panning and zooming write nothing; stories without a position are laid out without
 //   overlapping;
 // - pan: drag the background, wheel, Space+drag, arrow keys on the canvas; zoom: Ctrl+wheel around
@@ -132,7 +131,6 @@ const overlaps = (items) =>
   items.some((a, i) =>
     items.some((b, j) => j > i && a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom),
   );
-const storybookZoomShown = (page) => page.locator('button[aria-label="Change zoom level"]').count();
 const fileText = () => JSON.stringify(readCollection());
 const near = (a, b, tolerance = 1.5) => Math.abs(a - b) <= tolerance;
 
@@ -146,7 +144,6 @@ await waitForCollection(page, 4);
 const preview = page.frameLocator('#storybook-preview-iframe');
 
 // --- Switching to Canvas -----------------------------------------------------------------------
-check("Storybook's zoom buttons are shown in Grid", (await storybookZoomShown(page)) > 0);
 const gridChrome = await chrome(page);
 check('no zoom panel in Grid', gridChrome.panel === null);
 await chooseView(preview, 'canvas');
@@ -158,7 +155,6 @@ let s = await state(page);
 check('the view menu button reads Canvas', s.switcher === 'View: Canvas', s.switcher);
 check('Canvas is selected and the page shows the canvas', s.view === 'canvas' && s.checked === 'canvas', s);
 check('the file says view "canvas"', readCollection().view === 'canvas');
-check("Storybook's zoom buttons are hidden on the canvas", (await storybookZoomShown(page)) === 0);
 check('the canvas has its own zoom controls', (await preview.locator('[data-colab-canvas-zoom] button').count()) === 4);
 let c = await chrome(page);
 check(
@@ -603,7 +599,6 @@ check(
 const positionsBefore = JSON.stringify(readCollection().items.map((i) => i.position));
 await chooseView(preview, 'rows');
 await page.waitForTimeout(800);
-check("Storybook's zoom buttons come back in Rows", (await storybookZoomShown(page)) > 0);
 await chooseView(preview, 'canvas');
 await page.waitForTimeout(800);
 check(

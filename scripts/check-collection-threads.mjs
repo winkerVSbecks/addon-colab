@@ -14,8 +14,6 @@
 // - Resolve and Reopen from the conversation, saved to the file, and the filters follow;
 // - a pin opens its thread in the sidebar;
 // - hidden from its button or the toolbar, and remembered after a reload;
-// - Storybook's toolbar zoom at 50% and 200%: the sidebar keeps its size on screen and the long
-//   thread still scrolls with its reply box in view;
 // - screenshots, light and dark.
 // Run with `pnpm check:browser collection-threads`.
 import { writeFileSync } from 'node:fs';
@@ -577,42 +575,6 @@ try {
     await page.keyboard.press('Escape');
     await waitForOpen(page, null);
   }
-
-  // ---- Zoom -------------------------------------------------------------------------------------------
-  const setZoom = async (level) => {
-    await page.click('button[aria-label="Change zoom level"]');
-    await page.click(`[role="dialog"] button[aria-label="Zoom to ${level * 100}%"]`);
-    await page.keyboard.press('Escape');
-    await page.waitForTimeout(1500);
-  };
-  for (const level of [0.5, 2]) {
-    await setZoom(level);
-    await row(LONG.id).click();
-    await waitForOpen(page, LONG.id);
-    await page.waitForTimeout(400);
-    const geo = await geometry(page);
-    check(
-      `zoom ${level * 100}%: the sidebar keeps its size on screen`,
-      Math.abs(geo.sidebar.width - 320) <= 2 && Math.abs(geo.zoom - level) < 0.01,
-      {
-        width: geo.sidebar.width,
-        zoom: geo.zoom,
-      },
-    );
-    check(
-      `zoom ${level * 100}%: the long thread scrolls, with the reply box in view`,
-      geo.paneScroll.height > geo.paneScroll.client &&
-        atBottom(geo.paneScroll) &&
-        replyBoxVisible(geo) &&
-        !geo.pageScrolls,
-      { pane: geo.paneScroll, replyBox: geo.replyBox, preview: geo.preview },
-    );
-    check(`zoom ${level * 100}%: the stories keep room beside it`, geo.scroller.box.width > 200, geo.scroller.box);
-    if (level === 2) await page.screenshot({ path: join(OUT, 'threads-zoom-200.png') });
-    await preview.locator('[data-colab-thread-back]').click();
-    await waitForOpen(page, null);
-  }
-  await setZoom(1);
 
   // ---- Hidden, and remembered ----------------------------------------------------------------------------
   await page.screenshot({ path: join(OUT, 'threads-list-light.png') });

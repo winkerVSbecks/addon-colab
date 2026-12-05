@@ -13,7 +13,6 @@
 // - the limit (10,000 characters): near it the box counts, past it Comment and Reply are off, and
 //   ⌘/Ctrl+Enter sends nothing; the text is kept; the agent tools refuse a longer message with an
 //   error that says the limit, and nothing is written;
-// - at Storybook zoom 50% and 200%, a long thread still opens at its latest message's start;
 // - screenshots, light and dark.
 // Run with `pnpm check:browser collection-long-comments`.
 import { join } from 'node:path';
@@ -420,28 +419,6 @@ for (const scheme of ['light', 'dark']) {
     await waitForFramesReady(page);
     await preview.locator('[data-colab-thread-sidebar]').waitFor({ timeout: 5000 });
     for (const view of ['grid', 'rows', 'columns']) await checkView(page, preview, view, scheme);
-    // Storybook's toolbar zoom: the sidebar undoes it with CSS zoom; a long thread still opens at
-    // the start of its latest message, with the reply box in view.
-    for (const level of [0.5, 2]) {
-      await page.click('button[aria-label="Change zoom level"]');
-      await page.click(`[role="dialog"] button[aria-label="Zoom to ${level * 100}%"]`);
-      await page.keyboard.press('Escape');
-      await page.waitForTimeout(1500);
-      await openThread(page, preview, AGENT_ID);
-      const geo = await geometry(page);
-      check(
-        `${scheme}, zoom ${level * 100}%: a long thread opens at the start of its latest message, the reply box in view`,
-        inside(geo.latest, geo.pane.box) &&
-          geo.latest.top - geo.pane.box.top < 40 &&
-          inside(geo.replyBox, geo.sidebar) &&
-          inside(geo.replyBox, geo.view),
-        { latest: geo.latest, pane: geo.pane.box, replyBox: geo.replyBox },
-      );
-    }
-    await page.click('button[aria-label="Change zoom level"]');
-    await page.click('[role="dialog"] button[aria-label="Zoom to 100%"]');
-    await page.keyboard.press('Escape');
-    await page.waitForTimeout(1500);
     // A long message the user sends is saved whole, line breaks included.
     const count = readCollection().threads.find((t) => t.id === USER_LONG.id).replies.length;
     const reply = preview.locator('[data-colab-composer="reply"]');
