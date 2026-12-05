@@ -4,6 +4,8 @@ All notable changes to `storybook-addon-colab` are recorded here. The format fol
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-05
+
 Every collection is now a canvas. Grid, Rows and Columns are no longer views you switch between: they are ways to arrange the stories on the canvas, once, from the **Arrange** menu.
 
 ### Changed
@@ -122,7 +124,8 @@ The first pre-release. Install it with `npm install -D storybook-addon-colab@nex
 
 See [Known limitations](https://github.com/winkerVSbecks/addon-colab#known-limitations) and [How comment pins find their element](https://github.com/winkerVSbecks/addon-colab#how-comment-pins-find-their-element-and-when-they-dont) in the README for the full list.
 
-[Unreleased]: https://github.com/winkerVSbecks/addon-colab/compare/v0.2.1...HEAD
+[Unreleased]: https://github.com/winkerVSbecks/addon-colab/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/winkerVSbecks/addon-colab/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/winkerVSbecks/addon-colab/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/winkerVSbecks/addon-colab/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/winkerVSbecks/addon-colab/releases/tag/v0.1.0
