@@ -376,25 +376,28 @@ export const ViewportForEveryStory: Story = {
   play: async ({ canvasElement }) => {
     const body = within(canvasElement.ownerDocument.body);
     const item = (id: string) => canvasElement.querySelector<HTMLElement>(`[data-colab-item="${id}"]`)!;
-    const width = (id: string) => item(id).querySelector('iframe')!.offsetWidth;
+    // A frame's iframe mounts only once the load queue gives it a slot, and again whenever its viewport
+    // changes, so on a slow machine (Chromatic) it can be missing for longer than waitFor's default 1s.
+    const width = (id: string) => item(id).querySelector('iframe')?.offsetWidth ?? null;
+    const loads = { timeout: 10000 };
     const ids = ['item_0', 'item_1', 'item_2'];
     const itemMenu = (id: string) => item(id).querySelector<HTMLElement>('[data-colab-viewport-menu="item"]')!;
     const setViewports = () => sent.filter((request) => request.op === 'setViewport');
     const applyAll = () => body.findByRole('menuitem', { name: /Apply to all stories/ });
 
-    await waitFor(() => expect(ids.map(width)).toEqual([320, 414, 600]));
+    await waitFor(() => expect(ids.map(width)).toEqual([320, 414, 600]), loads);
     for (const id of ids) await expect(itemMenu(id)).toHaveAttribute('data-colab-viewport-own');
     await expect(canvasElement.querySelector('[data-colab-collection-toolbar] [data-colab-viewport-menu]')).toBeNull();
 
     // A story chooses Tablet, then applies it to every story, in one write that clears their own viewports.
     await userEvent.click(itemMenu('item_1'));
     await userEvent.click(await body.findByRole('menuitemradio', { name: /Tablet/ }));
-    await waitFor(() => expect(width('item_1')).toBe(834));
+    await waitFor(() => expect(width('item_1')).toBe(834), loads);
     await userEvent.click(itemMenu('item_1'));
     const apply = await applyAll();
     await expect(apply).toHaveAccessibleDescription(/Every story renders at Tablet/);
     await userEvent.click(apply);
-    await waitFor(() => expect(ids.map(width)).toEqual([834, 834, 834]));
+    await waitFor(() => expect(ids.map(width)).toEqual([834, 834, 834]), loads);
     for (const id of ids) await expect(itemMenu(id)).not.toHaveAttribute('data-colab-viewport-own');
     await expect(setViewports()).toEqual([
       { op: 'setViewport', args: { id: 'checkout-review', viewport: { name: 'tablet' }, applyToAll: true } },
@@ -410,20 +413,20 @@ export const ViewportForEveryStory: Story = {
     // A story's own menu still sets that story apart, and says so.
     await userEvent.click(itemMenu('item_0'));
     await userEvent.click(await body.findByRole('menuitemradio', { name: /Small mobile/ }));
-    await waitFor(() => expect(width('item_0')).toBe(320));
+    await waitFor(() => expect(width('item_0')).toBe(320), loads);
     await expect(itemMenu('item_0')).toHaveAttribute('data-colab-viewport-own');
     await expect(itemMenu('item_0')).toHaveAccessibleName(/Small mobile, its own/);
     await userEvent.click(itemMenu('item_0'));
     await expect(await body.findByText(/Its own viewport in this collection: Small mobile/)).toBeVisible();
     // "Use collection viewport" puts it back on the collection's.
     await userEvent.click(body.getByRole('menuitemradio', { name: /Use collection viewport/ }));
-    await waitFor(() => expect(width('item_0')).toBe(834));
+    await waitFor(() => expect(width('item_0')).toBe(834), loads);
     await expect(itemMenu('item_0')).not.toHaveAttribute('data-colab-viewport-own');
 
     // "Apply Auto to all stories" clears the collection's viewport.
     await userEvent.click(itemMenu('item_1'));
     await userEvent.click(await body.findByRole('menuitem', { name: /Apply Auto to all stories/ }));
-    await waitFor(() => expect(ids.map(width)).toEqual([480, 480, 480]));
+    await waitFor(() => expect(ids.map(width)).toEqual([480, 480, 480]), loads);
     await expect(setViewports().at(-1)!.args).toMatchObject({ viewport: null, applyToAll: true });
     await userEvent.click(itemMenu('item_1'));
     await expect(await applyAll()).toHaveAttribute('aria-disabled', 'true');
