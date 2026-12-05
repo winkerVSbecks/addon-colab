@@ -12,9 +12,9 @@
 //   next viewport; nothing written;
 // - the temporary width is kept when the stories are arranged, is never in sessionStorage, is cleared by a reload of the tab (a 0.2.0 sessionStorage entry is ignored
 //   and deleted), and another tab does not have it;
-// - the marker's reset button and the toolbar's "Reset temporary widths" put stories back; choosing a
-//   viewport in a story's menu saves it and clears that story's temporary width; choosing one in the
-//   toolbar menu clears every story's;
+// - the marker's reset button and "Reset temporary widths" in a story's menu put stories back; choosing a
+//   viewport in a story's menu saves it and clears that story's temporary width; "Apply to all stories"
+//   clears every story's;
 // - an agent's saved viewport takes effect the same way: set_story_viewport clears that story's
 //   temporary width, update_collection { viewport } clears every story's, and the page still sends
 //   nothing;
@@ -451,7 +451,7 @@ check(
   "the marker's reset button puts the story back at its saved width",
   (await frameFacts(page, 'item-b')).width === 480 && (await marker(page, 'item-b')) === null,
 );
-// Two stories at temporary widths, reset from the toolbar's viewport menu.
+// Two stories at temporary widths, reset from a story's viewport menu.
 await slider.focus();
 await page.keyboard.press('ArrowRight');
 await preview.locator('[data-colab-item="item-h"] [data-colab-width-handle]').focus();
@@ -461,9 +461,9 @@ check(
   'two stories at temporary widths',
   (await marker(page, 'item-b')) === '490' && (await marker(page, 'item-h')) === '834',
 );
-await preview.locator('[data-colab-viewport-menu="collection"]').click();
+await preview.locator('[data-colab-item="item-b"] [data-colab-viewport-menu="item"]').click();
 const temporaryLine = await preview.locator('[data-colab-viewport-temporary]').textContent();
-check('the toolbar menu says how many', temporaryLine.startsWith('2 stories have a temporary width'), temporaryLine);
+check("a story's viewport menu says how many", temporaryLine.startsWith('2 stories have a temporary width'), temporaryLine);
 await preview.locator('[data-colab-viewport-reset-temporary]').click();
 await settle(page, 300);
 check(
@@ -496,17 +496,23 @@ await page.keyboard.press('PageUp');
 await preview.locator('[data-colab-item="item-h"] [data-colab-width-handle]').focus();
 await page.keyboard.press('PageUp');
 await settle(page, 300);
-await preview.locator('[data-colab-viewport-menu="collection"]').click();
+// "Apply to all stories" from a story at Tablet (chosen from the keyboard: at 834 the stories overlap).
+await preview.locator('[data-colab-item="item-b"] [data-colab-viewport-menu="item"]').focus();
+await page.keyboard.press('Enter');
 await preview.locator('[data-colab-viewport-panel] [data-colab-viewport-option="tablet"]').click();
 await settle(page, 1000);
-check('the toolbar menu saves its choice', JSON.stringify(readCollection().viewport) === '{"name":"tablet"}');
+await preview.locator('[data-colab-item="item-b"] [data-colab-viewport-menu="item"]').focus();
+await page.keyboard.press('Enter');
+await preview.locator('[data-colab-viewport-panel] [data-colab-viewport-apply-all]').click();
+await settle(page, 1000);
+check('"Apply to all stories" saves the collection viewport', JSON.stringify(readCollection().viewport) === '{"name":"tablet"}');
 check(
   "… and clears every story's temporary width",
   (await marker(page, 'item-b')) === null && (await marker(page, 'item-h')) === null,
 );
 await waitReady(page, 'item-b');
 check(
-  '… and clears every per-story viewport, so both stories show the toolbar choice',
+  '… and clears every per-story viewport, so both stories show it',
   readCollection().items.every((item) => !item.viewport) &&
     (await frameFacts(page, 'item-b')).width === 834 &&
     (await frameFacts(page, 'item-h')).width === 834,
@@ -514,7 +520,7 @@ check(
 );
 await handleBox(page);
 
-// Per-story viewports chosen afterwards still win over the toolbar's.
+// Per-story viewports chosen afterwards still win over the collection's.
 for (const [itemId, key] of [
   ['item-b', 'mobile1'],
   ['item-h', 'mobile2'],

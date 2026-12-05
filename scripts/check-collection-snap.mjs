@@ -5,6 +5,10 @@
 // - the saved position is the snapped one, and the guides go away on drop;
 // - with Alt held the story goes exactly where it is dragged, with no guides; pressing Alt mid-drag
 //   (the pointer still) removes the guides at once;
+// - with Shift held the story moves only along the axis it is dragged furthest on (right or left: x
+//   only; up or down: y only), the saved position keeps the other coordinate, and only the free axis
+//   snaps and shows guides; pressing Shift mid-drag locks it at once and releasing it moves the story
+//   back to the pointer; Shift with Alt moves along one axis with no snapping;
 // - arrow-key nudges do not snap;
 // - resizing with the width handle, at 25%, 100% and 200% zoom: the story's right edge snaps to the
 //   other story's right edge (and, at 100%, its left edge) with a vertical guide, keeps that width on
@@ -177,6 +181,112 @@ await open(page, 1);
       extra.released.guides.length > 0 &&
       extra.released.items['item-1'].x === mid.items['item-1'].x,
     { mid: mid.items['item-1'], held: extra.held.items['item-1'], released: extra.released.items['item-1'] },
+  );
+}
+
+// --- Shift moves along one axis ------------------------------------------------------------------------
+/** Drags item-1 by its title bar by (`dx`, `dy`) screen px, holding `keys`; `during` runs before the drop. */
+async function dragBy(page, { dx, dy, keys = [], during }) {
+  const before = await state(page);
+  const title = await boxInPage(page, '[data-colab-item="item-1"] [data-story-frame-title]');
+  const from = { x: title.x + 10, y: title.y + title.height / 2 };
+  for (const key of keys) await page.keyboard.down(key);
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(from.x + dx / 2, from.y + dy / 2, { steps: 4 });
+  await page.mouse.move(from.x + dx, from.y + dy, { steps: 6 });
+  await page.waitForTimeout(150);
+  const result = { before, mid: await state(page), extra: during ? await during() : undefined };
+  await page.mouse.up();
+  for (const key of keys) await page.keyboard.up(key);
+  await page.waitForTimeout(800);
+  result.after = await state(page);
+  result.saved = readCollection().items.find((item) => item.id === 'item-1').position;
+  return result;
+}
+
+// Horizontal, onto item-0's right edge. item-1 starts level with item-0's top, so a free drag a few
+// px down would snap and guide on y too; with Shift y stays put and only x snaps and guides.
+for (const dx of [1, -1]) {
+  const side = dx > 0 ? 'right' : 'left';
+  await place(dx > 0 ? { 'item-0': { x: 700, y: 0 }, 'item-1': { x: 0, y: 0 } } : { 'item-0': { x: 0, y: 0 }, 'item-1': { x: 900, y: 0 } });
+  await open(page, 1);
+  const s = await state(page);
+  const target = s.items['item-0'];
+  const moving = s.items['item-1'];
+  const edge = dx > 0 ? target.x - moving.width : target.x + target.width;
+  const { mid, saved } = await dragBy(page, { dx: edge - moving.x + OFF.x, dy: OFF.y, keys: ['Shift'] });
+  check(
+    `Shift, dragged ${side}: only x changes, snapped to item-0's edge, with only a vertical guide; the save matches`,
+    mid.items['item-1'].x === edge &&
+      mid.items['item-1'].y === 0 &&
+      mid.guides.length > 0 &&
+      mid.guides.every((guide) => guide.axis === 'x') &&
+      saved?.x === edge &&
+      saved?.y === 0,
+    { shown: mid.items['item-1'], saved, edge, guides: mid.guides },
+  );
+}
+
+// Vertical, up and down, far from any edge on x.
+for (const dy of [180, -180]) {
+  const side = dy > 0 ? 'down' : 'up';
+  const from = { x: 900, y: 300 };
+  await place({ 'item-0': { x: 0, y: 0 }, 'item-1': from });
+  await open(page, 1);
+  const { mid, saved } = await dragBy(page, { dx: 30, dy, keys: ['Shift'] });
+  check(
+    `Shift, dragged ${side}: only y changes; the save matches`,
+    mid.items['item-1'].x === from.x &&
+      mid.items['item-1'].y !== from.y &&
+      Math.sign(mid.items['item-1'].y - from.y) === Math.sign(dy) &&
+      mid.guides.every((guide) => guide.axis === 'y') &&
+      saved?.x === from.x &&
+      saved?.y === mid.items['item-1'].y,
+    { shown: mid.items['item-1'], saved, guides: mid.guides },
+  );
+}
+
+// Pressed mid-drag, the pointer still: locks at once; released, back to the pointer.
+{
+  const from = { x: 700, y: 300 };
+  await place({ 'item-0': { x: 0, y: 0 }, 'item-1': from });
+  await open(page, 1);
+  const { mid, extra, saved } = await dragBy(page, {
+    dx: 200,
+    dy: 80,
+    during: async () => {
+      await page.keyboard.down('Shift');
+      await page.waitForTimeout(150);
+      const held = await state(page);
+      await page.keyboard.up('Shift');
+      await page.waitForTimeout(150);
+      return { held, released: await state(page) };
+    },
+  });
+  check(
+    'pressing Shift mid-drag locks the story to x at once; releasing it moves freely from the pointer again',
+    mid.items['item-1'].y !== from.y &&
+      extra.held.items['item-1'].x === mid.items['item-1'].x &&
+      extra.held.items['item-1'].y === from.y &&
+      extra.released.items['item-1'].x === mid.items['item-1'].x &&
+      extra.released.items['item-1'].y === mid.items['item-1'].y &&
+      saved?.y === mid.items['item-1'].y,
+    { mid: mid.items['item-1'], held: extra.held.items['item-1'], released: extra.released.items['item-1'], saved },
+  );
+}
+
+// Shift with Alt: one axis, no snapping.
+{
+  await place({ 'item-0': { x: 700, y: 0 }, 'item-1': { x: 0, y: 0 } });
+  await open(page, 1);
+  const s = await state(page);
+  const edge = s.items['item-0'].x - s.items['item-1'].width;
+  const { mid, saved } = await dragBy(page, { dx: edge + OFF.x, dy: OFF.y, keys: ['Shift', 'Alt'] });
+  check(
+    'Shift with Alt: only x changes, exactly as dragged, with no guides',
+    mid.guides.length === 0 && saved?.x === edge + OFF.x && saved?.y === 0,
+    { saved, expected: { x: edge + OFF.x, y: 0 }, guides: mid.guides },
   );
 }
 

@@ -1,5 +1,5 @@
 /**
- * The pieces the collection toolbar's menus share (the viewport menu and the Arrange menu), so they look
+ * The pieces the collection page's menus share (a story's viewport menu and the Arrange menu), so they look
  * and behave alike: the trigger, the panel, its option rows (radio menu items: check, icon, name, hint)
  * and the keys that move between options.
  */
@@ -11,7 +11,7 @@ import { styled } from 'storybook/theming/emotion';
 /** The button that opens a menu: icon and text, the text cut with an ellipsis when long. */
 export const MenuTrigger = styled(Button)(({ theme }) => ({
   maxWidth: 180,
-  // A story on its own viewport in the collection (not the toolbar's): the trigger is in the accent.
+  // A story on its own viewport in the collection: the trigger is in the accent.
   '&[data-colab-viewport-own]': { color: theme.color.secondary },
   '& > span': { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
   // A story's own viewport menu in the frame of a narrow story (`NARROW_STORY_WIDTH`): only its icon,

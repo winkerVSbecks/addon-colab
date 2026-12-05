@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // The viewport menu's panel, rendered with React in happy-dom: keyboard (one tab stop, arrow keys,
-// Home/End) and the custom width's own error message.
+// Home/End), the custom width's own error message, and the actions on every story.
 import { type ComponentType, type ReactNode, act, createElement } from 'react';
 import { type Root, createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -9,9 +9,11 @@ import type { ViewportChoice } from '../../collection-file';
 import { StorybookThemeProvider } from '../../ui-theme';
 import { DEFAULT_VIEWPORT_OPTIONS } from '../../viewports';
 import {
+  type ApplyToAllSummary,
   type TemporaryWidthsSummary,
   ViewportMenu,
   ViewportPanel,
+  applyText,
   ownText,
   storyFileText,
   temporaryText,
@@ -34,7 +36,23 @@ afterEach(() => {
   host.remove();
 });
 
-function renderPanel(value?: ViewportChoice, fromStoryFile?: number, temporary?: TemporaryWidthsSummary, own?: string) {
+function applyToAll(overrides: Partial<ApplyToAllSummary> = {}): ApplyToAllSummary {
+  return {
+    label: 'Tablet',
+    done: false,
+    fromStoryFile: 0,
+    onApply: vi.fn(),
+    auto: { hint: '480 wide', done: false, onApply: vi.fn() },
+    ...overrides,
+  };
+}
+
+function renderPanel(
+  value?: ViewportChoice,
+  apply?: ApplyToAllSummary,
+  temporary?: TemporaryWidthsSummary,
+  own?: string,
+) {
   const onChange = vi.fn();
   const onHide = vi.fn();
   act(() =>
@@ -49,7 +67,7 @@ function renderPanel(value?: ViewportChoice, fromStoryFile?: number, temporary?:
           onHide,
           defaultLabel: 'Auto',
           defaultHint: '480px wide',
-          fromStoryFile,
+          applyToAll: apply,
           own,
           temporary,
         }),
@@ -145,35 +163,12 @@ describe('ViewportPanel', () => {
     expect(onChange).toHaveBeenCalledWith({ width: 390 });
   });
 
-  it('chooses the checked option again: the page clears per-story viewports even then', () => {
-    const { items, onChange } = renderPanel({ name: 'tablet' });
-    expect(items[3]!.getAttribute('aria-checked')).toBe('true');
-    act(() => items[3]!.click());
-    expect(onChange).toHaveBeenCalledWith({ name: 'tablet' });
-  });
-
-  it('says nothing about other stories when none sets a viewport in its story file', () => {
-    renderPanel(undefined, 0);
-    expect(host.querySelector('[data-colab-viewport-story-own]')).toBeNull();
-    expect(host.querySelector('[data-colab-viewport-overrides]')).toBeNull();
-    expect(host.querySelector('[data-colab-viewport-apply-all]')).toBeNull();
-  });
-
-  it('names stories whose story file sets a viewport, without offering to change them', () => {
-    renderPanel(undefined, 1);
-    expect(host.querySelector('[data-colab-viewport-story-own]')?.textContent).toBe(
-      '1 story sets a viewport in its story file and keeps\u00a0it.',
-    );
-    expect(host.querySelector('[data-colab-viewport-apply-all]')).toBeNull();
-    expect(storyFileText(2)).toBe('2 stories set a viewport in their story file and keep\u00a0it.');
-  });
-
   it("in a story's header, says when the story has its own viewport, above the way back", () => {
     renderPanel({ name: 'tablet' }, undefined, undefined, 'Tablet');
     const line = host.querySelector('[data-colab-viewport-own]')!;
     expect(line.textContent).toBe(ownText('Tablet'));
     expect(line.textContent).toBe(
-      'Its own viewport in this collection: Tablet. The next choice in the toolbar clears it.',
+      'Its own viewport in this collection: Tablet. Applying a viewport to all stories clears it.',
     );
     expect(
       line.compareDocumentPosition(host.querySelector('[role="menu"]')!) & Node.DOCUMENT_POSITION_FOLLOWING,
@@ -185,31 +180,98 @@ describe('ViewportPanel', () => {
   });
 });
 
-describe('temporary widths in the toolbar menu', () => {
-  it('offers nothing when no story has a temporary width', () => {
-    renderPanel(undefined, undefined, { count: 0, onReset: vi.fn() });
-    expect(host.querySelector('[data-colab-viewport-temporary]')).toBeNull();
-    expect(host.querySelector('[data-colab-viewport-reset-temporary]')).toBeNull();
-  });
+describe('the actions on every story', () => {
+  const actions = () => [
+    ...host.querySelectorAll<HTMLButtonElement>('[role="menu"][aria-label="All stories"] [role="menuitem"]'),
+  ];
+  const description = (button: Element) =>
+    host.ownerDocument.getElementById(button.getAttribute('aria-describedby')!)?.textContent;
 
-  it('says how many stories have one and resets them all', () => {
-    const onReset = vi.fn();
-    const { onHide, onChange } = renderPanel(undefined, undefined, { count: 2, onReset });
-    expect(host.querySelector('[data-colab-viewport-temporary]')?.textContent).toBe(
-      '2 stories have a temporary width on the canvas, in this tab only. Choosing a viewport here resets them.',
+  it("applies this story's viewport to all stories, said with its effect, and closes", () => {
+    const apply = applyToAll();
+    const { onHide, onChange } = renderPanel({ name: 'tablet' }, apply);
+    const [button] = actions();
+    expect(button!.dataset.colabViewportApplyAll).toBe('');
+    expect(button!.textContent).toBe('Apply to all storiesTablet');
+    expect(description(button!)).toBe(
+      "Every story renders at Tablet. Clears each story's own viewport and temporary width.",
     );
-    const button = host.querySelector<HTMLButtonElement>('[data-colab-viewport-reset-temporary]')!;
-    expect(button.textContent).toBe('Reset temporary widths');
-    act(() => button.click());
-    expect(onReset).toHaveBeenCalledTimes(1);
+    act(() => button!.click());
+    expect(apply.onApply).toHaveBeenCalledTimes(1);
+    expect(apply.auto.onApply).not.toHaveBeenCalled();
     expect(onChange).not.toHaveBeenCalled();
     expect(onHide).toHaveBeenCalled();
   });
 
-  it('reads well for one', () => {
-    expect(temporaryText(1)).toBe(
-      '1 story has a temporary width on the canvas, in this tab only. Choosing a viewport here resets it.',
+  it('is disabled, and says why, while every story already renders at it', () => {
+    const apply = applyToAll({ done: true });
+    const { onHide } = renderPanel(undefined, apply);
+    const [button] = actions();
+    expect(button!.getAttribute('aria-disabled')).toBe('true');
+    expect(description(button!)).toBe('Every story already renders at Tablet.');
+    act(() => button!.click());
+    expect(apply.onApply).not.toHaveBeenCalled();
+    expect(onHide).not.toHaveBeenCalled();
+  });
+
+  it('names stories whose story file sets a viewport, which keep it', () => {
+    renderPanel(undefined, applyToAll({ fromStoryFile: 1 }));
+    expect(host.querySelector('[data-colab-viewport-story-own]')?.textContent).toBe(
+      '1 story sets a viewport in its story file and keeps\u00a0it.',
     );
+    expect(storyFileText(2)).toBe('2 stories set a viewport in their story file and keep\u00a0it.');
+  });
+
+  it('says every other story already renders at it while stories whose story file sets a viewport keep theirs', () => {
+    renderPanel(undefined, applyToAll({ done: true, fromStoryFile: 1 }));
+    const [button] = actions();
+    expect(button!.getAttribute('aria-disabled')).toBe('true');
+    expect(description(button!)).toBe(
+      'Every other story already renders at Tablet. 1 story sets a viewport in its story file and keeps\u00a0it.',
+    );
+  });
+
+  it('offers Auto for all stories unless this story is at Auto', () => {
+    const apply = applyToAll();
+    renderPanel(undefined, apply);
+    const auto = host.querySelector<HTMLButtonElement>('[data-colab-viewport-apply-auto]')!;
+    expect(description(auto)).toBe(applyText('Auto', false));
+    act(() => auto.click());
+    expect(apply.auto.onApply).toHaveBeenCalledTimes(1);
+    act(() => root.unmount());
+    root = createRoot(host);
+    renderPanel(undefined, applyToAll({ label: 'Auto' }));
+    expect(host.querySelector('[data-colab-viewport-apply-auto]')).toBeNull();
+  });
+
+  it('is its own menu: one tab stop, and the arrow keys move between its items', () => {
+    renderPanel(undefined, applyToAll(), { count: 2, onReset: vi.fn() });
+    const list = actions();
+    expect(list.map((item) => item.tabIndex)).toEqual([0, -1, -1]);
+    list[0]!.focus();
+    key(list[0]!, 'ArrowUp');
+    expect(document.activeElement).toBe(list[2]);
+    expect(list.map((item) => item.tabIndex)).toEqual([-1, -1, 0]);
+  });
+
+  it('offers no temporary widths reset when no story has one', () => {
+    renderPanel(undefined, applyToAll(), { count: 0, onReset: vi.fn() });
+    expect(host.querySelector('[data-colab-viewport-temporary]')).toBeNull();
+    expect(host.querySelector('[data-colab-viewport-reset-temporary]')).toBeNull();
+  });
+
+  it('says how many stories have a temporary width and resets them all', () => {
+    const onReset = vi.fn();
+    const { onHide, onChange } = renderPanel(undefined, undefined, { count: 2, onReset });
+    const button = host.querySelector<HTMLButtonElement>('[data-colab-viewport-reset-temporary]')!;
+    expect(button.textContent).toBe('Reset temporary widths2 stories');
+    expect(button.tabIndex).toBe(0);
+    expect(description(button)).toBe('2 stories have a temporary width on the canvas, in this tab only.');
+    act(() => button.click());
+    expect(onReset).toHaveBeenCalledTimes(1);
+    expect(onChange).not.toHaveBeenCalled();
+    expect(onHide).toHaveBeenCalled();
+    expect(temporaryText(1)).toBe('1 story has a temporary width on the canvas, in this tab only.');
   });
 });
 
@@ -226,8 +288,7 @@ describe('ViewportMenu trigger', () => {
             onChange: vi.fn(),
             defaultLabel: 'Auto',
             defaultHint: '480px wide',
-            ariaLabel: 'Viewport for every story',
-            scope: 'collection',
+            ariaLabel: 'Viewport for Button',
           }),
         ),
       ),
@@ -251,7 +312,6 @@ describe('ViewportMenu trigger', () => {
             label: 'Tablet',
             type: 'tablet',
             ariaLabel: 'Viewport for Button',
-            scope: 'item',
             own: 'Tablet',
           }),
         ),

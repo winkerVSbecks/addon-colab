@@ -2,10 +2,9 @@
  * The bar at the top of the collection page: the collection name (the button of the collection menu,
  * `CollectionNameMenu`, which switches, creates, renames and deletes collections and adds stories), its description (when it has one) and how
  * many stories it holds (those two hide in a narrow bar, `NARROW_BAR`); then, on the right, the layout controls: the Arrange menu (Grid, Rows,
- * Columns; see `ArrangeMenu`), the viewport menu (the viewport every story without its own renders at) and,
- * when a story in the collection has Chromatic modes, the Modes switch (on, the default: each such story shows
- * a frame per mode, side by side as one unit on the canvas; off: every story once);
- * a divider (Storybook's toolbar `Separator`); and the Comments button (also `C`), which shows the
+ * Columns; see `ArrangeMenu`), and, when a story in the collection has Chromatic modes, the Modes switch
+ * (on, the default: each such story shows a frame per mode, side by side as one unit on the canvas; off:
+ * every story once); a divider (Storybook's toolbar `Separator`); and the Comments button (also `C`), which shows the
  * thread sidebar and turns comment mode on together, or turns both off, and counts open threads. Nothing in it moves when the stories are
  * arranged or the canvas zooms (the canvas's zoom floats on the canvas, `CanvasZoomControls`).
  *
@@ -30,8 +29,6 @@ interface CollectionToolbarProps {
   count: number;
   /** Moves every story into an arrangement, once. */
   onArrange: (arrangement: Arrangement) => void;
-  /** Shown after the Arrange menu (the collection-wide viewport menu). */
-  viewportMenu?: React.ReactNode;
   /** Commenting (the thread sidebar and comment mode): shows the Comments button when `onCommentingChange` is given. */
   commenting?: boolean;
   onCommentingChange?: (on: boolean) => void;
@@ -150,7 +147,6 @@ export function CollectionToolbar({
   description,
   count,
   onArrange,
-  viewportMenu,
   commenting = false,
   onCommentingChange,
   openThreads = 0,
@@ -167,7 +163,6 @@ export function CollectionToolbar({
       <Count data-colab-collection-count="">{storyCount(count)}</Count>
       <Right>
         <ArrangeMenu onArrange={onArrange} disabled={count === 0} label={ArrangeLabel} />
-        {viewportMenu}
         {modes && (
           <ToggleButton
             variant="ghost"
