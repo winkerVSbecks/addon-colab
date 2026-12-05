@@ -112,6 +112,7 @@ describe('tool list', () => {
       'reorder_stories',
       'reply_to_thread',
       'resolve_thread',
+      'set_story_modes',
       'set_story_note',
       'set_story_positions',
       'set_story_viewport',
@@ -131,7 +132,14 @@ describe('tool list', () => {
   it('describes the build-a-collection flow and does not announce list-changed notifications', () => {
     expect(client.getServerCapabilities()?.tools?.listChanged).toBe(false);
     const instructions = client.getInstructions() ?? '';
-    for (const tool of ['find_stories', 'create_collection', 'add_stories', 'start_thread', 'list_threads']) {
+    for (const tool of [
+      'find_stories',
+      'create_collection',
+      'add_stories',
+      'start_thread',
+      'list_threads',
+      'set_story_modes',
+    ]) {
       expect(instructions).toContain(tool);
     }
     expect(instructions).toMatch(/url/);
@@ -799,6 +807,155 @@ describe('viewports', () => {
       stories: [{ storyId: 'example-page--logged-in', viewport: 'tablet' }],
     });
     expect(added.stories[2]).toMatchObject({ storyId: 'example-page--logged-in', viewport: 'tablet' });
+  });
+});
+
+describe('modes', () => {
+  const THEMED = ['light mobile', 'dark mobile', 'dark'];
+  const reportModes = () =>
+    store.reportStoryModes({ modes: { 'example-button--primary': THEMED, 'example-header--logged-out': [] } });
+
+  it("lists a story's modes in find_stories and get_collection once a page has reported them", async () => {
+    const before = await callJson('find_stories', { query: 'button primary' });
+    expect(before.stories[0]).not.toHaveProperty('modes');
+    expect((await callJson('get_collection', { collectionId: 'design-review' })).stories[1]).not.toHaveProperty(
+      'modes',
+    );
+
+    await reportModes();
+    expect((await callJson('find_stories', { query: 'button primary' })).stories[0]).toMatchObject({
+      storyId: 'example-button--primary',
+      modes: THEMED,
+    });
+    const { stories: listed } = await callJson('get_collection', { collectionId: 'design-review' });
+    expect(listed[0]).toMatchObject({ storyId: 'example-header--logged-out', modes: [] });
+    expect(listed[1]).toMatchObject({ storyId: 'example-button--primary', modes: THEMED });
+    expect(listed[1]).not.toHaveProperty('shownModes');
+    expect(listed[2]).not.toHaveProperty('modes');
+  });
+
+  it('set_story_modes narrows, turns off and resets the modes a collection shows', async () => {
+    await reportModes();
+    const narrowed = await callJson('set_story_modes', {
+      collectionId: 'design-review',
+      itemId: 'item-button01',
+      modes: ['dark'],
+    });
+    expect(narrowed.stories[1]).toMatchObject({ modes: THEMED, shownModes: ['dark'] });
+    expect((await readCollection('design-review')).items[1]!.modes).toEqual(['dark']);
+
+    const off = await callJson('set_story_modes', {
+      collectionId: 'design-review',
+      itemId: 'item-button01',
+      modes: false,
+    });
+    expect(off.stories[1].shownModes).toBe(false);
+    expect((await readCollection('design-review')).items[1]!.modes).toBe(false);
+
+    const reset = await callJson('set_story_modes', {
+      collectionId: 'design-review',
+      itemId: 'item-button01',
+      modes: null,
+    });
+    expect(reset.stories[1]).not.toHaveProperty('shownModes');
+    expect((await readCollection('design-review')).items[1]).not.toHaveProperty('modes');
+  });
+
+  it('rejects mode names the story does not have, naming its modes, and writes nothing', async () => {
+    await reportModes();
+    const before = await fileText();
+    const { isError, text } = await call('set_story_modes', {
+      collectionId: 'design-review',
+      itemId: 'item-button01',
+      modes: ['dark', 'sepia'],
+    });
+    expect(isError).toBe(true);
+    expect(text).toBe(
+      'INVALID_INPUT: modes: story "example-button--primary" has no mode "sepia"; its modes: "light mobile", "dark mobile", "dark"',
+    );
+    expect(
+      (await call('set_story_modes', { collectionId: 'design-review', itemId: 'item-header01', modes: ['dark'] })).text,
+    ).toContain('it has no modes');
+    expect(
+      (await call('set_story_modes', { collectionId: 'design-review', itemId: 'item-button01', modes: [] })).text,
+    ).toMatch(/use false to show the story without modes/);
+    expect(await fileText()).toBe(before);
+  });
+
+  it("stores names unchecked before a page has reported the story's modes", async () => {
+    const result = await callJson('set_story_modes', {
+      collectionId: 'design-review',
+      itemId: 'item-page01',
+      modes: ['anything'],
+    });
+    expect(result.stories[2]).toMatchObject({ shownModes: ['anything'] });
+    expect(result.stories[2]).not.toHaveProperty('modes');
+  });
+
+  it('takes modes with each story in create_collection and add_stories, checking them first', async () => {
+    await reportModes();
+    const created = await callJson('create_collection', {
+      name: 'Themes',
+      stories: [{ storyId: 'example-button--primary', modes: ['dark mobile'] }, 'example-header--logged-out'],
+    });
+    expect(created.stories[0]).toMatchObject({ shownModes: ['dark mobile'], modes: THEMED });
+    expect(created.stories[1]).not.toHaveProperty('shownModes');
+    const added = await callJson('add_stories', {
+      collectionId: created.collectionId,
+      stories: [{ storyId: 'example-button--primary', modes: false }],
+    });
+    expect(added.stories[2].shownModes).toBe(false);
+    const { text } = await call('add_stories', {
+      collectionId: created.collectionId,
+      stories: [{ storyId: 'example-button--primary', modes: ['nope'] }],
+    });
+    expect(text).toContain('has no mode "nope"');
+    expect((await callJson('get_collection', { collectionId: created.collectionId })).stories).toHaveLength(3);
+  });
+
+  it("start_thread pins to a mode's frame and list_threads reports it", async () => {
+    await reportModes();
+    const story = await callJson('start_thread', {
+      collectionId: 'design-review',
+      body: 'Is the dark border too faint?',
+      anchor: { type: 'story', itemId: 'item-button01', mode: 'dark' },
+    });
+    expect(story.location).toMatchObject({ type: 'story', itemId: 'item-button01', mode: 'dark' });
+    const element = await callJson('start_thread', {
+      collectionId: 'design-review',
+      body: 'Label contrast?',
+      anchor: { type: 'element', itemId: 'item-button01', mode: 'dark mobile', target: { selector: 'button' } },
+    });
+    expect(element.location).toMatchObject({ type: 'element', mode: 'dark mobile', selector: 'button' });
+    const stored = (await readCollection('design-review')).threads.slice(-2).map((thread) => thread.anchor);
+    expect(stored).toEqual([
+      expect.objectContaining({ type: 'story', mode: 'dark' }),
+      expect.objectContaining({ type: 'element', mode: 'dark mobile' }),
+    ]);
+    const { threads } = await callJson('list_threads', { collectionId: 'design-review', author: 'agent' });
+    expect(threads.map((thread: ThreadSummary) => (thread.location as { mode?: string }).mode)).toEqual(
+      expect.arrayContaining(['dark', 'dark mobile']),
+    );
+    // Threads without a mode say nothing about one.
+    const { threads: all } = await callJson('list_threads', { collectionId: 'design-review', author: 'user' });
+    for (const thread of all) expect(thread.location).not.toHaveProperty('mode');
+  });
+
+  it('refuses a thread mode the story lacks or the collection does not show for it', async () => {
+    await reportModes();
+    const before = await fileText();
+    const ask = (mode: string) =>
+      call('start_thread', {
+        collectionId: 'design-review',
+        body: 'Hi',
+        anchor: { type: 'story', itemId: 'item-button01', mode },
+      });
+    expect((await ask('sepia')).text).toContain('anchor.mode: story "example-button--primary" has no mode "sepia"');
+    expect(await fileText()).toBe(before);
+    await callJson('set_story_modes', { collectionId: 'design-review', itemId: 'item-button01', modes: ['dark'] });
+    expect((await ask('dark mobile')).text).toContain('shows only "dark"');
+    await callJson('set_story_modes', { collectionId: 'design-review', itemId: 'item-button01', modes: false });
+    expect((await ask('dark')).text).toContain('is shown without modes');
   });
 });
 

@@ -5,7 +5,8 @@ import { expect, userEvent, waitFor, within } from 'storybook/test';
 
 import { COLLECTION_REQUEST, COLLECTION_RESPONSE, decodeCollectionMessage, encodeCollectionMessage } from '../channel';
 import { type CollectionFile, type CollectionView as View, createCollectionFile } from '../collection-file';
-import { withLightAndDark } from '../stories-support';
+import { lightAndDark } from '../../.storybook/modes';
+import { withThemedPane } from '../stories-support';
 import { CollectionRouteView } from './CollectionRouteView';
 import { CollectionPage } from './collection/CollectionPage';
 
@@ -77,8 +78,8 @@ const writes = () => requests.filter((op) => !['list', 'get'].includes(op) && !o
 const meta = {
   title: 'Addon/Collection page',
   component: CollectionRouteView,
-  decorators: [withLightAndDark],
-  parameters: { layout: 'fullscreen', paneHeight: 360 },
+  decorators: [withThemedPane],
+  parameters: { layout: 'fullscreen', paneHeight: 360, chromatic: { modes: lightAndDark } },
   args: {
     state: { kind: 'ready', collection: emptyCollection },
     renderCollection: (collection) => <CollectionPage collection={collection} channel={offline} />,
@@ -88,16 +89,24 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** No two stories overlap, once every one has a place. */
+/**
+ * No two stories overlap, once every one has a place and the layout has caught up with their measured
+ * sizes (a frame grows as its story loads, and the stories below move down a frame later).
+ */
 async function expectPlacedApart(root: HTMLElement, count: number) {
   const items = [...root.querySelectorAll<HTMLElement>('[data-colab-item]')];
   await expect(items).toHaveLength(count);
   await waitFor(() => expect(items.every((item) => item.dataset.colabPosition)).toBe(true));
-  const boxes = items.map((item) => item.getBoundingClientRect());
-  const overlap = boxes.some((a, i) =>
-    boxes.some((b, j) => i < j && a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom),
+  await waitFor(
+    () => {
+      const boxes = items.map((item) => item.getBoundingClientRect());
+      const overlap = boxes.some((a, i) =>
+        boxes.some((b, j) => i < j && a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom),
+      );
+      return expect(overlap).toBe(false);
+    },
+    { timeout: 5000 },
   );
-  await expect(overlap).toBe(false);
   return items;
 }
 
@@ -110,10 +119,10 @@ const positionOf = (item: HTMLElement) => item.dataset.colabPosition!.split(',')
 export const Empty: Story = {
   play: async ({ canvasElement }) => {
     const page = within(canvasElement);
-    await expect(page.getAllByText('Checkout review has no stories yet')).toHaveLength(2);
+    await expect(page.getAllByText('Checkout review has no stories yet')).toHaveLength(1);
     const button = page.getAllByRole('button', { name: 'Arrange stories' })[0]!;
     await expect(button).toHaveAttribute('aria-disabled', 'true');
-    await expect(page.getAllByRole('region', { name: /on a canvas/ })).toHaveLength(2);
+    await expect(page.getAllByRole('region', { name: /on a canvas/ })).toHaveLength(1);
     // Left to right (and in Tab order): layout controls, a divider, then Comments.
     const bar = button.closest<HTMLElement>('[data-colab-collection-toolbar]')!;
     const order = [
@@ -460,4 +469,191 @@ export const BadFileName: Story = {
 /** The collection server did not answer, e.g. in a static build. */
 export const ServerUnavailable: Story = {
   args: { state: { kind: 'error', message: 'Timed out waiting for the collection server (get)' } },
+};
+
+/**
+ * Stories with Chromatic modes (`parameters.chromatic.modes`; see `.storybook/modes.ts`): Button ›
+ * Themed has four (light and dark, mobile and desktop), Header › Themed one (dark), Button › Secondary
+ * none.
+ */
+const MODE_STORIES = ['example-button--themed', 'example-header--themed', 'example-button--secondary'];
+
+function modesCollection(view: View, id = 'modes-review'): CollectionFile {
+  return {
+    ...emptyCollection,
+    id,
+    name: 'Modes review',
+    view,
+    items: MODE_STORIES.map((storyId, index) => ({
+      id: `item_${index}`,
+      storyId,
+      ...(index === 0 ? { note: 'Check the label contrast in dark.' } : {}),
+    })),
+  };
+}
+
+/** The mode frames each item shows, by item id, in one pane. */
+function modeFramesOf(pane: HTMLElement) {
+  const frames = (id: string) =>
+    [...pane.querySelectorAll<HTMLElement>(`[data-colab-item="${id}"] [data-story-frame-mode]`)].map(
+      (frame) => frame.dataset.storyFrameMode,
+    );
+  return { button: frames('item_0'), header: frames('item_1'), plain: frames('item_2') };
+}
+
+/**
+ * In a pane: each story with modes is a group with its title once and a frame per mode, labelled with
+ * the mode's name, in the story's order; a story without modes is one frame. Each mode frame loads
+ * with its mode's globals and viewport.
+ */
+async function expectModeFrames(canvasElement: HTMLElement) {
+  const pane = canvasElement.querySelector<HTMLElement>('[data-theme]')!;
+  // Each story's modes load on their own: wait for all of them.
+  await waitFor(
+    () =>
+      expect(modeFramesOf(pane)).toEqual({
+        button: ['light mobile', 'dark mobile', 'light desktop', 'dark desktop'],
+        header: ['dark'],
+        plain: [],
+      }),
+    { timeout: 5000 },
+  );
+  const group = pane.querySelector<HTMLElement>('[data-colab-item="item_0"]')!;
+  await expect(group.querySelectorAll('[data-colab-group-header] [data-story-frame-title]')).toHaveLength(1);
+  await expect(group.querySelector('[data-colab-mode-count]')).toHaveTextContent('4 modes');
+  await expect(pane.querySelector('[data-colab-item="item_2"] [data-story-frame]')).not.toBeNull();
+  const toggle = within(pane).getByRole('switch', { name: 'Modes' });
+  await expect(toggle).toHaveAttribute('aria-checked', 'true');
+  // The dark mobile frame loads at Small mobile, with its theme and background globals.
+  await waitFor(() =>
+    expect(group.querySelector('[data-colab-mode="dark mobile"] iframe')?.getAttribute('src')).toMatch(
+      /globals=theme%3Adark%3Bbackgrounds\.value%3Adark%3Bviewport\.value%3Amobile1/,
+    ),
+  );
+}
+
+/** No two stories overlap, and each story's mode frames sit inside its own group, side by side. */
+async function expectGroupsApart(canvasElement: HTMLElement) {
+  const pane = canvasElement.querySelector<HTMLElement>('[data-theme]')!;
+  const root = pane.querySelector<HTMLElement>('[data-colab-canvas]')!;
+  const items = await expectPlacedApart(root, MODE_STORIES.length);
+  const group = items[0]!.getBoundingClientRect();
+  const modes = [...items[0]!.querySelectorAll('[data-colab-mode]')].map((mode) => mode.getBoundingClientRect());
+  await expect(modes.every((mode) => mode.left >= group.left && mode.right <= group.right + 0.5)).toBe(true);
+  await expect(new Set(modes.map((mode) => Math.round(mode.top))).size).toBe(1);
+  return items;
+}
+
+/**
+ * Laid out as a grid (no positions), with modes: each story with modes is one unit on the canvas, its
+ * title once and its mode frames side by side; the grid makes room for the whole group.
+ */
+export const ModesGrid: Story = {
+  name: 'Modes, grid',
+  args: { state: { kind: 'ready', collection: modesCollection('grid') } },
+  parameters: { paneHeight: 560 },
+  play: async ({ canvasElement }) => {
+    await expectModeFrames(canvasElement);
+    await expectGroupsApart(canvasElement);
+  },
+};
+
+/** Laid out as rows, with modes: one unit under the other, left edges aligned. */
+export const ModesRows: Story = {
+  name: 'Modes, rows',
+  args: { state: { kind: 'ready', collection: modesCollection('rows', 'modes-review-rows') } },
+  parameters: { paneHeight: 560 },
+  play: async ({ canvasElement }) => {
+    await expectModeFrames(canvasElement);
+    const items = await expectGroupsApart(canvasElement);
+    await waitFor(() => expect(new Set(items.map((item) => positionOf(item)[0])).size).toBe(1));
+  },
+};
+
+/** Laid out as columns, with modes: units side by side, tops aligned. */
+export const ModesColumns: Story = {
+  name: 'Modes, columns',
+  args: { state: { kind: 'ready', collection: modesCollection('columns', 'modes-review-columns') } },
+  parameters: { paneHeight: 560 },
+  play: async ({ canvasElement }) => {
+    await expectModeFrames(canvasElement);
+    const items = await expectGroupsApart(canvasElement);
+    await waitFor(() => expect(new Set(items.map((item) => positionOf(item)[1])).size).toBe(1));
+  },
+};
+
+/** Placed, with modes: a group sits at its item's position, its frames side by side. */
+export const ModesPlaced: Story = {
+  name: 'Modes, placed',
+  args: {
+    state: {
+      kind: 'ready',
+      collection: {
+        ...modesCollection('grid', 'modes-review-placed'),
+        items: modesCollection('grid').items.map((item, index) => ({
+          ...item,
+          position: [
+            { x: 0, y: 0 },
+            { x: 0, y: 1200 },
+            { x: 900, y: 1200 },
+          ][index],
+        })),
+      },
+    },
+  },
+  parameters: { paneHeight: 560 },
+  play: async ({ canvasElement }) => {
+    await expectModeFrames(canvasElement);
+    const items = await expectGroupsApart(canvasElement);
+    await expect(items.map(positionOf)).toEqual([
+      [0, 0],
+      [0, 1200],
+      [900, 1200],
+    ]);
+  },
+};
+
+/**
+ * Modes turned off with the toolbar's Modes toggle (remembered for the collection in this browser):
+ * every story shows once. Pressing it again shows the modes.
+ */
+export const ModesHidden: Story = {
+  name: 'Modes, hidden',
+  beforeEach: () => {
+    localStorage.setItem('addon-colab/modes-hidden/modes-review-hidden', 'hidden');
+    return () => localStorage.removeItem('addon-colab/modes-hidden/modes-review-hidden');
+  },
+  args: { state: { kind: 'ready', collection: modesCollection('grid', 'modes-review-hidden') } },
+  parameters: { paneHeight: 560 },
+  play: async ({ canvasElement }) => {
+    const pane = canvasElement.querySelector<HTMLElement>('[data-theme]')!;
+    const toggle = await within(pane).findByRole('switch', { name: 'Modes' }, { timeout: 5000 });
+    await expect(toggle).toHaveAttribute('aria-checked', 'false');
+    await expect(modeFramesOf(pane)).toEqual({ button: [], header: [], plain: [] });
+    await expect(pane.querySelectorAll('[data-story-frame]')).toHaveLength(MODE_STORIES.length);
+  },
+};
+
+/** An item can narrow a story's modes (`modes: [...]`) or turn them off (`modes: false`). */
+export const ModesNarrowed: Story = {
+  name: 'Modes, narrowed per story',
+  args: {
+    state: {
+      kind: 'ready',
+      collection: {
+        ...modesCollection('columns', 'modes-review-narrowed'),
+        items: [
+          { id: 'item_0', storyId: 'example-button--themed', modes: ['dark desktop', 'dark mobile'] },
+          { id: 'item_1', storyId: 'example-header--themed', modes: false },
+          { id: 'item_2', storyId: 'example-button--secondary' },
+        ],
+      },
+    },
+  },
+  parameters: { paneHeight: 560 },
+  play: async ({ canvasElement }) => {
+    const pane = canvasElement.querySelector<HTMLElement>('[data-theme]')!;
+    await waitFor(() => expect(modeFramesOf(pane).button).toHaveLength(2), { timeout: 5000 });
+    await expect(modeFramesOf(pane)).toEqual({ button: ['dark mobile', 'dark desktop'], header: [], plain: [] });
+  },
 };

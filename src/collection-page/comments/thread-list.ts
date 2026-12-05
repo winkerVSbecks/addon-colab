@@ -4,6 +4,7 @@
  * story was removed), the counts on the filters and groups, and which open thread comes next.
  */
 import type { Author, StoryItem, Thread } from '../../collection-file';
+import { describeTarget, threadFrameMode } from './comment-pins';
 
 export type ThreadFilter = 'open' | 'waiting' | 'resolved' | 'all';
 
@@ -160,4 +161,29 @@ export function spokenExcerpt(body: string): string {
   const cut = text.slice(0, SPOKEN_EXCERPT);
   const space = cut.lastIndexOf(' ');
   return `${space > SPOKEN_EXCERPT * 0.6 ? cut.slice(0, space) : cut}…`;
+}
+
+/**
+ * What a thread is about, for its row and conversation: "button “Log in” in Header / Logged In", a
+ * story's name, or the collection. A thread made on a mode names it after the story ("Button /
+ * Themed · dark desktop"). A thread with no frame on the page says so: its story was removed, or
+ * (when `shownModes`, each item's modes shown as frames, is given) its mode is not shown.
+ */
+export function threadAbout(
+  thread: Thread,
+  items: readonly StoryItem[],
+  storyName: (storyId: string) => string,
+  shownModes?: ReadonlyMap<string, readonly string[]>,
+): string {
+  const { anchor } = thread;
+  if (anchor.type === 'collection') return 'The whole collection';
+  const storyId = anchor.type === 'element' ? anchor.target.storyId : anchor.storyId;
+  const name = anchor.mode === undefined ? storyName(storyId) : `${storyName(storyId)} · ${anchor.mode}`;
+  const where = !items.some((item) => item.id === anchor.itemId)
+    ? ' (no longer in the collection)'
+    : shownModes && threadFrameMode(anchor, shownModes.get(anchor.itemId) ?? []) === false
+      ? ' (mode not on the page)'
+      : '';
+  if (anchor.type === 'element') return `${describeTarget(anchor.target)} in ${name}${where}`;
+  return `${name}${where}`;
 }

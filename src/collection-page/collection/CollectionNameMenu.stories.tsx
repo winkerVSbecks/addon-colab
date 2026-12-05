@@ -5,7 +5,8 @@ import { styled } from 'storybook/theming/emotion';
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 
 import type { CollectionListing, CollectionUiRequest } from '../../channel';
-import { withLightAndDark, withUiTheme } from '../../stories-support';
+import { lightAndDark } from '../../../.storybook/modes';
+import { withThemedPane } from '../../stories-support';
 import { CollectionNameMenuView, CollectionNamePanel } from './CollectionNameMenu';
 import { CollectionToolbar } from './CollectionToolbar';
 
@@ -42,7 +43,8 @@ const Popover = styled.div(({ theme }) => ({
 const meta = {
   title: 'Addon/Collection page/Collection menu',
   component: CollectionNamePanel,
-  decorators: [withLightAndDark],
+  decorators: [withThemedPane],
+  parameters: { chromatic: { modes: lightAndDark } },
   render: (args) => (
     <Popover>
       <CollectionNamePanel {...args} />
@@ -75,11 +77,13 @@ interface ToolbarArgs {
   width: number;
   name: string;
   onRequest: (request: CollectionUiRequest) => void;
+  /** Shows the Modes switch, as on a collection with a story that has modes. */
+  modes?: boolean;
 }
 
 type ToolbarStory = StoryObj<ToolbarArgs>;
 
-const renderToolbar = ({ width, name, onRequest }: ToolbarArgs) => (
+const renderToolbar = ({ width, name, onRequest, modes }: ToolbarArgs) => (
   <Frame width={width}>
     <CollectionToolbar
       name={name}
@@ -96,6 +100,7 @@ const renderToolbar = ({ width, name, onRequest }: ToolbarArgs) => (
       onArrange={fn()}
       onCommentingChange={fn()}
       openThreads={3}
+      modes={modes ? { shown: true, onChange: fn() } : undefined}
     />
   </Frame>
 );
@@ -105,13 +110,10 @@ const renderToolbar = ({ width, name, onRequest }: ToolbarArgs) => (
  * arrow keys move, Escape closes with focus back on the name, and choosing asks the manager to act.
  */
 export const InTheToolbar: ToolbarStory = {
-  decorators: [withUiTheme],
-  parameters: { uiTheme: 'light' },
   args: { width: 720, name: 'Checkout review', onRequest: fn() },
   render: renderToolbar,
   play: async ({ canvasElement, args }) => {
     const body = within(canvasElement.ownerDocument.body);
-    // The light toolbar (the story shows a light and a dark one).
     const bar = canvasElement.querySelector<HTMLElement>('[data-colab-collection-toolbar]')!;
     const button = within(bar).getByRole('button', { name: /collection menu/ });
     button.focus();
@@ -161,6 +163,25 @@ export const InANarrowToolbar: ToolbarStory = {
   },
 };
 
+/** The same narrow toolbar with the Modes switch: it gives way to its icon too, and nothing overflows. */
+export const InANarrowToolbarWithModes: ToolbarStory = {
+  ...InANarrowToolbar,
+  args: { ...InANarrowToolbar.args, modes: true },
+};
+
+/** The toolbar with the Modes switch, between the viewport menu and the divider before Comments. */
+export const WithModes: ToolbarStory = {
+  args: { width: 720, name: 'Checkout review', onRequest: fn(), modes: true },
+  render: renderToolbar,
+  play: async ({ canvasElement }) => {
+    const bar = canvasElement.querySelector<HTMLElement>('[data-colab-collection-toolbar]')!;
+    await expect(bar.scrollWidth).toBeLessThanOrEqual(bar.clientWidth);
+    const toggle = within(bar).getByRole('switch', { name: 'Modes' });
+    await expect(toggle).toHaveAttribute('aria-checked', 'true');
+    await expect(toggle.nextElementSibling).toHaveAttribute('data-colab-toolbar-divider');
+  },
+};
+
 const LONG_NAME = 'Onboarding flow, second pass with the new illustrations and the reworked empty states';
 
 /**
@@ -168,8 +189,6 @@ const LONG_NAME = 'Onboarding flow, second pass with the new illustrations and t
  * its ellipsis.
  */
 export const WithALongName: ToolbarStory = {
-  decorators: [withUiTheme],
-  parameters: { uiTheme: 'light' },
   args: { width: 480, name: LONG_NAME, onRequest: fn() },
   render: (args) => (
     <>

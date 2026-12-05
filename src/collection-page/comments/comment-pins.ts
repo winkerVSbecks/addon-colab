@@ -8,6 +8,7 @@
  *   the pin falls back to the frame's corner and is `detached`.
  * An anchor whose frame is no longer in the collection has no place on the page (`orphan`); the comment
  * still shows in the list. A `collection` anchor (about the collection as a whole) has no pin at all.
+ * A story shown in its modes has a frame per mode: a thread goes on its mode's frame (`threadFrameMode`).
  */
 import type { Anchor, ElementTarget, Thread as Comment } from '../../collection-file';
 
@@ -46,6 +47,25 @@ export function anchorStoryId(anchor: Anchor): string | undefined {
   if (anchor.type === 'element') return anchor.target.storyId;
   if (anchor.type === 'story') return anchor.storyId;
   return undefined;
+}
+
+/** The mode an anchor was made on, if any (`anchor.mode`; collection anchors have none). */
+export function anchorMode(anchor: Anchor): string | undefined {
+  return anchor.type === 'collection' ? undefined : anchor.mode;
+}
+
+/**
+ * Which of its story's frames a thread is drawn on, given the modes its item shows as frames (in
+ * order; empty when the story is one frame):
+ * - a thread made on a mode goes on that mode's frame; when the mode is not shown (hidden, narrowed
+ *   away, or gone from the story), it is not on the page, `false`, and lists like an orphan;
+ * - a thread without a mode goes on the story's one frame, or, when the story shows its modes, on the
+ *   first mode's frame (where every comment went before modes).
+ * The result is the mode's name, `undefined` for the story's one frame, or `false`.
+ */
+export function threadFrameMode(anchor: PinnedAnchor, shownModes: readonly string[]): string | undefined | false {
+  if (anchor.mode !== undefined) return shownModes.includes(anchor.mode) ? anchor.mode : false;
+  return shownModes[0];
 }
 
 export function pinPlacement(

@@ -15,6 +15,7 @@ import type { Channel } from 'storybook/internal/channels';
 import type {
   CollectionFile,
   CollectionView,
+  ItemModes,
   Reply,
   StoryItem,
   TargetIdentityFacts,
@@ -156,6 +157,14 @@ export interface CollectionOperations {
     result: { collection: CollectionFile; item: StoryItem };
   };
   /**
+   * Which of the story's modes the item shows: mode names, `false` for the story once without modes,
+   * or `null` to go back to every mode the story has.
+   */
+  setItemModes: {
+    args: { collectionId: string; itemId: string; modes: ItemModes | null };
+    result: { collection: CollectionFile; item: StoryItem };
+  };
+  /**
    * Places stories on the canvas view, in one write: each entry sets an item's position, or with
    * `null` removes it (the canvas then lays the story out automatically). Entries that change nothing
    * are skipped; when none changes anything, nothing is written.
@@ -214,6 +223,13 @@ export interface CollectionOperations {
    * memory only; the latest report wins. An empty list forgets it.
    */
   reportViewportOptions: { args: { options: ViewportOption[] }; result: { count: number } };
+  /**
+   * The page says which Chromatic modes stories have (the names in their `parameters.chromatic.modes`,
+   * in declared order, without disabled ones; an empty list for none), so the agent tools can list
+   * and check them: the server cannot read story parameters. Kept in the dev server's memory only;
+   * the latest report for a story wins.
+   */
+  reportStoryModes: { args: { modes: Record<string, string[]> }; result: { count: number } };
 }
 
 export type CollectionOperation = keyof CollectionOperations;
@@ -235,6 +251,7 @@ export const COLLECTION_OPERATIONS = [
   'moveItem',
   'setItemNote',
   'setItemViewport',
+  'setItemModes',
   'setItemPositions',
   'addThread',
   'addReply',
@@ -245,6 +262,7 @@ export const COLLECTION_OPERATIONS = [
   'deleteThread',
   'restoreThread',
   'reportViewportOptions',
+  'reportStoryModes',
 ] as const satisfies readonly CollectionOperation[];
 
 /**

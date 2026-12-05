@@ -6,6 +6,7 @@ import { addons, types } from 'storybook/manager-api';
 import { type ChannelLike, onCollectionChanged } from './channel';
 import { ADDON_ID } from './constants';
 import { CollectionDialogHost, CollectionTool } from './manager/CollectionTool';
+import { registerViewModes } from './manager/ViewModesTool';
 import { registerAddStories } from './manager/add-stories';
 import { trackBrokenCollections } from './manager/broken-status';
 import { holdStorybookZoomOnCollections, installCollectionLayout } from './manager/layout';
@@ -35,6 +36,8 @@ const hasCollectionServer = (globalThis as { CONFIG_TYPE?: string }).CONFIG_TYPE
 if (hasCollectionServer) installCollectionLayout(addons);
 
 addons.register(ADDON_ID, (api) => {
+  // "View modes": a story's modes side by side. Also in a static build, where they cannot be saved.
+  registerViewModes(api, { canSave: hasCollectionServer });
   if (!hasCollectionServer) return;
 
   // Collections toolbar menu: new, rename, delete, and the list of collections.

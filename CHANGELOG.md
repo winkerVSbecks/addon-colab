@@ -4,6 +4,13 @@ All notable changes to `storybook-addon-colab` are recorded here. The format fol
 
 ## [Unreleased]
 
+### Added
+
+- **Modes.** A collection shows each story in its [Chromatic modes](https://www.chromatic.com/docs/modes/) (`parameters.chromatic.modes`): one labelled frame per mode, side by side as one unit on the canvas, with each mode's globals and viewport applied. **Arrange** and snapping treat the group as one story, using its full size, and opening a thread on a mode's frame fits that frame. **Modes** in the collection toolbar (on by default, remembered per collection) switches between stories in their modes and each story once. A collection can show only some of a story's modes, or none (`modes` on an item in the collection file). See [Modes](README.md#modes).
+- **Agent tools for modes.** `find_stories` and `get_collection` list each story's mode names (once a collection page has shown the story: the dev server can't read story parameters). New tool `set_story_modes` narrows the modes a collection shows for a story; `create_collection` and `add_stories` take `modes` per story. `start_thread` takes a `mode` on story and element anchors, and `list_threads` reports a thread's `location.mode`. Reconnect your agent to pick up the new tool.
+- **View modes from any story.** **Modes** in Storybook's toolbar, shown on stories that have modes, shows the open story's modes side by side on its own page. Nothing is saved unless you choose **Save as collection**. Also in static builds, without saving. The story still renders under the page, so its play function runs on the story, also when a link or a reload opens the page.
+- Collection files stay `schemaVersion: 3`; items gain an optional `modes`, and story and element anchors an optional `mode`. Files without them read as before.
+
 ## [0.3.0] - 2026-12-05
 
 Every collection is now a canvas. Grid, Rows and Columns are no longer views you switch between: they are ways to arrange the stories on the canvas, once, from the **Arrange** menu.

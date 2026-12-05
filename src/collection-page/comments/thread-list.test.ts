@@ -11,6 +11,7 @@ import {
   waitingBadge,
   waitingOnUser,
   spokenExcerpt,
+  threadAbout,
 } from './thread-list';
 
 const items: StoryItem[] = [
@@ -161,5 +162,58 @@ describe('spokenExcerpt', () => {
 
   it('cuts a long unbroken string at 150 characters', () => {
     expect(spokenExcerpt(`https://example.com/${'a'.repeat(500)}`)).toHaveLength(151);
+  });
+});
+
+describe('threadAbout', () => {
+  const name = (storyId: string) => storyId.replace('--', ' / ');
+  const story = (itemId: string, mode?: string): Anchor => ({
+    type: 'story',
+    itemId,
+    storyId: 'button--primary',
+    ...(mode ? { mode } : {}),
+  });
+  const shown = new Map([
+    ['a', ['light', 'dark']],
+    ['b', []],
+  ]);
+
+  it("names a thread's mode after its story", () => {
+    expect(threadAbout(thread('t1', story('a', 'dark')), items, name, shown)).toBe('button / primary · dark');
+    expect(threadAbout(thread('t2', story('a')), items, name, shown)).toBe('button / primary');
+  });
+
+  it('says when a thread made on a mode is not on the page', () => {
+    expect(threadAbout(thread('t3', story('a', 'dark mobile')), items, name, shown)).toBe(
+      'button / primary · dark mobile (mode not on the page)',
+    );
+    expect(threadAbout(thread('t4', story('b', 'dark')), items, name, shown)).toBe(
+      'button / primary · dark (mode not on the page)',
+    );
+    // Without the shown modes it does not guess.
+    expect(threadAbout(thread('t5', story('b', 'dark')), items, name)).toBe('button / primary · dark');
+  });
+
+  it('says when its story was removed, and names element threads', () => {
+    expect(threadAbout(thread('t6', story('gone', 'dark')), items, name, shown)).toBe(
+      'button / primary · dark (no longer in the collection)',
+    );
+    const element: Anchor = {
+      type: 'element',
+      itemId: 'a',
+      mode: 'light',
+      target: {
+        storyId: 'button--primary',
+        title: 'Button',
+        importPath: './Button.stories.ts',
+        selector: 'button',
+        html: '<button>Go</button>',
+        text: 'Go',
+        role: 'button',
+        name: 'Go',
+      },
+    };
+    expect(threadAbout(thread('t7', element), items, name, shown)).toBe('button “Go” in button / primary · light');
+    expect(threadAbout(thread('t8', { type: 'collection' }), items, name, shown)).toBe('The whole collection');
   });
 });

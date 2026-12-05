@@ -22,6 +22,13 @@
  * else `STORY_WIDTH`. A frame loads with the matching viewport global in its URL, so only frames whose
  * viewport changes reload.
  *
+ * Modes (`src/modes.ts`): a story with Chromatic modes is one unit on the canvas, a group with the
+ * story's title once and a labelled frame per mode side by side, placed at the item's position. Its
+ * full size is what Arrange, snapping and the layout use, so a group is never split or overlapped. The
+ * toolbar's Modes switch (on by default, remembered per collection in this browser) shows every story
+ * once instead; a collection can narrow a story's modes (`item.modes`). Mode frames have no width
+ * handle: each is as wide as its mode's viewport (or the story's).
+ *
  * Comments (`../comments`): the toolbar's Comments button (or `C`) turns commenting on and off.
  * On, the thread sidebar on the right (`ThreadSidebar`) is shown and a press on any story starts a
  * thread on the element under the pointer, or on the story as a whole; off, both go (the sidebar's
@@ -39,9 +46,9 @@
  */
 import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
 
-import { EmptyTabContent } from 'storybook/internal/components';
+import { Button, EmptyTabContent } from 'storybook/internal/components';
 import { SELECT_STORY } from 'storybook/internal/core-events';
-import { DragIcon } from '@storybook/icons';
+import { CloseIcon, DragIcon } from '@storybook/icons';
 import { styled } from 'storybook/theming/emotion';
 
 import { STORY_DRAG_TYPE } from '../../constants';
@@ -53,6 +60,7 @@ import {
   viewportOptions,
 } from '../../viewports';
 import { isCollectionStoryId } from '../../collection-entry';
+import type { StoryMode } from '../../modes';
 import {
   type CollectionFile,
   type Position,
@@ -89,13 +97,19 @@ import {
 import { PageNotice, type PageNoticeContent } from './PageNotice';
 import { type FrameCommentActions, FrameComments, ThreadCount } from '../comments/FrameComments';
 import { ThreadSidebar } from '../comments/ThreadSidebar';
+import { threadFrameMode } from '../comments/comment-pins';
 import { openThreadOrder, stepThread } from '../comments/thread-list';
 import { type Draft, isTyping, useCommentModeKeys, useThreads } from '../comments/use-threads';
 import { StoryFrame, storyFrameTitles } from '../frame/StoryFrame';
+import type { FrameStatus } from '../frame/frame-status';
+import { TitleLink } from '../frame/StoryFrameView';
+import { storyManagerUrl } from '../frame/frame-url';
 import { CollectionNameMenu } from './CollectionNameMenu';
 import { CollectionToolbar } from './CollectionToolbar';
 import { ViewportMenu } from './ViewportMenu';
 import { useStoryViewports } from './use-story-viewports';
+import { useStoryModes } from './use-story-modes';
+import { rememberModesShown, rememberedModesShown, shownModes } from './mode-frames';
 import type { ViewportConfig } from './viewport-config';
 import { FRAME_BORDER, STORY_WIDTH } from './collection-layout';
 
@@ -105,6 +119,8 @@ const ESTIMATED_HEIGHT = 200;
 const MOVE_THRESHOLD = 3;
 /** A story dropped from the sidebar has its title bar under the pointer. */
 const DROP_OFFSET = { x: 24, y: 16 };
+/** A press here may move the story: a frame's title bar, or the header of a story's group of modes. */
+const MOVE_HANDLES = '[data-story-frame] > header, [data-colab-group-header]';
 /** Presses on these parts of a title bar are theirs, not a move. */
 const HEADER_CONTROLS =
   'button:not([data-colab-item-grip]), input, select, textarea, [role="switch"], [role="menu"], [data-colab-viewport-trigger]';
@@ -114,6 +130,11 @@ interface CollectionPageProps {
   channel: ChannelLike;
   /** The project's Storybook viewport configuration; Storybook's defaults when absent. */
   viewports?: ViewportConfig;
+  /**
+   * False: the name is plain text, not the collection menu. For a collection that is not saved (a
+   * "View modes" page), which can't be renamed, deleted or added to from the manager.
+   */
+  collectionMenu?: boolean;
 }
 
 const Page = styled.div({
@@ -138,13 +159,62 @@ const Item = styled.div(({ theme }) => ({
   cursor: 'default',
   '&:focus-within': { zIndex: 1 },
   '&[data-moving]': { zIndex: 2 },
-  '& [data-story-frame] > header': { cursor: 'move', userSelect: 'none' },
+  '& [data-story-frame] > header, & [data-colab-group-header]': { cursor: 'move', userSelect: 'none' },
+  '& [data-colab-group-header] button': { cursor: 'pointer' },
   '& [data-story-frame] > header button': { cursor: 'pointer' },
   '& [data-story-frame-title]': { cursor: 'move', WebkitUserDrag: 'none' },
-  '&[data-moving] [data-story-frame]': {
+  '&[data-moving] [data-story-frame], &[data-moving] [data-colab-mode-group]': {
     boxShadow: `0 0 0 2px ${theme.color.secondary}, 0 8px 24px rgba(0, 0, 0, 0.18)`,
   },
 }));
+
+/** Space between the frames of one story's modes. */
+const MODE_GAP = 16;
+/** Padding around a group of mode frames (inside its measured box, so snapping and Arrange see it). */
+const GROUP_PADDING = 8;
+/** A group's header and the gap under it, before it is measured. */
+const GROUP_HEADER = 32;
+
+/**
+ * A story shown in its modes: one unit with the story's title once, then a frame per mode side by
+ * side. Its background marks the frames as one story.
+ */
+const Group = styled.div(({ theme }) => ({
+  display: 'flex',
+  flexDirection: 'column',
+  gap: 4,
+  padding: GROUP_PADDING,
+  borderRadius: theme.appBorderRadius + 4,
+  background: theme.background.hoverable,
+}));
+
+const GroupHeader = styled.header({ display: 'flex', alignItems: 'center', gap: 4, minHeight: 28, minWidth: 0 });
+
+const GroupActions = styled.div({ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 2, flex: 'none' });
+
+const ModeCount = styled.span(({ theme }) => ({
+  flex: 'none',
+  fontSize: theme.typography.size.s1,
+  color: theme.textMutedColor,
+  whiteSpace: 'nowrap',
+}));
+
+const GroupNote = styled.p(({ theme }) => ({
+  margin: 0,
+  fontSize: theme.typography.size.s2,
+  lineHeight: '18px',
+  color: theme.textMutedColor,
+  whiteSpace: 'pre-wrap',
+  overflowWrap: 'anywhere',
+}));
+
+/** The frames of one story's modes, side by side in one row, tops aligned. */
+const ModeFrames = styled.div({
+  display: 'flex',
+  alignItems: 'flex-start',
+  gap: MODE_GAP,
+  '& > *': { flex: 'none', minWidth: 0 },
+});
 
 /** Read by screen readers only (where a moved story now is). */
 const Announcer = styled.div({
@@ -213,7 +283,8 @@ const errorMessage = (error: unknown) => (error instanceof Error ? error.message
 /** What items call back with; one stable object, so items only re-render when their own props change. */
 interface ItemActions {
   remove: (item: StoryItem) => void;
-  setLive: (itemId: string, live: boolean) => void;
+  /** `key`: the item's id, or `liveKey(itemId, mode)` for one of its mode frames. */
+  setLive: (key: string, live: boolean) => void;
   setViewport: (itemId: string, viewport: ViewportChoice | null) => void;
   openStory: (storyId: string) => void;
   /** A press on the title bar, which may become a move. */
@@ -221,7 +292,8 @@ interface ItemActions {
   /** An arrow key on the grip. */
   nudge: (itemId: string, by: Point) => void;
   /** The story's frame size, whenever it changes. */
-  measure: (itemId: string, size: Size) => void;
+  /** `modes`: how many mode frames the story showed when it was measured (0: one frame). */
+  measure: (itemId: string, size: Size, modes: number) => void;
   /** The current zoom. */
   zoom: () => number;
   /** A width drag in progress. */
@@ -262,10 +334,14 @@ interface CollectionItemProps {
   frame: ItemViewport;
   /** The story's temporary width, ahead of every saved viewport. */
   temporaryWidth?: number;
+  /** The story's mode frames, when it is shown in its modes; else it is one frame. */
+  modeFrames?: readonly ModeFrame[];
+  /** The modes whose frames are live, one name per line. */
+  liveModes?: string;
   options: readonly ViewportOption[];
   live: boolean;
   actions: { readonly current: ItemActions | null };
-  /** The item's threads, open and resolved. */
+  /** The item's threads, open and resolved; each frame draws those on it (`threadFrameMode`). */
   threads: readonly Thread[] | undefined;
   commentMode: boolean;
   /** The thread being written, when it is on this item. */
@@ -275,6 +351,41 @@ interface CollectionItemProps {
   /** A request to bring the open thread into view, when it is on this item. */
   reveal: number | null;
   commentActions: { readonly current: FrameCommentActions | null };
+}
+
+/** One frame of a story shown in its modes. */
+interface ModeFrame {
+  mode: StoryMode;
+  frame: ItemViewport;
+}
+
+const NO_MODES: readonly string[] = [];
+
+/**
+ * An item's threads by the frame they are drawn on (a mode's name, or `undefined` for the story's one
+ * frame). Threads whose mode is not shown are on no frame.
+ */
+function threadsByFrame(threads: readonly Thread[] | undefined, shown: readonly string[]) {
+  const map = new Map<string | undefined, Thread[]>();
+  for (const thread of threads ?? []) {
+    if (thread.anchor.type === 'collection') continue;
+    const frame = threadFrameMode(thread.anchor, shown);
+    if (frame === false) continue;
+    const list = map.get(frame);
+    if (list) list.push(thread);
+    else map.set(frame, [thread]);
+  }
+  return map;
+}
+
+/** The key a mode frame's Live switch is kept under. */
+const liveKey = (itemId: string, mode: string) => `${itemId}\n${mode}`;
+
+/** Whether two lists of mode frames show the same modes at the same sizes. */
+function sameModeFrames(a: readonly ModeFrame[], b: readonly ModeFrame[]): boolean {
+  return (
+    a.length === b.length && a.every((entry, index) => entry.mode === b[index]!.mode && entry.frame === b[index]!.frame)
+  );
 }
 
 /** Whether two frames have the same values (an `ItemViewport` holds only primitives). */
@@ -289,6 +400,8 @@ const CollectionItem = memo(function CollectionItem({
   moving = false,
   frame,
   temporaryWidth,
+  modeFrames,
+  liveModes = '',
   options,
   live,
   actions,
@@ -303,55 +416,175 @@ const CollectionItem = memo(function CollectionItem({
   const title = titles.full;
   const openCount = threads?.filter((thread) => thread.status === 'open').length ?? 0;
   const ref = useRef<HTMLDivElement>(null);
+  const shownModeNames = useMemo(() => modeFrames?.map((entry) => entry.mode.name) ?? NO_MODES, [modeFrames]);
+  const frameThreads = useMemo(() => threadsByFrame(threads, shownModeNames), [threads, shownModeNames]);
   // The width the width handle is showing while it is dragged or stepped.
   const [previewWidth, setPreviewWidth] = useState<number | null>(null);
   const width = temporaryWidth ?? frame.width;
+  const modeCount = useRef(0);
+  modeCount.current = modeFrames?.length ?? 0;
   useLayoutEffect(() => {
     const element = ref.current;
     if (!element) return;
     const report = () =>
-      actions.current?.measure(item.id, { width: element.offsetWidth, height: element.offsetHeight });
+      actions.current?.measure(
+        item.id,
+        { width: element.offsetWidth, height: element.offsetHeight },
+        modeCount.current,
+      );
     report();
     const observer = new ResizeObserver(report);
     observer.observe(element);
     return () => observer.disconnect();
   }, [item.id, actions]);
-  return (
-    <Item
-      ref={ref}
-      data-colab-item={item.id}
-      data-colab-item-story={item.storyId}
-      data-moving={moving ? '' : undefined}
-      data-colab-position={`${position.x},${position.y}`}
-      style={{ left: position.x, top: position.y }}
-      onPointerDown={(event) => {
-        if (event.button !== 0) return;
-        const target = event.target as Element;
-        if (!target.closest('[data-story-frame] > header') || target.closest(HEADER_CONTROLS)) return;
-        actions.current?.pressHeader(item.id, event);
+  const grip = (
+    <Grip
+      type="button"
+      aria-label={`Move ${title}. Drag its title bar, or press the arrow keys (Shift for larger steps)`}
+      aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown"
+      title="Drag to move, or press the arrow keys"
+      data-colab-item-grip=""
+      onKeyDown={(event) => {
+        const by = nudgeFor(event.key, event.shiftKey);
+        if (!by || event.altKey || event.ctrlKey || event.metaKey) return;
+        event.preventDefault();
+        event.stopPropagation();
+        actions.current?.nudge(item.id, by);
       }}
     >
+      <DragIcon />
+    </Grip>
+  );
+  const viewportMenu = (
+    <ViewportMenu
+      scope="item"
+      options={options}
+      value={item.viewport}
+      onChange={(choice) => actions.current?.setViewport(item.id, choice)}
+      defaultLabel={frame.defaultLabel}
+      defaultHint={frame.defaultHint}
+      own={item.viewport ? frame.label : undefined}
+      label={frame.label}
+      type={frame.type}
+      ariaLabel={`Viewport for ${title}`}
+    />
+  );
+  // Comments on one frame: the story's one frame (`frameMode` undefined) or one mode's.
+  const comments = (
+    overlay: { iframe: HTMLIFrameElement | null; status: FrameStatus },
+    isLive: boolean,
+    frameMode?: string,
+  ) => {
+    const onFrame = frameThreads.get(frameMode);
+    const isOpenHere = !!openThread && !!onFrame?.some((thread) => thread.id === openThread);
+    return (
+      <FrameComments
+        itemId={item.id}
+        storyId={item.storyId}
+        frameMode={frameMode}
+        storyName={titles.short}
+        iframe={overlay.iframe}
+        status={overlay.status}
+        live={isLive}
+        threads={onFrame}
+        mode={commentMode}
+        draft={draft && threadFrameMode(draft.anchor, shownModeNames) === frameMode ? draft : null}
+        openId={isOpenHere ? openThread : null}
+        reveal={isOpenHere ? reveal : null}
+        actions={commentActions}
+      />
+    );
+  };
+  const itemProps = {
+    ref,
+    'data-colab-item': item.id,
+    'data-colab-item-story': item.storyId,
+    'data-moving': moving ? '' : undefined,
+    'data-colab-position': `${position.x},${position.y}`,
+    style: { left: position.x, top: position.y },
+    onPointerDown: (event: React.PointerEvent<HTMLDivElement>) => {
+      if (event.button !== 0) return;
+      const target = event.target as Element;
+      if (!target.closest(MOVE_HANDLES) || target.closest(HEADER_CONTROLS)) return;
+      actions.current?.pressHeader(item.id, event);
+    },
+  };
+
+  if (modeFrames?.length) {
+    // One story in its modes: the title once, then a frame per mode, labelled with its name. Each
+    // frame has the threads made on its mode (`threadFrameMode`).
+    const liveSet = new Set(liveModes ? liveModes.split('\n') : []);
+    const anyWithoutViewport = modeFrames.some((entry) => !entry.mode.viewport);
+    const count = modeFrames.length === 1 ? '1 mode' : `${modeFrames.length} modes`;
+    return (
+      <Item {...itemProps} data-colab-item-modes={modeFrames.length}>
+        <Group role="group" aria-label={`${title}, ${count}`} data-colab-mode-group="">
+          <GroupHeader data-colab-group-header="">
+            {grip}
+            <TitleLink
+              href={storyManagerUrl(item.storyId, document.baseURI)}
+              target="_top"
+              title={`${title}. Open in Storybook`}
+              data-story-frame-title=""
+              onClick={(event) => {
+                if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                event.preventDefault();
+                actions.current?.openStory(item.storyId);
+              }}
+            >
+              {titles.short}
+            </TitleLink>
+            <ModeCount data-colab-mode-count="">{count}</ModeCount>
+            <GroupActions>
+              <ThreadCount count={openCount} />
+              {/* The story's viewport only reaches modes that set none of their own. */}
+              {anyWithoutViewport && viewportMenu}
+              <Button
+                variant="ghost"
+                padding="small"
+                size="small"
+                ariaLabel="Remove"
+                onClick={() => actions.current?.remove(item)}
+              >
+                <CloseIcon />
+              </Button>
+            </GroupActions>
+          </GroupHeader>
+          {item.note && <GroupNote data-story-frame-note="">{item.note}</GroupNote>}
+          <ModeFrames data-colab-mode-frames="">
+            {modeFrames.map(({ mode, frame: modeFrame }) => {
+              const isLive = liveSet.has(mode.name);
+              return (
+                <div key={mode.name} data-colab-mode={mode.name}>
+                  <StoryFrame
+                    storyId={item.storyId}
+                    mode={mode.name}
+                    globals={mode.globals}
+                    width={modeFrame.width}
+                    viewport={modeFrame.global}
+                    hold={modeFrame.pending}
+                    live={isLive}
+                    onLiveChange={(next) => actions.current?.setLive(liveKey(item.id, mode.name), next)}
+                    onOpenStory={(storyId) => actions.current?.openStory(storyId)}
+                    overlay={(overlay) => comments(overlay, isLive, mode.name)}
+                  />
+                </div>
+              );
+            })}
+          </ModeFrames>
+        </Group>
+      </Item>
+    );
+  }
+
+  return (
+    <Item {...itemProps}>
       <StoryFrame
         storyId={item.storyId}
         width={previewWidth ?? width}
         viewport={frame.global}
         hold={frame.pending}
-        overlay={(frame) => (
-          <FrameComments
-            itemId={item.id}
-            storyId={item.storyId}
-            storyName={titles.short}
-            iframe={frame.iframe}
-            status={frame.status}
-            live={live}
-            threads={threads}
-            mode={commentMode}
-            draft={draft}
-            openId={openThread}
-            reveal={reveal}
-            actions={commentActions}
-          />
-        )}
+        overlay={(overlay) => comments(overlay, live)}
         headerActions={
           <>
             <ThreadCount count={openCount} />
@@ -363,18 +596,7 @@ const CollectionItem = memo(function CollectionItem({
                 onReset={() => actions.current?.setTemporaryWidth(item.id, null)}
               />
             )}
-            <ViewportMenu
-              scope="item"
-              options={options}
-              value={item.viewport}
-              onChange={(choice) => actions.current?.setViewport(item.id, choice)}
-              defaultLabel={frame.defaultLabel}
-              defaultHint={frame.defaultHint}
-              own={item.viewport ? frame.label : undefined}
-              label={frame.label}
-              type={frame.type}
-              ariaLabel={`Viewport for ${title}`}
-            />
+            {viewportMenu}
           </>
         }
         note={item.note}
@@ -382,24 +604,7 @@ const CollectionItem = memo(function CollectionItem({
         onLiveChange={(next) => actions.current?.setLive(item.id, next)}
         onRemove={() => actions.current?.remove(item)}
         onOpenStory={(storyId) => actions.current?.openStory(storyId)}
-        headerStart={
-          <Grip
-            type="button"
-            aria-label={`Move ${title}. Drag its title bar, or press the arrow keys (Shift for larger steps)`}
-            aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown"
-            title="Drag to move, or press the arrow keys"
-            data-colab-item-grip=""
-            onKeyDown={(event) => {
-              const by = nudgeFor(event.key, event.shiftKey);
-              if (!by || event.altKey || event.ctrlKey || event.metaKey) return;
-              event.preventDefault();
-              event.stopPropagation();
-              actions.current?.nudge(item.id, by);
-            }}
-          >
-            <DragIcon />
-          </Grip>
-        }
+        headerStart={grip}
       />
       <WidthHandle
         width={width}
@@ -417,7 +622,7 @@ const CollectionItem = memo(function CollectionItem({
   );
 });
 
-export function CollectionPage({ collection, channel, viewports }: CollectionPageProps) {
+export function CollectionPage({ collection, channel, viewports, collectionMenu = true }: CollectionPageProps) {
   // Changes this page made, shown until the store's change event brings the collection back.
   const [optimistic, setOptimistic] = useState<{ base: CollectionFile; collection: CollectionFile } | null>(null);
   const shown = optimistic && optimistic.base === collection ? optimistic.collection : collection;
@@ -438,6 +643,21 @@ export function CollectionPage({ collection, channel, viewports }: CollectionPag
   const options = useMemo(() => (viewportMap ? viewportOptions(viewportMap) : DEFAULT_VIEWPORT_OPTIONS), [viewportMap]);
   const storyIds = useMemo(() => items.map((item) => item.storyId), [items]);
   const own = useStoryViewports(storyIds, viewports?.initialGlobal);
+  // Modes (`src/modes.ts`): each story's, and whether this browser shows them for this collection.
+  const storyModes = useStoryModes(storyIds);
+  const [modesShownFor, setModesShownFor] = useState(() => ({
+    id: collection.id,
+    shown: rememberedModesShown(collection.id),
+  }));
+  const modesShown = modesShownFor.id === collection.id ? modesShownFor.shown : rememberedModesShown(collection.id);
+  const setModesShown = (shown: boolean) => {
+    setModesShownFor({ id: collection.id, shown });
+    rememberModesShown(collection.id, shown);
+  };
+  const anyModes = items.some((item) => (storyModes.get(item.storyId)?.length ?? 0) > 0);
+  // Every story's modes are known (or not shown), so each story's size is: the first fit waits for it.
+  const modesKnown =
+    !modesShown || items.every((item) => item.modes === false || storyModes.get(item.storyId) !== undefined);
   // Canvas: widths tried with the width handle, in this tab only.
   const temporary = useTemporaryWidths(collection.id, ids);
   // A saved viewport always visibly takes effect, whoever saved it (a menu here, another tab, an
@@ -457,6 +677,13 @@ export function CollectionPage({ collection, channel, viewports }: CollectionPag
   useEffect(() => {
     requestCollection(channel, 'reportViewportOptions', { options: [...options] }).catch(() => undefined);
   }, [channel, options]);
+  // The agent tools list and check mode names against what this page reports (the server cannot read
+  // story parameters). Each story's modes are reported once they are read.
+  useEffect(() => {
+    if (storyModes.size === 0) return;
+    const modes = Object.fromEntries([...storyModes].map(([storyId, list]) => [storyId, list.map((m) => m.name)]));
+    requestCollection(channel, 'reportStoryModes', { modes }).catch(() => undefined);
+  }, [channel, storyModes]);
   const typeOf = (key: string | undefined) => options.find((option) => option.key === key)?.type;
   const collectionViewport = choiceViewport(shown.viewport, options);
   const collectionChoice = shown.viewport;
@@ -473,11 +700,31 @@ export function CollectionPage({ collection, channel, viewports }: CollectionPag
     previousFrames.current = next;
     return next;
     // frameFor reads exactly these.
-  }, [items, own, collectionChoice, options]);
-  function frameFor(item: StoryItem): ItemViewport {
+  }, [items, own, collectionChoice, options, storyModes, modesShown]);
+  // Stories shown in their modes: a frame per mode. A mode's viewport wins over every viewport choice
+  // for its frame; a mode without one is sized like the story's single frame.
+  const previousModeFrames = useRef(new Map<string, readonly ModeFrame[]>());
+  const modeFrames = useMemo(() => {
+    const next = new Map<string, readonly ModeFrame[]>();
+    for (const item of items) {
+      const shownList = shownModes(storyModes.get(item.storyId), item.modes, modesShown);
+      if (!shownList.length) continue;
+      const list = shownList.map((mode) => {
+        const frame = mode.viewport ? frameFor(item, mode.viewport) : frames.get(item.id)!;
+        const previous = previousModeFrames.current.get(item.id)?.find((entry) => entry.mode === mode);
+        return { mode, frame: previous && sameItemViewport(previous.frame, frame) ? previous.frame : frame };
+      });
+      const previous = previousModeFrames.current.get(item.id);
+      next.set(item.id, previous && sameModeFrames(previous, list) ? previous : list);
+    }
+    previousModeFrames.current = next;
+    return next;
+    // frameFor reads these too (through `frames`).
+  }, [items, frames, storyModes, modesShown]);
+  function frameFor(item: StoryItem, modeViewport?: ViewportChoice): ItemViewport {
     const story = own.get(item.storyId);
     const resolved = resolveStoryViewport({
-      item: item.viewport,
+      item: modeViewport ?? item.viewport,
       story: story ?? undefined,
       collection: collectionChoice,
       options,
@@ -495,14 +742,17 @@ export function CollectionPage({ collection, channel, viewports }: CollectionPag
           : fallback.source === 'collection'
             ? (fallback.label ?? 'Collection')
             : `Auto: ${STORY_WIDTH}px`,
-      pending: story === undefined,
+      // Until its modes are known too, so a story does not load once and again in its modes.
+      pending:
+        story === undefined || (modesShown && item.modes !== false && storyModes.get(item.storyId) === undefined),
     };
   }
 
   // Layout. Each story is drawn at, in order: where it is being dragged, a position saved but
   // not yet back from the store, its position in the file, else a made-up one (`autoPositions`).
-  const [sizes, setSizes] = useState<ReadonlyMap<string, Size>>(() => new Map());
-  const measuredSizes = useRef(new Map<string, Size>());
+  // Each measured size with the number of mode frames it was measured at (see `sizeOf`).
+  const [sizes, setSizes] = useState<ReadonlyMap<string, Size & { modes: number }>>(() => new Map());
+  const measuredSizes = useRef(new Map<string, Size & { modes: number }>());
   const sizeFrame = useRef<number | undefined>(undefined);
   const [drag, setDrag] = useState<{ itemId: string; position: Position; guides: readonly SnapGuide[] } | null>(null);
   const [resizing, setResizing] = useState(false);
@@ -524,11 +774,23 @@ export function CollectionPage({ collection, channel, viewports }: CollectionPag
     if (changed) bumpPending();
   }, [collection]);
   useEffect(() => () => cancelAnimationFrame(sizeFrame.current ?? 0), []);
-  const sizeOf = (item: StoryItem): Size =>
-    sizes.get(item.id) ?? {
+  const sizeOf = (item: StoryItem): Size => {
+    const group = modeFrames.get(item.id);
+    // A size measured before the story's modes were shown (or hidden) is not its size any more.
+    const measured = sizes.get(item.id);
+    if (measured && measured.modes === (group?.length ?? 0)) return { width: measured.width, height: measured.height };
+    if (group) {
+      const width = group.reduce((sum, entry) => sum + entry.frame.width + FRAME_BORDER, 0);
+      return {
+        width: width + MODE_GAP * (group.length - 1) + 2 * GROUP_PADDING,
+        height: ESTIMATED_HEIGHT + GROUP_HEADER + 2 * GROUP_PADDING,
+      };
+    }
+    return {
       width: (temporary.widths.get(item.id) ?? frames.get(item.id)?.width ?? STORY_WIDTH) + FRAME_BORDER,
       height: ESTIMATED_HEIGHT,
     };
+  };
   const settledOf = (item: StoryItem): Position | undefined => pendingPositions.current.get(item.id) ?? item.position;
   const made = autoPositions(
     items.map((item) => ({ id: item.id, position: settledOf(item), size: sizeOf(item) })),
@@ -658,7 +920,7 @@ export function CollectionPage({ collection, channel, viewports }: CollectionPag
         (error) => fail("Couldn't remove the story", error),
       );
     },
-    setLive: (itemId, next) => setLive((current) => ({ ...current, [itemId]: next })),
+    setLive: (key, next) => setLive((current) => ({ ...current, [key]: next })),
     setViewport: (itemId, choice) => {
       temporary.set(itemId, null);
       apply((current) => setStoryItemViewport(current, itemId, choice));
@@ -740,10 +1002,10 @@ export function CollectionPage({ collection, channel, viewports }: CollectionPag
         if (element) canvasRef.current?.reveal(element.getBoundingClientRect());
       });
     },
-    measure: (itemId, size) => {
+    measure: (itemId, size, modes) => {
       const current = measuredSizes.current.get(itemId);
-      if (current && current.width === size.width && current.height === size.height) return;
-      measuredSizes.current.set(itemId, size);
+      if (current && current.width === size.width && current.height === size.height && current.modes === modes) return;
+      measuredSizes.current.set(itemId, { ...size, modes });
       if (sizeFrame.current !== undefined) return;
       sizeFrame.current = requestAnimationFrame(() => {
         sizeFrame.current = undefined;
@@ -807,15 +1069,33 @@ export function CollectionPage({ collection, channel, viewports }: CollectionPag
   const showError = useCallback((message: string) => setNotice({ tone: 'error', message }), []);
   const threadState = useThreads({ collection: shown, channel, onError: showError });
   const { mode: commentMode, setMode: setCommentMode, draft, openId, byItem, reveal, revealed } = threadState;
+  // Each item's shown modes, by name (empty: the story is one frame); threads go on their mode's frame.
+  const shownModeNames = useMemo(
+    () => new Map(items.map((item) => [item.id, modeFrames.get(item.id)?.map((entry) => entry.mode.name) ?? []])),
+    [items, modeFrames],
+  );
   const openAnchor = openId ? threadState.threads.find((thread) => thread.id === openId)?.anchor : undefined;
-  const openItem =
-    openAnchor && openAnchor.type !== 'collection' && byId.has(openAnchor.itemId) ? openAnchor.itemId : null;
+  // The open thread's frame: its item and, for a story in its modes, the mode. None when the thread
+  // is not on the page (its story was removed, or its mode is not shown).
+  const openFrame =
+    openAnchor && openAnchor.type !== 'collection' && byId.has(openAnchor.itemId)
+      ? threadFrameMode(openAnchor, shownModeNames.get(openAnchor.itemId) ?? [])
+      : false;
+  const openItem = openAnchor && openAnchor.type !== 'collection' && openFrame !== false ? openAnchor.itemId : null;
+  const openMode = openFrame === false ? undefined : openFrame;
 
-  /** Fits a story in the canvas (the area beside the sidebar); false when it is not on the page. */
-  const focusStory = useCallback((itemId: string | null) => {
-    const story = itemId
+  /**
+   * Fits a story in the canvas (the area beside the sidebar), or, for a story in its modes, the one
+   * mode's frame; false when it is not on the page.
+   */
+  const focusStory = useCallback((itemId: string | null, mode?: string) => {
+    const item = itemId
       ? pageRef.current?.querySelector<HTMLElement>(`[data-colab-item="${CSS.escape(itemId)}"]`)
       : null;
+    const story =
+      item && mode !== undefined
+        ? (item.querySelector<HTMLElement>(`[data-colab-mode="${CSS.escape(mode)}"]`) ?? item)
+        : item;
     if (!story || !canvasRef.current) return false;
     canvasRef.current.focus(story.getBoundingClientRect());
     return true;
@@ -830,14 +1110,14 @@ export function CollectionPage({ collection, channel, viewports }: CollectionPag
     ...threadState,
     openThread: threadState.open,
     revealed: (n) => {
-      focusStory(openItem);
+      focusStory(openItem, openMode);
       revealed(n);
     },
   };
   useEffect(() => {
     if (!reveal) return;
-    if (reveal.id !== openId || !focusStory(openItem)) revealed(reveal.n);
-  }, [reveal, openId, openItem, revealed, focusStory]);
+    if (reveal.id !== openId || !focusStory(openItem, openMode)) revealed(reveal.n);
+  }, [reveal, openId, openItem, openMode, revealed, focusStory]);
 
   // J and K: the next and previous open thread, in the sidebar's order.
   const threadOrder = useMemo(() => openThreadOrder(threadState.threads, items), [threadState.threads, items]);
@@ -869,6 +1149,11 @@ export function CollectionPage({ collection, channel, viewports }: CollectionPag
     const entry = byId.get(id);
     if (!entry) return null;
     const { item } = entry;
+    const group = modeFrames.get(id);
+    const liveModes = group
+      ?.filter((frame) => live[liveKey(id, frame.mode.name)])
+      .map((frame) => frame.mode.name)
+      .join('\n');
     return (
       <CollectionItem
         key={id}
@@ -876,7 +1161,9 @@ export function CollectionPage({ collection, channel, viewports }: CollectionPag
         position={positions.get(id)!}
         moving={drag?.itemId === id}
         frame={frames.get(id)!}
-        temporaryWidth={temporary.widths.get(id)}
+        temporaryWidth={group ? undefined : temporary.widths.get(id)}
+        modeFrames={group}
+        liveModes={liveModes}
         options={options}
         live={live[id] ?? false}
         actions={actions}
@@ -899,13 +1186,16 @@ export function CollectionPage({ collection, channel, viewports }: CollectionPag
     >
       <CollectionToolbar
         name={shown.name}
-        nameMenu={<CollectionNameMenu channel={channel} currentId={shown.id} name={shown.name} />}
+        nameMenu={
+          collectionMenu ? <CollectionNameMenu channel={channel} currentId={shown.id} name={shown.name} /> : undefined
+        }
         description={shown.description}
         count={items.length}
         onArrange={arrange}
         commenting={commentMode}
         onCommentingChange={setCommentMode}
         openThreads={threadState.threads.filter((thread) => thread.status === 'open').length}
+        modes={anyModes ? { shown: modesShown, onChange: setModesShown } : undefined}
         viewportMenu={
           <ViewportMenu
             scope="collection"
@@ -928,6 +1218,7 @@ export function CollectionPage({ collection, channel, viewports }: CollectionPag
           collectionId={collection.id}
           label={`Stories in ${shown.name}, on a canvas. Arrow keys pan, + and − zoom, 0 for 100%, Shift+1 to fit`}
           bounds={canvasBounds}
+          settled={modesKnown}
           readingOrder={canvasOrder}
           interacting={!!drag || resizing || dropActive}
           dropActive={dropActive}
@@ -958,6 +1249,7 @@ export function CollectionPage({ collection, channel, viewports }: CollectionPag
           <ThreadSidebar
             threads={threadState.threads}
             items={items}
+            shownModes={shownModeNames}
             openId={openId}
             onJump={threadState.jump}
             onClose={() => threadState.open(null)}

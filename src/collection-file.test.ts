@@ -30,6 +30,8 @@ import {
   setStoryItemViewport,
   setStoryItemPositions,
   samePosition,
+  sameModes,
+  setStoryItemModes,
   validateCollectionFile,
   MAX_MESSAGE_LENGTH,
 } from './collection-file';
@@ -697,6 +699,99 @@ describe('canvas positions in the file', () => {
   it('addStoryItems keeps a given position', () => {
     const { items } = addStoryItems(base(), [{ storyId: 'a--b', position: { x: 3, y: 4 } }]);
     expect(items[0]!.position).toEqual({ x: 3, y: 4 });
+  });
+});
+
+describe('modes in the file', () => {
+  const base = (): CollectionFile => expectCollection(fixture());
+  const withModes = (modes: unknown) => {
+    const collection = fixture() as unknown as { items: Record<string, unknown>[] };
+    collection.items[0]!.modes = modes;
+    return collection;
+  };
+  const withAnchorMode = (index: number, mode: unknown) => {
+    const collection = fixture() as unknown as { threads: { anchor: Record<string, unknown> }[] };
+    collection.threads[index]!.anchor.mode = mode;
+    return collection;
+  };
+  const threadIndex = (type: string) => fixture().threads.findIndex((thread) => thread.anchor.type === type);
+
+  it('reads files without modes unchanged: every mode shows, anchors have none', () => {
+    const collection = base();
+    expect(collection.items.every((item) => !('modes' in item))).toBe(true);
+    expect(collection.threads.every((thread) => !('mode' in thread.anchor))).toBe(true);
+    expect(serializeCollectionFile(collection)).toBe(serializeCollectionFile(expectCollection(fixture())));
+  });
+
+  it('accepts false and a list of mode names on an item, and round-trips them', () => {
+    expect(expectCollection(withModes(false)).items[0]!.modes).toBe(false);
+    const names = ['dark desktop', 'light mobile'];
+    const collection = expectCollection(withModes(names));
+    expect(collection.items[0]!.modes).toEqual(names);
+    const again = expectCollection(JSON.parse(serializeCollectionFile(collection)));
+    expect(again.items[0]!.modes).toEqual(names);
+    expect(
+      expectCollection(JSON.parse(serializeCollectionFile(expectCollection(withModes(false))))).items[0]!.modes,
+    ).toBe(false);
+  });
+
+  it('rejects true, an empty list, blank or duplicate names, and non-strings', () => {
+    expect(expectErrors(withModes(true))[0]).toMatch(/^items\[0\]\.modes:/);
+    expect(expectErrors(withModes([]))[0]).toMatch(/^items\[0\]\.modes: must name at least one mode/);
+    expect(expectErrors(withModes(['']))[0]).toMatch(/^items\[0\]\.modes/);
+    expect(expectErrors(withModes(['dark', 'dark']))).toEqual(['items[0].modes[1]: duplicate mode "dark"']);
+    expect(expectErrors(withModes([1]))[0]).toMatch(/^items\[0\]\.modes/);
+    expect(expectErrors(withModes('dark'))[0]).toMatch(/^items\[0\]\.modes:/);
+  });
+
+  it('keeps a mode on story and element anchors through a round trip', () => {
+    for (const type of ['story', 'element']) {
+      const index = threadIndex(type);
+      const collection = expectCollection(withAnchorMode(index, 'dark desktop'));
+      const again = expectCollection(JSON.parse(serializeCollectionFile(collection)));
+      expect(again.threads[index]!.anchor).toMatchObject({ type, mode: 'dark desktop' });
+    }
+  });
+
+  it('rejects an empty or non-string anchor mode, and drops one on a collection anchor', () => {
+    for (const type of ['story', 'element']) {
+      const index = threadIndex(type);
+      expect(expectErrors(withAnchorMode(index, ''))[0]).toMatch(new RegExp(`^threads\\[${index}\\]\\.anchor\\.mode:`));
+      expect(expectErrors(withAnchorMode(index, 3))[0]).toMatch(new RegExp(`^threads\\[${index}\\]\\.anchor\\.mode:`));
+    }
+    const index = threadIndex('collection');
+    expect('mode' in expectCollection(withAnchorMode(index, 'dark')).threads[index]!.anchor).toBe(false);
+  });
+
+  it('sets, narrows and removes an item’s modes without touching its input', () => {
+    const collection = base();
+    const id = collection.items[0]!.id;
+    const names = ['dark'];
+    const narrowed = setStoryItemModes(collection, id, names);
+    names.push('light');
+    expect(narrowed.items[0]!.modes).toEqual(['dark']);
+    expect(setStoryItemModes(narrowed, id, false).items[0]!.modes).toBe(false);
+    expect('modes' in setStoryItemModes(narrowed, id, null).items[0]!).toBe(false);
+    expect('modes' in collection.items[0]!).toBe(false);
+    expect(() => setStoryItemModes(collection, 'item-nope', false)).toThrow(CollectionEditError);
+  });
+
+  it('compares mode choices', () => {
+    expect(sameModes(undefined, undefined)).toBe(true);
+    expect(sameModes(false, false)).toBe(true);
+    expect(sameModes(['a', 'b'], ['a', 'b'])).toBe(true);
+    expect(sameModes(['a', 'b'], ['b', 'a'])).toBe(false);
+    expect(sameModes(['a'], undefined)).toBe(false);
+    expect(sameModes(false, undefined)).toBe(false);
+    expect(sameModes(false, ['a'])).toBe(false);
+  });
+
+  it('addStoryItems keeps given modes', () => {
+    const { items } = addStoryItems(base(), [
+      { storyId: 'a--b', modes: ['dark'] },
+      { storyId: 'a--c', modes: false },
+    ]);
+    expect(items.map((item) => item.modes)).toEqual([['dark'], false]);
   });
 });
 

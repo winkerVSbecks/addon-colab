@@ -85,6 +85,11 @@ export type FrameCommentActions = Pick<
 export interface FrameCommentsProps {
   itemId: string;
   storyId: string;
+  /**
+   * The mode this frame shows the story in (its name), when the story is shown in its modes. Threads
+   * started here are made on it (`anchor.mode`); `threads` are the ones drawn on this frame.
+   */
+  frameMode?: string;
   /** The story's short name, for labels: "Button › Primary". */
   storyName: string;
   iframe: HTMLIFrameElement | null;
@@ -437,7 +442,8 @@ const DRAFT_PIN = '\u0000draft';
 export const FrameComments = memo(function FrameComments({
   itemId,
   storyId,
-  storyName,
+  frameMode,
+  storyName: storyOnly,
   iframe,
   status,
   live = false,
@@ -455,6 +461,8 @@ export const FrameComments = memo(function FrameComments({
   const [hover, setHover] = useState<HoverBox | null>(null);
   const [composerOpen, setComposerOpen] = useState(true);
   const ready = status.kind === 'ready' && !!iframe;
+  // Labels name the mode too: "Button › Themed · dark desktop".
+  const storyName = frameMode === undefined ? storyOnly : `${storyOnly} · ${frameMode}`;
 
   const shown = (threads ?? []).filter(
     (thread) => thread.anchor.type !== 'collection' && (thread.status === 'open' || thread.id === openId),
@@ -609,10 +617,13 @@ export const FrameComments = memo(function FrameComments({
     hoverFrame.current = requestAnimationFrame(() => setHover(describeHit(page, exact)?.box ?? null));
   };
 
+  // What new threads here are on: this frame's story, in this frame's mode.
+  const onFrame = frameMode === undefined ? { itemId } : { itemId, mode: frameMode };
+
   /** Starts a thread on the story as a whole, from the keyboard. */
   const startStoryThread = () => {
     if (!mode || !ready) return;
-    actions.current?.startDraft({ type: 'story', itemId, storyId }, storyName);
+    actions.current?.startDraft({ type: 'story', ...onFrame, storyId }, storyName);
   };
 
   const onClick = (event: React.MouseEvent) => {
@@ -626,13 +637,13 @@ export const FrameComments = memo(function FrameComments({
     if (!act) return;
     if (!hit.element) {
       const offset = hit.storyPoint ? storyOffset(hit.storyPoint, hit.measure.scroll) : undefined;
-      act.startDraft({ type: 'story', itemId, storyId, ...offset }, storyName);
+      act.startDraft({ type: 'story', ...onFrame, storyId, ...offset }, storyName);
       return;
     }
     // Describe the element now: the story may change while anything else loads.
     const facts = storyFacts(storyId);
     const target = describeElement(hit.element, hit.root, facts ?? { storyId, title: storyId, importPath: 'unknown' });
-    const anchor = { type: 'element' as const, itemId, target };
+    const anchor = { type: 'element' as const, ...onFrame, target };
     act.startDraft(anchor, `${describeTarget({ html: target.html, ...labelFacts(hit.element) })} in ${storyName}`);
     if (!facts) {
       void loadStoryFacts(storyId).then((loaded) => {

@@ -2,7 +2,7 @@
  * URLs and measurements for a story frame: the nested preview it loads, the manager page its title
  * opens, and the height of the story rendered in it.
  */
-import { viewportGlobalsParam } from '../../viewports';
+import { encodeGlobals } from '../../modes';
 
 /**
  * The preview URL for one story, relative to `base` (the page the frame is on; defaults to the
@@ -11,20 +11,33 @@ import { viewportGlobalsParam } from '../../viewports';
  * finishes and pauses animations and blocks interaction once the story has rendered. A live frame
  * drops both: it is interactive, hot-reloads and runs the story's play function, as in Storybook.
  * `viewport` is the value of Storybook's `viewport` global to load the story with (a viewport key, or
- * `390-100pct` for a width); see `src/viewports.ts`.
+ * `390-100pct` for a width); see `src/viewports.ts`. `globals` are any other globals to load it with,
+ * such as a mode's (see `src/modes.ts`); values Storybook would refuse in a URL are left out
+ * (`encodeGlobals` lists them).
  */
 export function storyFrameUrl(
   storyId: string,
-  { live = false, base, viewport }: { live?: boolean; base?: string; viewport?: string } = {},
+  {
+    live = false,
+    base,
+    viewport,
+    globals,
+  }: { live?: boolean; base?: string; viewport?: string; globals?: Record<string, unknown> } = {},
 ) {
   const params = new URLSearchParams({ id: storyId, viewMode: 'story' });
   if (!live) {
     params.set('embed', 'true');
     params.set('freeze', 'finished');
   }
-  // Storybook's viewport global, as its own URLs set it (`globals=viewport.value:mobile1`), so the
-  // story's tooling agrees with the width the frame draws it at.
-  if (viewport) params.set('globals', viewportGlobalsParam(viewport));
+  // Storybook's `globals` parameter, as its own URLs write it (`globals=theme:dark;viewport.value:mobile1`).
+  // The viewport global is set so the story's tooling agrees with the width the frame draws it at.
+  const all: Record<string, unknown> = { ...globals };
+  if (viewport) {
+    delete all.viewport;
+    all.viewport = { value: viewport };
+  }
+  const { param } = encodeGlobals(all);
+  if (param) params.set('globals', param);
   const path = `iframe.html?${params.toString()}`;
   return base ? new URL(path, base).href : path;
 }
