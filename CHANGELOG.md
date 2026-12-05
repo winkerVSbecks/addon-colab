@@ -4,6 +4,8 @@ All notable changes to `storybook-addon-colab` are recorded here. The format fol
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-05
+
 ### Changed
 
 - **The story header's Live button says Paused.** It names the story's current state: **Paused** with the pause icon (the default), **Live** with the play icon. Its tooltip and accessible name say the state and what pressing does. It keeps its width when you toggle it. When stories load and what Live does are unchanged.
@@ -141,7 +143,8 @@ The first pre-release. Install it with `npm install -D storybook-addon-colab@nex
 
 See [Known limitations](https://github.com/winkerVSbecks/addon-colab#known-limitations) and [How comment pins find their element](https://github.com/winkerVSbecks/addon-colab#how-comment-pins-find-their-element-and-when-they-dont) in the README for the full list.
 
-[Unreleased]: https://github.com/winkerVSbecks/addon-colab/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/winkerVSbecks/addon-colab/compare/v0.4.1...HEAD
+[0.4.1]: https://github.com/winkerVSbecks/addon-colab/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/winkerVSbecks/addon-colab/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/winkerVSbecks/addon-colab/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/winkerVSbecks/addon-colab/compare/v0.2.0...v0.2.1
