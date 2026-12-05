@@ -108,7 +108,9 @@ for (const scheme of ['light', 'dark']) {
     const collections = await icons(page, '[role="row"][data-item-id^="colab-collection-"]');
     check(
       `${scheme}: every collection row shows the Grid icon (${collections.length} rows)`,
-      collections.length === EXTRA.length + 2 && collections.every((icon) => hasMask(icon, GRID_MARK)),
+      ['collection', ...EXTRA, BROKEN].every((id) =>
+        collections.some((icon) => icon.id === `colab-collection-${id}--collection`),
+      ) && collections.every((icon) => hasMask(icon, GRID_MARK)),
       collections.filter((icon) => !hasMask(icon, GRID_MARK)),
     );
     const selected = collections.find((icon) => icon.id === 'colab-collection-collection--collection');
