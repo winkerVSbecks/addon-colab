@@ -1,5 +1,6 @@
 import type { Preview } from '@storybook/react-vite';
 
+import { MINIMAL_VIEWPORTS } from '../src/viewports';
 import './demo-theme.css';
 
 const preview: Preview = {
@@ -10,6 +11,12 @@ const preview: Preview = {
         date: /Date$/,
       },
     },
+    // Storybook's default viewports, spelled out. Chromatic sizes a mode's snapshot from
+    // `parameters.viewport.options` when the mode names a viewport by key (`modes.ts`: `mobile1`,
+    // `desktop`); without this list it cannot, and the build stalls at "Verifying your Storybook".
+    // The toolbar and CoLab see the same list as before. Copied (src/viewports.ts), not imported from
+    // `storybook/viewport`, which makes Vite reload the dev preview.
+    viewport: { options: MINIMAL_VIEWPORTS },
   },
   initialGlobals: {
     background: { value: 'light' },
