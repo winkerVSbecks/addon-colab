@@ -18,7 +18,7 @@
 //   thread            a conversation open in the sidebar, its story fitted in view and its pin focused
 //   commenting        comment mode: the new-thread box on the Page story's heading
 //   arrange-menu      the Arrange menu, open
-//   viewport-menu     the collection-wide viewport menu, open
+//   viewport-menu     a story's viewport menu, open, with Apply to all stories
 //   collection-menu   the collection menu, opened from the collection's name
 //   canvas            the Button story dragged by its title bar, snapping to the Header story's left edge
 // Screenshots are taken at 1440×900, device scale factor 2, then scaled to 1600 px wide (close-ups
@@ -395,8 +395,8 @@ async function shoot() {
   await page.keyboard.press('Escape');
   await preview.locator('[data-colab-arrange-panel]').waitFor({ state: 'detached' });
 
-  // The collection-wide viewport menu, open.
-  await preview.locator('[data-colab-viewport-menu="collection"]').click();
+  // A story's viewport menu, open.
+  await preview.locator('[data-colab-viewport-menu="item"]').first().click();
   await preview.locator('[data-colab-viewport-panel]').waitFor();
   await moveMouseAway(page);
   const panel = await previewRect(page, '[data-colab-viewport-panel]');
