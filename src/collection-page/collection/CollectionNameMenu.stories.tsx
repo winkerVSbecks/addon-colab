@@ -71,7 +71,34 @@ export const ServerUnavailable: Story = {
 
 const Frame = styled.div<{ width: number }>(({ width }) => ({ width }));
 
-type ToolbarStory = StoryObj<{ width: number; name: string; onRequest: (request: CollectionUiRequest) => void }>;
+interface ToolbarArgs {
+  width: number;
+  name: string;
+  onRequest: (request: CollectionUiRequest) => void;
+}
+
+type ToolbarStory = StoryObj<ToolbarArgs>;
+
+const renderToolbar = ({ width, name, onRequest }: ToolbarArgs) => (
+  <Frame width={width}>
+    <CollectionToolbar
+      name={name}
+      nameMenu={
+        <CollectionNameMenuView
+          name={name}
+          currentId="checkout-review"
+          listing={{ status: 'ready', listing }}
+          onRequest={onRequest}
+        />
+      }
+      description="Payment and confirmation states before the release."
+      count={6}
+      onArrange={fn()}
+      onCommentingChange={fn()}
+      openThreads={3}
+    />
+  </Frame>
+);
 
 /**
  * In the toolbar, the name is the menu's button. ArrowDown opens the menu on its first item, the
@@ -81,26 +108,7 @@ export const InTheToolbar: ToolbarStory = {
   decorators: [withUiTheme],
   parameters: { uiTheme: 'light' },
   args: { width: 720, name: 'Checkout review', onRequest: fn() },
-  render: ({ width, name, onRequest }) => (
-    <Frame width={width}>
-      <CollectionToolbar
-        name={name}
-        nameMenu={
-          <CollectionNameMenuView
-            name={name}
-            currentId="checkout-review"
-            listing={{ status: 'ready', listing }}
-            onRequest={onRequest}
-          />
-        }
-        description="Payment and confirmation states before the release."
-        count={6}
-        onArrange={fn()}
-        onCommentingChange={fn()}
-        openThreads={3}
-      />
-    </Frame>
-  ),
+  render: renderToolbar,
   play: async ({ canvasElement, args }) => {
     const body = within(canvasElement.ownerDocument.body);
     // The light toolbar (the story shows a light and a dark one).
@@ -149,6 +157,32 @@ export const InANarrowToolbar: ToolbarStory = {
       const box = button.getBoundingClientRect();
       await expect(box.width).toBeGreaterThan(0);
       await expect(box.right).toBeLessThanOrEqual(barBox.right);
+    }
+  },
+};
+
+const LONG_NAME = 'Onboarding flow, second pass with the new illustrations and the reworked empty states';
+
+/**
+ * A long name at 480px and 720px: the name gives way, but the description keeps a few characters before
+ * its ellipsis.
+ */
+export const WithALongName: ToolbarStory = {
+  decorators: [withUiTheme],
+  parameters: { uiTheme: 'light' },
+  args: { width: 480, name: LONG_NAME, onRequest: fn() },
+  render: (args) => (
+    <>
+      {renderToolbar({ ...args, width: 480 })}
+      {renderToolbar({ ...args, width: 720 })}
+    </>
+  ),
+  play: async ({ canvasElement }) => {
+    for (const bar of canvasElement.querySelectorAll<HTMLElement>('[data-colab-collection-toolbar]')) {
+      await expect(bar.scrollWidth).toBeLessThanOrEqual(bar.clientWidth);
+      const description = within(bar).getByText(/^Payment and confirmation/);
+      await expect(description.getBoundingClientRect().width).toBeGreaterThanOrEqual(40);
+      await expect(description.scrollWidth).toBeGreaterThan(description.clientWidth);
     }
   },
 };

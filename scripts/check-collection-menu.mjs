@@ -8,6 +8,7 @@
 // - Delete removes the collection and leaves its page;
 // - Storybook's Alt+= / Alt+- zoom shortcuts do nothing on a collection page;
 // - in a 300px toolbar (the InANarrowToolbar story) the name keeps several characters and nothing overflows;
+// - with a long name at 480px and 720px (WithALongName) the description keeps a few characters and an ellipsis;
 // - a light screenshot with the menu open, and one of the Add stories dialog.
 // Run with `pnpm check:browser collection-menu`.
 import { existsSync } from 'node:fs';
@@ -189,6 +190,30 @@ try {
     narrow,
   );
   check('… every button is inside the bar', narrow.buttons >= 3 && narrow.reachable, narrow);
+
+  // ---- A long name at 480px and 720px: the description keeps a few characters -----------------
+  await page.goto(`${SB}/iframe.html?id=addon-collection-page-collection-menu--with-a-long-name&viewMode=story`);
+  await page.locator('[data-colab-collection-menu]').first().waitFor();
+  const long = await page.evaluate(() =>
+    [...document.querySelectorAll('[data-colab-collection-toolbar]')].map((bar) => {
+      const description = bar.querySelector('[data-colab-collection-description]');
+      return {
+        bar: bar.getBoundingClientRect().width,
+        overflow: bar.scrollWidth - bar.clientWidth,
+        description: Math.round(description.getBoundingClientRect().width),
+        cut: description.scrollWidth > description.clientWidth,
+        ellipsis: getComputedStyle(description).textOverflow,
+      };
+    }),
+  );
+  for (const width of [480, 720]) {
+    const facts = long.find((bar) => bar.bar === width);
+    check(
+      `a long name in a ${width}px toolbar leaves the description a few characters and an ellipsis`,
+      facts && facts.overflow <= 0 && facts.description >= 40 && facts.cut && facts.ellipsis === 'ellipsis',
+      facts ?? long,
+    );
+  }
 
   check('no page errors', errors.length === 0, errors.list());
 } catch (error) {

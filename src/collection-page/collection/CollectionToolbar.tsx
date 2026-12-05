@@ -96,10 +96,11 @@ const NARROW_BAR = 360;
 
 const narrow = `@container (max-width: ${NARROW_BAR}px)`;
 
-const Description = styled.p(({ theme }) => ({
-  // Grows from nothing into the room the name leaves, so it gives way before the name loses a pixel.
+const Description = styled.p<{ length: number }>(({ theme, length }) => ({
+  // Grows from nothing into the room the name leaves, so it gives way before the name loses a pixel,
+  // but keeps a few characters before its ellipsis (`min(8ch, max-content)`; CSS can't say that).
   flex: '1 1 0',
-  minWidth: 0,
+  minWidth: `${Math.min(length, 8)}ch`,
   maxWidth: 'max-content',
   margin: 0,
   overflow: 'hidden',
@@ -154,7 +155,7 @@ export function CollectionToolbar({
     <Bar data-colab-collection-toolbar="">
       {nameMenu ?? <Title title={name}>{name}</Title>}
       {description && (
-        <Description title={description} data-colab-collection-description="">
+        <Description title={description} length={description.length} data-colab-collection-description="">
           {description}
         </Description>
       )}
