@@ -6,6 +6,10 @@
 // - with Alt held the story goes exactly where it is dragged, with no guides; pressing Alt mid-drag
 //   (the pointer still) removes the guides at once;
 // - arrow-key nudges do not snap;
+// - resizing with the width handle, at 25%, 100% and 200% zoom: the story's right edge snaps to the
+//   other story's right edge (and, at 100%, its left edge) with a vertical guide, keeps that width on
+//   release, and the guide goes away; a viewport width still snaps and the label names it; Alt held,
+//   or pressed mid-drag, turns snapping off;
 // - light and dark screenshots of the guides.
 // Run with `pnpm check:browser collection-snap`.
 import { writeFileSync } from 'node:fs';
@@ -193,6 +197,141 @@ await open(page, 1);
     'an arrow-key nudge moves by its step (10px), not to the edge 3px away',
     saved?.x === target.x + target.width + 3 - 10,
     { saved, edge: target.x + target.width },
+  );
+}
+
+// --- Resizing with the width handle ---------------------------------------------------------------
+const handleOf = (page) => boxInPage(page, '[data-colab-item="item-0"] [data-colab-width-handle]');
+const widthState = (page) =>
+  inPage(page, (doc) => {
+    const handle = doc.querySelector('[data-colab-item="item-0"] [data-colab-width-handle]');
+    return {
+      now: Number(handle.getAttribute('aria-valuenow')),
+      label: doc.querySelector('[data-colab-item="item-0"] [data-colab-width-label]')?.textContent ?? null,
+    };
+  });
+
+/** Drags item-0's width handle so its right edge lands `by` screen px right of world x `edge`. */
+async function resizeTo(page, edge, { by = OFF.x, alt = false, during } = {}) {
+  const before = await state(page);
+  const { zoom } = before;
+  const own = before.items['item-0'];
+  const handle = await handleOf(page);
+  const from = { x: handle.x + handle.width / 2, y: handle.y + handle.height / 2 };
+  const dx = (edge - (own.x + own.width)) * zoom + by;
+  if (alt) await page.keyboard.down('Alt');
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(from.x + dx / 2, from.y, { steps: 4 });
+  await page.mouse.move(from.x + dx, from.y, { steps: 6 });
+  await page.waitForTimeout(250);
+  const result = { before, mid: await state(page), midWidth: await widthState(page) };
+  result.extra = during ? await during() : undefined;
+  await page.mouse.up();
+  if (alt) await page.keyboard.up('Alt');
+  await page.waitForTimeout(400);
+  result.after = await state(page);
+  result.afterWidth = await widthState(page);
+  return result;
+}
+
+const right = (item) => item.x + item.width;
+// item-1 below item-0, its right edge (x -100 + its width) well inside item-0's width and away from
+// any viewport width.
+const besideRight = { 'item-0': { x: 0, y: 0 }, 'item-1': { x: -100, y: 500 } };
+let boxWidth = 0;
+for (const zoom of [0.25, 1, 2]) {
+  const at = `resize ${zoom * 100}%`;
+  await place(besideRight);
+  await open(page, zoom);
+  const s = await state(page);
+  const edge = right(s.items['item-1']);
+  boxWidth = s.items['item-1'].width;
+  const { mid, after, afterWidth } = await resizeTo(page, edge, {
+    during: zoom === 1 ? () => page.screenshot({ path: `${OUT}/collection-snap-resize.png` }) : undefined,
+  });
+  check(
+    `${at}: while dragging, the right edge snaps to the other story's right edge`,
+    right(mid.items['item-0']) === edge,
+    { shown: right(mid.items['item-0']), edge },
+  );
+  const guide = mid.guides.find((g) => g.axis === 'x' && g.position === edge);
+  check(`${at}: … with a 1px vertical guide on that edge`, !!guide && Math.abs(guide.width - 1) < 0.2, mid.guides);
+  check(
+    `${at}: release keeps the snapped width and the guide goes away`,
+    right(after.items['item-0']) === edge && after.guides.length === 0 && afterWidth.label === null,
+    { right: right(after.items['item-0']), edge, guides: after.guides, label: afterWidth.label },
+  );
+}
+
+// The other story's left edge, at 100%.
+{
+  // Where the other story's right edge was above.
+  const edge = -100 + boxWidth;
+  await place({ 'item-0': { x: 0, y: 0 }, 'item-1': { x: edge, y: 500 } });
+  await open(page, 1);
+  const { mid } = await resizeTo(page, edge, { by: -5 });
+  check(
+    "the right edge snaps to the other story's left edge, with a guide",
+    right(mid.items['item-0']) === edge && mid.guides.some((g) => g.axis === 'x' && g.position === edge),
+    { shown: right(mid.items['item-0']), edge, guides: mid.guides },
+  );
+}
+
+// A viewport width still snaps and is named; the other story is far away.
+{
+  await place({ 'item-0': { x: 0, y: 0 }, 'item-1': { x: 2000, y: 2000 } });
+  await open(page, 1);
+  const own = (await state(page)).items['item-0'];
+  const extra = own.width - (await widthState(page)).now;
+  const { midWidth, afterWidth } = await resizeTo(page, own.x + 414 + extra, { by: 3 });
+  check(
+    'a viewport width (414) still snaps, and the label names it',
+    midWidth.now === 414 && /^414 px\S/.test(midWidth.label ?? '') && afterWidth.now === 414,
+    { midWidth, afterWidth },
+  );
+}
+
+// Alt turns off both kinds of snapping.
+{
+  await place(besideRight);
+  await open(page, 1);
+  const edge = right((await state(page)).items['item-1']);
+  const { mid } = await resizeTo(page, edge, { alt: true });
+  check(
+    'Alt held: the right edge goes exactly where it is dragged, with no guide',
+    right(mid.items['item-0']) === edge + OFF.x && mid.guides.length === 0,
+    { shown: right(mid.items['item-0']), edge, guides: mid.guides },
+  );
+  await place({ 'item-0': { x: 0, y: 0 }, 'item-1': { x: 2000, y: 2000 } });
+  await open(page, 1);
+  const own = (await state(page)).items['item-0'];
+  const extra = own.width - (await widthState(page)).now;
+  const { midWidth } = await resizeTo(page, own.x + 414 + extra, { by: 3, alt: true });
+  check('Alt held: no viewport snap either', midWidth.now === 417 && midWidth.label === '417 px', midWidth);
+}
+{
+  await place(besideRight);
+  await open(page, 1);
+  const edge = right((await state(page)).items['item-1']);
+  const { mid, extra } = await resizeTo(page, edge, {
+    during: async () => {
+      await page.keyboard.down('Alt');
+      await page.waitForTimeout(150);
+      const held = await state(page);
+      await page.keyboard.up('Alt');
+      await page.waitForTimeout(150);
+      return { held, released: await state(page) };
+    },
+  });
+  check(
+    'pressing Alt mid-resize, the pointer still, unsnaps and removes the guide; releasing it snaps again',
+    mid.guides.length > 0 &&
+      extra.held.guides.length === 0 &&
+      right(extra.held.items['item-0']) === edge + OFF.x &&
+      extra.released.guides.length > 0 &&
+      right(extra.released.items['item-0']) === edge,
+    { mid: right(mid.items['item-0']), held: right(extra.held.items['item-0']), edge },
   );
 }
 

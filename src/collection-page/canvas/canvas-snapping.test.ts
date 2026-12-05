@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
 import { SNAP_DISTANCE } from './canvas-geometry';
-import { snapRect } from './canvas-snapping';
+import { DEFAULT_VIEWPORT_OPTIONS } from '../../viewports';
+import { snapRect, snapResize } from './canvas-snapping';
 
 const rect = (x: number, y: number, width: number, height: number) => ({ x, y, width, height });
 
@@ -98,5 +99,68 @@ describe('snapRect', () => {
   it('spans a horizontal guide across both stories', () => {
     const result = snapRect(rect(500, 52, 40, 40), [target], { zoom: 1 });
     expect(result.guides).toEqual([{ axis: 'y', position: 50, start: 0, end: 540 }]);
+  });
+});
+
+describe('snapResize', () => {
+  const options = DEFAULT_VIEWPORT_OPTIONS; // 320, 414, 834, 1280
+  // A story at (0, 300), 2px wider than its frame; the other story spans x 500 to 700, y 0 to 100.
+  const box = { x: 0, y: 300, height: 80, extra: 2 };
+  const other = rect(500, 0, 200, 100);
+  const at = (raw: number, zoom = 1, more: { free?: boolean; others?: ReturnType<typeof rect>[] } = {}) =>
+    snapResize(raw, { zoom, options, box, others: more.others ?? [other], free: more.free });
+
+  it("snaps the right edge to another story's left edge, with a guide spanning both", () => {
+    expect(at(503)).toEqual({ width: 498, guides: [{ axis: 'x', position: 500, start: 0, end: 380 }] });
+  });
+
+  it("snaps the right edge to another story's right edge (the same width when left edges line up)", () => {
+    expect(at(693).width).toBe(698);
+    const above = rect(0, 0, 602, 100);
+    expect(at(595, 1, { others: [above] }).width).toBe(600);
+  });
+
+  it('measures the distance in screen px at the zoom', () => {
+    // 6 world px: 1.5 screen px at 25% and 12 at 200%.
+    expect(at(504, 0.25).width).toBe(498);
+    expect(at(504, 2)).toEqual({ width: 504, guides: [] });
+    expect(at(501, 2).width).toBe(498);
+  });
+
+  it('still snaps to a viewport, and names it', () => {
+    expect(at(323)).toEqual({ width: 320, option: options[0], guides: [] });
+  });
+
+  it('takes the nearer of a viewport and an edge; a viewport wins a tie', () => {
+    const near = (edge: number) => [rect(edge, 0, 100, 100)];
+    // Viewport 320 is 5 away; edge at 324 + 2 is 1 away.
+    expect(at(325, 1, { others: near(326) })).toEqual({
+      width: 324,
+      guides: [{ axis: 'x', position: 326, start: 0, end: 380 }],
+    });
+    // Viewport 320 is 3 away; edge at 330 + 2 is 7 away.
+    expect(at(323, 1, { others: near(332) }).option?.width).toBe(320);
+    // Both 3 away.
+    expect(at(323, 1, { others: near(328) })).toMatchObject({ width: 320, option: options[0] });
+  });
+
+  it('shows a guide when a viewport snap lines up with an edge', () => {
+    expect(at(321, 1, { others: [rect(322, 0, 10, 10)] }).guides).toEqual([
+      { axis: 'x', position: 322, start: 0, end: 380 },
+    ]);
+  });
+
+  it('does not snap with Alt held', () => {
+    expect(at(503, 1, { free: true })).toEqual({ width: 503, guides: [] });
+    expect(at(321, 1, { free: true })).toEqual({ width: 321, guides: [] });
+  });
+
+  it('ignores an edge that would make the width out of range', () => {
+    expect(at(40, 1, { others: [rect(38, 0, 100, 10)] })).toEqual({ width: 40, guides: [] });
+  });
+
+  it('joins stories that share the edge into one guide', () => {
+    const below = rect(300, 600, 200, 50);
+    expect(at(502, 1, { others: [other, below] }).guides).toEqual([{ axis: 'x', position: 500, start: 0, end: 650 }]);
   });
 });

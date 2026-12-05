@@ -5,9 +5,15 @@
  * Each axis snaps on its own: an edge of the dragged story to an edge of another (left or right on x,
  * top or bottom on y), or its centre to another's centre, when within `SNAP_DISTANCE` screen px. The
  * nearest candidate wins.
+ *
+ * A story resized with its width handle (`snapResize`) snaps its right edge to the left or right edge
+ * of another story, or its width to a viewport's (`snapWidth`), whichever is nearer; a viewport wins
+ * a tie.
  */
-import type { Rect } from './canvas-geometry';
-import { SNAP_DISTANCE } from './canvas-geometry';
+import { MAX_VIEWPORT_WIDTH, MIN_VIEWPORT_WIDTH } from '../../collection-file';
+import type { ViewportOption } from '../../viewports';
+import type { Rect, SnappedWidth } from './canvas-geometry';
+import { SNAP_DISTANCE, clampWidth, snapWidth } from './canvas-geometry';
 
 /** A guide line to draw: vertical at x = `position` (axis `x`) or horizontal at y = `position` (axis `y`). */
 export interface SnapGuide {
@@ -92,4 +98,61 @@ export function snapRect(dragged: Rect, others: readonly Rect[], { zoom }: { zoo
   const dy = snapOffset(dragged, others, 'y', zoom);
   const snapped = { ...dragged, x: dragged.x + dx, y: dragged.y + dy };
   return { x: snapped.x, y: snapped.y, guides: [...guidesOn(snapped, others, 'x'), ...guidesOn(snapped, others, 'y')] };
+}
+
+export interface SnappedResize extends SnappedWidth {
+  /** Vertical guides on the right edge, where it lines up with other stories' edges. */
+  guides: SnapGuide[];
+}
+
+/** Widths are whole px, so a right edge within this of another story's edge lines up with it. */
+const EDGE_TOLERANCE = 0.5;
+
+/**
+ * The width a drag of the width handle gives, `raw` (the frame's width), snapped at `zoom` unless
+ * `free` (Alt held). `box` is the story's box on the canvas: where it is, its height, and `extra`, how
+ * much wider the box is than its frame. Its right edge, at `box.x + width + extra`, snaps to the left
+ * and right edges of `others` within `SNAP_DISTANCE` screen px; the width also snaps to `options`.
+ */
+export function snapResize(
+  raw: number,
+  {
+    zoom,
+    options,
+    free = false,
+    box,
+    others,
+  }: {
+    zoom: number;
+    options: readonly ViewportOption[];
+    free?: boolean;
+    box: { x: number; y: number; height: number; extra: number };
+    others: readonly Rect[];
+  },
+): SnappedResize {
+  if (free) return { width: clampWidth(raw), guides: [] };
+  let result: SnappedWidth = snapWidth(raw, { zoom, options });
+  let best = result.option ? Math.abs(result.option.width - raw) : Infinity;
+  for (const other of others) {
+    for (const edge of [other.x, other.x + other.width]) {
+      const width = Math.round(edge - box.x - box.extra);
+      if (width < MIN_VIEWPORT_WIDTH || width > MAX_VIEWPORT_WIDTH) continue;
+      const distance = Math.abs(width - raw);
+      if (distance * zoom > SNAP_DISTANCE || distance >= best) continue;
+      best = distance;
+      result = { width };
+    }
+  }
+  const right = box.x + result.width + box.extra;
+  const guides = new Map<number, SnapGuide>();
+  for (const other of others) {
+    for (const edge of [other.x, other.x + other.width]) {
+      if (Math.abs(edge - right) > EDGE_TOLERANCE) continue;
+      const guide = guides.get(edge) ?? { axis: 'x', position: edge, start: box.y, end: box.y + box.height };
+      guide.start = Math.min(guide.start, other.y);
+      guide.end = Math.max(guide.end, other.y + other.height);
+      guides.set(edge, guide);
+    }
+  }
+  return { ...result, guides: [...guides.values()] };
 }

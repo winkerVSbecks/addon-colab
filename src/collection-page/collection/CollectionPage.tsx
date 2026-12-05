@@ -77,6 +77,7 @@ import { clearedByViewportChange, useTemporaryWidths } from '../canvas/temporary
 import {
   type Arrangement,
   type Point,
+  type Rect,
   type Size,
   arrangementOf,
   autoPositions,
@@ -225,6 +226,10 @@ interface ItemActions {
   zoom: () => number;
   /** A width drag in progress. */
   setResizing: (on: boolean) => void;
+  /** A story's box and the other stories' boxes, for the width handle to snap to. */
+  boxes: (itemId: string) => { own: Rect; others: readonly Rect[] } | undefined;
+  /** The guides of a width drag. */
+  setResizeGuides: (guides: readonly SnapGuide[]) => void;
   /** Sets (null: resets) a story's temporary width, in this tab only. */
   setTemporaryWidth: (itemId: string, width: number | null) => void;
 }
@@ -405,6 +410,8 @@ const CollectionItem = memo(function CollectionItem({
         // Back at its saved width, the story has no temporary width.
         onCommit={(next) => actions.current?.setTemporaryWidth(item.id, next === frame.width ? null : next)}
         onDragging={(on) => actions.current?.setResizing(on)}
+        boxes={() => actions.current?.boxes(item.id)}
+        onGuides={(guides) => actions.current?.setResizeGuides(guides)}
       />
     </Item>
   );
@@ -499,6 +506,7 @@ export function CollectionPage({ collection, channel, viewports }: CollectionPag
   const sizeFrame = useRef<number | undefined>(undefined);
   const [drag, setDrag] = useState<{ itemId: string; position: Position; guides: readonly SnapGuide[] } | null>(null);
   const [resizing, setResizing] = useState(false);
+  const [resizeGuides, setResizeGuides] = useState<readonly SnapGuide[]>([]);
   const pendingPositions = useRef(new Map<string, Position>());
   const [, bumpPending] = useReducer((count: number) => count + 1, 0);
   const [announcement, setAnnouncement] = useState('');
@@ -742,6 +750,12 @@ export function CollectionPage({ collection, channel, viewports }: CollectionPag
     },
     zoom: () => canvasRef.current?.zoom() ?? 1,
     setResizing,
+    boxes: (itemId) => {
+      const boxes = canvasBoxes();
+      const own = boxes.find((box) => box.id === itemId);
+      return own && { own, others: boxes.filter((box) => box.id !== itemId) };
+    },
+    setResizeGuides,
     setTemporaryWidth: temporary.set,
   };
 
@@ -936,7 +950,7 @@ export function CollectionPage({ collection, channel, viewports }: CollectionPag
           )}
         >
           {domOrder.map(renderItem)}
-          {drag && <SnapGuides guides={drag.guides} />}
+          <SnapGuides guides={drag ? drag.guides : resizeGuides} />
         </CanvasSurface>
         {commentMode && (
           <ThreadSidebar

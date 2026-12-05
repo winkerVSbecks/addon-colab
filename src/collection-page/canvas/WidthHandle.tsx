@@ -7,7 +7,9 @@
  * - Drag: the story re-lays out at the new width as it moves (the frame's width changes; its URL does
  *   not, so it does not reload), with the width in px shown beside the handle. The width snaps to a
  *   viewport's width (the project's list, as in the viewport menu) when within `SNAP_DISTANCE` screen
- *   px of it, at any zoom, and the label names it. Alt turns snapping off. A drag of 100 screen px at
+ *   px of it, at any zoom, and the label names it. The story's right edge also snaps to the left and
+ *   right edges of the other stories, with a guide line (`snapResize`); the nearer snap wins. Alt
+ *   turns snapping off, also when pressed or released mid-drag. A drag of 100 screen px at
  *   50% zoom is 200 px of width. Release keeps the width; Escape cancels the drag.
  * - Keyboard (a focusable `slider`): ←/↓ and →/↑ change the width by 10 px (50 px with Shift), Page
  *   Down and Page Up jump to the next smaller or larger viewport. Each key applies at once; the label
@@ -19,7 +21,8 @@ import { styled } from 'storybook/theming/emotion';
 
 import { MAX_VIEWPORT_WIDTH, MIN_VIEWPORT_WIDTH } from '../../collection-file';
 import type { ViewportOption } from '../../viewports';
-import { type SnappedWidth, clampWidth, nextViewportWidth, snapWidth, widthStepFor } from './canvas-geometry';
+import { type Rect, type SnappedWidth, clampWidth, nextViewportWidth, widthStepFor } from './canvas-geometry';
+import { type SnapGuide, snapResize } from './canvas-snapping';
 
 /** The width label stays this long after the last width key. */
 const KEY_LABEL_MS = 600;
@@ -39,6 +42,10 @@ interface WidthHandleProps {
   onCommit: (width: number) => void;
   /** A drag is in progress (live stories let the pointer through). */
   onDragging: (dragging: boolean) => void;
+  /** When a drag starts: this story's box and the other stories' boxes on the canvas, to snap to. */
+  boxes: () => { own: Rect; others: readonly Rect[] } | undefined;
+  /** The guide lines to draw while dragging (none when done). */
+  onGuides: (guides: readonly SnapGuide[]) => void;
 }
 
 const Hit = styled.div(({ theme }) => ({
@@ -97,7 +104,17 @@ function spoken(value: SnappedWidth): string {
   return value.option ? `${value.width} pixels, ${value.option.name}` : `${value.width} pixels`;
 }
 
-export function WidthHandle({ width, options, title, zoom, onPreview, onCommit, onDragging }: WidthHandleProps) {
+export function WidthHandle({
+  width,
+  options,
+  title,
+  zoom,
+  onPreview,
+  onCommit,
+  onDragging,
+  boxes,
+  onGuides,
+}: WidthHandleProps) {
   const [active, setActive] = useState<SnappedWidth | null>(null);
   const keyTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const pendingKey = useRef<SnappedWidth | null>(null);
@@ -127,40 +144,61 @@ export function WidthHandle({ width, options, title, zoom, onPreview, onCommit, 
     element.focus({ preventScroll: true });
     const scale = zoom();
     const startX = event.clientX;
+    const canvas = boxes();
+    const box = canvas
+      ? { x: canvas.own.x, y: canvas.own.y, height: canvas.own.height, extra: canvas.own.width - width }
+      : { x: 0, y: 0, height: 0, extra: 0 };
+    const others = canvas?.others ?? [];
     let current: SnappedWidth = { width };
+    let last = { clientX: event.clientX, altKey: event.altKey };
     let moved = false;
     onDragging(true);
-    const update = (clientX: number, free: boolean) => {
-      current = snapWidth(width + (clientX - startX) / scale, { zoom: scale, options, free });
+    const update = () => {
+      const snapped = snapResize(width + (last.clientX - startX) / scale, {
+        zoom: scale,
+        options,
+        free: last.altKey,
+        box,
+        others,
+      });
+      current = { width: snapped.width, option: snapped.option };
       show(current);
+      onGuides(snapped.guides);
     };
     const onMove = (move: PointerEvent) => {
       if (move.pointerId !== event.pointerId) return;
       moved = true;
-      update(move.clientX, move.altKey);
+      last = { clientX: move.clientX, altKey: move.altKey };
+      update();
     };
     const finish = (commit: boolean) => {
       element.removeEventListener('pointermove', onMove);
       element.removeEventListener('pointerup', onUp);
       element.removeEventListener('pointercancel', onCancel);
       document.removeEventListener('keydown', onKey, true);
+      document.removeEventListener('keyup', onKey, true);
       onDragging(false);
+      onGuides([]);
       if (commit && moved && current.width !== width) latest.current.onCommit(current.width);
       show(null);
     };
     const onUp = (up: PointerEvent) => up.pointerId === event.pointerId && finish(true);
     const onCancel = (cancel: PointerEvent) => cancel.pointerId === event.pointerId && finish(false);
     const onKey = (key: KeyboardEvent) => {
-      if (key.key === 'Escape') {
+      if (key.type === 'keydown' && key.key === 'Escape') {
         key.preventDefault();
         key.stopPropagation();
         finish(false);
+      } else if (key.key === 'Alt' && key.altKey !== last.altKey) {
+        last = { ...last, altKey: key.altKey };
+        if (moved) update();
       }
     };
     element.addEventListener('pointermove', onMove);
     element.addEventListener('pointerup', onUp);
     element.addEventListener('pointercancel', onCancel);
     document.addEventListener('keydown', onKey, true);
+    document.addEventListener('keyup', onKey, true);
   };
 
   const onKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
