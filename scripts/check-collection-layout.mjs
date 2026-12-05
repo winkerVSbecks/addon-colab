@@ -65,7 +65,11 @@ try {
   await page.goto(`${SB}/?path=/story/${COLLECTION_STORY_ID}`);
   await waitForCollection(page, 4);
   c = await chrome();
-  check('opened directly, a collection page has no toolbar or panel, at 100%', !c.toolbar && !c.panel && c.zoom === 1, c);
+  check(
+    'opened directly, a collection page has no toolbar or panel, at 100%',
+    !c.toolbar && !c.panel && c.zoom === 1,
+    c,
+  );
 
   check('no page errors', errors.length === 0, errors.list?.() ?? errors);
 } finally {
