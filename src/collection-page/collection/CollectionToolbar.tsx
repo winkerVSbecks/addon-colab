@@ -1,5 +1,6 @@
 /**
- * The bar at the top of the collection page: the collection name, its description (when it has one) and how
+ * The bar at the top of the collection page: the collection name (the button of the collection menu,
+ * `CollectionNameMenu`, which switches, creates, renames and deletes collections and adds stories), its description (when it has one) and how
  * many stories it holds; then, on the right, the layout controls: the Arrange menu (Grid, Rows,
  * Columns; see `ArrangeMenu`) and the viewport menu (the viewport every story without its own renders at);
  * a divider (Storybook's toolbar `Separator`); and the discussion controls: the Comment button (comment mode; also `C`) and the Threads button, which
@@ -20,6 +21,8 @@ import { ArrangeMenu } from './ArrangeMenu';
 
 interface CollectionToolbarProps {
   name: string;
+  /** Shown in place of the name: the collection menu, whose button is the name. */
+  nameMenu?: React.ReactNode;
   /** The collection's description, shown after the name (in full in its tooltip). */
   description?: string;
   count: number;
@@ -129,6 +132,7 @@ function storyCount(count: number): string {
 
 export function CollectionToolbar({
   name,
+  nameMenu,
   description,
   count,
   onArrange,
@@ -141,7 +145,7 @@ export function CollectionToolbar({
 }: CollectionToolbarProps) {
   return (
     <Bar data-colab-collection-toolbar="">
-      <Title title={name}>{name}</Title>
+      {nameMenu ?? <Title title={name}>{name}</Title>}
       {description && (
         <Description title={description} data-colab-collection-description="">
           {description}

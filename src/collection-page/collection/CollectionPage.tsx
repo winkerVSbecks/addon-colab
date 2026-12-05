@@ -91,6 +91,7 @@ import { ThreadSidebar } from '../comments/ThreadSidebar';
 import { openThreadOrder, stepThread } from '../comments/thread-list';
 import { type Draft, isTyping, useCommentModeKeys, useThreads } from '../comments/use-threads';
 import { StoryFrame, storyFrameTitles } from '../frame/StoryFrame';
+import { CollectionNameMenu } from './CollectionNameMenu';
 import { CollectionToolbar } from './CollectionToolbar';
 import { ViewportMenu } from './ViewportMenu';
 import { useStoryViewports } from './use-story-viewports';
@@ -909,6 +910,7 @@ export function CollectionPage({ collection, channel, viewports }: CollectionPag
     >
       <CollectionToolbar
         name={shown.name}
+        nameMenu={<CollectionNameMenu channel={channel} currentId={shown.id} name={shown.name} />}
         description={shown.description}
         count={items.length}
         onArrange={arrange}

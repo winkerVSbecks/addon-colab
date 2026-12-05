@@ -100,7 +100,7 @@ try {
   await waitForFramesReady(page);
 
   // ---- Comment mode on and off -------------------------------------------------------------
-  await preview.locator('[data-colab-collection-toolbar] h1').click();
+  await preview.locator('[data-colab-collection-count]').click();
   await page.keyboard.press('c');
   check('C turns comment mode on', await commentMode(page));
   await page.keyboard.press('Escape');
