@@ -10,6 +10,7 @@ import { registerAddStories } from './manager/add-stories';
 import { trackBrokenCollections } from './manager/broken-status';
 import { holdStorybookZoomOnCollections, installCollectionLayout } from './manager/layout';
 import { leaveCollection, leaveRemovedCollection } from './manager/navigation';
+import { installThreadCounts } from './manager/sidebar-count';
 import { installManagerTheme } from './manager/theme';
 
 const COLLECTION_TOOL_ID = `${ADDON_ID}/collections`;
@@ -58,6 +59,8 @@ addons.register(ADDON_ID, (api) => {
   installManagerTheme(channel as ChannelLike);
   // A warning icon on broken collection files in the sidebar.
   trackBrokenCollections(channel as ChannelLike);
+  // The number of open threads on each collection row in the sidebar.
+  installThreadCounts(addons, api, channel as ChannelLike);
   onCollectionChanged(channel as ChannelLike, (event) => {
     if (event.type === 'deleted') void leaveCollection(api, event.id);
   });
