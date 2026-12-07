@@ -386,7 +386,7 @@ export const ReadOnly: Story = {
     await expect(canvasElement.querySelector('[data-colab-width-handle]')).toBeNull();
     await expect(canvasElement.querySelector('[data-colab-viewport-menu]')).toBeNull();
     await expect(canvasElement.querySelector('[data-colab-viewport-label]')).not.toBeNull();
-    const [toggle] = page.getAllByRole('button', { name: /^Comments: show threads, 0 open/ });
+    const [toggle] = page.getAllByRole('switch', { name: /^Comments: show threads, 0 open/ });
     await userEvent.click(toggle!);
     await waitFor(() => expect(page.getAllByText('This collection has no threads.').length).toBeGreaterThan(0));
     await expect(requests).toEqual([]);
