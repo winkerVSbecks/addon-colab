@@ -53,7 +53,10 @@ async function expectStoreError(promise: Promise<unknown>, code: string) {
   return error as CollectionStoreError;
 }
 
-/** Collects change events; `next()` waits for the next one matching `filter`. */
+/**
+ * Collects change events; `next()` waits for the next one matching `filter`. The limit is generous:
+ * it only decides how long a missing event takes to fail, and CI runners can stall for seconds.
+ */
 function recorder(target: CollectionStore) {
   const events: CollectionChangeEvent[] = [];
   const waiters: { filter: (e: CollectionChangeEvent) => boolean; resolve: (e: CollectionChangeEvent) => void }[] = [];
@@ -69,7 +72,7 @@ function recorder(target: CollectionStore) {
   return {
     events,
     unsubscribe,
-    next(filter: (e: CollectionChangeEvent) => boolean = () => true, timeout = 2000) {
+    next(filter: (e: CollectionChangeEvent) => boolean = () => true, timeout = 8000) {
       return new Promise<CollectionChangeEvent>((resolve, reject) => {
         const timer = setTimeout(() => reject(new Error('timed out waiting for a change event')), timeout);
         waiters.push({
@@ -1050,6 +1053,12 @@ describe('change events', () => {
   describe('while watching', () => {
     beforeEach(async () => {
       await store.watch();
+    });
+
+    it('resolves watch() once the watcher reports events, leaving no probe file behind', async () => {
+      expect(await readdir(dir)).toEqual([]);
+      await store.watch(); // idempotent
+      expect(await readdir(dir)).toEqual([]);
     });
 
     it('broadcasts an external edit once', async () => {
