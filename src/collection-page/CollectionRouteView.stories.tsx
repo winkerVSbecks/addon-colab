@@ -6,6 +6,7 @@ import { expect, userEvent, waitFor, within } from 'storybook/test';
 import { COLLECTION_REQUEST, COLLECTION_RESPONSE, decodeCollectionMessage, encodeCollectionMessage } from '../channel';
 import { type CollectionFile, type CollectionView as View, createCollectionFile } from '../collection-file';
 import { withLightAndDark } from '../stories-support';
+import { CANVAS_BACKGROUND_STORAGE_KEY, resetCanvasBackgroundCache } from './canvas/canvas-background';
 import { CollectionRouteView } from './CollectionRouteView';
 import { CollectionPage } from './collection/CollectionPage';
 
@@ -390,6 +391,52 @@ export const ReadOnly: Story = {
     await userEvent.click(toggle!);
     await waitFor(() => expect(page.getAllByText('This collection has no threads.').length).toBeGreaterThan(0));
     await expect(requests).toEqual([]);
+  },
+};
+
+/**
+ * The canvas background menu, after the zoom in the floating panel: "Show dots" and the colour behind
+ * the stories (Theme, White, Light grey, Dark grey or Black). It is the person's own setting, kept in
+ * this browser for every collection, and every canvas on the page follows it. The play function hides
+ * the dots and picks Black from the keyboard and the pointer; the story starts and ends on the default.
+ */
+export const CanvasBackground: Story = {
+  name: 'Canvas background',
+  beforeEach: () => {
+    localStorage.removeItem(CANVAS_BACKGROUND_STORAGE_KEY);
+    resetCanvasBackgroundCache();
+    return () => {
+      localStorage.removeItem(CANVAS_BACKGROUND_STORAGE_KEY);
+      resetCanvasBackgroundCache();
+    };
+  },
+  args: { state: { kind: 'ready', collection: collectionWith('grid') } },
+  parameters: { paneHeight: 560 },
+  play: async ({ canvasElement }) => {
+    const canvases = [...canvasElement.querySelectorAll<HTMLElement>('[data-colab-canvas]')];
+    await expect(canvases.every((canvas) => canvas.hasAttribute('data-dots'))).toBe(true);
+    await expect(canvases.map((canvas) => canvas.dataset.colabCanvasFill)).toEqual(canvases.map(() => 'theme'));
+
+    const button = within(canvases[0]!).getByRole('button', { name: 'Canvas background' });
+    await expect(button).toHaveAttribute('aria-haspopup', 'menu');
+    await userEvent.click(button);
+    const body = within(canvasElement.ownerDocument.body);
+    const dots = await body.findByRole('menuitemcheckbox', { name: 'Show dots' });
+    await waitFor(() => expect(dots).toHaveFocus());
+    await expect(dots).toHaveAttribute('aria-checked', 'true');
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() => expect(canvases.some((canvas) => canvas.hasAttribute('data-dots'))).toBe(false));
+    await expect(getComputedStyle(canvases[0]!).backgroundImage).toBe('none');
+
+    await userEvent.click(body.getByRole('menuitemradio', { name: 'Black' }));
+    await waitFor(() => expect(canvases.map((canvas) => canvas.dataset.colabCanvasFill)).toEqual(['black', 'black']));
+    await expect(getComputedStyle(canvases[1]!).backgroundColor).toBe('rgb(0, 0, 0)');
+    await expect(JSON.parse(localStorage.getItem(CANVAS_BACKGROUND_STORAGE_KEY)!)).toEqual({
+      dots: false,
+      fill: 'black',
+    });
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(button).toHaveAttribute('aria-expanded', 'false'));
   },
 };
 

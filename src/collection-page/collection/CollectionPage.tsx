@@ -73,7 +73,9 @@ import {
 } from '../../collection-file';
 import { type ChannelLike, requestCollection } from '../../channel';
 import { type CanvasHandle, CanvasSurface } from '../canvas/CanvasSurface';
+import { CanvasBackgroundMenu } from '../canvas/CanvasBackgroundMenu';
 import { CanvasZoomControls } from '../canvas/CanvasZoomControls';
+import { useCanvasBackground } from '../canvas/canvas-background';
 import { TemporaryWidth } from '../canvas/TemporaryWidth';
 import { SnapGuides } from '../canvas/SnapGuides';
 import { WidthHandle } from '../canvas/WidthHandle';
@@ -485,6 +487,7 @@ export function CollectionPage({ collection, channel, viewports, readOnly = fals
 
   const pageRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<CanvasHandle>(null);
+  const [canvasBackground, setCanvasBackground] = useCanvasBackground();
 
   const items = shown.items;
   const ids = useMemo(() => items.map((item) => item.id), [items]);
@@ -1006,6 +1009,7 @@ export function CollectionPage({ collection, channel, viewports, readOnly = fals
           readingOrder={canvasOrder}
           interacting={!!drag || resizing || dropActive}
           dropActive={dropActive}
+          background={canvasBackground}
           controls={(zoom) => (
             <>
               {items.length === 0 && (
@@ -1026,7 +1030,9 @@ export function CollectionPage({ collection, channel, viewports, readOnly = fals
                 onZoomOut={() => canvasRef.current?.zoomOut()}
                 onReset={() => canvasRef.current?.resetZoom()}
                 onFit={() => canvasRef.current?.fit()}
-              />
+              >
+                <CanvasBackgroundMenu value={canvasBackground} onChange={setCanvasBackground} />
+              </CanvasZoomControls>
             </>
           )}
         >
