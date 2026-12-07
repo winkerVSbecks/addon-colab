@@ -24,6 +24,7 @@ export const withCollectionRoute: DecoratorFunction<Renderer> = (Story, context)
     published,
     channel: addons.getChannel(),
     viewports: viewportConfigFromContext(context),
+    globals: { values: context.globals, initial: context.initialGlobals, types: context.globalTypes },
     ...collectionThemeParameters(context.parameters),
   }) as unknown as ReturnType<typeof Story>;
 };

@@ -11,11 +11,17 @@ import { viewportGlobalsParam } from '../../viewports';
  * finishes and pauses animations and blocks interaction once the story has rendered. A live frame
  * drops both: it is interactive, hot-reloads and runs the story's play function, as in Storybook.
  * `viewport` is the value of Storybook's `viewport` global to load the story with (a viewport key, or
- * `390-100pct` for a width); see `src/viewports.ts`.
+ * `390-100pct` for a width); see `src/viewports.ts`. `globals` is the page's other globals, already in
+ * Storybook's URL form (`theme:dark;locale:fr`; see `frameGlobalsParam`).
  */
 export function storyFrameUrl(
   storyId: string,
-  { live = false, base, viewport }: { live?: boolean; base?: string; viewport?: string } = {},
+  {
+    live = false,
+    base,
+    viewport,
+    globals,
+  }: { live?: boolean; base?: string; viewport?: string; globals?: string } = {},
 ) {
   const params = new URLSearchParams({ id: storyId, viewMode: 'story' });
   if (!live) {
@@ -24,7 +30,8 @@ export function storyFrameUrl(
   }
   // Storybook's viewport global, as its own URLs set it (`globals=viewport.value:mobile1`), so the
   // story's tooling agrees with the width the frame draws it at.
-  if (viewport) params.set('globals', viewportGlobalsParam(viewport));
+  const allGlobals = [globals, viewport && viewportGlobalsParam(viewport)].filter(Boolean).join(';');
+  if (allGlobals) params.set('globals', allGlobals);
   const path = `iframe.html?${params.toString()}`;
   return base ? new URL(path, base).href : path;
 }

@@ -93,6 +93,14 @@ describe('storyFrameUrl', () => {
       'iframe.html?id=a--b&viewMode=story&globals=viewport.value%3A390-100pct',
     );
   });
+  it("adds the page's other globals before the viewport", () => {
+    expect(storyFrameUrl('a--b', { live: true, viewport: 'mobile1', globals: 'theme:dark;locale:fr' })).toBe(
+      'iframe.html?id=a--b&viewMode=story&globals=theme%3Adark%3Blocale%3Afr%3Bviewport.value%3Amobile1',
+    );
+    expect(storyFrameUrl('a--b', { live: true, globals: 'theme:dark' })).toBe(
+      'iframe.html?id=a--b&viewMode=story&globals=theme%3Adark',
+    );
+  });
   it('freezes by default and embeds so the preview reports its size', () => {
     expect(storyFrameUrl('example-button--primary')).toBe(
       'iframe.html?id=example-button--primary&viewMode=story&embed=true&freeze=finished',

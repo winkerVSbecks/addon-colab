@@ -4,7 +4,8 @@
  * many stories it holds (those two hide in a narrow bar, `NARROW_BAR`); then, on the right, the layout controls: the Arrange menu (Grid, Rows,
  * Columns; see `ArrangeMenu`); a divider (Storybook's toolbar `Separator`); and the Comments button (also `C`), which shows the
  * thread sidebar and turns comment mode on together, or turns both off, and counts open threads. Nothing in it moves when the stories are
- * arranged or the canvas zooms (the canvas's zoom floats on the canvas, `CanvasZoomControls`).
+ * arranged or the canvas zooms (the canvas's zoom floats on the canvas, `CanvasZoomControls`). Before them, when the project
+ * has toolbar globals (theme, locale, …), a menu for each, as Storybook's hidden toolbar has (`GlobalsMenus`).
  *
  * Built from Storybook's `ToggleButton`, as the manager's toolbar tools are. It is not inside
  * Storybook's `Toolbar`: react-aria's toolbar would take the arrow keys the menus use.
@@ -17,6 +18,8 @@ import { styled } from 'storybook/theming/emotion';
 
 import type { Arrangement } from '../canvas/canvas-geometry';
 import { ArrangeMenu } from './ArrangeMenu';
+import type { ToolbarGlobal } from './globals';
+import { GlobalsMenus } from './GlobalsMenus';
 
 interface CollectionToolbarProps {
   name: string;
@@ -34,6 +37,10 @@ interface CollectionToolbarProps {
   onCommentingChange?: (on: boolean) => void;
   /** Open threads in the collection, counted on the Comments button. */
   openThreads?: number;
+  /** The project's toolbar globals (theme, locale, …), shown as menus when `onGlobalChange` is given. */
+  globals?: readonly ToolbarGlobal[];
+  globalValues?: Record<string, unknown>;
+  onGlobalChange?: (id: string, value: string | undefined) => void;
 }
 
 const Bar = styled.div(({ theme }) => ({
@@ -164,7 +171,11 @@ export function CollectionToolbar({
   commenting = false,
   onCommentingChange,
   openThreads = 0,
+  globals = [],
+  globalValues = {},
+  onGlobalChange,
 }: CollectionToolbarProps) {
+  const showGlobals = !!onGlobalChange && globals.length > 0;
   return (
     <Bar data-colab-collection-toolbar="">
       {nameMenu ?? <Title title={name}>{name}</Title>}
@@ -180,6 +191,12 @@ export function CollectionToolbar({
         </ReadOnlyBadge>
       )}
       <Right>
+        {showGlobals && (
+          <>
+            <GlobalsMenus globals={globals} values={globalValues} onChange={onGlobalChange} />
+            {(onArrange || onCommentingChange) && <Separator data-colab-toolbar-divider="" />}
+          </>
+        )}
         {onArrange && <ArrangeMenu onArrange={onArrange} disabled={count === 0} label={ArrangeLabel} />}
         {onCommentingChange && (
           <>
