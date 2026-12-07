@@ -23,6 +23,7 @@ import { MAX_VIEWPORT_WIDTH, MIN_VIEWPORT_WIDTH } from '../../collection-file';
 import type { ViewportOption } from '../../viewports';
 import { type Rect, type SnappedWidth, clampWidth, nextViewportWidth, widthStepFor } from './canvas-geometry';
 import { type SnapGuide, snapResize } from './canvas-snapping';
+import { startResizeDrag } from './resize-drag';
 
 /** The width label stays this long after the last width key. */
 const KEY_LABEL_MS = 600;
@@ -136,69 +137,29 @@ export function WidthHandle({
 
   const onPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
     if (event.button !== 0) return;
-    event.preventDefault();
-    event.stopPropagation();
     endKeys();
-    const element = event.currentTarget;
-    element.setPointerCapture(event.pointerId);
-    element.focus({ preventScroll: true });
     const scale = zoom();
-    const startX = event.clientX;
     const canvas = boxes();
     const box = canvas
       ? { x: canvas.own.x, y: canvas.own.y, height: canvas.own.height, extra: canvas.own.width - width }
       : { x: 0, y: 0, height: 0, extra: 0 };
     const others = canvas?.others ?? [];
     let current: SnappedWidth = { width };
-    let last = { clientX: event.clientX, altKey: event.altKey };
-    let moved = false;
     onDragging(true);
-    const update = () => {
-      const snapped = snapResize(width + (last.clientX - startX) / scale, {
-        zoom: scale,
-        options,
-        free: last.altKey,
-        box,
-        others,
-      });
-      current = { width: snapped.width, option: snapped.option };
-      show(current);
-      onGuides(snapped.guides);
-    };
-    const onMove = (move: PointerEvent) => {
-      if (move.pointerId !== event.pointerId) return;
-      moved = true;
-      last = { clientX: move.clientX, altKey: move.altKey };
-      update();
-    };
-    const finish = (commit: boolean) => {
-      element.removeEventListener('pointermove', onMove);
-      element.removeEventListener('pointerup', onUp);
-      element.removeEventListener('pointercancel', onCancel);
-      document.removeEventListener('keydown', onKey, true);
-      document.removeEventListener('keyup', onKey, true);
-      onDragging(false);
-      onGuides([]);
-      if (commit && moved && current.width !== width) latest.current.onCommit(current.width);
-      show(null);
-    };
-    const onUp = (up: PointerEvent) => up.pointerId === event.pointerId && finish(true);
-    const onCancel = (cancel: PointerEvent) => cancel.pointerId === event.pointerId && finish(false);
-    const onKey = (key: KeyboardEvent) => {
-      if (key.type === 'keydown' && key.key === 'Escape') {
-        key.preventDefault();
-        key.stopPropagation();
-        finish(false);
-      } else if (key.key === 'Alt' && key.altKey !== last.altKey) {
-        last = { ...last, altKey: key.altKey };
-        if (moved) update();
-      }
-    };
-    element.addEventListener('pointermove', onMove);
-    element.addEventListener('pointerup', onUp);
-    element.addEventListener('pointercancel', onCancel);
-    document.addEventListener('keydown', onKey, true);
-    document.addEventListener('keyup', onKey, true);
+    startResizeDrag(event, {
+      onUpdate: ({ dx, altKey }) => {
+        const snapped = snapResize(width + dx / scale, { zoom: scale, options, free: altKey, box, others });
+        current = { width: snapped.width, option: snapped.option };
+        show(current);
+        onGuides(snapped.guides);
+      },
+      onEnd: (commit) => {
+        onDragging(false);
+        onGuides([]);
+        if (commit && current.width !== width) latest.current.onCommit(current.width);
+        show(null);
+      },
+    });
   };
 
   const onKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {

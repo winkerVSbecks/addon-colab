@@ -16,8 +16,8 @@
  * - Tab moves through the stories in reading order (top to bottom, left to right), not the order
  *   their elements were added in, then to the floating controls (`controls`, the zoom panel).
  * - The floating controls sit over the area, outside the part that pans and zooms. Presses and the
- *   wheel on them never pan, and focusing them never pans. They fade out while a story's width label
- *   (shown while its width is set) would be under them.
+ *   wheel on them never pan, and focusing them never pans. They fade out while a story's size label
+ *   (shown while its width or height is set) would be under them.
  */
 import React, {
   forwardRef,
@@ -359,7 +359,7 @@ export const CanvasSurface = forwardRef<CanvasHandle, CanvasSurfaceProps>(functi
     [zoomAround, fit, reveal, focus],
   );
 
-  // While a story's width is set (drag or keys) its width label shows; the floating controls fade
+  // While a story's width or height is set (drag or keys) its size label shows; the floating controls fade
   // out whenever it would be under them. Checked every frame while a label is on the canvas.
   useEffect(() => {
     const root = rootRef.current;
@@ -368,7 +368,7 @@ export const CanvasSurface = forwardRef<CanvasHandle, CanvasSurfaceProps>(functi
     const check = () => {
       frame = 0;
       const controls = root.querySelector(CONTROLS);
-      const label = root.querySelector('[data-colab-width-label]');
+      const label = root.querySelector('[data-colab-width-label], [data-colab-height-label]');
       const a = controls?.getBoundingClientRect();
       const b = label?.getBoundingClientRect();
       const covered = !!a && !!b && a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;

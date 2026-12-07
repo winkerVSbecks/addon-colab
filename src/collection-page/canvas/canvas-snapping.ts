@@ -9,8 +9,12 @@
  * A story resized with its width handle (`snapResize`) snaps its right edge to the left or right edge
  * of another story, or its width to a viewport's (`snapWidth`), whichever is nearer; a viewport wins
  * a tie.
+ *
+ * A story resized with its height handle (`snapHeight`) snaps its bottom edge to the top or bottom
+ * edge of another story, or its height to the story's own rendered height ("fit"), whichever is
+ * nearer; fit wins a tie.
  */
-import { MAX_VIEWPORT_WIDTH, MIN_VIEWPORT_WIDTH } from '../../collection-file';
+import { MAX_STORY_HEIGHT, MAX_VIEWPORT_WIDTH, MIN_STORY_HEIGHT, MIN_VIEWPORT_WIDTH } from '../../collection-file';
 import type { ViewportOption } from '../../viewports';
 import type { Rect, SnappedWidth } from './canvas-geometry';
 import { SNAP_DISTANCE, clampWidth, snapWidth } from './canvas-geometry';
@@ -162,6 +166,77 @@ export function snapResize(
       const guide = guides.get(edge) ?? { axis: 'x', position: edge, start: box.y, end: box.y + box.height };
       guide.start = Math.min(guide.start, other.y);
       guide.end = Math.max(guide.end, other.y + other.height);
+      guides.set(edge, guide);
+    }
+  }
+  return { ...result, guides: [...guides.values()] };
+}
+
+/** A story height in whole px within the allowed range. */
+export function clampHeight(height: number): number {
+  return Math.min(MAX_STORY_HEIGHT, Math.max(MIN_STORY_HEIGHT, Math.round(height)));
+}
+
+export interface SnappedHeight {
+  height: number;
+  /** It snapped to the story's own rendered height. */
+  fit?: boolean;
+  /** Horizontal guides on the bottom edge, where it lines up with other stories' edges. */
+  guides: SnapGuide[];
+}
+
+/**
+ * The height a drag of the height handle gives, `raw` (the story's body), snapped at `zoom` unless
+ * `free` (Alt held). `box` is the story's box on the canvas: where it is, its width, and `extra`, how
+ * much taller the box is than its body (the title bar). Its bottom edge, at `box.y + height + extra`,
+ * snaps to the top and bottom edges of `others` within `SNAP_DISTANCE` screen px; the height also
+ * snaps to `natural`, the story's own rendered height, when known.
+ */
+export function snapHeight(
+  raw: number,
+  {
+    zoom,
+    free = false,
+    natural,
+    box,
+    others,
+  }: {
+    zoom: number;
+    free?: boolean;
+    natural?: number;
+    box: { x: number; y: number; width: number; extra: number };
+    others: readonly Rect[];
+  },
+): SnappedHeight {
+  if (free) return { height: clampHeight(raw), guides: [] };
+  let result: { height: number; fit?: boolean } = { height: clampHeight(raw) };
+  let best = Infinity;
+  if (natural !== undefined) {
+    const fit = clampHeight(natural);
+    const distance = Math.abs(fit - raw);
+    if (distance * zoom <= SNAP_DISTANCE) {
+      best = distance;
+      result = { height: fit, fit: true };
+    }
+  }
+  for (const other of others) {
+    for (const edge of [other.y, other.y + other.height]) {
+      const height = Math.round(edge - box.y - box.extra);
+      if (height < MIN_STORY_HEIGHT || height > MAX_STORY_HEIGHT) continue;
+      const distance = Math.abs(height - raw);
+      if (distance * zoom > SNAP_DISTANCE || distance >= best) continue;
+      best = distance;
+      result = { height };
+    }
+  }
+  const bottom = box.y + result.height + box.extra;
+  const guides = new Map<number, SnapGuide>();
+  for (const other of others) {
+    for (const edge of [other.y, other.y + other.height]) {
+      if (Math.abs(edge - bottom) > EDGE_TOLERANCE) continue;
+      const guide = guides.get(edge) ?? { axis: 'y', position: edge, start: box.x, end: box.x + box.width };
+      guide.start = Math.min(guide.start, other.x);
+      guide.end = Math.max(guide.end, other.x + other.width);
       guides.set(edge, guide);
     }
   }

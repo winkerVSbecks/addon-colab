@@ -17,6 +17,11 @@
  * with a reset button. Choosing a viewport in a menu is how a width is saved, and clears the temporary
  * width ("Apply to all stories": every story's).
  *
+ * Its height handle on the bottom edge (`../canvas/HeightHandle`) sets its height, and that is saved
+ * (the story item's `height`, as a move saves its `position`); the story scrolls inside it. Without
+ * one it is as tall as it renders; double-click the handle (or Home on it) to go back to that. The
+ * corner handle (`../canvas/CornerHandle`) does both at once: a temporary width and a saved height.
+ *
  * Viewports (`src/viewports.ts`): a story renders at, in order, its temporary width, its per-story
  * viewport (frame header menu), its own Storybook viewport, the collection-wide one ("Apply to all
  * stories" in any frame's menu), else `STORY_WIDTH`. A frame loads with the matching viewport global
@@ -75,6 +80,7 @@ import {
   removeStoryItem,
   setCollectionViewport,
   clearStoryItemViewports,
+  setStoryItemHeight,
   setStoryItemViewport,
 } from '../../collection-file';
 import { type ChannelLike, requestCollection } from '../../channel';
@@ -93,6 +99,8 @@ import { useCanvasBackground } from '../canvas/canvas-background';
 import { TemporaryWidth } from '../canvas/TemporaryWidth';
 import { SnapGuides } from '../canvas/SnapGuides';
 import { WidthHandle } from '../canvas/WidthHandle';
+import { HeightHandle } from '../canvas/HeightHandle';
+import { CornerHandle } from '../canvas/CornerHandle';
 import { lockToAxis } from '../canvas/axis-lock';
 import { type SnapGuide, snapRect } from '../canvas/canvas-snapping';
 import { clearedByViewportChange, useTemporaryWidths } from '../canvas/temporary-widths';
@@ -116,7 +124,7 @@ import { ThreadSidebar } from '../comments/ThreadSidebar';
 import { openThreadOrder, stepThread } from '../comments/thread-list';
 import { type Draft, isTyping, useCommentModeKeys, useThreads } from '../comments/use-threads';
 import { isCollectionParked, onCollectionShown } from '../parked';
-import { StoryFrame, storyFrameTitles } from '../frame/StoryFrame';
+import { StoryFrame, storyBodyHeight, storyFrameTitles } from '../frame/StoryFrame';
 import { CollectionNameMenu } from './CollectionNameMenu';
 import { CollectionToolbar } from './CollectionToolbar';
 import { AUTO, ViewportMenu } from './ViewportMenu';
@@ -280,6 +288,8 @@ interface ItemActions {
   setResizeGuides: (guides: readonly SnapGuide[]) => void;
   /** Sets (null: resets) a story's temporary width, in this tab only. */
   setTemporaryWidth: (itemId: string, width: number | null) => void;
+  /** Saves (null: removes) a story's canvas height. */
+  setHeight: (itemId: string, height: number | null) => void;
   /** Gives every story the viewport this story renders at, or (`auto`) no collection viewport. */
   applyViewportToAll: (itemId: string, auto?: boolean) => void;
   /** Resets every story's temporary width. */
@@ -375,6 +385,10 @@ const CollectionItem = memo(function CollectionItem({
   // The width the width handle is showing while it is dragged or stepped.
   const [previewWidth, setPreviewWidth] = useState<number | null>(null);
   const width = temporaryWidth ?? frame.width;
+  // The height the height or corner handle is showing, and the story's own rendered height.
+  const [previewHeight, setPreviewHeight] = useState<number | null>(null);
+  const [natural, setNatural] = useState<number | undefined>(undefined);
+  const height = storyBodyHeight(item.height, natural);
   useLayoutEffect(() => {
     const element = ref.current;
     if (!element) return;
@@ -406,6 +420,8 @@ const CollectionItem = memo(function CollectionItem({
       <StoryFrame
         storyId={item.storyId}
         width={previewWidth ?? width}
+        height={previewHeight ?? item.height}
+        onMeasure={setNatural}
         viewport={frame.global}
         globals={globals}
         hold={frame.pending}
@@ -502,18 +518,48 @@ const CollectionItem = memo(function CollectionItem({
         }
       />
       {!readOnly && (
-        <WidthHandle
-          width={width}
-          options={options}
-          title={title}
-          zoom={() => actions.current?.zoom() ?? 1}
-          onPreview={setPreviewWidth}
-          // Back at its saved width, the story has no temporary width.
-          onCommit={(next) => actions.current?.setTemporaryWidth(item.id, next === frame.width ? null : next)}
-          onDragging={(on) => actions.current?.setResizing(on)}
-          boxes={() => actions.current?.boxes(item.id)}
-          onGuides={(guides) => actions.current?.setResizeGuides(guides)}
-        />
+        <>
+          <WidthHandle
+            width={width}
+            options={options}
+            title={title}
+            zoom={() => actions.current?.zoom() ?? 1}
+            onPreview={setPreviewWidth}
+            // Back at its saved width, the story has no temporary width.
+            onCommit={(next) => actions.current?.setTemporaryWidth(item.id, next === frame.width ? null : next)}
+            onDragging={(on) => actions.current?.setResizing(on)}
+            boxes={() => actions.current?.boxes(item.id)}
+            onGuides={(guides) => actions.current?.setResizeGuides(guides)}
+          />
+          <HeightHandle
+            height={height}
+            natural={natural}
+            saved={item.height !== undefined}
+            title={title}
+            zoom={() => actions.current?.zoom() ?? 1}
+            onPreview={setPreviewHeight}
+            onCommit={(next) => actions.current?.setHeight(item.id, next)}
+            onDragging={(on) => actions.current?.setResizing(on)}
+            boxes={() => actions.current?.boxes(item.id)}
+            onGuides={(guides) => actions.current?.setResizeGuides(guides)}
+          />
+          <CornerHandle
+            width={width}
+            height={height}
+            natural={natural}
+            options={options}
+            zoom={() => actions.current?.zoom() ?? 1}
+            onPreview={(size) => {
+              setPreviewWidth(size?.width ?? null);
+              setPreviewHeight(size?.height ?? null);
+            }}
+            onCommitWidth={(next) => actions.current?.setTemporaryWidth(item.id, next === frame.width ? null : next)}
+            onCommitHeight={(next) => actions.current?.setHeight(item.id, next)}
+            onDragging={(on) => actions.current?.setResizing(on)}
+            boxes={() => actions.current?.boxes(item.id)}
+            onGuides={(guides) => actions.current?.setResizeGuides(guides)}
+          />
+        </>
       )}
     </Item>
   );
@@ -969,6 +1015,12 @@ export function CollectionPage({
     },
     setResizeGuides,
     setTemporaryWidth: temporary.set,
+    setHeight: (itemId, height) => {
+      apply((current) => setStoryItemHeight(current, itemId, height));
+      requestCollection(channel, 'setItemHeight', { collectionId: collection.id, itemId, height }).catch((error) =>
+        fail("Couldn't change the story's height", error),
+      );
+    },
     applyViewportToAll: (itemId, auto) => {
       const item = byId.get(itemId)?.item;
       if (auto) applyViewportToAll(null);

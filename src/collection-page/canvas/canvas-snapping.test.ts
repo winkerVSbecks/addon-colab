@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { SNAP_DISTANCE } from './canvas-geometry';
 import { DEFAULT_VIEWPORT_OPTIONS } from '../../viewports';
-import { snapRect, snapResize } from './canvas-snapping';
+import { snapHeight, snapRect, snapResize } from './canvas-snapping';
 
 const rect = (x: number, y: number, width: number, height: number) => ({ x, y, width, height });
 
@@ -162,5 +162,41 @@ describe('snapResize', () => {
   it('joins stories that share the edge into one guide', () => {
     const below = rect(300, 600, 200, 50);
     expect(at(502, 1, { others: [other, below] }).guides).toEqual([{ axis: 'x', position: 500, start: 0, end: 650 }]);
+  });
+});
+
+describe('snapHeight', () => {
+  // A story at (0, 0) whose title bar is 30px tall, below and beside a neighbour from y 0 to 400.
+  const box = { x: 0, y: 0, width: 300, extra: 30 };
+  const neighbour = rect(400, 0, 200, 400);
+
+  it('snaps its bottom edge to another story’s bottom edge, with a guide across both', () => {
+    const result = snapHeight(366, { zoom: 1, box, others: [neighbour] });
+    expect(result.height).toBe(370);
+    expect(result.guides).toEqual([{ axis: 'y', position: 400, start: 0, end: 600 }]);
+  });
+
+  it('snaps within SNAP_DISTANCE screen px at any zoom', () => {
+    // 10 world px off is 5 screen px at 50% zoom: in range.
+    expect(snapHeight(360, { zoom: 0.5, box, others: [neighbour] }).height).toBe(370);
+    // The same distance at 200% zoom is 20 screen px: out of range.
+    expect(snapHeight(360, { zoom: 2, box, others: [neighbour] })).toEqual({ height: 360, guides: [] });
+    expect(SNAP_DISTANCE).toBeLessThan(20);
+  });
+
+  it('snaps to the story’s own height (fit), which wins a tie', () => {
+    expect(snapHeight(503, { zoom: 1, box, others: [], natural: 500 })).toEqual({ height: 500, fit: true, guides: [] });
+    const tie = snapHeight(373, { zoom: 1, box, others: [neighbour], natural: 376 });
+    expect(tie.fit).toBe(true);
+    expect(tie.height).toBe(376);
+  });
+
+  it('does not snap with Alt (free) and stays within the allowed range', () => {
+    expect(snapHeight(366.4, { zoom: 1, free: true, box, others: [neighbour], natural: 368 })).toEqual({
+      height: 366,
+      guides: [],
+    });
+    expect(snapHeight(-50, { zoom: 1, box, others: [] }).height).toBe(40);
+    expect(snapHeight(1e9, { zoom: 1, box, others: [] }).height).toBe(20_000);
   });
 });
