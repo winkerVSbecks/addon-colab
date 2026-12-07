@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { collectionDetails, deleteContents, duplicateNames } from './wording';
+import { collectionDetails, deleteContents, duplicateNames, suggestedCollectionName } from './wording';
 
 describe('delete dialog wording', () => {
   it('names only what the collection holds', () => {
@@ -21,5 +21,14 @@ describe('collection menu wording', () => {
     const collection = { id: 'board-2', itemCount: 1, openThreadCount: 2 };
     expect(collectionDetails(collection)).toBe('1 story · 2 open');
     expect(collectionDetails(collection, { showFile: true })).toBe('board-2.json · 1 story · 2 open');
+  });
+});
+
+describe('new collection from a story', () => {
+  it("suggests the story's component as the name", () => {
+    expect(suggestedCollectionName('Example/Button')).toBe('Button');
+    expect(suggestedCollectionName('Forms / Checkout / Address form ')).toBe('Address form');
+    expect(suggestedCollectionName('Page')).toBe('Page');
+    expect(suggestedCollectionName(undefined)).toBe('');
   });
 });

@@ -60,8 +60,10 @@ interface CollectionNameDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   mode: 'create' | 'rename';
-  /** Current name when renaming. */
+  /** Current name when renaming, or a suggested name when creating. */
   initialName?: string;
+  /** When creating from a story's Add to collection menu: the story that goes into the new collection. */
+  storyName?: string;
   /** Resolves when done (the dialog closes itself through `onOpenChange`), rejects with a message to show. */
   onSubmit: (name: string) => Promise<unknown>;
 }
@@ -71,6 +73,7 @@ export function CollectionNameDialog({
   onOpenChange,
   mode,
   initialName = '',
+  storyName,
   onSubmit,
 }: CollectionNameDialogProps) {
   const inputRef = useRef<HTMLInputElement>(null);
@@ -104,9 +107,16 @@ export function CollectionNameDialog({
           <Modal.Header>
             <Modal.Title>{title}</Modal.Title>
             <Modal.Description>
-              {creating
-                ? 'A collection is a collection of live stories to review and discuss together. It is saved as a JSON file in the collection folder.'
-                : 'Only the name changes. The file name and the link to this collection stay the same.'}
+              {creating && storyName ? (
+                <>
+                  A new collection of live stories to review and discuss together, starting with{' '}
+                  <Strong>{storyName}</Strong>. It is saved as a JSON file in the collection folder.
+                </>
+              ) : creating ? (
+                'A collection is a collection of live stories to review and discuss together. It is saved as a JSON file in the collection folder.'
+              ) : (
+                'Only the name changes. The file name and the link to this collection stay the same.'
+              )}
             </Modal.Description>
           </Modal.Header>
           <NameInput
@@ -126,7 +136,7 @@ export function CollectionNameDialog({
               size="medium"
               disabled={pending || !trimmed || unchanged}
             >
-              {creating ? 'Create' : 'Rename'}
+              {creating ? (storyName ? 'Create and add' : 'Create') : 'Rename'}
             </Button>
             <Modal.Close asChild>
               <Button ariaLabel={false} type="reset" size="medium" disabled={pending}>

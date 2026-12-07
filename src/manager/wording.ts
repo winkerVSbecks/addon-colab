@@ -37,3 +37,12 @@ export function collectionDetails(
   if (showFile) parts.unshift(`${collection.id}.json`);
   return parts.join(' · ');
 }
+
+/**
+ * The name offered for a collection made from a story's Add to collection menu: the story's component
+ * (the last part of its title), e.g. `Example/Button` → `Button`. Empty when there is no title.
+ */
+export function suggestedCollectionName(title: string | undefined): string {
+  const component = title?.split('/').pop()?.trim();
+  return component ?? '';
+}

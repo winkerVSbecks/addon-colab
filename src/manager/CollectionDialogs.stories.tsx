@@ -33,6 +33,12 @@ export const NewCollection: NameStory = {
   args: { ...nameArgs, mode: 'create' },
 };
 
+/** From a story's Add to collection menu: the collection is created with the story in it. */
+export const NewCollectionWithStory: NameStory = {
+  render: (args) => <CollectionNameDialog {...args} />,
+  args: { ...nameArgs, mode: 'create', initialName: 'Button', storyName: 'Example/Button › Primary' },
+};
+
 export const RenameCollection: NameStory = {
   render: (args) => <CollectionNameDialog {...args} />,
   args: { ...nameArgs, mode: 'rename', initialName: 'Checkout review' },
