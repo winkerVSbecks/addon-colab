@@ -67,6 +67,11 @@ interface StoryFrameProps {
    * `390-100pct`), so the story's own tooling agrees with `width`. Changing it reloads the frame.
    */
   viewport?: string;
+  /**
+   * Storybook's other globals (theme, locale, …) to load the story with, in Storybook's URL form
+   * (`theme:dark;locale:fr`). Changing them reloads the frame.
+   */
+  globals?: string;
   /** Keeps the frame from loading (e.g. until its viewport is known, so it does not load twice). */
   hold?: boolean;
   /** Shown in the header before the Live switch (e.g. the viewport menu). */
@@ -125,6 +130,7 @@ export function StoryFrame({
   noteMode,
   fit,
   viewport,
+  globals,
   hold = false,
   headerActions,
   overlay,
@@ -156,7 +162,7 @@ export function StoryFrame({
   const onMeasureRef = useRef(onMeasure);
   onMeasureRef.current = onMeasure;
 
-  const src = storyFrameUrl(storyId, { live, base: document.baseURI, viewport });
+  const src = storyFrameUrl(storyId, { live, base: document.baseURI, viewport, globals });
 
   // Near the viewport: wait for a load slot, then mount the iframe. Far away: unmount it. A new src
   // (Live switched) or Retry loads again from scratch, and so waits for a slot like any other load.

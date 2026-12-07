@@ -4,13 +4,16 @@
  * comes with the entry (`published`) and is shown read-only, with nothing asked of the channel. Works in any browser. Rendered by the preview decorator for collection
  * entries (`parameters.colabCollection`).
  */
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
+
+import { UPDATE_GLOBALS } from 'storybook/internal/core-events';
 
 import { type ChannelLike, onCollectionChanged, requestCollection } from '../channel';
 import type { CollectionFile } from '../collection-file';
 import { type ThemeChoice, StorybookThemeProvider, chooseCollectionTheme } from '../ui-theme';
 import { type CollectionRouteState, CollectionRouteView } from './CollectionRouteView';
 import { CollectionPage } from './collection/CollectionPage';
+import type { CollectionGlobals } from './collection/globals';
 import type { ViewportConfig } from './collection/viewport-config';
 import { useManagerTheme } from './manager-theme';
 import { collectionRouteStateFromError, initialCollectionRouteState } from './page-state';
@@ -27,6 +30,8 @@ interface CollectionRouteProps {
   fallback?: ThemeChoice;
   /** The project's Storybook viewport configuration. */
   viewports?: ViewportConfig;
+  /** Storybook's globals as the collection entry renders with them. */
+  globals?: CollectionGlobals;
 }
 
 function useCollectionRouteState(fileId: string, channel: ChannelLike, enabled: boolean): CollectionRouteState {
@@ -66,16 +71,37 @@ function useCollectionRouteState(fileId: string, channel: ChannelLike, enabled: 
   return state;
 }
 
-export function CollectionRoute({ fileId, published, channel, theme, fallback, viewports }: CollectionRouteProps) {
+export function CollectionRoute({
+  fileId,
+  published,
+  channel,
+  theme,
+  fallback,
+  viewports,
+  globals,
+}: CollectionRouteProps) {
   const served = useCollectionRouteState(fileId, channel, !published);
   const state: CollectionRouteState = published ? { kind: 'ready', collection: published } : served;
+  // As Storybook's `useGlobals` does in a decorator: the preview updates its globals, tells the manager,
+  // and renders this page again with them. Read-only pages offer them too: they do not write to the collection.
+  const onGlobalChange = useCallback(
+    (id: string, value: string | undefined) => channel.emit(UPDATE_GLOBALS, { globals: { [id]: value } }),
+    [channel],
+  );
   const manager = useManagerTheme(channel);
   return (
     <StorybookThemeProvider theme={chooseCollectionTheme({ theme, manager, fallback })}>
       <CollectionRouteView
         state={state}
         renderCollection={(collection) => (
-          <CollectionPage collection={collection} channel={channel} viewports={viewports} readOnly={!!published} />
+          <CollectionPage
+            collection={collection}
+            channel={channel}
+            viewports={viewports}
+            readOnly={!!published}
+            globals={globals}
+            onGlobalChange={globals ? onGlobalChange : undefined}
+          />
         )}
       />
     </StorybookThemeProvider>

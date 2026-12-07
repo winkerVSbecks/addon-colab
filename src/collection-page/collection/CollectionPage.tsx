@@ -103,6 +103,7 @@ import { CollectionToolbar } from './CollectionToolbar';
 import { AUTO, ViewportMenu } from './ViewportMenu';
 import { rendersEverywhere, viewportToApply } from './apply-viewport';
 import { useStoryViewports } from './use-story-viewports';
+import { type CollectionGlobals, frameGlobalsParam, toolbarGlobals } from './globals';
 import type { ViewportConfig } from './viewport-config';
 import { FRAME_BORDER, STORY_WIDTH } from './collection-layout';
 
@@ -123,6 +124,10 @@ interface CollectionPageProps {
   viewports?: ViewportConfig;
   /** Shows the collection without saving anything (a static build). */
   readOnly?: boolean;
+  /** Storybook's globals; the toolbar offers the project's toolbar globals and every frame loads with them. */
+  globals?: CollectionGlobals;
+  /** Sets one global for the whole Storybook (every frame then reloads with it). */
+  onGlobalChange?: (id: string, value: string | undefined) => void;
 }
 
 const Page = styled.div({
@@ -295,6 +300,8 @@ interface CollectionItemProps {
   temporaryCount: number;
   options: readonly ViewportOption[];
   live: boolean;
+  /** The page's globals for the frame's URL (`frameGlobalsParam`). */
+  globals: string;
   actions: { readonly current: ItemActions | null };
   /** The item's threads, open and resolved. */
   threads: readonly Thread[] | undefined;
@@ -324,6 +331,7 @@ const CollectionItem = memo(function CollectionItem({
   temporaryCount,
   options,
   live,
+  globals,
   actions,
   threads,
   commentMode,
@@ -370,6 +378,7 @@ const CollectionItem = memo(function CollectionItem({
         storyId={item.storyId}
         width={previewWidth ?? width}
         viewport={frame.global}
+        globals={globals}
         hold={frame.pending}
         overlay={(frame) => (
           <FrameComments
@@ -475,7 +484,14 @@ const CollectionItem = memo(function CollectionItem({
   );
 });
 
-export function CollectionPage({ collection, channel, viewports, readOnly = false }: CollectionPageProps) {
+export function CollectionPage({
+  collection,
+  channel,
+  viewports,
+  readOnly = false,
+  globals,
+  onGlobalChange,
+}: CollectionPageProps) {
   // Changes this page made, shown until the store's change event brings the collection back.
   const [optimistic, setOptimistic] = useState<{ base: CollectionFile; collection: CollectionFile } | null>(null);
   const shown = optimistic && optimistic.base === collection ? optimistic.collection : collection;
@@ -492,6 +508,9 @@ export function CollectionPage({ collection, channel, viewports, readOnly = fals
   const byId = useMemo(() => new Map(items.map((item, index) => [item.id, { item, index }])), [items]);
 
   // Viewports: the project's list, each story's own viewport, and the collection-wide choice.
+  // Globals: the toolbar's menus, and the frames' URL parameter (a string, so frames only reload when it changes).
+  const toolbar = useMemo(() => toolbarGlobals(globals?.types), [globals?.types]);
+  const frameGlobals = useMemo(() => frameGlobalsParam(globals), [globals]);
   const viewportMap = viewports?.options;
   const options = useMemo(() => (viewportMap ? viewportOptions(viewportMap) : DEFAULT_VIEWPORT_OPTIONS), [viewportMap]);
   const storyIds = useMemo(() => items.map((item) => item.storyId), [items]);
@@ -965,6 +984,7 @@ export function CollectionPage({ collection, channel, viewports, readOnly = fals
         temporaryCount={temporary.widths.size}
         options={options}
         live={live[id] ?? false}
+        globals={frameGlobals}
         actions={actions}
         threads={byItem.get(id)}
         commentMode={commentMode}
@@ -996,6 +1016,9 @@ export function CollectionPage({ collection, channel, viewports, readOnly = fals
         commenting={commentMode}
         onCommentingChange={setCommentMode}
         openThreads={threadState.threads.filter((thread) => thread.status === 'open').length}
+        globals={onGlobalChange ? toolbar : undefined}
+        globalValues={globals?.values}
+        onGlobalChange={onGlobalChange}
       />
       <Main>
         <CanvasSurface
