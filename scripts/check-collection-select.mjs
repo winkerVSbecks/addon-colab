@@ -139,6 +139,17 @@ check(
   (await back.textContent()).includes('Back to'),
   await back.textContent(),
 );
+// The collection page is kept (hidden) while the story is shown; its selection keys must not act there.
+await page.locator('#storybook-preview-iframe').focus();
+await page.keyboard.press('Backspace');
+await page.keyboard.press('Delete');
+await page.keyboard.press('Escape');
+await page.waitForTimeout(800);
+check(
+  "Backspace, Delete and Escape on the story's page leave the collection alone",
+  JSON.stringify([...itemIds()].sort()) === JSON.stringify(['item-0', 'item-1', 'item-2', 'item-3']),
+  itemIds(),
+);
 await back.click();
 await waitForCollection(page, 4);
 await page.waitForTimeout(500);

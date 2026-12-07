@@ -1074,7 +1074,8 @@ export function CollectionPage({
     if (typeof document === 'undefined') return;
     const onKeyDown = (event: KeyboardEvent) => {
       const current = selectionKeys.current;
-      if (!current.selected || event.defaultPrevented || isTyping(event)) return;
+      // A parked page (kept while a story is shown) must not take the story's Escape or Backspace.
+      if (!current.selected || event.defaultPrevented || isTyping(event) || isCollectionParked()) return;
       // Only for this page (stories may show more than one).
       const target = event.target as Node | null;
       if (target && target !== document.body && !pageRef.current?.contains(target)) return;
