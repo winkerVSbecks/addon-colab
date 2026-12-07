@@ -118,7 +118,7 @@ import {
   roundPosition,
   viewportStorageKey,
 } from '../canvas/canvas-geometry';
-import { type Box, reflowPositions } from '../canvas/reflow';
+import { type Reflow, reflowStep } from '../canvas/reflow';
 import { PageNotice, type PageNoticeContent } from './PageNotice';
 import { type FrameCommentActions, FrameComments, ThreadCount } from '../comments/FrameComments';
 import { ThreadSidebar } from '../comments/ThreadSidebar';
@@ -795,7 +795,7 @@ export function CollectionPage({
   const canvasBounds = useCallback(() => boundsOf(canvasLayout.current.boxes()), []);
   const canvasOrder = useCallback(() => readingOrder(canvasLayout.current.boxes()), []);
   // Stories as they were before a viewport change, while they are still being moved apart (`reflow`).
-  const reflow = useRef<{ before: readonly Box[]; until: number } | null>(null);
+  const reflow = useRef<Reflow | null>(null);
   // Before a saved viewport changes a story's width: remember where every story is now. Not needed
   // while no story is placed: the automatic layout already makes room.
   const startReflow = () => {
@@ -884,20 +884,17 @@ export function CollectionPage({
   // they were before the change (`reflowPositions`), and save the stories that move. Recomputing from
   // the same starting point each time means a story pushed for a size it had only while loading goes
   // back once it settles.
+  // Nothing moves while a story is being moved or resized; a resize ends the reflow (`setResizing`).
   useEffect(() => {
-    const pending = reflow.current;
-    if (!pending || drag) return;
-    if (Date.now() > pending.until) {
-      reflow.current = null;
-      return;
-    }
-    const now = new Map(canvasBoxes().map((box) => [box.id, box]));
-    const next = reflowPositions(
-      pending.before.filter((box) => now.has(box.id)),
-      now,
-    );
-    const changes = new Map([...next].filter(([itemId, position]) => !samePosition(positions.get(itemId), position)));
-    if (changes.size > 0) void savePositions(changes, { fromReflow: true });
+    if (!reflow.current) return;
+    const { changes, done } = reflowStep(reflow.current, {
+      boxes: canvasBoxes(),
+      shown: positions,
+      busy: drag !== null || resizing,
+      now: Date.now(),
+    });
+    if (done) reflow.current = null;
+    else if (changes.size > 0) void savePositions(changes, { fromReflow: true });
   });
 
   const dropStory = async (storyId: string, client: Point) => {
@@ -1052,15 +1049,25 @@ export function CollectionPage({
       });
     },
     zoom: () => canvasRef.current?.zoom() ?? 1,
-    setResizing,
+    // A width the person sets by hand (a drag of the width handle, or its keys) ends any reflow: the
+    // other stories stay where they are, as for a move.
+    setResizing: (on) => {
+      if (on) reflow.current = null;
+      setResizing(on);
+    },
     boxes: (itemId) => {
       const boxes = canvasBoxes();
       const own = boxes.find((box) => box.id === itemId);
       return own && { own, others: boxes.filter((box) => box.id !== itemId) };
     },
     setResizeGuides,
-    setTemporaryWidth: temporary.set,
+    setTemporaryWidth: (itemId, width) => {
+      reflow.current = null;
+      temporary.set(itemId, width);
+    },
     setHeight: (itemId, height) => {
+      // A height set by hand ends any reflow too, as a width does.
+      reflow.current = null;
       apply((current) => setStoryItemHeight(current, itemId, height));
       requestCollection(channel, 'setItemHeight', { collectionId: collection.id, itemId, height }).catch((error) =>
         fail("Couldn't change the story's height", error),

@@ -4,7 +4,9 @@
 //   right along, keeping the gap; none overlap;
 // - "Apply to all stories" then makes every story Tablet: the row moves right, still in order, still
 //   40px apart, the stories' tops unchanged, and none overlap once they have reloaded;
-// - the new positions are saved in the file, as shown.
+// - the new positions are saved in the file, as shown;
+// - resizing a story by hand straight after (width handle drag or keys) moves no other story and saves
+//   no position.
 // Run with `pnpm check:browser viewport-reflow`.
 import { writeFileSync } from 'node:fs';
 
@@ -138,6 +140,48 @@ check(
     return item?.position?.x === box.x && item.position.y === box.y;
   }),
   saved.map((item) => ({ id: item.id, position: item.position })),
+);
+
+// Resizing a story by hand straight after (inside the reflow's time) leaves the others where they are:
+// a temporary width is the person's own, and is never saved.
+const handle = preview.locator('[data-colab-item="item-0"] [data-colab-width-handle]');
+await handle.focus();
+await page.waitForTimeout(200);
+const grip = await handle.boundingBox();
+const grab = { x: grip.x + grip.width / 2, y: grip.y + grip.height / 2 };
+const savedBefore = JSON.stringify(readCollection().items.map((item) => item.position));
+await page.mouse.move(grab.x, grab.y);
+await page.mouse.down();
+await page.mouse.move(grab.x + 60, grab.y, { steps: 6 });
+await page.mouse.move(grab.x + 120, grab.y, { steps: 6 });
+await page.waitForTimeout(600);
+const midDrag = await boxes();
+check(
+  'mid-drag of a width handle, the story is wider and the others have not moved',
+  midDrag[0].width > 836 && midDrag.slice(1).every((box, index) => box.x === all[index + 1].x && box.y === 0),
+  midDrag,
+);
+await page.mouse.up();
+await page.waitForTimeout(1000);
+const afterDrag = await boxes();
+check(
+  '… nor after it',
+  afterDrag.slice(1).every((box, index) => box.x === all[index + 1].x && box.y === 0),
+  afterDrag,
+);
+await handle.focus();
+await page.keyboard.press('PageUp');
+await page.waitForTimeout(1000);
+const afterKeys = await boxes();
+check(
+  "… nor after the handle's keys",
+  afterKeys.slice(1).every((box, index) => box.x === all[index + 1].x && box.y === 0),
+  afterKeys,
+);
+check(
+  '… and no position was saved',
+  JSON.stringify(readCollection().items.map((item) => item.position)) === savedBefore,
+  readCollection().items,
 );
 
 check('no page errors', errors.length === 0, errors);

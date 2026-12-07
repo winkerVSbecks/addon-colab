@@ -72,3 +72,39 @@ export function reflowPositions(before: readonly Box[], sizes: ReadonlyMap<strin
 
   return new Map(placed.map(({ box, rect }) => [box.id, { x: Math.round(rect.x), y: Math.round(rect.y) }]));
 }
+
+/** A reflow in progress: the stories as they were before the change, and when it ends (ms). */
+export interface Reflow {
+  before: readonly Box[];
+  until: number;
+}
+
+/**
+ * One step of a reflow in progress, each time the page renders: the stories to save at a new position
+ * (`changes`), and whether the reflow is over (`done`). Nothing moves while the person is moving or
+ * resizing a story (`busy`): their own sizes are not a reason to push the others along.
+ */
+export function reflowStep(
+  pending: Reflow | null,
+  {
+    boxes,
+    shown,
+    busy,
+    now,
+  }: { boxes: readonly Box[]; shown: ReadonlyMap<string, Position>; busy: boolean; now: number },
+): { changes: Map<string, Position>; done: boolean } {
+  if (!pending || now > pending.until) return { changes: new Map(), done: true };
+  if (busy) return { changes: new Map(), done: false };
+  const sizes = new Map(boxes.map((box) => [box.id, box]));
+  const next = reflowPositions(
+    pending.before.filter((box) => sizes.has(box.id)),
+    sizes,
+  );
+  const changes = new Map(
+    [...next].filter(([id, position]) => {
+      const current = shown.get(id);
+      return !current || current.x !== position.x || current.y !== position.y;
+    }),
+  );
+  return { changes, done: false };
+}

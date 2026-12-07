@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { LAYOUT_GAP, type Size } from './canvas-geometry';
-import { type Box, reflowPositions } from './reflow';
+import { type Box, type Reflow, reflowPositions, reflowStep } from './reflow';
 
 const overlap = (a: Box, b: Box) =>
   a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
@@ -163,5 +163,43 @@ describe('reflowPositions', () => {
       );
       expect(overlapping(after(before, sizes))).toEqual([]);
     }
+  });
+});
+
+describe('reflowStep', () => {
+  const before: Box[] = [
+    { id: 'a', x: 0, y: 0, width: 482, height: 98 },
+    { id: 'b', x: 522, y: 0, width: 482, height: 98 },
+  ];
+  const pending: Reflow = { before, until: 1000 };
+  // 'a' has grown to Tablet: 'b' must move right.
+  const boxes: Box[] = [{ ...before[0]!, width: 836 }, before[1]!];
+  const shown = new Map(before.map((box) => [box.id, { x: box.x, y: box.y }]));
+
+  it('moves the stories that need to move', () => {
+    const step = reflowStep(pending, { boxes, shown, busy: false, now: 500 });
+    expect(step).toEqual({ changes: new Map([['b', { x: 876, y: 0 }]]), done: false });
+  });
+
+  it('moves nothing while a story is being moved or resized', () => {
+    expect(reflowStep(pending, { boxes, shown, busy: true, now: 500 })).toEqual({ changes: new Map(), done: false });
+  });
+
+  it('moves nothing once every story is where it should be', () => {
+    const moved = new Map([...shown, ['b', { x: 876, y: 0 }]]);
+    expect(reflowStep(pending, { boxes, shown: moved, busy: false, now: 500 }).changes.size).toBe(0);
+  });
+
+  it('ends once its time is up', () => {
+    expect(reflowStep(pending, { boxes, shown, busy: false, now: 1001 })).toEqual({ changes: new Map(), done: true });
+  });
+
+  it('ignores stories removed since it started', () => {
+    const step = reflowStep(pending, { boxes: [boxes[0]!], shown, busy: false, now: 500 });
+    expect(step.changes.size).toBe(0);
+  });
+
+  it('does nothing without a pending reflow', () => {
+    expect(reflowStep(null, { boxes, shown, busy: false, now: 500 })).toEqual({ changes: new Map(), done: true });
   });
 });
