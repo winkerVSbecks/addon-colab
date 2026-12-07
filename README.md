@@ -107,6 +107,7 @@ A static build (`storybook build`, and so a Storybook published to Chromatic or 
 
 In a deployed Storybook you can pan and zoom a collection, see its stories at their viewports, open a story, and read its threads. Nothing can be changed there: there is no collection server to save to, so moving, resizing, Arrange, viewport menus, removing or adding stories, the collection menu (new, rename, delete) and starting, answering, resolving or reopening threads are not shown, and the page's toolbar says **Read-only**. The MCP endpoint is not part of a static build either.
 
+- The **Collections** section is at the top of the sidebar, as on the dev server, even when your project sets its own `storySorts`; your sort still orders everything after it.
 - Files that aren't valid collections are left out of the build, with a warning in the build log.
 - Collection pages have Chromatic snapshots turned off (`chromatic: { disableSnapshot: true }`): they show other stories, which Chromatic snapshots already.
 - To leave collections out of static builds, set `publishCollections` to `false`. The dev server is not affected.
