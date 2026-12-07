@@ -64,9 +64,9 @@ type Story = StoryObj<typeof meta>;
 export const Globals: Story = {
   play: async ({ canvasElement }) => {
     const bar = within(canvasElement.querySelector<HTMLElement>('[data-colab-collection-toolbar]')!);
-    const [theme] = bar.getAllByRole('button', { name: 'Global theme for components' });
+    const [theme] = bar.getAllByRole('button', { name: /^Global theme for components/ });
     await expect(theme).toHaveTextContent('Light');
-    await expect(bar.getAllByRole('button', { name: 'Internationalization locale' })[0]).toHaveTextContent('English');
+    await expect(bar.getAllByRole('button', { name: /^Internationalization locale/ })[0]).toHaveTextContent('English');
   },
 };
 
@@ -74,7 +74,7 @@ export const Globals: Story = {
 export const ChooseAGlobal: Story = {
   play: async ({ canvasElement, args }) => {
     const bar = within(canvasElement.querySelector<HTMLElement>('[data-colab-collection-toolbar]')!);
-    await userEvent.click(bar.getAllByRole('button', { name: 'Global theme for components' })[0]!);
+    await userEvent.click(bar.getAllByRole('button', { name: /^Global theme for components/ })[0]!);
     await userEvent.click(await screen.findByRole('option', { name: /Dark/ }));
     await waitFor(() => expect(args.onGlobalChange).toHaveBeenCalledWith('theme', 'dark'));
   },

@@ -71,14 +71,20 @@ const visuallyHidden = {
  * read out, so the button keeps its name and its tooltip says it: Arrange's name goes first, then
  * Comments'.
  *
+ * The globals' titles (when the project has toolbar globals with icons) hide first, below a 640px bar.
  * Arrange's name hides below a 520px bar and Comments' below 440px. The points were set when the bar
  * had two comment buttons, so the one Comments button leaves the name at least as much room before each
  * step (a description shares that room) and nothing overflows down to 300px. Re-measure them when the
  * right-hand controls grow.
  */
-const Label = styled.span<{ collapse: 'first' | 'later' }>(({ collapse }) => ({
-  [`@container (max-width: ${collapse === 'first' ? 520 : 440}px)`]: visuallyHidden,
+const COLLAPSE_AT = { globals: 640, first: 520, later: 440 } as const;
+
+const Label = styled.span<{ collapse: keyof typeof COLLAPSE_AT }>(({ collapse }) => ({
+  [`@container (max-width: ${COLLAPSE_AT[collapse]}px)`]: visuallyHidden,
 }));
+
+/** The globals' menus (theme, locale, …) are icons first, below a 640px bar, so the name keeps its room. */
+const GlobalLabel = ({ children }: { children: React.ReactNode }) => <Label collapse="globals">{children}</Label>;
 
 const ArrangeLabel = ({ children }: { children: React.ReactNode }) => <Label collapse="first">{children}</Label>;
 
@@ -193,7 +199,7 @@ export function CollectionToolbar({
       <Right>
         {showGlobals && (
           <>
-            <GlobalsMenus globals={globals} values={globalValues} onChange={onGlobalChange} />
+            <GlobalsMenus globals={globals} values={globalValues} onChange={onGlobalChange} label={GlobalLabel} />
             {(onArrange || onCommentingChange) && <Separator data-colab-toolbar-divider="" />}
           </>
         )}

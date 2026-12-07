@@ -91,9 +91,11 @@ interface GlobalMenuProps {
   global: ToolbarGlobal;
   value: unknown;
   onChange: (id: string, value: string | undefined) => void;
+  /** Wraps the button's text when it has an icon (e.g. to hide the text in a narrow toolbar). */
+  label?: React.ComponentType<{ children: React.ReactNode }>;
 }
 
-export function GlobalMenu({ global, value, onChange }: GlobalMenuProps) {
+export function GlobalMenu({ global, value, onChange, label: Label }: GlobalMenuProps) {
   const { icon, title, name } = toolbarGlobalLabel(global, value);
   const reset = global.items.find((item) => item.type === 'reset');
   const options = useMemo(
@@ -110,7 +112,10 @@ export function GlobalMenu({ global, value, onChange }: GlobalMenuProps) {
   );
   // With neither a title nor an icon Storybook would show nothing; the global's name keeps it usable.
   const shownIcon = icon && ICONS[icon] ? <ToolbarIcon icon={icon} /> : undefined;
-  const label = title ?? (shownIcon ? undefined : name);
+  const text = title ?? (shownIcon ? undefined : name);
+  // The title is worked out here (`toolbarGlobalLabel`, dynamic as in Storybook) rather than by
+  // `Select`, so it can be wrapped.
+  const label = text && shownIcon && Label ? <Label>{text}</Label> : text;
   return (
     <Select
       // Remounted when the value changes elsewhere (another tab, Storybook's shortcuts): `defaultOptions`
@@ -124,7 +129,7 @@ export function GlobalMenu({ global, value, onChange }: GlobalMenuProps) {
       ariaLabel={name}
       tooltip={name}
       icon={shownIcon}
-      showSelectedOptionTitle={global.dynamicTitle}
+      showSelectedOptionTitle={false}
       {...(reset ? { resetLabel: reset.title, onReset: () => onChange(global.id, reset.value) } : {})}
       onSelect={(selected) =>
         onChange(global.id, selected === undefined || selected === null ? undefined : String(selected))
@@ -139,15 +144,16 @@ interface GlobalsMenusProps {
   globals: readonly ToolbarGlobal[];
   values: Record<string, unknown>;
   onChange: (id: string, value: string | undefined) => void;
+  label?: GlobalMenuProps['label'];
 }
 
 /** One menu per toolbar global; nothing when the project has none. */
-export function GlobalsMenus({ globals, values, onChange }: GlobalsMenusProps) {
+export function GlobalsMenus({ globals, values, onChange, label }: GlobalsMenusProps) {
   if (globals.length === 0) return null;
   return (
     <>
       {globals.map((global) => (
-        <GlobalMenu key={global.id} global={global} value={values[global.id]} onChange={onChange} />
+        <GlobalMenu key={global.id} global={global} value={values[global.id]} onChange={onChange} label={label} />
       ))}
     </>
   );
