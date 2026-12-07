@@ -135,9 +135,11 @@ const Root = styled.div(({ theme }) => ({
   '&[data-panning]': { cursor: 'grabbing' },
   '&[data-space]': { cursor: 'grab' },
   '&:focus-visible, &[data-drop-active]': { boxShadow: `inset 0 0 0 2px ${theme.color.secondary}` },
-  // Frozen stories take no input: the pointer pans and zooms the canvas and drops land on it. While
-  // a story is moved or resized, or anything is dragged or panned, live stories let it through too.
-  '& [data-story-frame]:not([data-story-frame-live]) iframe': { pointerEvents: 'none' },
+  // Frozen stories take no input: the pointer pans and zooms the canvas and drops land on it. Once
+  // frozen, a paused iframe takes the pointer so element pickers can see into it, and passes the
+  // wheel on to the canvas (frame/paused-frame.ts). While a story is moved or resized, or anything
+  // is dragged (a story from the sidebar, from its start) or panned, every story lets it through.
+  '& [data-story-frame]:not([data-story-frame-live]) iframe:not([data-story-frame-open])': { pointerEvents: 'none' },
   '&[data-interacting] iframe, &[data-panning] iframe, &[data-space] iframe': { pointerEvents: 'none' },
   [`& ${CONTROLS}[data-colab-covered]`]: { opacity: 0, pointerEvents: 'none' },
 }));

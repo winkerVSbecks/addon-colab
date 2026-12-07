@@ -1,7 +1,7 @@
 /**
  * Comments on one story frame, drawn over its body (`StoryFrame`'s `overlay`):
  * - in comment mode, a surface over the whole body that takes the pointer whether the story is
- *   frozen (its iframe takes no pointer events) or live (it does): moving highlights the story
+ *   paused or live: moving highlights the story
  *   element under the pointer, hit tested inside the iframe's own document (see `story-dom.ts`);
  *   pressing starts a thread on that element, or on the story as a whole where there is none
  *   (Alt: the exact element, not the button or link it is in). The wheel scrolls the nearest box
