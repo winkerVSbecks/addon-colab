@@ -1,11 +1,13 @@
 /**
  * The collection page in the preview iframe: loads one collection over the collection channel, follows its
- * changes live, and shows its stories (`CollectionPage`) or a message. Works in any browser. Rendered by the preview decorator for collection
+ * changes live, and shows its stories (`CollectionPage`) or a message. In a static build the collection
+ * comes with the entry (`published`) and is shown read-only, with nothing asked of the channel. Works in any browser. Rendered by the preview decorator for collection
  * entries (`parameters.colabCollection`).
  */
 import React, { useEffect, useState } from 'react';
 
 import { type ChannelLike, onCollectionChanged, requestCollection } from '../channel';
+import type { CollectionFile } from '../collection-file';
 import { type ThemeChoice, StorybookThemeProvider, chooseCollectionTheme } from '../ui-theme';
 import { type CollectionRouteState, CollectionRouteView } from './CollectionRouteView';
 import { CollectionPage } from './collection/CollectionPage';
@@ -16,6 +18,8 @@ import { collectionRouteStateFromError, initialCollectionRouteState } from './pa
 interface CollectionRouteProps {
   /** The collection file id (file name without `.json`). */
   fileId: string;
+  /** The collection, bundled at build time: shown read-only, without a collection server. */
+  published?: CollectionFile;
   channel: ChannelLike;
   /** Overrides the manager's theme (`parameters.colab.theme`). */
   theme?: ThemeChoice;
@@ -25,12 +29,13 @@ interface CollectionRouteProps {
   viewports?: ViewportConfig;
 }
 
-function useCollectionRouteState(fileId: string, channel: ChannelLike): CollectionRouteState {
+function useCollectionRouteState(fileId: string, channel: ChannelLike, enabled: boolean): CollectionRouteState {
   const [state, setState] = useState<CollectionRouteState>(
     () => initialCollectionRouteState(fileId) ?? { kind: 'loading' },
   );
 
   useEffect(() => {
+    if (!enabled) return;
     // Bad file names need no answer from the server.
     const initial = initialCollectionRouteState(fileId);
     if (initial) {
@@ -56,20 +61,21 @@ function useCollectionRouteState(fileId: string, channel: ChannelLike): Collecti
       active = false;
       unsubscribe();
     };
-  }, [fileId, channel]);
+  }, [fileId, channel, enabled]);
 
   return state;
 }
 
-export function CollectionRoute({ fileId, channel, theme, fallback, viewports }: CollectionRouteProps) {
-  const state = useCollectionRouteState(fileId, channel);
+export function CollectionRoute({ fileId, published, channel, theme, fallback, viewports }: CollectionRouteProps) {
+  const served = useCollectionRouteState(fileId, channel, !published);
+  const state: CollectionRouteState = published ? { kind: 'ready', collection: published } : served;
   const manager = useManagerTheme(channel);
   return (
     <StorybookThemeProvider theme={chooseCollectionTheme({ theme, manager, fallback })}>
       <CollectionRouteView
         state={state}
         renderCollection={(collection) => (
-          <CollectionPage collection={collection} channel={channel} viewports={viewports} />
+          <CollectionPage collection={collection} channel={channel} viewports={viewports} readOnly={!!published} />
         )}
       />
     </StorybookThemeProvider>

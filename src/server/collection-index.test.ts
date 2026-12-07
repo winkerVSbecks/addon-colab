@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -15,6 +16,9 @@ import {
   STORIES_MODULE_ID,
   collectionVitePlugin,
   createCollectionIndexer,
+  readPublishedCollection,
+  collectionsFirst,
+  sortCollectionsFirst,
   withoutCollectionImporters,
 } from './collection-index';
 
@@ -288,7 +292,13 @@ describe('collection files in the stories module', () => {
 });
 
 describe('collection entries in a static build', () => {
-  const presets = () => collectionEntryPresets<{ configType?: 'DEVELOPMENT' | 'PRODUCTION' }>(() => dir);
+  type Options = { configType?: 'DEVELOPMENT' | 'PRODUCTION'; publish?: boolean };
+  const presets = () =>
+    collectionEntryPresets<Options>(
+      () => dir,
+      (options) => options.publish !== false,
+    );
+  const makeTitle = (title?: string) => title ?? '';
 
   it('indexes collection files on the dev server', async () => {
     const file = await write(
@@ -296,23 +306,74 @@ describe('collection entries in a static build', () => {
       serializeCollectionFile(createCollectionFile({ id: 'board', name: 'Board' })),
     );
     const [indexer] = await presets().experimental_indexers([], { configType: 'DEVELOPMENT' });
-    expect(await indexer!.createIndex(file, { makeTitle: (title?: string) => title ?? '' })).toHaveLength(1);
+    expect(await indexer!.createIndex(file, { makeTitle })).toHaveLength(1);
     expect(await presets().stories([], { configType: 'DEVELOPMENT' })).toHaveLength(1);
   });
 
-  it('adds no stories entry and indexes nothing, even for files a project glob covers', async () => {
+  it('publishes valid collections by default and leaves invalid files out', async () => {
     const file = await write(
       'board.json',
       serializeCollectionFile(createCollectionFile({ id: 'board', name: 'Board' })),
     );
     const broken = await write('broken.json', '{');
-    expect(await presets().stories([], { configType: 'PRODUCTION' })).toEqual([]);
+    expect(await presets().stories([], { configType: 'PRODUCTION' })).toEqual([
+      { directory: dir, files: '*.json', titlePrefix: '' },
+    ]);
     const [indexer] = await presets().experimental_indexers([], { configType: 'PRODUCTION' });
+    const [entry] = await indexer!.createIndex(file, { makeTitle });
+    expect(entry).toMatchObject({
+      title: 'Collections',
+      name: 'Board',
+      tags: expect.arrayContaining([COLLECTION_TAG]),
+    });
+    expect(await indexer!.createIndex(broken, { makeTitle })).toEqual([]);
+  });
+
+  it('adds no stories entry for a collection folder that does not exist, and does not create it', async () => {
+    const missing = join(dir, 'missing');
+    const options = { configType: 'PRODUCTION' as const };
+    expect(await collectionEntryPresets<Options>(() => missing).stories([], options)).toEqual([]);
+    expect(existsSync(missing)).toBe(false);
+  });
+
+  it('with publishing off, adds no stories entry and indexes nothing, even for files a project glob covers', async () => {
+    const file = await write(
+      'board.json',
+      serializeCollectionFile(createCollectionFile({ id: 'board', name: 'Board' })),
+    );
+    const broken = await write('broken.json', '{');
+    const options = { configType: 'PRODUCTION' as const, publish: false };
+    expect(await presets().stories([], options)).toEqual([]);
+    const [indexer] = await presets().experimental_indexers([], options);
     // Still claims the files, so Storybook does not fail with "no matching indexer".
     expect(indexer!.test.test(file)).toBe(true);
     for (const fileName of [file, broken]) {
-      expect(await indexer!.createIndex(fileName, { makeTitle: (title?: string) => title ?? '' })).toEqual([]);
+      expect(await indexer!.createIndex(fileName, { makeTitle })).toEqual([]);
     }
+  });
+
+  it('bundles a published collection into its stub, with Chromatic snapshots off', async () => {
+    const collection = createCollectionFile({ id: 'board', name: 'Board' });
+    const file = await write('board.json', serializeCollectionFile(collection));
+    const broken = await write('broken.json', '{');
+    const plugin = collectionVitePlugin(dir, { publish: true });
+    const transform = plugin.transform as (code: string, id: string) => { code: string } | null;
+    expect(transform('export default {}', file)!.code).toBe(collectionCsfStub('board', collection));
+    expect(transform('export default {}', broken)!.code).toBe(collectionCsfStub('broken'));
+    const code = collectionCsfStub('board', collection);
+    const mod = await import(/* @vite-ignore */ `data:text/javascript;base64,${Buffer.from(code).toString('base64')}`);
+    expect(mod.default.parameters).toMatchObject({
+      colabCollection: 'board',
+      colabPublishedCollection: JSON.parse(serializeCollectionFile(collection)),
+      chromatic: { disableSnapshot: true },
+    });
+  });
+
+  it('reads a published collection only when its id matches its file name', async () => {
+    const collection = createCollectionFile({ id: 'board', name: 'Board' });
+    expect(readPublishedCollection(await write('board.json', serializeCollectionFile(collection)))).toEqual(collection);
+    expect(readPublishedCollection(await write('other.json', serializeCollectionFile(collection)))).toBeUndefined();
+    expect(readPublishedCollection(join(dir, 'gone.json'))).toBeUndefined();
   });
 });
 
@@ -349,5 +410,37 @@ describe('collection tags in the sidebar filter', () => {
     expect(collectionTagOptions({ [COLLECTION_TAG]: { hideFromFilterPanel: false } })[COLLECTION_TAG]).toEqual({
       hideFromFilterPanel: false,
     });
+  });
+});
+
+describe('the Collections section sorts first', () => {
+  const entry = (id: string) => ({ id });
+  const ids = (list: { id: string }[]) => list.map((item) => item.id);
+
+  it('puts collection entries before every other entry and leaves ties alone', () => {
+    const list = [
+      entry('a-intro--docs'),
+      entry('colab-collection-review--collection'),
+      entry('b-button--primary'),
+      entry('colab-collection-board--collection'),
+    ];
+    expect(ids([...list].sort(collectionsFirst))).toEqual([
+      'colab-collection-review--collection',
+      'colab-collection-board--collection',
+      'a-intro--docs',
+      'b-button--primary',
+    ]);
+  });
+
+  it("goes ahead of the project's sorters, once", async () => {
+    const project = ['Intro', '*'];
+    const generator = { options: { storySorts: [project] as object[] } };
+    const presets = collectionEntryPresets(() => dir);
+    expect(await presets.storyIndexGenerator(Promise.resolve(generator))).toBe(generator);
+    sortCollectionsFirst(generator);
+    expect(generator.options.storySorts).toEqual([collectionsFirst, project]);
+    const bare: { options: { storySorts?: object[] } } = { options: {} };
+    expect(sortCollectionsFirst(bare).options.storySorts).toEqual([collectionsFirst]);
+    expect(sortCollectionsFirst(undefined)).toBeUndefined();
   });
 });

@@ -18,6 +18,11 @@ export const COLLECTION_TAG = 'colab-collection';
 export const INVALID_COLLECTION_TAG = 'colab-collection-invalid';
 /** Story parameter that carries the collection file id (file name without `.json`) to the preview. */
 export const COLLECTION_PARAMETER = 'colabCollection';
+/**
+ * Story parameter that carries the whole collection in a static build (`storybook build`), read from its
+ * file at build time. Its presence makes the collection page read-only: there is no collection server.
+ */
+export const COLLECTION_PUBLISHED_PARAMETER = 'colabPublishedCollection';
 
 const META_PREFIX = 'colab-collection-';
 /** Export names of the generated CSF stub; Storybook derives the `--collection` / `--invalid` suffix from them. */

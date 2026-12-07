@@ -59,6 +59,8 @@ export interface ThreadSidebarProps {
   onReply: (threadId: string, body: string) => Promise<boolean>;
   onResolve: (threadId: string) => Promise<boolean> | void;
   onReopen: (threadId: string) => Promise<boolean> | void;
+  /** Threads can be read, not answered, resolved or reopened (a static build). */
+  readOnly?: boolean;
   /** Closes the sidebar; on the collection page this also leaves comment mode. */
   onCollapse?: () => void;
   initialFilter?: ThreadFilter;
@@ -448,6 +450,7 @@ function Conversation({
   onReply,
   onResolve,
   onReopen,
+  readOnly = false,
 }: {
   thread: Thread;
   about: string;
@@ -457,6 +460,7 @@ function Conversation({
   onReply: (body: string) => Promise<boolean>;
   onResolve: () => void;
   onReopen: () => void;
+  readOnly?: boolean;
 }) {
   const messagesRef = useRef<HTMLDivElement>(null);
   const messages = [
@@ -490,15 +494,17 @@ function Conversation({
           </Button>
           <Spacer />
           {resolved && <Badge status="positive">Resolved</Badge>}
-          <Button
-            variant="outline"
-            size="small"
-            ariaLabel={false}
-            data-colab-thread-status-toggle={resolved ? 'reopen' : 'resolve'}
-            onClick={resolved ? onReopen : onResolve}
-          >
-            {resolved ? 'Reopen' : 'Resolve'}
-          </Button>
+          {!readOnly && (
+            <Button
+              variant="outline"
+              size="small"
+              ariaLabel={false}
+              data-colab-thread-status-toggle={resolved ? 'reopen' : 'resolve'}
+              onClick={resolved ? onReopen : onResolve}
+            >
+              {resolved ? 'Reopen' : 'Resolve'}
+            </Button>
+          )}
         </Line>
         <About data-colab-thread-about="">{about}</About>
       </ConversationHead>
@@ -525,18 +531,20 @@ function Conversation({
           ))}
         </Messages>
       </ScrollPane>
-      <ReplyBox data-colab-reply-box="">
-        <Composer
-          key={thread.id}
-          name="reply"
-          placeholder={resolved ? 'Reply (keeps it resolved)…' : 'Reply…'}
-          submitLabel="Reply"
-          maxRows={6}
-          initial={initialReply}
-          onTextChange={onReplyTextChange}
-          onSubmit={onReply}
-        />
-      </ReplyBox>
+      {!readOnly && (
+        <ReplyBox data-colab-reply-box="">
+          <Composer
+            key={thread.id}
+            name="reply"
+            placeholder={resolved ? 'Reply (keeps it resolved)…' : 'Reply…'}
+            submitLabel="Reply"
+            maxRows={6}
+            initial={initialReply}
+            onTextChange={onReplyTextChange}
+            onSubmit={onReply}
+          />
+        </ReplyBox>
+      )}
     </>
   );
 }
@@ -550,6 +558,7 @@ export function ThreadSidebar({
   onReply,
   onResolve,
   onReopen,
+  readOnly = false,
   onCollapse,
   initialFilter = 'open',
   storyName = defaultStoryName,
@@ -663,6 +672,7 @@ export function ThreadSidebar({
             onReply={(body) => onReply(open.id, body)}
             onResolve={() => void onResolve(open.id)}
             onReopen={() => void onReopen(open.id)}
+            readOnly={readOnly}
           />
         </Pane>
       ) : null}
@@ -681,8 +691,9 @@ export function ThreadSidebar({
           {threads.length === 0 ? (
             <Empty data-colab-thread-empty="">
               <strong>No threads yet</strong>
-              Press C or use Comment in the toolbar, then click a story or an element in it. Threads your agent starts
-              show up here too.
+              {readOnly
+                ? 'This collection has no threads.'
+                : 'Press C or use Comment in the toolbar, then click a story or an element in it. Threads your agent starts show up here too.'}
             </Empty>
           ) : groups.length === 0 ? (
             <Empty data-colab-thread-empty={filter}>{EMPTY_FILTER_TEXT[filter]}</Empty>

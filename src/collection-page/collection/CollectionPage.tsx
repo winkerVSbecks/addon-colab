@@ -36,6 +36,11 @@
  * (with Undo). Every change is saved through the collection channel; the page shows it at once and
  * then follows the store's change event, which is also how changes made by an agent or another tab
  * arrive.
+ *
+ * `readOnly` (a static build, where there is no collection server): the stories can be panned, zoomed,
+ * viewed and opened, and threads read, but nothing is saved, so the controls that would save (moving,
+ * width handles, viewport menus, Arrange, removing, dropping stories, the collection menu, starting,
+ * answering, resolving and reopening threads) are not shown, and nothing is sent to the channel.
  */
 import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
 
@@ -116,6 +121,8 @@ interface CollectionPageProps {
   channel: ChannelLike;
   /** The project's Storybook viewport configuration; Storybook's defaults when absent. */
   viewports?: ViewportConfig;
+  /** Shows the collection without saving anything (a static build). */
+  readOnly?: boolean;
 }
 
 const Page = styled.div({
@@ -146,6 +153,15 @@ const Item = styled.div(({ theme }) => ({
   '&[data-moving] [data-story-frame]': {
     boxShadow: `0 0 0 2px ${theme.color.secondary}, 0 8px 24px rgba(0, 0, 0, 0.18)`,
   },
+  '&[data-read-only] [data-story-frame] > header, &[data-read-only] [data-story-frame-title]': { cursor: 'default' },
+}));
+
+/** The viewport a story renders at, in its header, where an editable page has the viewport menu. */
+const ViewportLabel = styled.span(({ theme }) => ({
+  flex: 'none',
+  fontSize: theme.typography.size.s1,
+  color: theme.textMutedColor,
+  whiteSpace: 'nowrap',
 }));
 
 /** Read by screen readers only (where a moved story now is). */
@@ -290,6 +306,7 @@ interface CollectionItemProps {
   /** A request to bring the open thread into view, when it is on this item. */
   reveal: number | null;
   commentActions: { readonly current: FrameCommentActions | null };
+  readOnly: boolean;
 }
 
 /** Whether two frames have the same values (an `ItemViewport` holds only primitives). */
@@ -314,6 +331,7 @@ const CollectionItem = memo(function CollectionItem({
   openThread,
   reveal,
   commentActions,
+  readOnly,
 }: CollectionItemProps) {
   const titles = storyFrameTitles(item.storyId);
   const title = titles.full;
@@ -338,10 +356,11 @@ const CollectionItem = memo(function CollectionItem({
       data-colab-item={item.id}
       data-colab-item-story={item.storyId}
       data-moving={moving ? '' : undefined}
+      data-read-only={readOnly ? '' : undefined}
       data-colab-position={`${position.x},${position.y}`}
       style={{ left: position.x, top: position.y }}
       onPointerDown={(event) => {
-        if (event.button !== 0) return;
+        if (readOnly || event.button !== 0) return;
         const target = event.target as Element;
         if (!target.closest('[data-story-frame] > header') || target.closest(HEADER_CONTROLS)) return;
         actions.current?.pressHeader(item.id, event);
@@ -361,7 +380,7 @@ const CollectionItem = memo(function CollectionItem({
             status={frame.status}
             live={live}
             threads={threads}
-            mode={commentMode}
+            mode={commentMode && !readOnly}
             draft={draft}
             openId={openThread}
             reveal={reveal}
@@ -379,72 +398,84 @@ const CollectionItem = memo(function CollectionItem({
                 onReset={() => actions.current?.setTemporaryWidth(item.id, null)}
               />
             )}
-            <ViewportMenu
-              options={options}
-              value={item.viewport}
-              onChange={(choice) => actions.current?.setViewport(item.id, choice)}
-              defaultLabel={frame.defaultLabel}
-              defaultHint={frame.defaultHint}
-              own={item.viewport ? frame.label : undefined}
-              label={frame.label}
-              type={frame.type}
-              ariaLabel={`Viewport for ${title}`}
-              applyToAll={{
-                label: frame.applyLabel,
-                done: frame.appliedEverywhere && temporaryCount === 0,
-                fromStoryFile: frame.fromStoryFile,
-                onApply: () => actions.current?.applyViewportToAll(item.id),
-                auto: {
-                  hint: `${STORY_WIDTH} wide`,
-                  done: frame.autoEverywhere && temporaryCount === 0,
-                  onApply: () => actions.current?.applyViewportToAll(item.id, true),
-                },
-              }}
-              temporary={{ count: temporaryCount, onReset: () => actions.current?.resetTemporaryWidths() }}
-            />
+            {readOnly ? (
+              frame.label && (
+                <ViewportLabel data-colab-viewport-label="" title={`Viewport: ${frame.label}`}>
+                  {frame.label}
+                </ViewportLabel>
+              )
+            ) : (
+              <ViewportMenu
+                options={options}
+                value={item.viewport}
+                onChange={(choice) => actions.current?.setViewport(item.id, choice)}
+                defaultLabel={frame.defaultLabel}
+                defaultHint={frame.defaultHint}
+                own={item.viewport ? frame.label : undefined}
+                label={frame.label}
+                type={frame.type}
+                ariaLabel={`Viewport for ${title}`}
+                applyToAll={{
+                  label: frame.applyLabel,
+                  done: frame.appliedEverywhere && temporaryCount === 0,
+                  fromStoryFile: frame.fromStoryFile,
+                  onApply: () => actions.current?.applyViewportToAll(item.id),
+                  auto: {
+                    hint: `${STORY_WIDTH} wide`,
+                    done: frame.autoEverywhere && temporaryCount === 0,
+                    onApply: () => actions.current?.applyViewportToAll(item.id, true),
+                  },
+                }}
+                temporary={{ count: temporaryCount, onReset: () => actions.current?.resetTemporaryWidths() }}
+              />
+            )}
           </>
         }
         note={item.note}
         live={live}
         onLiveChange={(next) => actions.current?.setLive(item.id, next)}
-        onRemove={() => actions.current?.remove(item)}
+        onRemove={readOnly ? undefined : () => actions.current?.remove(item)}
         onOpenStory={(storyId) => actions.current?.openStory(storyId)}
         headerStart={
-          <Grip
-            type="button"
-            aria-label={`Move ${title}. Drag its title bar, or press the arrow keys (Shift for larger steps)`}
-            aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown"
-            title="Drag to move, or press the arrow keys"
-            data-colab-item-grip=""
-            onKeyDown={(event) => {
-              const by = nudgeFor(event.key, event.shiftKey);
-              if (!by || event.altKey || event.ctrlKey || event.metaKey) return;
-              event.preventDefault();
-              event.stopPropagation();
-              actions.current?.nudge(item.id, by);
-            }}
-          >
-            <DragIcon />
-          </Grip>
+          !readOnly && (
+            <Grip
+              type="button"
+              aria-label={`Move ${title}. Drag its title bar, or press the arrow keys (Shift for larger steps)`}
+              aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown"
+              title="Drag to move, or press the arrow keys"
+              data-colab-item-grip=""
+              onKeyDown={(event) => {
+                const by = nudgeFor(event.key, event.shiftKey);
+                if (!by || event.altKey || event.ctrlKey || event.metaKey) return;
+                event.preventDefault();
+                event.stopPropagation();
+                actions.current?.nudge(item.id, by);
+              }}
+            >
+              <DragIcon />
+            </Grip>
+          )
         }
       />
-      <WidthHandle
-        width={width}
-        options={options}
-        title={title}
-        zoom={() => actions.current?.zoom() ?? 1}
-        onPreview={setPreviewWidth}
-        // Back at its saved width, the story has no temporary width.
-        onCommit={(next) => actions.current?.setTemporaryWidth(item.id, next === frame.width ? null : next)}
-        onDragging={(on) => actions.current?.setResizing(on)}
-        boxes={() => actions.current?.boxes(item.id)}
-        onGuides={(guides) => actions.current?.setResizeGuides(guides)}
-      />
+      {!readOnly && (
+        <WidthHandle
+          width={width}
+          options={options}
+          title={title}
+          zoom={() => actions.current?.zoom() ?? 1}
+          onPreview={setPreviewWidth}
+          // Back at its saved width, the story has no temporary width.
+          onCommit={(next) => actions.current?.setTemporaryWidth(item.id, next === frame.width ? null : next)}
+          onDragging={(on) => actions.current?.setResizing(on)}
+          boxes={() => actions.current?.boxes(item.id)}
+          onGuides={(guides) => actions.current?.setResizeGuides(guides)}
+        />
+      )}
     </Item>
   );
 });
 
-export function CollectionPage({ collection, channel, viewports }: CollectionPageProps) {
+export function CollectionPage({ collection, channel, viewports, readOnly = false }: CollectionPageProps) {
   // Changes this page made, shown until the store's change event brings the collection back.
   const [optimistic, setOptimistic] = useState<{ base: CollectionFile; collection: CollectionFile } | null>(null);
   const shown = optimistic && optimistic.base === collection ? optimistic.collection : collection;
@@ -482,8 +513,9 @@ export function CollectionPage({ collection, channel, viewports }: CollectionPag
   }, [collection, setTemporary, clearTemporary]);
   // The agent tools check viewport names against the list this page reports.
   useEffect(() => {
+    if (readOnly) return;
     requestCollection(channel, 'reportViewportOptions', { options: [...options] }).catch(() => undefined);
-  }, [channel, options]);
+  }, [channel, options, readOnly]);
   const typeOf = (key: string | undefined) => options.find((option) => option.key === key)?.type;
   const collectionChoice = shown.viewport;
   // One object per item, and the previous one while its values are the same, so a change to one item
@@ -815,8 +847,8 @@ export function CollectionPage({ collection, channel, viewports }: CollectionPag
   };
 
   // Drops: stories from the sidebar, anywhere on the page; they land where they are dropped.
-  const latest = useRef({ dropStory });
-  latest.current = { dropStory };
+  const latest = useRef({ dropStory, readOnly });
+  latest.current = { dropStory, readOnly };
   useEffect(() => {
     const page = pageRef.current;
     if (!page) return;
@@ -828,7 +860,7 @@ export function CollectionPage({ collection, channel, viewports }: CollectionPag
     };
 
     const onDragOver = (event: DragEvent) => {
-      if (!carries(event, STORY_DRAG_TYPE)) return;
+      if (latest.current.readOnly || !carries(event, STORY_DRAG_TYPE)) return;
       // dragleave fires for every child crossed; treat "no dragover for a moment" as having left.
       clearTimeout(leaveTimer);
       leaveTimer = setTimeout(reset, 150);
@@ -838,7 +870,7 @@ export function CollectionPage({ collection, channel, viewports }: CollectionPag
     };
 
     const onDrop = (event: DragEvent) => {
-      if (!carries(event, STORY_DRAG_TYPE)) return;
+      if (latest.current.readOnly || !carries(event, STORY_DRAG_TYPE)) return;
       event.preventDefault();
       reset();
       const storyId = event.dataTransfer!.getData(STORY_DRAG_TYPE).trim();
@@ -858,7 +890,7 @@ export function CollectionPage({ collection, channel, viewports }: CollectionPag
 
   // Threads: comment mode, the draft, the open thread, and their actions.
   const showError = useCallback((message: string) => setNotice({ tone: 'error', message }), []);
-  const threadState = useThreads({ collection: shown, channel, onError: showError });
+  const threadState = useThreads({ collection: shown, channel, onError: showError, readOnly });
   const { mode: commentMode, setMode: setCommentMode, draft, openId, byItem, reveal, revealed } = threadState;
   const openAnchor = openId ? threadState.threads.find((thread) => thread.id === openId)?.anchor : undefined;
   const openItem =
@@ -940,6 +972,7 @@ export function CollectionPage({ collection, channel, viewports }: CollectionPag
         openThread={openItem === id ? openId : null}
         reveal={openItem === id && reveal?.id === openId ? reveal.n : null}
         commentActions={commentActions}
+        readOnly={readOnly}
       />
     );
   };
@@ -953,10 +986,13 @@ export function CollectionPage({ collection, channel, viewports }: CollectionPag
     >
       <CollectionToolbar
         name={shown.name}
-        nameMenu={<CollectionNameMenu channel={channel} currentId={shown.id} name={shown.name} />}
+        nameMenu={
+          readOnly ? undefined : <CollectionNameMenu channel={channel} currentId={shown.id} name={shown.name} />
+        }
         description={shown.description}
         count={items.length}
-        onArrange={arrange}
+        onArrange={readOnly ? undefined : arrange}
+        readOnly={readOnly}
         commenting={commentMode}
         onCommentingChange={setCommentMode}
         openThreads={threadState.threads.filter((thread) => thread.status === 'open').length}
@@ -976,7 +1012,11 @@ export function CollectionPage({ collection, channel, viewports }: CollectionPag
                 <Message data-colab-collection-message="empty">
                   <EmptyTabContent
                     title={`${shown.name} has no stories yet`}
-                    description="Drag stories from the sidebar onto this page, or open a story and use Add to collection in the toolbar. You can also ask your coding agent to add stories to this collection."
+                    description={
+                      readOnly
+                        ? 'Stories are added to a collection in the Storybook dev server (storybook dev).'
+                        : 'Drag stories from the sidebar onto this page, or open a story and use Add to collection in the toolbar. You can also ask your coding agent to add stories to this collection.'
+                    }
                   />
                 </Message>
               )}
@@ -1003,6 +1043,7 @@ export function CollectionPage({ collection, channel, viewports }: CollectionPag
             onReply={threadState.reply}
             onResolve={threadState.resolve}
             onReopen={threadState.reopen}
+            readOnly={readOnly}
             onCollapse={() => setCommentMode(false)}
           />
         )}

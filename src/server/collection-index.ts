@@ -1,5 +1,5 @@
 /**
- * Collections as sidebar entries (dev server only). Three pieces, wired up in `src/preset.ts`:
+ * Collections as sidebar entries. Three pieces, wired up in `src/preset.ts`:
  *
  * 1. `collectionStoriesEntry`: adds `<collectionDir>/*.json` to the `stories` list, so Storybook indexes and
  *    watches the collection files like story files.
@@ -8,19 +8,26 @@
  *    from an indexer makes `/index.json` fail and blanks the whole sidebar.
  * 3. `collectionVitePlugin`: serves each collection file as an import-free CSF stub whose only story renders
  *    nothing. The collection page itself is drawn by the addon's preview decorator
- *    (`src/collection-page/decorator.ts`) when the story has the `colabCollection` parameter. The stub never
- *    reads the file, so a broken file cannot break the preview, and store writes cause no reload.
+ *    (`src/collection-page/decorator.ts`) when the story has the `colabCollection` parameter. On the dev
+ *    server the stub never reads the file, so a broken file cannot break the preview, and store writes
+ *    cause no reload.
+ *
+ * A static build (`storybook build`) publishes collections read-only, unless the addon option
+ * `publishCollections` is `false`: valid collection files are indexed (invalid ones are left out), and
+ * each stub carries its collection (`colabPublishedCollection`), read from the file at build time, so the
+ * page needs no collection server. Published entries have Chromatic snapshots disabled.
  */
-import { mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { readFile, readdir } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative } from 'node:path';
 
 import type { Indexer, StoriesEntry, StoryIndexInput } from 'storybook/internal/types';
 import type { Plugin, ViteDevServer } from 'vite';
 
-import { parseCollectionFile } from '../collection-file';
+import { type CollectionFile, parseCollectionFile } from '../collection-file';
 import {
   COLLECTION_PARAMETER,
+  COLLECTION_PUBLISHED_PARAMETER,
   COLLECTION_TAG,
   COLLECTION_TITLE,
   INVALID_COLLECTION_TAG,
@@ -28,6 +35,7 @@ import {
   collectionExportName,
   collectionMetaId,
   collectionNameKey,
+  isCollectionStoryId,
 } from '../collection-entry';
 
 const FILE_SUFFIX = '.json';
@@ -57,6 +65,11 @@ function collectionStoriesEntry(dir: string): StoriesEntry {
   } catch (error) {
     console.error(`[addon-colab] cannot create the collection directory ${dir}`, error);
   }
+  return { directory: dir, files: `*${FILE_SUFFIX}`, titlePrefix: '' };
+}
+
+/** The `stories` entry for a published build: the same files, without creating the directory. */
+function publishedStoriesEntry(dir: string): StoriesEntry {
   return { directory: dir, files: `*${FILE_SUFFIX}`, titlePrefix: '' };
 }
 
@@ -126,19 +139,31 @@ function collectionIndexInput(fileName: string, info: CollectionEntryInfo): Stor
 }
 
 /**
- * The indexer for collection files in `dir`. With `published` (a `storybook build`) it claims collection
- * files but indexes nothing: the project's own `stories` globs can still cover the collection folder
- * (`./collections/*.json`), and without an indexer for them Storybook would fail with "no matching
- * indexer". Collections need the dev server, so a static build must not publish them as broken pages.
+ * How collection files are indexed:
+ * - `dev` (the dev server): every file, invalid ones as broken entries the page explains.
+ * - `published` (a `storybook build` that publishes collections): valid files only; a broken page
+ *   in a deployed Storybook could not be fixed from there.
+ * - `omitted` (a `storybook build` with `publishCollections: false`): none.
  */
-export function createCollectionIndexer(dir: string, { published = false }: { published?: boolean } = {}): Indexer {
+export type CollectionIndexMode = 'dev' | 'published' | 'omitted';
+
+/**
+ * The indexer for collection files in `dir`. Outside `dev` it still claims every collection file: the
+ * project's own `stories` globs can cover the collection folder (`./collections/*.json`), and without an
+ * indexer for them Storybook would fail with "no matching indexer".
+ */
+export function createCollectionIndexer(dir: string, { mode = 'dev' }: { mode?: CollectionIndexMode } = {}): Indexer {
   return {
     test: collectionFilePattern(dir),
     createIndex: async (fileName) => {
-      if (published) return [];
+      if (mode === 'omitted') return [];
       try {
         const info = await readCollectionEntryInfo(fileName);
         if (!info) return [];
+        if (!info.valid && mode === 'published') {
+          console.warn(`[addon-colab] ${fileName} is not a valid collection; it is left out of the build`);
+          return [];
+        }
         if (info.valid) info.sharedName = await nameIsShared(fileName, info.fileId, info.name);
         return [collectionIndexInput(fileName, info)];
       } catch (error) {
@@ -149,8 +174,22 @@ export function createCollectionIndexer(dir: string, { published = false }: { pu
   };
 }
 
-/** The CSF module served for a collection file. Import-free: bare imports are not rewritten this late. */
-export function collectionCsfStub(fileId: string): string {
+/** The collection in a file, for a published stub; `undefined` when it cannot be read as one. */
+export function readPublishedCollection(fileName: string): CollectionFile | undefined {
+  try {
+    const result = parseCollectionFile(readFileSync(fileName, 'utf8'));
+    return result.ok && result.collection.id === collectionFileId(fileName) ? result.collection : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The CSF module served for a collection file. Import-free: bare imports are not rewritten this late.
+ * `published` (a static build) carries the collection itself, so the page shows it read-only, and turns
+ * off Chromatic snapshots: a collection page is a view of other stories, which are snapshotted already.
+ */
+export function collectionCsfStub(fileId: string, published?: CollectionFile): string {
   const meta = {
     id: collectionMetaId(fileId),
     title: COLLECTION_TITLE,
@@ -161,6 +200,7 @@ export function collectionCsfStub(fileId: string): string {
       // (`src/manager/layout.ts`); this also hides these two panels if a project replaces that.
       controls: { disable: true },
       actions: { disable: true },
+      ...(published && { [COLLECTION_PUBLISHED_PARAMETER]: published, chromatic: { disableSnapshot: true } }),
     },
   };
   return [
@@ -233,8 +273,14 @@ export function withoutCollectionImporters(code: string, options: StoriesModuleC
     .replace(IMPORTER_CALL, '(importers[path] ?? colabCollectionImporter(path))()');
 }
 
-/** Vite plugin that serves collection files in `dir` as CSF stubs. */
-export function collectionVitePlugin(dir: string, { cwd = process.cwd() }: { cwd?: string } = {}): Plugin {
+/**
+ * Vite plugin that serves collection files in `dir` as CSF stubs. With `publish` (a static build that
+ * publishes collections) each stub carries its collection, read from the file when it is bundled.
+ */
+export function collectionVitePlugin(
+  dir: string,
+  { cwd = process.cwd(), publish = false }: { cwd?: string; publish?: boolean } = {},
+): Plugin {
   const pattern = collectionFilePattern(dir);
   const isCollectionFile = (id: string) => pattern.test(id.split('?')[0] ?? id);
   let server: ViteDevServer | undefined;
@@ -288,7 +334,9 @@ export function collectionVitePlugin(dir: string, { cwd = process.cwd() }: { cwd
         return code === null ? null : { code, map: null };
       }
       if (!isCollectionFile(id)) return null;
-      return { code: collectionCsfStub(collectionFileId(id.split('?')[0] ?? id)), map: null };
+      const fileName = id.split('?')[0] ?? id;
+      const published = publish ? readPublishedCollection(fileName) : undefined;
+      return { code: collectionCsfStub(collectionFileId(fileName), published), map: null };
     },
     // Store writes must not re-import the module (that would remount the page), and a deleted file
     // must not reload the preview. Storybook's own index watcher still updates the sidebar when a
@@ -328,28 +376,72 @@ export function collectionTagOptions(existing: TagsOptions = {}): TagsOptions {
   };
 }
 
+/** A sorter in Storybook's `storySorts` list: a comparator, a sort object or an order array. */
+type StorySorter = ((a: { id: string }, b: { id: string }) => number) | object;
+
+/** Puts collection entries before every other entry; ties are left to the sorters after it. */
+export const collectionsFirst = (a: { id: string }, b: { id: string }): number =>
+  Number(!isCollectionStoryId(a.id)) - Number(!isCollectionStoryId(b.id));
+
+/** The part of Storybook's story index generator `sortCollectionsFirst` changes. */
+interface SortableIndexGenerator {
+  options?: { storySorts?: StorySorter[] };
+}
+
+/**
+ * Makes the "Collections" section the first in the sidebar, on the dev server and in a static build,
+ * whatever the project's own `storySorts` say: collections come before everything else, and the
+ * project's sorters still order the rest. This is done on the index generator rather than in the
+ * `storySorts` preset because a project that sets `storySorts` to a plain list in `.storybook/main`
+ * replaces every addon's sorters; the generator is created after that, from the final list.
+ */
+export function sortCollectionsFirst<G>(generator: G): G {
+  const options = (generator as SortableIndexGenerator | undefined)?.options;
+  if (options && !options.storySorts?.includes(collectionsFirst)) {
+    options.storySorts = [collectionsFirst, ...(options.storySorts ?? [])];
+  }
+  return generator;
+}
+
 /** Preset options these hooks read. */
 type CollectionPresetOptions = { configType?: 'DEVELOPMENT' | 'PRODUCTION' };
 
 /**
- * The preset hooks for collection entries, given how the preset finds the collection directory. Collections
- * need the dev server (the store lives there), so `storybook build` gets no collection entries at all
- * rather than pages that cannot load: the collection folder is not added to `stories`, and the indexer
- * returns nothing even when the project's own globs cover the folder. The Vite plugin stays, so a
- * covered collection file is still bundled as a harmless stub instead of being parsed as JSON.
+ * The preset hooks for collection entries, given how the preset finds the collection directory and
+ * whether a static build publishes collections (`publishFor`, default yes).
+ *
+ * The dev server indexes the collection folder and serves each file as a stub that loads the collection
+ * over the channel. A publishing `storybook build` indexes the folder when it exists (it is not created)
+ * and bundles each valid collection into its stub, read-only. A build that does not publish gets no
+ * collection entries at all: the folder is not added to `stories`, and the indexer returns nothing even
+ * when the project's own globs cover it. The Vite plugin always stays, so a covered collection file is
+ * bundled as a stub instead of being parsed as JSON.
  */
-export function collectionEntryPresets<O extends CollectionPresetOptions>(dirFor: (options: O) => string) {
+export function collectionEntryPresets<O extends CollectionPresetOptions>(
+  dirFor: (options: O) => string,
+  publishFor: (options: O) => boolean = () => true,
+) {
+  const modeFor = (options: O): CollectionIndexMode =>
+    options.configType !== 'PRODUCTION' ? 'dev' : publishFor(options) ? 'published' : 'omitted';
   return {
-    stories: async (entries: StoriesEntry[] = [], options: O): Promise<StoriesEntry[]> =>
-      options.configType === 'PRODUCTION' ? entries : [...entries, collectionStoriesEntry(dirFor(options))],
+    stories: async (entries: StoriesEntry[] = [], options: O): Promise<StoriesEntry[]> => {
+      const mode = modeFor(options);
+      const dir = dirFor(options);
+      if (mode === 'omitted' || (mode === 'published' && !existsSync(dir))) return entries;
+      return [...entries, mode === 'dev' ? collectionStoriesEntry(dir) : publishedStoriesEntry(dir)];
+    },
     experimental_indexers: async (existing: Indexer[] = [], options: O): Promise<Indexer[]> => [
-      createCollectionIndexer(dirFor(options), { published: options.configType === 'PRODUCTION' }),
+      createCollectionIndexer(dirFor(options), { mode: modeFor(options) }),
       ...existing,
     ],
     tags: async (existing: TagsOptions = {}): Promise<TagsOptions> => collectionTagOptions(existing),
+    storyIndexGenerator: async <G>(generator: G): Promise<G> => sortCollectionsFirst(await generator),
     viteFinal: async <C extends { plugins?: unknown[] }>(config: C, options: O): Promise<C> => ({
       ...config,
-      plugins: [...(config.plugins ?? []), collectionVitePlugin(dirFor(options))],
+      plugins: [
+        ...(config.plugins ?? []),
+        collectionVitePlugin(dirFor(options), { publish: modeFor(options) === 'published' }),
+      ],
     }),
   };
 }

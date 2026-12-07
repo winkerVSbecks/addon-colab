@@ -4,6 +4,11 @@ All notable changes to `storybook-addon-colab` are recorded here. The format fol
 
 ## [Unreleased]
 
+### Added
+
+- **Collections in deployed Storybooks, read-only.** A static build (`storybook build`) now includes your collections, read from the collection files at build time, under **Collections** in the sidebar. You can pan, zoom, view and open stories and read threads; anything that would change the collection is hidden, and the page's toolbar says **Read-only**. Invalid collection files are left out with a warning, and collection pages have Chromatic snapshots turned off. Set the addon option `publishCollections: false` to leave collections out of static builds. The dev server is unchanged.
+- **Warning: deployed Storybooks now include comment threads.** Publishing is on by default, so a static build (`storybook build`, Chromatic) includes every collection's comment threads, and the comment text becomes visible to anyone who can see the Storybook. To keep threads out, turn publishing off: `addons: [{ name: 'storybook-addon-colab', options: { publishCollections: false } }]`.
+
 ## [0.4.1] - 2026-12-05
 
 ### Changed
