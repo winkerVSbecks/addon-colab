@@ -91,6 +91,44 @@ export const PausedAnimation: Story = {
   args: { storyId: 'addon-story-frame-animated-target--spinning' },
 };
 
+/** Height of the content of `FullPageTarget.stories.tsx`. */
+const FULL_PAGE_CONTENT_HEIGHT = 120;
+
+/** The body's height, for each frame in the story. */
+const bodyHeights = (canvasElement: HTMLElement) =>
+  [...canvasElement.querySelectorAll<HTMLElement>('[data-story-frame-iframe]')].map(
+    (iframe) => iframe.getBoundingClientRect().height,
+  );
+
+/**
+ * Stories that fill the viewport (`min-height: 100vh`) measure to their content, padded (plus
+ * Storybook's 1rem padding) or fullscreen, and stay that height instead of growing with the frame.
+ */
+export const FillsViewport: Story = {
+  decorators: [
+    padded,
+    (Story) => (
+      <StorybookThemeProvider theme="light">
+        <Story />
+      </StorybookThemeProvider>
+    ),
+  ],
+  render: (args) => (
+    <Stack>
+      <StoryFrame {...args} storyId="addon-story-frame-full-page-target--padded" />
+      <StoryFrame {...args} storyId="addon-story-frame-full-page-target--fullscreen" />
+    </Stack>
+  ),
+  play: async ({ canvasElement }) => {
+    await waitForStatus(canvasElement, 'ready');
+    const expected = [FULL_PAGE_CONTENT_HEIGHT + 32, FULL_PAGE_CONTENT_HEIGHT];
+    await waitFor(() => expect(bodyHeights(canvasElement)).toEqual(expected), { timeout: 5000 });
+    // Still that height a little later: no feedback loop with the frame's own height.
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    await expect(bodyHeights(canvasElement)).toEqual(expected);
+  },
+};
+
 /** The story id is not in this Storybook. */
 export const Missing: Story = {
   decorators: themed,

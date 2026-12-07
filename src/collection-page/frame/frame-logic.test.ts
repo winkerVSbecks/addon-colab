@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { readPreviewStatus } from './frame-status';
-import { measureStoryHeight, storyFrameUrl, storyManagerUrl } from './frame-url';
+import { measureNaturalStoryHeight, measureStoryHeight, storyFrameUrl, storyManagerUrl } from './frame-url';
 import { createLoadQueue } from './load-queue';
 
 function fakeTimers() {
@@ -151,6 +151,45 @@ describe('measureStoryHeight', () => {
   it('is null without a story root or with nothing rendered', () => {
     expect(measureStoryHeight(doc(null))).toBeNull();
     expect(measureStoryHeight(doc(element(0, 0), '0px'))).toBeNull();
+  });
+});
+
+describe('measureNaturalStoryHeight', () => {
+  /** A story as tall as its iframe (`min-height: 100vh`) but with `content` pixels of its own. */
+  const fillsViewport = (content: number) => {
+    const iframe = { style: { height: '' } };
+    const viewport = () => (iframe.style.height === '0px' ? 0 : 500);
+    const root = {
+      getBoundingClientRect: () => ({ top: 16, bottom: 16 + Math.max(content, viewport() - 32) }) as DOMRect,
+      children: [],
+    } as unknown as Element;
+    const body = {} as Element;
+    const scrollingElement = { scrollTop: 40, scrollLeft: 0 };
+    const doc = {
+      body,
+      scrollingElement,
+      getElementById: (id: string) => (id === 'storybook-root' ? root : null),
+      defaultView: {
+        getComputedStyle: (el: Element) =>
+          (el === body
+            ? { paddingTop: '16px', paddingBottom: '16px' }
+            : { marginBottom: '0px' }) as unknown as CSSStyleDeclaration,
+      },
+    };
+    return { iframe, doc, scrollingElement };
+  };
+
+  it('measures with the iframe collapsed, so a story that fills the viewport is its content height', () => {
+    const { iframe, doc } = fillsViewport(120);
+    expect(measureStoryHeight(doc)).toBe(500);
+    expect(measureNaturalStoryHeight(doc, iframe)).toBe(152);
+  });
+  it('puts back the iframe height and the scroll position', () => {
+    const { iframe, doc, scrollingElement } = fillsViewport(120);
+    iframe.style.height = '100%';
+    measureNaturalStoryHeight(doc, iframe);
+    expect(iframe.style.height).toBe('100%');
+    expect(scrollingElement.scrollTop).toBe(40);
   });
 });
 
