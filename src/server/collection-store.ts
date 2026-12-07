@@ -91,7 +91,10 @@ export interface CollectionStore extends CollectionStoreOperations {
    * watching, edits made to the files by anything else (`source: 'external'`). Returns an unsubscribe function.
    */
   subscribe(listener: (event: CollectionChangeEvent) => void): () => void;
-  /** Creates the directory if needed and starts watching it for external edits. Idempotent. */
+  /**
+   * Creates the directory if needed and starts watching it for external edits. Resolves once the
+   * watcher is reporting events (or after a short limit). Idempotent.
+   */
   watch(): Promise<void>;
   /** Stops watching. Operations keep working. */
   close(): Promise<void>;
@@ -140,6 +143,9 @@ export class CollectionStoreError extends Error {
 
 const FILE_SUFFIX = '.json';
 const MAX_COMMIT_ATTEMPTS = 5;
+/** How often `watch()` touches its probe file, and how long it waits for the watcher to report one before giving up. */
+const WATCH_PROBE_INTERVAL_MS = 50;
+const WATCH_READY_LIMIT_MS = 2000;
 /** Longest description or note text accepted before trimming; the schema checks the trimmed length. */
 const MAX_DESCRIPTION_INPUT = 10_000;
 const MAX_NOTE_INPUT = 10_000;
@@ -196,6 +202,8 @@ export function createCollectionStore(options: CollectionStoreOptions): Collecti
   /** Element threads' match reports by collection and thread (`reportThreadMatch`), oldest first. */
   const threadMatches = new Map<string, ThreadMatch>();
   let watcher: FSWatcher | undefined;
+  /** Set while `watch()` waits for the watcher's first event. */
+  let onWatcherEvent: (() => void) | undefined;
   const timers = new Map<string, ReturnType<typeof setTimeout>>();
 
   const pathOf = (id: string) => join(dir, `${id}${FILE_SUFFIX}`);
@@ -392,6 +400,7 @@ export function createCollectionStore(options: CollectionStoreOptions): Collecti
   }
 
   function scheduleCheck(id: string) {
+    if (!watcher) return; // e.g. scheduleAll's readdir finished after close()
     clearTimeout(timers.get(id));
     timers.set(
       id,
@@ -402,6 +411,37 @@ export function createCollectionStore(options: CollectionStoreOptions): Collecti
         );
       }, debounceMs),
     );
+  }
+
+  /**
+   * Waits until the watcher reports events. On macOS, fs.watch returns before its FSEvents stream
+   * has started, and anything written in between is never reported, so an edit made right after
+   * `watch()` resolved could be missed. Touches a probe file (ignored like the temp files) until
+   * any event arrives; gives up quietly after `WATCH_READY_LIMIT_MS`.
+   */
+  async function untilWatcherReports(current: FSWatcher) {
+    let reported = false;
+    const firstEvent = new Promise<void>((resolve) => {
+      onWatcherEvent = () => {
+        reported = true;
+        resolve();
+      };
+    });
+    const probe = join(dir, `.colab-watch-probe.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`);
+    try {
+      for (let waited = 0; !reported && watcher === current && waited < WATCH_READY_LIMIT_MS; ) {
+        const wrote = await writeFile(probe, String(waited), 'utf8').then(
+          () => true,
+          () => false,
+        );
+        if (!wrote) break; // a directory we cannot write to can still be watched; just stop probing
+        await Promise.race([firstEvent, new Promise((r) => setTimeout(r, WATCH_PROBE_INTERVAL_MS))]);
+        waited += WATCH_PROBE_INTERVAL_MS;
+      }
+    } finally {
+      onWatcherEvent = undefined;
+      await rm(probe, { force: true });
+    }
   }
 
   async function scheduleAll() {
@@ -429,11 +469,14 @@ export function createCollectionStore(options: CollectionStoreOptions): Collecti
         const id = file.slice(0, -FILE_SUFFIX.length);
         if (!known.has(id)) known.set(id, await readText(id));
       }
-      watcher = watchDirectory(dir, (_event, file) => {
+      const current = watchDirectory(dir, (_event, file) => {
+        onWatcherEvent?.();
         if (file == null) void scheduleAll();
         else if (isCollectionFileName(file.toString())) scheduleCheck(file.toString().slice(0, -FILE_SUFFIX.length));
       });
-      watcher.on('error', (error) => console.error('[addon-colab] collection directory watcher failed', error));
+      watcher = current;
+      current.on('error', (error) => console.error('[addon-colab] collection directory watcher failed', error));
+      await untilWatcherReports(current);
     },
 
     async close() {
