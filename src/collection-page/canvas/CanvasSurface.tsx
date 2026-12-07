@@ -38,6 +38,7 @@ import { resolveTheme } from '../../ui-theme';
 import { CANVAS_MOVED_EVENT, PAN_EVENT, type PanEventDetail } from '../comments/frame-geometry';
 import { isTyping } from '../comments/use-threads';
 import { storyFrameQueue } from '../frame/load-queue';
+import { isCollectionParked } from '../parked';
 import { type CanvasBackground, DEFAULT_CANVAS_BACKGROUND, canvasColors, canvasScheme } from './canvas-background';
 import {
   type Point,
@@ -438,7 +439,7 @@ export const CanvasSurface = forwardRef<CanvasHandle, CanvasSurfaceProps>(functi
   const spaceRef = useRef(false);
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== ' ' || event.repeat || isTyping(event)) return;
+      if (event.key !== ' ' || event.repeat || isTyping(event) || isCollectionParked()) return;
       const target = event.target as Element | null;
       if (target?.closest('button, a, [role="switch"], [role="slider"], [role="menuitemradio"]')) return;
       spaceRef.current = true;

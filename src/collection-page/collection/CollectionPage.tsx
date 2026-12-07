@@ -115,6 +115,7 @@ import { type FrameCommentActions, FrameComments, ThreadCount } from '../comment
 import { ThreadSidebar } from '../comments/ThreadSidebar';
 import { openThreadOrder, stepThread } from '../comments/thread-list';
 import { type Draft, isTyping, useCommentModeKeys, useThreads } from '../comments/use-threads';
+import { isCollectionParked } from '../parked';
 import { StoryFrame, storyFrameTitles } from '../frame/StoryFrame';
 import { CollectionNameMenu } from './CollectionNameMenu';
 import { CollectionToolbar } from './CollectionToolbar';
@@ -1046,7 +1047,7 @@ export function CollectionPage({
   useEffect(() => {
     if (typeof document === 'undefined') return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || isTyping(event)) return;
+      if (event.defaultPrevented || isTyping(event) || isCollectionParked()) return;
       const key = event.key.toLowerCase();
       if (key !== 'j' && key !== 'k') return;
       const current = keys.current;

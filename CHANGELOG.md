@@ -25,6 +25,10 @@ All notable changes to `storybook-addon-colab` are recorded here. The format fol
 - **Element pickers work on paused stories.** Tools that pick an element on the page to comment on (the ChatGPT app's, devtools' inspector) only found the story's frame, never its elements, unless the story was live. They now see into paused stories. Paused stories still don't respond to presses or typing, and their scripts don't see the pointer (CSS hover styles now show); the wheel still pans and zooms the canvas, and stories dragged from the sidebar still drop onto them.
 - **Clicking a story's title did nothing.** Pressing the title bar captured the pointer for a possible drag, so the click never reached the title. The pointer is now captured only once the press becomes a drag.
 
+### Changed
+
+- **Coming back to a collection is instant.** Open a story from a collection (or anywhere else) and go back, and the collection is as you left it: the stories that had rendered are still there, not loaded again, and the pan and zoom are unchanged. The last collection you opened stays loaded, hidden, while another story is shown, and follows changes to its file in the meantime; its keyboard shortcuts are off until you return. Opening a different collection replaces it.
+
 ## [0.4.1] - 2026-12-05
 
 ### Changed
