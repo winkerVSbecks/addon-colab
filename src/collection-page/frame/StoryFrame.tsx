@@ -48,6 +48,12 @@ interface StoryFrameProps {
    * event). Without it the title is a link to the story's page that navigates the whole window.
    */
   onOpenStory?: (storyId: string) => void;
+  /** Makes a click on the title select the frame; see `StoryFrameView`. */
+  onSelect?: (storyId: string) => void;
+  /** Draws the frame as selected. */
+  selected?: boolean;
+  /** Whether the header's controls always show or only on hover, selection and focus; see `StoryFrameView`. */
+  controls?: 'always' | 'hover';
   /** The story's title and name; looked up in the preview's story index when not given. */
   story?: { title: string; name: string };
   /** The story's rendered height, whenever it is measured. */
@@ -127,6 +133,9 @@ export function StoryFrame({
   onLiveChange,
   onRemove,
   onOpenStory,
+  onSelect,
+  selected,
+  controls,
   story,
   onMeasure,
   scale = 1,
@@ -288,6 +297,9 @@ export function StoryFrame({
         onRemove={onRemove}
         onRetry={retry}
         onOpenStory={onOpenStory}
+        onSelect={onSelect}
+        selected={selected}
+        controls={controls}
         scale={scale}
         headerStart={headerStart}
         noteMode={noteMode}

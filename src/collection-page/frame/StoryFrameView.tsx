@@ -1,13 +1,20 @@
 /**
- * How a story frame looks, without any loading logic: a header (the story's title, which opens the
- * story in Storybook; a Paused/Live switch; a remove button), the item's note, and a body of a given size
- * that holds the story's iframe or a message. `StoryFrame` drives it; stories render it directly to
- * show every state.
+ * How a story frame looks, without any loading logic: a header (the story's title; a Paused/Live
+ * switch; a remove button), the item's note, and a body of a given size that holds the story's iframe
+ * or a message. `StoryFrame` drives it; stories render it directly to show every state.
+ *
+ * The title opens the story in Storybook on a click. With `onSelect` (the canvas) a click on the title
+ * selects the frame instead, and a double click or the header's Open button opens the story.
+ *
+ * With `controls="hover"` (the canvas) the header's controls are drawn only while the pointer is over
+ * the frame, the frame is selected, focus is inside it, or one of its menus is open; they stay in the
+ * tab order, so focusing one shows them. Anything marked `data-story-frame-hover-only` in the header
+ * follows the same rule. On touch screens (no hover) they always show.
  */
 import React, { type ReactNode } from 'react';
 
 import { Button, ToggleButton } from 'storybook/internal/components';
-import { CloseIcon, PlayIcon } from '@storybook/icons';
+import { CloseIcon, ShareAltIcon, PlayIcon } from '@storybook/icons';
 import { styled } from 'storybook/theming/emotion';
 
 import type { FrameStatus } from './frame-status';
@@ -30,8 +37,17 @@ interface StoryFrameViewProps {
   onLiveChange?: (live: boolean) => void;
   onRemove?: () => void;
   onRetry?: () => void;
-  /** Called for a plain click on the title instead of following the link. */
+  /**
+   * Opens the story: a plain click on the title instead of following the link or, with `onSelect`, a
+   * double click on the title or the header's Open button.
+   */
   onOpenStory?: (storyId: string) => void;
+  /** Called for a plain click (or Enter) on the title, which then selects the frame instead of opening the story. */
+  onSelect?: (storyId: string) => void;
+  /** Draws the frame as selected. */
+  selected?: boolean;
+  /** `always` (default): the header's controls always show. `hover`: see the module comment. */
+  controls?: 'always' | 'hover';
   /** The body is drawn at this scale (the story is laid out at `width` × `bodyHeight`). Defaults to 1. */
   scale?: number;
   /** Shown at the start of the header, before the title. */
@@ -66,14 +82,38 @@ export const STORY_FRAME_CONTAINER = 'story-frame';
  */
 export const NARROW_STORY_WIDTH = 400;
 
+/** Header controls that hide until the frame is hovered, selected or focused (`controls="hover"`). */
+const HOVER_ONLY = '[data-story-frame-hover-only]';
+
 const Root = styled.article(({ theme }) => ({
   display: 'flex',
   flexDirection: 'column',
   containerType: 'inline-size',
   containerName: STORY_FRAME_CONTAINER,
   boxSizing: 'border-box',
+  borderRadius: theme.appBorderRadius,
   fontFamily: theme.typography.fonts.base,
   color: theme.color.defaultText,
+  '&[data-story-frame-selected]': { outline: `2px solid ${theme.color.secondary}`, outlineOffset: 4 },
+  '&[data-story-frame-selected] [data-story-frame-title]': { color: theme.color.secondary },
+  // Hidden, not removed: still in the tab order, and focusing one shows them all.
+  [`&[data-story-frame-controls="hover"] ${HOVER_ONLY}`]: { opacity: 0, transition: 'opacity 120ms ease-out' },
+  [[
+    '&[data-story-frame-controls="hover"]:hover',
+    '&[data-story-frame-controls="hover"]:focus-within',
+    '&[data-story-frame-controls="hover"][data-story-frame-selected]',
+    '&[data-story-frame-controls="hover"]:has([aria-expanded="true"])',
+  ]
+    .map((frame) => `${frame} ${HOVER_ONLY}`)
+    .join(', ')]: { opacity: 1 },
+  '@media (hover: none)': { [`&[data-story-frame-controls="hover"] ${HOVER_ONLY}`]: { opacity: 1 } },
+  // `collapse` ones (the Open button) take no room while hidden, so a narrow frame's title keeps it.
+  // Focus reaches them anyway: the title comes first, and focusing it shows them.
+  '@media (hover: hover)': {
+    [`&[data-story-frame-controls="hover"]:not(:hover):not(:focus-within):not([data-story-frame-selected]):not(:has([aria-expanded="true"])) [data-story-frame-hover-only="collapse"]`]:
+      { display: 'none' },
+  },
+  '@media (prefers-reduced-motion: reduce)': { [HOVER_ONLY]: { transition: 'none' } },
 }));
 
 const Header = styled.header({
@@ -236,6 +276,9 @@ export function StoryFrameView({
   onRemove,
   onRetry,
   onOpenStory,
+  onSelect,
+  selected = false,
+  controls = 'always',
   scale = 1,
   headerStart,
   noteMode = 'full',
@@ -253,11 +296,29 @@ export function StoryFrameView({
   const liveHint = live
     ? 'Live: interactive and hot-reloads. Press to pause'
     : 'Paused: animations stopped, no interaction. Press to make live';
+  // Modified and middle clicks keep the link's own behaviour (a new tab or window).
+  const plain = (event: React.MouseEvent) =>
+    event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
   const onTitleClick = (event: React.MouseEvent<HTMLAnchorElement>) => {
-    if (!onOpenStory || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    if (!plain(event)) return;
+    if (onSelect) {
+      event.preventDefault();
+      onSelect(storyId);
+    } else if (onOpenStory) {
+      event.preventDefault();
+      onOpenStory(storyId);
+    }
+  };
+  const onTitleDoubleClick = (event: React.MouseEvent<HTMLAnchorElement>) => {
+    if (!onSelect || !onOpenStory || !plain(event)) return;
     event.preventDefault();
     onOpenStory(storyId);
   };
+  const titleHint = onSelect
+    ? `${fullTitle}. Click to select, double-click to open in Storybook`
+    : `${fullTitle}. Open in Storybook`;
+  // A control that only shows on hover, selection or focus.
+  const hoverOnly = controls === 'hover' ? { 'data-story-frame-hover-only': '' } : {};
 
   return (
     <Root
@@ -265,6 +326,8 @@ export function StoryFrameView({
       data-story-frame-status={status.kind}
       data-story-frame-live={live ? '' : undefined}
       data-story-frame-narrow={width < NARROW_STORY_WIDTH ? '' : undefined}
+      data-story-frame-selected={selected ? '' : undefined}
+      data-story-frame-controls={controls}
       aria-label={fullTitle}
       style={{ width: bodyWidth + 2 }}
     >
@@ -273,9 +336,11 @@ export function StoryFrameView({
         <TitleLink
           href={href}
           target="_top"
-          title={`${fullTitle}. Open in Storybook`}
+          title={titleHint}
+          aria-current={selected ? 'true' : undefined}
           data-story-frame-title=""
           onClick={onTitleClick}
+          onDoubleClick={onTitleDoubleClick}
         >
           {title}
         </TitleLink>
@@ -290,6 +355,8 @@ export function StoryFrameView({
               ariaLabel={liveHint}
               tooltip={liveHint}
               data-story-frame-live-toggle=""
+              // A live frame says so even when its other controls are hidden.
+              {...(live ? {} : hoverOnly)}
               onClick={() => onLiveChange(!live)}
             >
               {live ? <PlayIcon /> : <PauseIcon />}
@@ -299,8 +366,22 @@ export function StoryFrameView({
               </LiveLabel>
             </ToggleButton>
           )}
+          {onSelect && onOpenStory && (
+            <Button
+              variant="ghost"
+              padding="small"
+              size="small"
+              ariaLabel={`Open ${fullTitle} in Storybook`}
+              tooltip="Open in Storybook"
+              data-story-frame-open=""
+              {...(controls === 'hover' ? { 'data-story-frame-hover-only': 'collapse' } : {})}
+              onClick={() => onOpenStory(storyId)}
+            >
+              <ShareAltIcon />
+            </Button>
+          )}
           {onRemove && (
-            <Button variant="ghost" padding="small" size="small" ariaLabel="Remove" onClick={onRemove}>
+            <Button variant="ghost" padding="small" size="small" ariaLabel="Remove" {...hoverOnly} onClick={onRemove}>
               <CloseIcon />
             </Button>
           )}

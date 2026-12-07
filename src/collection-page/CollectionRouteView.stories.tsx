@@ -5,6 +5,7 @@ import { expect, userEvent, waitFor, within } from 'storybook/test';
 
 import { COLLECTION_REQUEST, COLLECTION_RESPONSE, decodeCollectionMessage, encodeCollectionMessage } from '../channel';
 import { type CollectionFile, type CollectionView as View, createCollectionFile } from '../collection-file';
+import { FRAME_SELECTED, type FrameSelection } from '../frame-selection';
 import { withLightAndDark } from '../stories-support';
 import { CANVAS_BACKGROUND_STORAGE_KEY, resetCanvasBackgroundCache } from './canvas/canvas-background';
 import { CollectionRouteView } from './CollectionRouteView';
@@ -70,6 +71,16 @@ const answering = {
   off(event: string, listener: (response: { id: string; payload: string }) => void) {
     if (event === COLLECTION_RESPONSE) answerListeners.delete(listener);
   },
+};
+
+/** Like `offline`, and records the frame selections the page reports (`FRAME_SELECTED`). */
+const selections: FrameSelection[] = [];
+const selecting = {
+  emit(event: string, payload?: FrameSelection) {
+    if (event === FRAME_SELECTED && payload) selections.push(payload);
+  },
+  on() {},
+  off() {},
 };
 
 /** Requests that change the collection: everything but reads and the page's reports. */
@@ -145,6 +156,46 @@ export const Grid: Story = {
     await expect(zoom.closest('[data-view="canvas"]')).toBeNull();
     const items = await expectPlacedApart(root, STORIES.length);
     await expect(positionOf(items[0]!)[1]).toBe(positionOf(items[1]!)[1]);
+  },
+};
+
+/**
+ * A click on a story's title selects it: it is outlined, its header controls stay shown (other stories
+ * show theirs only on hover or focus), and it reports the selection for the manager's URL. Delete
+ * removes it, Escape deselects. A double click on the title or the Open button opens the story.
+ */
+export const SelectedStory: Story = {
+  name: 'Selected story',
+  beforeEach: () => {
+    selections.length = 0;
+  },
+  args: {
+    state: { kind: 'ready', collection: collectionWith('grid') },
+    renderCollection: (collection) => <CollectionPage collection={collection} channel={selecting} />,
+  },
+  parameters: { paneHeight: 560 },
+  play: async ({ canvasElement }) => {
+    const page = canvasElement.querySelector<HTMLElement>('[data-colab-collection]')!;
+    const item = (id: string) => page.querySelector<HTMLElement>(`[data-colab-item="${id}"]`)!;
+    const remove = (id: string) => item(id).querySelector<HTMLElement>('button[aria-label="Remove"]')!;
+    await expect(getComputedStyle(remove('item_1')).opacity).toBe('0');
+
+    await userEvent.click(item('item_1').querySelector<HTMLElement>('[data-story-frame-title]')!);
+    await waitFor(() => expect(item('item_1')).toHaveAttribute('data-selected'));
+    await expect(item('item_1').querySelector('[data-story-frame]')).toHaveAttribute('data-story-frame-selected');
+    await expect(selections.at(-1)).toEqual({ collectionId: 'checkout-review', itemId: 'item_1' });
+    await userEvent.unhover(item('item_1'));
+    await waitFor(() => expect(getComputedStyle(remove('item_1')).opacity).toBe('1'));
+    await expect(getComputedStyle(remove('item_2')).opacity).toBe('0');
+
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(item('item_1')).not.toHaveAttribute('data-selected'));
+    await expect(selections.at(-1)).toEqual({ collectionId: 'checkout-review', itemId: null });
+
+    // Selected again for the snapshot.
+    await userEvent.click(item('item_1').querySelector<HTMLElement>('[data-story-frame-title]')!);
+    await userEvent.unhover(item('item_1'));
+    await waitFor(() => expect(item('item_1')).toHaveAttribute('data-selected'));
   },
 };
 

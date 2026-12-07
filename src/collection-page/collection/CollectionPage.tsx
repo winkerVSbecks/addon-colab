@@ -31,6 +31,13 @@
  * J and K open the next and previous open thread; Escape closes the conversation, then leaves
  * commenting. Thread state lives in `useThreads`.
  *
+ * Selecting (`../../frame-selection`): a press on a story's title bar selects it, as in design tools
+ * (Enter on its title too); a press on the canvas background or Escape clears the selection. The
+ * selected story is outlined and its header controls stay shown (otherwise they show only on hover or
+ * focus), and Delete or Backspace removes it (with Undo; not on a read-only page). The selection is in the manager's URL
+ * (`frame`), so it can be linked and comes back on reload. A double click on a title, or a frame's
+ * Open button, opens the story in Storybook; the manager then offers "Back to <collection>".
+ *
  * Stories are added by dragging them from Storybook's sidebar onto the canvas (they land where they
  * are dropped) or with "Add to collection" in the manager toolbar, and removed from a frame's header
  * (with Undo). Every change is saved through the collection channel; the page shows it at once and
@@ -45,7 +52,6 @@
 import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
 
 import { EmptyTabContent } from 'storybook/internal/components';
-import { SELECT_STORY } from 'storybook/internal/core-events';
 import { DragIcon } from '@storybook/icons';
 import { styled, useTheme } from 'storybook/theming/emotion';
 
@@ -72,6 +78,14 @@ import {
   setStoryItemViewport,
 } from '../../collection-file';
 import { type ChannelLike, requestCollection } from '../../channel';
+import {
+  FRAME_SELECTED,
+  FRAME_SELECTION,
+  FRAME_SELECTION_REQUEST,
+  type FrameSelection,
+  OPEN_FROM_COLLECTION,
+  type OpenFromCollection,
+} from '../../frame-selection';
 import { type CanvasHandle, CanvasSurface } from '../canvas/CanvasSurface';
 import { CanvasBackgroundMenu } from '../canvas/CanvasBackgroundMenu';
 import { CanvasZoomControls } from '../canvas/CanvasZoomControls';
@@ -91,8 +105,10 @@ import {
   autoPositions,
   boundsOf,
   nudgeFor,
+  parseStoredViewport,
   readingOrder,
   roundPosition,
+  viewportStorageKey,
 } from '../canvas/canvas-geometry';
 import { PageNotice, type PageNoticeContent } from './PageNotice';
 import { type FrameCommentActions, FrameComments, ThreadCount } from '../comments/FrameComments';
@@ -152,7 +168,7 @@ const Item = styled.div(({ theme }) => ({
   position: 'absolute',
   width: 'max-content',
   cursor: 'default',
-  '&:focus-within': { zIndex: 1 },
+  '&:focus-within, &[data-selected]': { zIndex: 1 },
   '&[data-moving]': { zIndex: 2 },
   '& [data-story-frame] > header': { cursor: 'move', userSelect: 'none' },
   '& [data-story-frame] > header button': { cursor: 'pointer' },
@@ -170,6 +186,9 @@ const ViewportLabel = styled.span(({ theme }) => ({
   color: theme.textMutedColor,
   whiteSpace: 'nowrap',
 }));
+
+/** Holds a header control that shows only on hover, selection or focus (see `StoryFrameView`). */
+const HoverOnly = styled.span({ display: 'inline-flex', alignItems: 'center' });
 
 /** Read by screen readers only (where a moved story now is). */
 const Announcer = styled.div({
@@ -240,7 +259,10 @@ interface ItemActions {
   remove: (item: StoryItem) => void;
   setLive: (itemId: string, live: boolean) => void;
   setViewport: (itemId: string, viewport: ViewportChoice | null) => void;
-  openStory: (storyId: string) => void;
+  /** Opens the item's story in Storybook. */
+  openStory: (item: StoryItem) => void;
+  /** Selects an item (`null`: none). */
+  select: (itemId: string | null) => void;
   /** A press on the title bar, which may become a move. */
   pressHeader: (itemId: string, event: React.PointerEvent<HTMLElement>) => void;
   /** An arrow key on the grip. */
@@ -295,6 +317,7 @@ interface CollectionItemProps {
   /** Where the story is drawn (its stored, pending, dragged or made-up position). */
   position: Position;
   moving?: boolean;
+  selected?: boolean;
   frame: ItemViewport;
   /** The story's temporary width, ahead of every saved viewport. */
   temporaryWidth?: number;
@@ -328,6 +351,7 @@ const CollectionItem = memo(function CollectionItem({
   item,
   position,
   moving = false,
+  selected = false,
   frame,
   temporaryWidth,
   temporaryCount,
@@ -367,12 +391,14 @@ const CollectionItem = memo(function CollectionItem({
       data-colab-item-story={item.storyId}
       data-moving={moving ? '' : undefined}
       data-read-only={readOnly ? '' : undefined}
+      data-selected={selected ? '' : undefined}
       data-colab-position={`${position.x},${position.y}`}
       style={{ left: position.x, top: position.y }}
       onPointerDown={(event) => {
         if (readOnly || event.button !== 0) return;
         const target = event.target as Element;
         if (!target.closest('[data-story-frame] > header') || target.closest(HEADER_CONTROLS)) return;
+        actions.current?.select(item.id);
         actions.current?.pressHeader(item.id, event);
       }}
     >
@@ -416,29 +442,31 @@ const CollectionItem = memo(function CollectionItem({
                 </ViewportLabel>
               )
             ) : (
-              <ViewportMenu
-                options={options}
-                value={item.viewport}
-                onChange={(choice) => actions.current?.setViewport(item.id, choice)}
-                defaultLabel={frame.defaultLabel}
-                defaultHint={frame.defaultHint}
-                own={item.viewport ? frame.label : undefined}
-                label={frame.label}
-                type={frame.type}
-                ariaLabel={`Viewport for ${title}`}
-                applyToAll={{
-                  label: frame.applyLabel,
-                  done: frame.appliedEverywhere && temporaryCount === 0,
-                  fromStoryFile: frame.fromStoryFile,
-                  onApply: () => actions.current?.applyViewportToAll(item.id),
-                  auto: {
-                    hint: `${STORY_WIDTH} wide`,
-                    done: frame.autoEverywhere && temporaryCount === 0,
-                    onApply: () => actions.current?.applyViewportToAll(item.id, true),
-                  },
-                }}
-                temporary={{ count: temporaryCount, onReset: () => actions.current?.resetTemporaryWidths() }}
-              />
+              <HoverOnly data-story-frame-hover-only="">
+                <ViewportMenu
+                  options={options}
+                  value={item.viewport}
+                  onChange={(choice) => actions.current?.setViewport(item.id, choice)}
+                  defaultLabel={frame.defaultLabel}
+                  defaultHint={frame.defaultHint}
+                  own={item.viewport ? frame.label : undefined}
+                  label={frame.label}
+                  type={frame.type}
+                  ariaLabel={`Viewport for ${title}`}
+                  applyToAll={{
+                    label: frame.applyLabel,
+                    done: frame.appliedEverywhere && temporaryCount === 0,
+                    fromStoryFile: frame.fromStoryFile,
+                    onApply: () => actions.current?.applyViewportToAll(item.id),
+                    auto: {
+                      hint: `${STORY_WIDTH} wide`,
+                      done: frame.autoEverywhere && temporaryCount === 0,
+                      onApply: () => actions.current?.applyViewportToAll(item.id, true),
+                    },
+                  }}
+                  temporary={{ count: temporaryCount, onReset: () => actions.current?.resetTemporaryWidths() }}
+                />
+              </HoverOnly>
             )}
           </>
         }
@@ -446,7 +474,10 @@ const CollectionItem = memo(function CollectionItem({
         live={live}
         onLiveChange={(next) => actions.current?.setLive(item.id, next)}
         onRemove={readOnly ? undefined : () => actions.current?.remove(item)}
-        onOpenStory={(storyId) => actions.current?.openStory(storyId)}
+        onOpenStory={() => actions.current?.openStory(item)}
+        onSelect={() => actions.current?.select(item.id)}
+        selected={selected}
+        controls="hover"
         headerStart={
           !readOnly && (
             <Grip
@@ -455,6 +486,7 @@ const CollectionItem = memo(function CollectionItem({
               aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown"
               title="Drag to move, or press the arrow keys"
               data-colab-item-grip=""
+              data-story-frame-hover-only=""
               onKeyDown={(event) => {
                 const by = nudgeFor(event.key, event.shiftKey);
                 if (!by || event.altKey || event.ctrlKey || event.metaKey) return;
@@ -518,6 +550,44 @@ export function CollectionPage({
   const ids = useMemo(() => items.map((item) => item.id), [items]);
   const domOrder = useStableOrder(ids);
   const byId = useMemo(() => new Map(items.map((item, index) => [item.id, { item, index }])), [items]);
+
+  // Selection: one story, or none. Reported to the manager, which keeps it in the URL.
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const selected = selectedId && byId.has(selectedId) ? selectedId : null;
+  const select = useCallback(
+    (itemId: string | null) => {
+      setSelectedId(itemId);
+      const selection: FrameSelection = { collectionId: collection.id, itemId };
+      channel.emit(FRAME_SELECTED, selection);
+    },
+    [channel, collection.id],
+  );
+  // A selected story that leaves the collection (removed here, elsewhere, or by an agent) is no longer selected.
+  useEffect(() => {
+    if (selectedId && !byId.has(selectedId)) select(null);
+  }, [selectedId, byId, select]);
+  // The selection to restore (the URL's `frame`, or Back from a story). It is fitted in view once it is
+  // drawn, unless this tab already has a view of the canvas (a reload, or Back): that view is kept.
+  const revealSelection = useRef<string | null>(null);
+  const [keepView] = useState(() => {
+    try {
+      return !!parseStoredViewport(sessionStorage.getItem(viewportStorageKey(collection.id)));
+    } catch {
+      return false;
+    }
+  });
+  useEffect(() => {
+    const onSelection = ({ collectionId, itemId }: FrameSelection) => {
+      if (collectionId !== collection.id || !itemId) return;
+      if (!keepView) revealSelection.current = itemId;
+      // Reported back, so a selection restored by Back is in the URL too (the manager skips no-ops).
+      select(itemId);
+    };
+    channel.on(FRAME_SELECTION, onSelection);
+    channel.emit(FRAME_SELECTION_REQUEST, { collectionId: collection.id });
+    return () => channel.off(FRAME_SELECTION, onSelection);
+    // `select` changes only with these: asked once per collection.
+  }, [channel, collection.id, select, keepView]);
 
   // Viewports: the project's list, each story's own viewport, and the collection-wide choice.
   // Globals: the toolbar's menus, and the frames' URL parameter (a string, so frames only reload when it changes).
@@ -772,7 +842,19 @@ export function CollectionPage({
         (error) => fail("Couldn't change the story's viewport", error),
       );
     },
-    openStory: (storyId) => channel.emit(SELECT_STORY, { storyId }),
+    openStory: (item) => {
+      const open: OpenFromCollection = { collectionId: collection.id, itemId: item.id, storyId: item.storyId };
+      channel.emit(OPEN_FROM_COLLECTION, open);
+    },
+    select: (itemId) => {
+      if (itemId === selected) return;
+      select(itemId);
+      const item = itemId ? byId.get(itemId)?.item : undefined;
+      if (item) {
+        const keys = readOnly ? 'Escape deselects' : 'Delete removes it, Escape deselects';
+        setAnnouncement(`${storyFrameTitles(item.storyId).short} selected. ${keys}`);
+      }
+    },
     pressHeader: (itemId, event) => {
       const start = positions.get(itemId);
       if (!start) return;
@@ -786,7 +868,9 @@ export function CollectionPage({
       let moved = false;
       let position = start;
       let last = { clientX: event.clientX, clientY: event.clientY, altKey: event.altKey, shiftKey: event.shiftKey };
-      element.setPointerCapture(event.pointerId);
+      const view = element.ownerDocument.defaultView ?? window;
+      // The pointer is captured only once the press becomes a move: captured, the click would go to
+      // this element rather than the title, so a plain click on the title would do nothing.
       // Alt held: no snapping (as on the width handle). Shift held: along one axis only.
       const place = () => {
         const delta = { x: (last.clientX - origin.x) / scale, y: (last.clientY - origin.y) / scale };
@@ -804,6 +888,7 @@ export function CollectionPage({
         if (move.pointerId !== event.pointerId) return;
         last = { clientX: move.clientX, clientY: move.clientY, altKey: move.altKey, shiftKey: move.shiftKey };
         if (!moved && Math.hypot(move.clientX - origin.x, move.clientY - origin.y) < MOVE_THRESHOLD) return;
+        if (!moved && element.isConnected) element.setPointerCapture(event.pointerId);
         moved = true;
         place();
       };
@@ -812,12 +897,11 @@ export function CollectionPage({
         last = { ...last, altKey: key.altKey, shiftKey: key.shiftKey };
         if (moved) place();
       };
-      const view = element.ownerDocument.defaultView ?? window;
       const onEnd = (end: PointerEvent) => {
         if (end.pointerId !== event.pointerId) return;
-        element.removeEventListener('pointermove', onMove);
-        element.removeEventListener('pointerup', onEnd);
-        element.removeEventListener('pointercancel', onEnd);
+        view.removeEventListener('pointermove', onMove);
+        view.removeEventListener('pointerup', onEnd);
+        view.removeEventListener('pointercancel', onEnd);
         view.removeEventListener('keydown', onKey);
         view.removeEventListener('keyup', onKey);
         if (!moved) return;
@@ -831,9 +915,9 @@ export function CollectionPage({
         if (end.type === 'pointerup') void savePositions(new Map([[itemId, position]]));
         setDrag(null);
       };
-      element.addEventListener('pointermove', onMove);
-      element.addEventListener('pointerup', onEnd);
-      element.addEventListener('pointercancel', onEnd);
+      view.addEventListener('pointermove', onMove);
+      view.addEventListener('pointerup', onEnd);
+      view.addEventListener('pointercancel', onEnd);
       view.addEventListener('keydown', onKey);
       view.addEventListener('keyup', onKey);
     },
@@ -975,6 +1059,53 @@ export function CollectionPage({
     return () => document.removeEventListener('keydown', onKeyDown);
   }, []);
 
+  // The selected story: Escape deselects it, Delete or Backspace removes it (with Undo). Registered
+  // before the comment keys, so Escape clears the selection before it leaves commenting.
+  const selectionKeys = useRef({
+    selected,
+    select,
+    remove: (item: StoryItem) => actions.current?.remove(item),
+    byId,
+    readOnly,
+  });
+  selectionKeys.current = { selected, select, remove: (item) => actions.current?.remove(item), byId, readOnly };
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      const current = selectionKeys.current;
+      if (!current.selected || event.defaultPrevented || isTyping(event)) return;
+      // Only for this page (stories may show more than one).
+      const target = event.target as Node | null;
+      if (target && target !== document.body && !pageRef.current?.contains(target)) return;
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        current.select(null);
+      } else if (!current.readOnly && (event.key === 'Delete' || event.key === 'Backspace')) {
+        const item = current.byId.get(current.selected)?.item;
+        if (!item) return;
+        event.preventDefault();
+        // Focus was probably in the story's header; keep it on the canvas once the story is gone.
+        const hadFocus = !!pageRef.current
+          ?.querySelector(`[data-colab-item="${CSS.escape(item.id)}"]`)
+          ?.contains(document.activeElement);
+        current.select(null);
+        current.remove(item);
+        if (hadFocus)
+          pageRef.current?.querySelector<HTMLElement>('[data-colab-canvas]')?.focus({ preventScroll: true });
+      }
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  // A selection restored from the URL (or Back from a story) is fitted in view once it is drawn.
+  useEffect(() => {
+    const itemId = revealSelection.current;
+    if (!itemId || itemId !== selected) return;
+    revealSelection.current = null;
+    requestAnimationFrame(() => focusStory(itemId));
+  }, [selected, focusStory]);
+
   useCommentModeKeys(
     typeof document === 'undefined' ? null : document,
     () => setCommentMode((on) => !on),
@@ -991,6 +1122,7 @@ export function CollectionPage({
         item={item}
         position={positions.get(id)!}
         moving={drag?.itemId === id}
+        selected={selected === id}
         frame={frames.get(id)!}
         temporaryWidth={temporary.widths.get(id)}
         temporaryCount={temporary.widths.size}
@@ -1032,7 +1164,16 @@ export function CollectionPage({
         globalValues={globals?.values}
         onGlobalChange={onGlobalChange}
       />
-      <Main>
+      <Main
+        // A press on the canvas background clears the selection (it then pans, as before).
+        onPointerDownCapture={(event) => {
+          if (event.button !== 0 || !selected) return;
+          const target = event.target as Element;
+          const canvas = target.closest('[data-colab-canvas]');
+          if (!canvas || target.closest('[data-colab-item], [data-colab-canvas-controls]')) return;
+          actions.current?.select(null);
+        }}
+      >
         <CanvasSurface
           ref={canvasRef}
           collectionId={collection.id}
