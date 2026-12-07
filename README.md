@@ -53,7 +53,7 @@ Each collection is a JSON file in your repository, so collections can be committ
 
 - **Storybook 11** (`storybook` `^11.0.0`; built and tested against 11.0.1).
 - **React with Vite** (`@storybook/react-vite`). Other frameworks and builders are untested.
-- **The dev server** (`storybook dev`). Collections are stored and served by the dev server, so a static build (`storybook build`) has no collections and no MCP endpoint.
+- **The dev server** (`storybook dev`) to create and change collections. Collections are stored and served by the dev server. A static build (`storybook build`) includes them read-only (see [Collections in a deployed Storybook](#collections-in-a-deployed-storybook)) and has no MCP endpoint.
 - **Node 22.12 or later** (required by Storybook 11).
 - Any browser Storybook 11 supports.
 
@@ -99,7 +99,21 @@ Collection files live in `<config dir>/collections`, usually `.storybook/collect
 addons: [{ name: 'storybook-addon-colab', options: { collectionDir: 'design/collections' } }],
 ```
 
-The folder is created when the dev server starts. You don't need to add it to `stories`: the addon does that itself, in the dev server only.
+The folder is created when the dev server starts. You don't need to add it to `stories`: the addon does that itself.
+
+### Collections in a deployed Storybook
+
+A static build (`storybook build`, and so a Storybook published to Chromatic or any static host) includes your collections, read-only. The addon reads the collection files when the Storybook is built and bundles them in, so they appear under **Collections** in the sidebar as they were at build time.
+
+In a deployed Storybook you can pan and zoom a collection, see its stories at their viewports, open a story, and read its threads. Nothing can be changed there: there is no collection server to save to, so moving, resizing, Arrange, viewport menus, removing or adding stories, the collection menu (new, rename, delete) and starting, answering, resolving or reopening threads are not shown, and the page's toolbar says **Read-only**. The MCP endpoint is not part of a static build either.
+
+- Files that aren't valid collections are left out of the build, with a warning in the build log.
+- Collection pages have Chromatic snapshots turned off (`chromatic: { disableSnapshot: true }`): they show other stories, which Chromatic snapshots already.
+- To leave collections out of static builds, set `publishCollections` to `false`. The dev server is not affected.
+
+```ts
+addons: [{ name: 'storybook-addon-colab', options: { publishCollections: false } }],
+```
 
 ### Upgrading from 0.1.0
 
@@ -533,7 +547,7 @@ The **Chromatic** workflow ([`.github/workflows/chromatic.yml`](.github/workflow
 
 - **Review changes in Chromatic, not in the job log.** Visual changes do not fail the job (it fails only when the Storybook does not build or a story errors). Chromatic's **UI Tests** check on the pull request stays pending until someone accepts or denies the changes, and that check is what to wait for before merging.
 - **Baselines.** Changes merged into `main` are accepted automatically (`autoAcceptChanges`), so `main` stays the baseline for new branches.
-- **What is snapshotted.** Every story in the static build, in Chromatic's capture browser. Collections themselves are not in the static build (they need the dev server); the **Addon/Collection page** stories show the page with fixed data. Stories that exist for the browser checks (**Addon/Story frame › Many**, **Animated target**) have `chromatic: { disableSnapshot: true }`.
+- **What is snapshotted.** Every story in the static build, in Chromatic's capture browser. The repository's own collections are in the static build, read-only, with snapshots turned off; the **Addon/Collection page** stories show the page with fixed data, including its read-only state. Stories that exist for the browser checks (**Addon/Story frame › Many**, **Animated target**) have `chromatic: { disableSnapshot: true }`.
 - **Animations.** Chromatic pauses CSS animations on their last frame, so spinners in loading stories are stable.
 
 The published Storybook for `main` is at the link in the badge above. Each branch gets its own at `https://<branch>--6b084d0ac639954a18641c7a.chromatic.com`.
