@@ -560,6 +560,82 @@ export const CanvasHeights: Story = {
 };
 
 /**
+ * Undo and redo: Cmd/Ctrl+Z undoes and Shift+Cmd/Ctrl+Z redoes moves, Arrange layouts, widths tried
+ * with the width handle and viewport choices. Quick arrow-key steps of one story are undone together.
+ */
+export const UndoLayout: Story = {
+  name: 'Undo layout changes',
+  beforeEach: () => {
+    sent.length = 0;
+  },
+  args: {
+    renderCollection: (collection) => <CollectionPage collection={collection} channel={answering} />,
+    state: {
+      kind: 'ready',
+      collection: {
+        ...collectionWith('canvas'),
+        items: [
+          { id: 'item_0', storyId: 'example-button--primary', position: { x: 0, y: 0 } },
+          { id: 'item_1', storyId: 'example-header--logged-in', position: { x: 0, y: 200 } },
+          { id: 'item_2', storyId: 'example-button--secondary', position: { x: 560, y: 0 } },
+        ],
+      },
+    },
+  },
+  parameters: { paneHeight: 560 },
+  play: async ({ canvasElement }) => {
+    const root = canvasElement.querySelector<HTMLElement>('[data-colab-canvas]')!;
+    const item = (id: string) => root.querySelector<HTMLElement>(`[data-colab-item="${id}"]`)!;
+    const undo = () => userEvent.keyboard('{Meta>}z{/Meta}');
+    const redo = () => userEvent.keyboard('{Meta>}{Shift>}z{/Shift}{/Meta}');
+
+    // A move with the arrow keys, undone and redone.
+    const grip = item('item_0').querySelector<HTMLElement>('[data-colab-item-grip]')!;
+    grip.focus();
+    await userEvent.keyboard('{ArrowRight}');
+    await userEvent.keyboard('{Shift>}{ArrowDown}{/Shift}');
+    await waitFor(() => expect(item('item_0').dataset.colabPosition).toBe('10,50'));
+    await undo();
+    await waitFor(() => expect(item('item_0').dataset.colabPosition).toBe('0,0'));
+    const body = within(canvasElement.ownerDocument.body);
+    await expect(await body.findByText(/Undid: Move/)).toBeVisible();
+    await redo();
+    await waitFor(() => expect(item('item_0').dataset.colabPosition).toBe('10,50'));
+    await waitFor(() =>
+      expect(sent.filter((request) => request.op === 'setItemPositions').at(-1)?.args.positions).toEqual([
+        { itemId: 'item_0', position: { x: 10, y: 50 } },
+      ]),
+    );
+
+    // An Arrange layout, undone: every story back where it was.
+    const page = within(root.closest('[data-colab-collection]') as HTMLElement);
+    await userEvent.click(page.getByRole('button', { name: 'Arrange stories' }));
+    await userEvent.click(await body.findByRole('menuitem', { name: /Rows/ }));
+    await waitFor(() => expect(item('item_2').dataset.colabPosition).not.toBe('560,0'));
+    (canvasElement.ownerDocument.activeElement as HTMLElement | null)?.blur();
+    await undo();
+    await waitFor(() => expect(item('item_2').dataset.colabPosition).toBe('560,0'));
+    await expect(item('item_0').dataset.colabPosition).toBe('10,50');
+    await expect(item('item_1').dataset.colabPosition).toBe('0,200');
+
+    // A width tried with the width handle, undone and redone.
+    const handle = item('item_1').querySelector<HTMLElement>('[data-colab-width-handle]')!;
+    const marker = () => item('item_1').querySelector<HTMLElement>('[data-colab-temporary-width]');
+    handle.focus();
+    await userEvent.keyboard('{ArrowRight}');
+    await waitFor(() => expect(marker()).not.toBeNull());
+    await undo();
+    await waitFor(() => expect(marker()).toBeNull());
+    await redo();
+    await waitFor(() => expect(marker()).not.toBeNull());
+    await undo();
+    await waitFor(() => expect(marker()).toBeNull());
+    handle.blur();
+    await waitFor(() => expect(body.queryByTestId('tooltip')).toBeNull());
+  },
+};
+
+/**
  * Every story has its own viewport in the collection. "Apply to all stories" in one story's menu sets
  * the collection's viewport to that story's and clears each story's own, in one write, so every story
  * follows it. It is disabled while every story already renders at that viewport. A story's own menu
