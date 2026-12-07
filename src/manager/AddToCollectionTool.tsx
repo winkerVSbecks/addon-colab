@@ -2,6 +2,8 @@
  * "Add to collection": a toolbar button, shown while a story is open, whose menu lists the collections.
  * Picking one adds the open story to the end of its list of stories. This is the way in when
  * dragging from the sidebar is awkward (a collapsed component, a trackpad, keyboard use).
+ * "New collection…" creates a collection and adds the story to it in one step, so a new project
+ * does not have to make a collection from the Collections menu first.
  *
  * Built like the Collections menu and Storybook's own zoom tool
  * (`code/core/src/manager/components/preview/tools/zoom.tsx`): a ghost `ToggleButton` opening a
@@ -10,31 +12,16 @@
  */
 import React, { useMemo, useState } from 'react';
 
-import { ActionList, PopoverProvider, ToggleButton } from 'storybook/internal/components';
+import { PopoverProvider, ToggleButton } from 'storybook/internal/components';
 import { GridIcon, PlusIcon } from '@storybook/icons';
 import { addons, useStorybookApi, useStorybookState } from 'storybook/manager-api';
-import { styled } from 'storybook/theming/emotion';
 
 import { collectionStoryId, isCollectionStoryId } from '../collection-entry';
-import { type CollectionSummary, type ChannelLike, requestCollection } from '../channel';
+import { type ChannelLike, requestCollection } from '../channel';
+import { AddToCollectionMenu } from './AddToCollectionMenu';
+import { CollectionNameDialog } from './CollectionDialogs';
 import { useCollectionListing } from './use-collection-listing';
-
-const Container = styled.div({ minWidth: 240, maxWidth: 340 });
-
-const Heading = styled.div(({ theme }) => ({
-  padding: '8px 12px 4px',
-  fontSize: theme.typography.size.s1,
-  fontWeight: theme.typography.weight.bold,
-  color: theme.textMutedColor,
-}));
-
-const Muted = styled.div(({ theme }) => ({
-  padding: '8px 12px',
-  fontSize: theme.typography.size.s2 - 1,
-  color: theme.textMutedColor,
-}));
-
-const ScrollList = styled(ActionList)({ maxHeight: 320, overflowY: 'auto' });
+import { suggestedCollectionName } from './wording';
 
 /**
  * Adds `storyId` to the end of the collection's stories (every view shows them in list order). Returns
@@ -51,19 +38,20 @@ export function AddToCollectionTool() {
   const channel = useMemo(() => addons.getChannel() as ChannelLike, []);
   const listing = useCollectionListing(channel);
   const [open, setOpen] = useState(false);
+  const [creating, setCreating] = useState(false);
 
   if (viewMode !== 'story' || !storyId || isCollectionStoryId(storyId)) return null;
-  const collections = listing.status === 'ready' ? listing.listing.collections : [];
-  const storyName = (() => {
+  const entry = (() => {
     try {
-      const entry = api.getData(storyId);
-      return entry && 'title' in entry ? `${entry.title} › ${entry.name}` : storyId;
+      const data = api.getData(storyId);
+      return data && 'title' in data ? { title: data.title, name: data.name } : undefined;
     } catch {
-      return storyId;
+      return undefined;
     }
   })();
+  const storyName = entry ? `${entry.title} › ${entry.name}` : storyId;
 
-  const add = async (collection: CollectionSummary) => {
+  const add = async (collection: { id: string; name: string }) => {
     try {
       await addStoryToCollection(channel, collection.id, storyId);
       api.addNotification({
@@ -92,55 +80,51 @@ export function AddToCollectionTool() {
   };
 
   return (
-    <PopoverProvider
-      ariaLabel="Add to collection"
-      placement="bottom-end"
-      padding={0}
-      visible={open}
-      onVisibleChange={setOpen}
-      popover={({ onHide }) => (
-        <Container>
-          <Heading>Add this story to a collection</Heading>
-          {listing.status === 'loading' && <Muted>Loading collections…</Muted>}
-          {listing.status === 'error' && <Muted role="alert">Collections need the Storybook dev server.</Muted>}
-          {listing.status === 'ready' && collections.length === 0 && (
-            <Muted>No collections yet. Create one from the Collections menu in the toolbar.</Muted>
-          )}
-          {collections.length > 0 && (
-            <ScrollList aria-label="Collections">
-              {collections.map((collection) => (
-                <ActionList.Item key={collection.id}>
-                  <ActionList.Action
-                    ariaLabel={false}
-                    onClick={() => {
-                      onHide();
-                      void add(collection);
-                    }}
-                  >
-                    <ActionList.Icon>
-                      <GridIcon />
-                    </ActionList.Icon>
-                    <ActionList.Text>
-                      <span>{collection.name}</span>
-                      <small>{`${collection.id}.json`}</small>
-                    </ActionList.Text>
-                  </ActionList.Action>
-                </ActionList.Item>
-              ))}
-            </ScrollList>
-          )}
-        </Container>
-      )}
-    >
-      <ToggleButton
-        padding="small"
-        variant="ghost"
+    <>
+      <PopoverProvider
         ariaLabel="Add to collection"
-        tooltip="Add this story to a collection"
-        pressed={open}
+        placement="bottom-end"
+        padding={0}
+        visible={open}
+        onVisibleChange={setOpen}
+        popover={({ onHide }) => (
+          <AddToCollectionMenu
+            listing={listing}
+            onAdd={(collection) => {
+              onHide();
+              void add(collection);
+            }}
+            onNew={() => {
+              onHide();
+              setCreating(true);
+            }}
+          />
+        )}
       >
-        <PlusIcon />
-      </ToggleButton>
-    </PopoverProvider>
+        <ToggleButton
+          padding="small"
+          variant="ghost"
+          ariaLabel="Add to collection"
+          tooltip="Add this story to a collection"
+          pressed={open}
+        >
+          <PlusIcon />
+        </ToggleButton>
+      </PopoverProvider>
+
+      <CollectionNameDialog
+        mode="create"
+        open={creating}
+        onOpenChange={setCreating}
+        initialName={suggestedCollectionName(entry?.title)}
+        storyName={storyName}
+        onSubmit={async (name) => {
+          // A failed create keeps the dialog open with its error. Once the collection exists the dialog
+          // closes, and adding the story reports like any other add, so a retry never makes a second one.
+          const collection = await requestCollection(channel, 'create', { name });
+          void add(collection);
+        }}
+      />
+    </>
   );
 }
