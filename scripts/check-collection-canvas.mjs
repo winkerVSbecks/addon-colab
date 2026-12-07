@@ -148,7 +148,14 @@ await page.waitForTimeout(1500);
 let s = await state(page);
 check('a Grid file opens on the canvas, laid out as a grid', s.arrangement === 'grid', s.arrangement);
 check('opening it leaves the file as it was', readCollection().view === 'grid');
-check('the canvas has its own zoom controls', (await preview.locator('[data-colab-canvas-zoom] button').count()) === 4);
+check(
+  'the canvas has its own zoom controls',
+  (await preview.locator('[data-colab-canvas-zoom] button[data-colab-zoom]').count()) === 4,
+);
+check(
+  'the zoom panel ends with the canvas background menu',
+  (await preview.locator('[data-colab-canvas-zoom] [data-colab-canvas-background-menu]').count()) === 1,
+);
 let c = await chrome(page);
 check(
   'the zoom panel is on the canvas, not in the toolbar',

@@ -21,6 +21,7 @@
  */
 import React, {
   forwardRef,
+  useMemo,
   useCallback,
   useEffect,
   useImperativeHandle,
@@ -30,11 +31,14 @@ import React, {
 } from 'react';
 import { flushSync } from 'react-dom';
 
-import { styled } from 'storybook/theming/emotion';
+import { ThemeProvider, styled, useTheme } from 'storybook/theming/emotion';
+
+import { resolveTheme } from '../../ui-theme';
 
 import { CANVAS_MOVED_EVENT, PAN_EVENT, type PanEventDetail } from '../comments/frame-geometry';
 import { isTyping } from '../comments/use-threads';
 import { storyFrameQueue } from '../frame/load-queue';
+import { type CanvasBackground, DEFAULT_CANVAS_BACKGROUND, canvasColors, canvasScheme } from './canvas-background';
 import {
   type Point,
   type Rect,
@@ -105,6 +109,8 @@ interface CanvasSurfaceProps {
    * same frame as the picture.
    */
   controls?: (zoom: number) => React.ReactNode;
+  /** The dot grid and the colour behind the stories (the person's own setting). */
+  background?: CanvasBackground;
   children: React.ReactNode;
 }
 
@@ -120,10 +126,12 @@ const Root = styled.div(({ theme }) => ({
   outline: 'none',
   cursor: 'grab',
   touchAction: 'none',
-  background: theme.background.app,
   // A dot in the middle of each tile (so the tile edges are clear and no seams show at any size);
-  // tile size and position follow the view (`applyGrid`).
-  backgroundImage: `radial-gradient(circle at center, ${theme.appBorderColor} 1px, transparent 1.5px)`,
+  // tile size and position follow the view (`gridStyle`), colours the background setting (`fillStyle`).
+  backgroundColor: 'var(--colab-canvas-fill)',
+  '&[data-dots]': {
+    backgroundImage: 'radial-gradient(circle at center, var(--colab-canvas-dot) 1px, transparent 1.5px)',
+  },
   '&[data-panning]': { cursor: 'grabbing' },
   '&[data-space]': { cursor: 'grab' },
   '&:focus-visible, &[data-drop-active]': { boxShadow: `inset 0 0 0 2px ${theme.color.secondary}` },
@@ -174,10 +182,31 @@ function gridStyle(view: Viewport): { backgroundSize: string; backgroundPosition
   return { backgroundSize: `${grid.size}px ${grid.size}px`, backgroundPosition: `${grid.x}px ${grid.y}px` };
 }
 
+/** The colour behind the stories and of the dots, from the background setting and the theme. */
+function fillStyle(background: CanvasBackground, theme: { background: { app: string }; appBorderColor: string }) {
+  const colors = canvasColors(background.fill, { color: theme.background.app, dot: theme.appBorderColor });
+  return { ['--colab-canvas-fill' as string]: colors.color, ['--colab-canvas-dot' as string]: colors.dot };
+}
+
 export const CanvasSurface = forwardRef<CanvasHandle, CanvasSurfaceProps>(function CanvasSurface(
-  { collectionId, label, bounds, readingOrder, interacting, dropActive, controls, children },
+  {
+    collectionId,
+    label,
+    bounds,
+    readingOrder,
+    interacting,
+    dropActive,
+    controls,
+    background = DEFAULT_CANVAS_BACKGROUND,
+    children,
+  },
   ref,
 ) {
+  const theme = useTheme();
+  // On a fixed background colour, what is drawn on the canvas uses the theme that reads on it. Always
+  // the same provider, so changing the background never remounts (and reloads) the stories.
+  const scheme = canvasScheme(background.fill);
+  const contentTheme = useMemo(() => (scheme && scheme !== theme.base ? resolveTheme(scheme) : theme), [scheme, theme]);
   const rootRef = useRef<HTMLDivElement>(null);
   const surfaceRef = useRef<HTMLDivElement>(null);
   const stored = useRef(readStoredViewport(collectionId));
@@ -618,21 +647,29 @@ export const CanvasSurface = forwardRef<CanvasHandle, CanvasSurfaceProps>(functi
       data-space={space ? '' : undefined}
       data-interacting={interacting ? '' : undefined}
       data-drop-active={dropActive ? '' : undefined}
+      data-dots={background.dots ? '' : undefined}
+      data-colab-canvas-fill={background.fill}
       tabIndex={0}
       role="region"
       aria-roledescription="canvas"
       aria-label={label}
       aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown + - 0 Shift+1"
-      style={{ ['--colab-unzoom' as string]: String(1 / view.zoom), ...gridStyle(view) }}
+      style={{
+        ['--colab-unzoom' as string]: String(1 / view.zoom),
+        ...gridStyle(view),
+        ...fillStyle(background, theme),
+      }}
       onPointerDownCapture={onPointerDownCapture}
       onKeyDown={onKeyDown}
       onKeyDownCapture={onKeyDownCapture}
       onFocus={onFocus}
     >
-      <Surface ref={surfaceRef} data-view="canvas" style={{ transform: transformOf(view) }}>
-        {children}
-      </Surface>
-      {controls?.(view.zoom)}
+      <ThemeProvider theme={contentTheme}>
+        <Surface ref={surfaceRef} data-view="canvas" style={{ transform: transformOf(view) }}>
+          {children}
+        </Surface>
+        {controls?.(view.zoom)}
+      </ThemeProvider>
     </Root>
   );
 });

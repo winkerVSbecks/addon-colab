@@ -9,6 +9,7 @@
  *
  * Presses and the wheel on the panel never pan the canvas or start a comment (`CanvasSurface` and the
  * comment layer leave `[data-colab-canvas-controls]` alone). In Tab order it comes after the stories.
+ * After the zoom, past a divider, it holds the canvas background menu (`CanvasBackgroundMenu`).
  */
 import React from 'react';
 
@@ -24,6 +25,8 @@ interface CanvasZoomControlsProps {
   onZoomOut: () => void;
   onReset: () => void;
   onFit: () => void;
+  /** More canvas controls after the zoom (the background menu), past a divider. */
+  children?: React.ReactNode;
 }
 
 /** Where the panel sits: this far in from the canvas's bottom and right edges (px). */
@@ -47,9 +50,16 @@ const Panel = styled.div(({ theme }) => ({
 }));
 
 // A fixed width, so the panel does not change size between 10% and 400%.
+const Divider = styled.div(({ theme }) => ({
+  alignSelf: 'stretch',
+  width: 1,
+  margin: '4px 2px',
+  background: theme.appBorderColor,
+}));
+
 const Level = styled(Button)({ width: 56, justifyContent: 'center', fontVariantNumeric: 'tabular-nums' });
 
-export function CanvasZoomControls({ zoom, onZoomIn, onZoomOut, onReset, onFit }: CanvasZoomControlsProps) {
+export function CanvasZoomControls({ zoom, onZoomIn, onZoomOut, onReset, onFit, children }: CanvasZoomControlsProps) {
   const percent = `${Math.round(zoom * 100)}%`;
   return (
     <Panel role="group" aria-label="Canvas zoom" data-colab-canvas-zoom="" data-colab-canvas-controls="">
@@ -98,6 +108,12 @@ export function CanvasZoomControls({ zoom, onZoomIn, onZoomOut, onReset, onFit }
       >
         <ExpandIcon />
       </Button>
+      {children && (
+        <>
+          <Divider aria-hidden="true" />
+          {children}
+        </>
+      )}
     </Panel>
   );
 }

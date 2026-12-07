@@ -47,7 +47,7 @@ import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useReduc
 import { EmptyTabContent } from 'storybook/internal/components';
 import { SELECT_STORY } from 'storybook/internal/core-events';
 import { DragIcon } from '@storybook/icons';
-import { styled } from 'storybook/theming/emotion';
+import { styled, useTheme } from 'storybook/theming/emotion';
 
 import { STORY_DRAG_TYPE } from '../../constants';
 import {
@@ -73,7 +73,9 @@ import {
 } from '../../collection-file';
 import { type ChannelLike, requestCollection } from '../../channel';
 import { type CanvasHandle, CanvasSurface } from '../canvas/CanvasSurface';
+import { CanvasBackgroundMenu } from '../canvas/CanvasBackgroundMenu';
 import { CanvasZoomControls } from '../canvas/CanvasZoomControls';
+import { useCanvasBackground } from '../canvas/canvas-background';
 import { TemporaryWidth } from '../canvas/TemporaryWidth';
 import { SnapGuides } from '../canvas/SnapGuides';
 import { WidthHandle } from '../canvas/WidthHandle';
@@ -501,6 +503,8 @@ export function CollectionPage({
 
   const pageRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<CanvasHandle>(null);
+  const [canvasBackground, setCanvasBackground] = useCanvasBackground();
+  const theme = useTheme();
 
   const items = shown.items;
   const ids = useMemo(() => items.map((item) => item.id), [items]);
@@ -1029,6 +1033,7 @@ export function CollectionPage({
           readingOrder={canvasOrder}
           interacting={!!drag || resizing || dropActive}
           dropActive={dropActive}
+          background={canvasBackground}
           controls={(zoom) => (
             <>
               {items.length === 0 && (
@@ -1049,7 +1054,13 @@ export function CollectionPage({
                 onZoomOut={() => canvasRef.current?.zoomOut()}
                 onReset={() => canvasRef.current?.resetZoom()}
                 onFit={() => canvasRef.current?.fit()}
-              />
+              >
+                <CanvasBackgroundMenu
+                  value={canvasBackground}
+                  onChange={setCanvasBackground}
+                  themeColor={theme.background.app}
+                />
+              </CanvasZoomControls>
             </>
           )}
         >
