@@ -13,6 +13,11 @@ import { type DevServerApp, registerColabMcp } from './server/mcp/dev-server';
 export interface ColabAddonOptions {
   /** Where collection files live. Relative paths resolve against the project root. Default `<configDir>/collections`. */
   collectionDir?: string;
+  /**
+   * Whether a static build (`storybook build`) includes the collections, read-only. Default `true`;
+   * `false` leaves them out. The dev server always has them.
+   */
+  publishCollections?: boolean;
 }
 
 /** The collection directory for these preset options. */
@@ -50,8 +55,9 @@ export const experimental_devServer = async <A extends DevServerApp>(
   return app;
 };
 
-// Collections as sidebar entries: one "Collections" entry per collection file, dev server only.
-// `tags` keeps the collection tags out of the sidebar's tag filter.
+// Collections as sidebar entries: one "Collections" entry per collection file. A static build has them
+// read-only unless `publishCollections` is false. `tags` keeps the collection tags out of the sidebar's tag filter.
 export const { stories, experimental_indexers, viteFinal, tags } = collectionEntryPresets<Options & ColabAddonOptions>(
   collectionDirFor,
+  (options) => options.publishCollections !== false,
 );
