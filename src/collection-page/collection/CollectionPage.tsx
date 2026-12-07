@@ -49,6 +49,10 @@
  * then follows the store's change event, which is also how changes made by an agent or another tab
  * arrive.
  *
+ * Cmd/Ctrl+Z undoes and Shift+Cmd/Ctrl+Z (or Ctrl+Y) redoes the changes made on this page: moves,
+ * widths tried, viewports chosen ("Apply to all stories" too), Arrange layouts and removed stories
+ * (`undo-history`, `layout-undo`). Not while typing in a field, which has its own undo.
+ *
  * `readOnly` (a static build, where there is no collection server): the stories can be panned, zoomed,
  * viewed and opened, and threads read, but nothing is saved, so the controls that would save (moving,
  * width handles, viewport menus, Arrange, removing, dropping stories, the collection menu, starting,
@@ -81,6 +85,7 @@ import {
   setCollectionViewport,
   clearStoryItemViewports,
   setStoryItemHeight,
+  setStoryItemPositions,
   setStoryItemViewport,
 } from '../../collection-file';
 import { type ChannelLike, requestCollection } from '../../channel';
@@ -103,7 +108,12 @@ import { HeightHandle } from '../canvas/HeightHandle';
 import { CornerHandle } from '../canvas/CornerHandle';
 import { lockToAxis } from '../canvas/axis-lock';
 import { type SnapGuide, snapRect } from '../canvas/canvas-snapping';
-import { clearedByViewportChange, useTemporaryWidths } from '../canvas/temporary-widths';
+import {
+  type TemporaryWidths,
+  clearedByViewportChange,
+  useTemporaryWidths,
+  withTemporaryWidth,
+} from '../canvas/temporary-widths';
 import {
   type Arrangement,
   type Point,
@@ -132,6 +142,9 @@ import { AUTO, ViewportMenu } from './ViewportMenu';
 import { rendersEverywhere, viewportToApply } from './apply-viewport';
 import { useStoryViewports } from './use-story-viewports';
 import { type CollectionGlobals, frameGlobalsParam, toolbarGlobals } from './globals';
+import { type LayoutSnapshot, applyLayoutChange, layoutRequests, snapshotLayout } from './layout-undo';
+import { type UndoEntry, UndoHistory, historyKey, isEditing } from './undo-history';
+import { ARRANGEMENT_LABELS } from './ArrangeMenu';
 import type { ViewportConfig } from './viewport-config';
 import { FRAME_BORDER, STORY_WIDTH } from './collection-layout';
 
@@ -269,6 +282,27 @@ function carries(event: DragEvent, type: string): boolean {
 }
 
 const errorMessage = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+/** The layout as shown: the collection (positions not yet back from the store included) and the temporary widths. */
+interface Layout {
+  collection: CollectionFile;
+  widths: TemporaryWidths;
+}
+
+/** A layout change in the undo history: the layout before and after it. */
+interface LayoutEntry extends UndoEntry {
+  from: LayoutSnapshot;
+  to: LayoutSnapshot;
+  /** Changes with the same key in quick succession are one entry (arrow-key steps of one story). */
+  merge?: string;
+  at: number;
+}
+
+/** Arrow-key steps of a story this close together are undone together. */
+const MERGE_MS = 1000;
+
+/** Runs one store write; `layoutRequests` gives the operation and its arguments together. */
+const send = requestCollection as (channel: ChannelLike, op: string, args: unknown) => Promise<unknown>;
 
 /** What items call back with; one stable object, so items only re-render when their own props change. */
 interface ItemActions {
@@ -671,7 +705,10 @@ export function CollectionPage({
   // A saved viewport always visibly takes effect, whoever saved it (a menu here, another tab, an
   // agent): when the saved collection's viewport or a story's changes, the matching temporary widths
   // go. Before paint, so a story never shows its old temporary width under the new choice.
+  // Except an undo that puts back a viewport and the temporary widths it had cleared: those widths
+  // are put back again as each of its writes arrives (`keepWidths`), until the last has.
   const savedBefore = useRef(collection);
+  const keepWidths = useRef<{ widths: TemporaryWidths; target: CollectionFile } | null>(null);
   const { set: setTemporary, clear: clearTemporary } = temporary;
   useLayoutEffect(() => {
     const before = savedBefore.current;
@@ -680,6 +717,12 @@ export function CollectionPage({
     const cleared = clearedByViewportChange(before, collection);
     if (cleared === 'all') clearTemporary();
     else for (const itemId of cleared) setTemporary(itemId, null);
+    const keep = keepWidths.current;
+    if (!keep) return;
+    for (const [itemId, width] of keep.widths) {
+      if (cleared === 'all' || cleared.includes(itemId)) setTemporary(itemId, width);
+    }
+    if (layoutRequests(collection, keep.target).length === 0) keepWidths.current = null;
   }, [collection, setTemporary, clearTemporary]);
   // The agent tools check viewport names against the list this page reports.
   useEffect(() => {
@@ -820,11 +863,83 @@ export function CollectionPage({
     setNotice({ tone: 'error', message: `${what}: ${errorMessage(error)}` });
   }, []);
 
+  // Undo and redo (`undo-history`). A layout change is kept as the layout before and after it
+  // (`layout-undo`); undoing it sets back only what it changed, and redoing it sets that again.
+  const history = useRef(new UndoHistory());
+  useEffect(() => history.current.clear(), [collection.id]);
+  const titleOf = (itemId: string) => {
+    const item = byId.get(itemId)?.item;
+    return item ? storyFrameTitles(item.storyId).short : 'story';
+  };
+  const layoutNow = (): Layout => ({
+    collection: {
+      ...shown,
+      items: shown.items.map((item) => {
+        const pending = pendingPositions.current.get(item.id);
+        return pending && !samePosition(pending, item.position) ? { ...item, position: pending } : item;
+      }),
+    },
+    widths: temporary.widths,
+  });
+  const restoreLayout = (from: LayoutSnapshot, to: LayoutSnapshot) => {
+    const current = layoutNow();
+    const next = applyLayoutChange(current, from, to);
+    const was = new Map(current.collection.items.map((item) => [item.id, item.position]));
+    for (const item of next.collection.items) {
+      if (samePosition(was.get(item.id), item.position)) continue;
+      if (item.position) pendingPositions.current.set(item.id, item.position);
+      else pendingPositions.current.delete(item.id);
+    }
+    bumpPending();
+    for (const itemId of new Set([...current.widths.keys(), ...next.widths.keys()])) {
+      const width = next.widths.get(itemId);
+      if (current.widths.get(itemId) !== width) temporary.set(itemId, width ?? null);
+    }
+    apply(() => next.collection);
+    const requests = layoutRequests(current.collection, next.collection);
+    keepWidths.current = next.widths.size && requests.length ? { widths: next.widths, target: next.collection } : null;
+    (async () => {
+      for (const request of requests) await send(channel, request.op, request.args);
+    })().catch((error) => {
+      keepWidths.current = null;
+      fail("Couldn't undo the change", error);
+    });
+  };
+  const restore = useRef(restoreLayout);
+  restore.current = restoreLayout;
+  /** Records a layout change made on this page, from the layout before it to the one after. */
+  const recordLayout = (label: string, before: Layout, after: Layout, merge?: string) => {
+    keepWidths.current = null;
+    const to = snapshotLayout(after.collection, after.widths);
+    const last = history.current.last as LayoutEntry | undefined;
+    const now = Date.now();
+    if (merge && last?.merge === merge && now - last.at < MERGE_MS) {
+      last.to = to;
+      last.at = now;
+      return;
+    }
+    const entry: LayoutEntry = {
+      label,
+      from: snapshotLayout(before.collection, before.widths),
+      to,
+      merge,
+      at: now,
+      undo: () => restore.current(entry.to, entry.from),
+      redo: () => restore.current(entry.from, entry.to),
+    };
+    history.current.push(entry);
+  };
+
   // "Apply to all stories" in a story's menu reaches every story, in one write: it sets the collection
   // viewport and clears each story's own viewport in this collection. Only a viewport set in a story
   // file still wins. It also resets temporary widths, so the choice always visibly takes effect.
   const applyViewportToAll = (choice: ViewportChoice | null) => {
     startReflow();
+    const before = layoutNow();
+    recordLayout('Apply to all stories', before, {
+      collection: clearStoryItemViewports(setCollectionViewport(before.collection, choice)),
+      widths: new Map(),
+    });
     temporary.clear();
     apply((current) => clearStoryItemViewports(setCollectionViewport(current, choice)));
     requestCollection(channel, 'setViewport', { id: collection.id, viewport: choice, applyToAll: true }).catch(
@@ -839,6 +954,11 @@ export function CollectionPage({
   const arrange = (arrangement: Arrangement) => {
     reflow.current = null;
     const order = readingOrder(canvasBoxes());
+    const before = layoutNow();
+    recordLayout(`Arrange as ${ARRANGEMENT_LABELS[arrangement]}`, before, {
+      collection: arrangeCollection(before.collection, arrangement, order),
+      widths: before.widths,
+    });
     pendingPositions.current.clear();
     bumpPending();
     fitPending.current = true;
@@ -856,9 +976,13 @@ export function CollectionPage({
   /**
    * Saves canvas positions: the ones given and, the first time the layout is edited, every made-up
    * position as it is shown, all in one write, so placing one story never moves the others. A move by
-   * the person (not `fromReflow`) ends any reflow: from then on, where they put the stories wins.
+   * the person (not `fromReflow`) ends any reflow: from then on, where they put the stories wins. With
+   * `undo`, the change can be undone (its label, and a key that merges quick repeats into one).
    */
-  const savePositions = (changes: ReadonlyMap<string, Position>, { fromReflow = false } = {}) => {
+  const savePositions = (
+    changes: ReadonlyMap<string, Position>,
+    { fromReflow = false, undo }: { fromReflow?: boolean; undo?: { label: string; merge?: string } } = {},
+  ) => {
     if (!fromReflow) reflow.current = null;
     const all = new Map<string, Position>();
     for (const item of items) {
@@ -866,6 +990,11 @@ export function CollectionPage({
     }
     for (const [itemId, position] of changes) all.set(itemId, roundPosition(position));
     if (all.size === 0) return Promise.resolve();
+    if (undo) {
+      const before = layoutNow();
+      const after = { ...before, collection: setStoryItemPositions(before.collection, all) };
+      recordLayout(undo.label, before, after, undo.merge);
+    }
     for (const [itemId, position] of all) pendingPositions.current.set(itemId, position);
     bumpPending();
     return requestCollection(channel, 'setItemPositions', {
@@ -917,8 +1046,25 @@ export function CollectionPage({
     remove: (item) => {
       const title = storyFrameTitles(item.storyId).short;
       apply((current) => removeStoryItem(current, item.id).collection);
-      requestCollection(channel, 'removeItem', { collectionId: collection.id, itemId: item.id }).then(
-        (removed) =>
+      const collectionId = collection.id;
+      requestCollection(channel, 'removeItem', { collectionId, itemId: item.id }).then(
+        (removed) => {
+          let last = removed;
+          const entry: UndoEntry = {
+            label: `Remove ${title}`,
+            undo: () =>
+              requestCollection(channel, 'restoreItem', { collectionId, item: last.item, index: last.index }).catch(
+                (error) => fail("Couldn't put the story back", error),
+              ),
+            redo: () => {
+              apply((current) => removeStoryItem(current, item.id).collection);
+              requestCollection(channel, 'removeItem', { collectionId, itemId: item.id }).then(
+                (again) => (last = again),
+                (error) => fail("Couldn't remove the story", error),
+              );
+            },
+          };
+          history.current.push(entry);
           setNotice({
             tone: 'info',
             message: `Removed ${title}`,
@@ -926,20 +1072,22 @@ export function CollectionPage({
               label: 'Undo',
               run: () => {
                 setNotice(null);
-                requestCollection(channel, 'restoreItem', {
-                  collectionId: collection.id,
-                  item: removed.item,
-                  index: removed.index,
-                }).catch((error) => fail("Couldn't put the story back", error));
+                history.current.undoEntry(entry);
               },
             },
-          }),
+          });
+        },
         (error) => fail("Couldn't remove the story", error),
       );
     },
     setLive: (itemId, next) => setLive((current) => ({ ...current, [itemId]: next })),
     setViewport: (itemId, choice) => {
       startReflow();
+      const before = layoutNow();
+      recordLayout(`Change the viewport of ${titleOf(itemId)}`, before, {
+        collection: setStoryItemViewport(before.collection, itemId, choice),
+        widths: withTemporaryWidth(before.widths, itemId, null),
+      });
       temporary.set(itemId, null);
       apply((current) => setStoryItemViewport(current, itemId, choice));
       requestCollection(channel, 'setItemViewport', { collectionId: collection.id, itemId, viewport: choice }).catch(
@@ -1016,7 +1164,8 @@ export function CollectionPage({
         };
         window.addEventListener('click', swallow, { capture: true, once: true });
         setTimeout(() => window.removeEventListener('click', swallow, { capture: true }), 0);
-        if (end.type === 'pointerup') void savePositions(new Map([[itemId, position]]));
+        if (end.type === 'pointerup')
+          void savePositions(new Map([[itemId, position]]), { undo: { label: `Move ${titleOf(itemId)}` } });
         setDrag(null);
       };
       view.addEventListener('pointermove', onMove);
@@ -1030,7 +1179,9 @@ export function CollectionPage({
       const item = byId.get(itemId)?.item;
       if (!start || !item) return;
       const next = roundPosition({ x: start.x + by.x, y: start.y + by.y });
-      void savePositions(new Map([[itemId, next]]));
+      void savePositions(new Map([[itemId, next]]), {
+        undo: { label: `Move ${titleOf(itemId)}`, merge: `nudge:${itemId}` },
+      });
       setAnnouncement(`${storyFrameTitles(item.storyId).short} moved to x ${next.x}, y ${next.y}`);
       // Keep it in view (the canvas pans; the page never scrolls), once it has been drawn there.
       requestAnimationFrame(() => {
@@ -1063,6 +1214,10 @@ export function CollectionPage({
     setResizeGuides,
     setTemporaryWidth: (itemId, width) => {
       reflow.current = null;
+      const before = layoutNow();
+      const widths = withTemporaryWidth(before.widths, itemId, width);
+      if (widths === before.widths) return;
+      recordLayout(`Resize ${titleOf(itemId)}`, before, { ...before, widths });
       temporary.set(itemId, width);
     },
     setHeight: (itemId, height) => {
@@ -1078,8 +1233,29 @@ export function CollectionPage({
       if (auto) applyViewportToAll(null);
       else if (item) applyViewportToAll(viewportToApply(item, { own, collection: collectionChoice, options }));
     },
-    resetTemporaryWidths: temporary.clear,
+    resetTemporaryWidths: () => {
+      const before = layoutNow();
+      if (!before.widths.size) return;
+      recordLayout('Reset widths', before, { ...before, widths: new Map() });
+      temporary.clear();
+    },
   };
+
+  // Cmd/Ctrl+Z and Shift+Cmd/Ctrl+Z (or Ctrl+Y), unless typing in a field (its own undo).
+  // Read-only: nothing can change, so the keys are left to the browser.
+  useEffect(() => {
+    if (readOnly || typeof document === 'undefined') return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || isEditing(event.target)) return;
+      const which = historyKey(event);
+      if (!which) return;
+      event.preventDefault();
+      const entry = which === 'undo' ? history.current.undo() : history.current.redo();
+      if (entry) setNotice({ tone: 'info', message: `${which === 'undo' ? 'Undid' : 'Redid'}: ${entry.label}` });
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [readOnly]);
 
   // Drops: stories from the sidebar, anywhere on the page; they land where they are dropped.
   const latest = useRef({ dropStory, readOnly });
