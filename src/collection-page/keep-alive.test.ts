@@ -1,10 +1,10 @@
 // @vitest-environment happy-dom
 import React from 'react';
 import { act } from 'react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { PARKED_ATTRIBUTE, parkKeptPage, showKeptPage } from './keep-alive';
-import { isCollectionParked } from './parked';
+import { isCollectionParked, onCollectionShown } from './parked';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -75,5 +75,20 @@ describe('keep-alive', () => {
     await show('b');
     await show('a');
     expect(document.querySelectorAll('[data-colab-kept]')).toHaveLength(1);
+  });
+
+  it('tells the page when it is shown again, but not when another page replaces it', async () => {
+    // A page the earlier tests did not leave kept.
+    await show('b');
+    await show('a');
+    const shown = vi.fn();
+    const off = onCollectionShown(shown);
+    await park('a');
+    await show('a');
+    expect(shown).toHaveBeenCalledTimes(1);
+    await park('a');
+    await show('b');
+    expect(shown).toHaveBeenCalledTimes(1);
+    off();
   });
 });

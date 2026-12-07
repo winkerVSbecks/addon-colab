@@ -158,11 +158,26 @@ check('… with the story selected again', JSON.stringify(await selectedIds()) =
 check('… and in the URL', frameParam() === 'item-2', page.url());
 check('the Back button is gone on the collection page', (await back.count()) === 0);
 
-// The Open button does the same.
-await item('item-2').hover();
-await item('item-2').locator('[data-story-frame-open-button]').click();
-await page.waitForFunction(() => location.href.includes('example-page--logged-out'), null, { timeout: 10000 });
-check('the Open button opens the story', page.url().includes('example-page--logged-out'), page.url());
+// The Open button does the same, with nothing selected first: Back selects the story it opened. (The
+// collection page is kept while the story is shown, so this is not a fresh page asking on mount.)
+const canvasAgain = await boxInPage(page, '[data-colab-canvas]');
+await page.mouse.click(canvasAgain.x + canvasAgain.width - 40, canvasAgain.y + canvasAgain.height - 120);
+await page.waitForTimeout(300);
+check('nothing is selected before Open', (await selectedIds()).length === 0 && frameParam() === null, {
+  selected: await selectedIds(),
+  url: page.url(),
+});
+await item('item-1').hover();
+await item('item-1').locator('[data-story-frame-open-button]').click();
+await page.waitForFunction(() => location.href.includes('example-header--logged-in'), null, { timeout: 10000 });
+check('the Open button opens the story', page.url().includes('example-header--logged-in'), page.url());
+await back.waitFor({ timeout: 5000 });
+await back.click();
+await waitForCollection(page, 4);
+await page.waitForTimeout(500);
+check('Back after Open selects the opened story', JSON.stringify(await selectedIds()) === '["item-1"]', await selectedIds());
+check('… and puts it in the URL', frameParam() === 'item-1', page.url());
+check('… and the Back button is gone', (await back.count()) === 0);
 
 check('no page errors', errors.length === 0, errors);
 await browser.close();

@@ -44,8 +44,8 @@ function host(): Host {
   return created;
 }
 
-function setParked({ container }: Host, parked: boolean) {
-  setCollectionParked(parked);
+function setParked({ container }: Host, parked: boolean, { notify = true }: { notify?: boolean } = {}) {
+  setCollectionParked(parked, { notify });
   if (parked) {
     container.setAttribute(PARKED_ATTRIBUTE, '');
     container.setAttribute('inert', '');
@@ -65,8 +65,10 @@ function setParked({ container }: Host, parked: boolean) {
 /** Shows `page` as the kept page for `key`, replacing any other kept page. */
 export function showKeptPage(key: string, page: React.ReactElement): void {
   const current = host();
+  // The same page shown again is told so (`onCollectionShown`); a new page mounts instead.
+  const same = current.key === key;
   current.key = key;
-  setParked(current, false);
+  setParked(current, false, { notify: same });
   current.root.render(<React.Fragment key={key}>{page}</React.Fragment>);
 }
 
