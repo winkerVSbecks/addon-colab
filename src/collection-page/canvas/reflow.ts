@@ -1,0 +1,73 @@
+/**
+ * Moving stories out of each other's way once they change size ("Apply to all stories" changes
+ * every story's width, and then their heights as they reload). Pure, so the page and the tests share
+ * one definition.
+ *
+ * The arrangement is kept: nothing moves left or up, and a story moves only as far as it must.
+ * - Side by side (their tops and bottoms overlapped): a story is pushed right, past the ones on its
+ *   left, keeping the gap it had to them (at most `LAYOUT_GAP`).
+ * - Then any story a story above it (or beside it) now runs into is pushed down, below it, keeping
+ *   the gap it had to one above it (at most `LAYOUT_GAP`).
+ * Stories that already overlapped are left overlapping: that was the person's choice.
+ */
+import type { Position } from '../../collection-file';
+import { LAYOUT_GAP, type Rect, type Size } from './canvas-geometry';
+
+/** A story on the canvas: its position and size. */
+export interface Box extends Rect {
+  id: string;
+}
+
+const right = (box: Rect) => box.x + box.width;
+const bottom = (box: Rect) => box.y + box.height;
+const spanOverlap = (start: number, end: number, otherStart: number, otherEnd: number) =>
+  start < otherEnd && otherStart < end;
+const overlaps = (a: Rect, b: Rect) =>
+  spanOverlap(a.x, right(a), b.x, right(b)) && spanOverlap(a.y, bottom(a), b.y, bottom(b));
+
+/**
+ * Positions for the stories in `before` (where they were, at the size they were) once they are the
+ * size in `sizes` (a story missing from it keeps its size), so none overlaps another it didn't
+ * overlap before.
+ */
+export function reflowPositions(before: readonly Box[], sizes: ReadonlyMap<string, Size>): Map<string, Position> {
+  const sizeOf = (box: Box): Size => sizes.get(box.id) ?? box;
+
+  // Right: in order from the left, past every story that was on its left in the same row.
+  const x = new Map<string, number>();
+  const fromLeft = [...before].sort((a, b) => a.x - b.x || a.y - b.y);
+  for (const box of fromLeft) {
+    let next = box.x;
+    for (const other of fromLeft) {
+      if (other === box) break;
+      const gap = box.x - right(other);
+      if (gap < 0 || !spanOverlap(other.y, bottom(other), box.y, bottom(box))) continue;
+      next = Math.max(next, x.get(other.id)! + sizeOf(other).width + Math.min(gap, LAYOUT_GAP));
+    }
+    x.set(box.id, next);
+  }
+
+  // Down: in order from the top, below every story placed so far that it would run into.
+  const placed: { box: Box; rect: Rect }[] = [];
+  for (const box of [...before].sort((a, b) => a.y - b.y || a.x - b.x)) {
+    const rect = { x: x.get(box.id)!, y: box.y, ...sizeOf(box) };
+    for (let moved = true; moved; ) {
+      moved = false;
+      for (const other of placed) {
+        if (overlaps(other.box, box)) continue;
+        const gap = box.y - bottom(other.box);
+        // Below one it was under it keeps its gap; one beside it only needs to clear it.
+        const clearance = gap >= 0 ? Math.min(gap, LAYOUT_GAP) : 0;
+        const tooClose =
+          spanOverlap(other.rect.x, right(other.rect), rect.x, right(rect)) &&
+          spanOverlap(other.rect.y - clearance, bottom(other.rect) + clearance, rect.y, bottom(rect));
+        if (!tooClose) continue;
+        rect.y = bottom(other.rect) + (gap >= 0 ? clearance : LAYOUT_GAP);
+        moved = true;
+      }
+    }
+    placed.push({ box, rect });
+  }
+
+  return new Map(placed.map(({ box, rect }) => [box.id, { x: Math.round(rect.x), y: Math.round(rect.y) }]));
+}
