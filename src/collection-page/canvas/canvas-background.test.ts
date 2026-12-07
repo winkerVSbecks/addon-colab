@@ -10,6 +10,7 @@ import {
   type CanvasBackground,
   DEFAULT_CANVAS_BACKGROUND,
   canvasColors,
+  canvasScheme,
   parseCanvasBackground,
   readCanvasBackground,
   resetCanvasBackgroundCache,
@@ -45,6 +46,14 @@ describe('canvasColors', () => {
     expect(canvasColors('white', theme).color).toBe('#ffffff');
     expect(canvasColors('black', theme).color).toBe('#000000');
     expect(canvasColors('black', theme).dot).toMatch(/255, 255, 255/);
+  });
+});
+
+describe('canvasScheme', () => {
+  it('keeps the page theme for theme, and picks the scheme that reads on each fixed colour', () => {
+    expect(canvasScheme('theme')).toBeUndefined();
+    expect([canvasScheme('white'), canvasScheme('light')]).toEqual(['light', 'light']);
+    expect([canvasScheme('dark'), canvasScheme('black')]).toEqual(['dark', 'dark']);
   });
 });
 

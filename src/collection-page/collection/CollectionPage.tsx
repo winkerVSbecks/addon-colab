@@ -47,7 +47,7 @@ import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useReduc
 import { EmptyTabContent } from 'storybook/internal/components';
 import { SELECT_STORY } from 'storybook/internal/core-events';
 import { DragIcon } from '@storybook/icons';
-import { styled } from 'storybook/theming/emotion';
+import { styled, useTheme } from 'storybook/theming/emotion';
 
 import { STORY_DRAG_TYPE } from '../../constants';
 import {
@@ -488,6 +488,7 @@ export function CollectionPage({ collection, channel, viewports, readOnly = fals
   const pageRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<CanvasHandle>(null);
   const [canvasBackground, setCanvasBackground] = useCanvasBackground();
+  const theme = useTheme();
 
   const items = shown.items;
   const ids = useMemo(() => items.map((item) => item.id), [items]);
@@ -1031,7 +1032,11 @@ export function CollectionPage({ collection, channel, viewports, readOnly = fals
                 onReset={() => canvasRef.current?.resetZoom()}
                 onFit={() => canvasRef.current?.fit()}
               >
-                <CanvasBackgroundMenu value={canvasBackground} onChange={setCanvasBackground} />
+                <CanvasBackgroundMenu
+                  value={canvasBackground}
+                  onChange={setCanvasBackground}
+                  themeColor={theme.background.app}
+                />
               </CanvasZoomControls>
             </>
           )}

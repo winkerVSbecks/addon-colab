@@ -397,7 +397,8 @@ export const ReadOnly: Story = {
 /**
  * The canvas background menu, after the zoom in the floating panel: "Show dots" and the colour behind
  * the stories (Theme, White, Light grey, Dark grey or Black). It is the person's own setting, kept in
- * this browser for every collection, and every canvas on the page follows it. The play function hides
+ * this browser for every collection, and every canvas on the page follows it. On a fixed colour, the
+ * story titles and the zoom panel use the light or dark theme that reads on it. The play function hides
  * the dots and picks Black from the keyboard and the pointer; the story starts and ends on the default.
  */
 export const CanvasBackground: Story = {
@@ -431,6 +432,9 @@ export const CanvasBackground: Story = {
     await userEvent.click(body.getByRole('menuitemradio', { name: 'Black' }));
     await waitFor(() => expect(canvases.map((canvas) => canvas.dataset.colabCanvasFill)).toEqual(['black', 'black']));
     await expect(getComputedStyle(canvases[1]!).backgroundColor).toBe('rgb(0, 0, 0)');
+    // On black, what is drawn on the canvas uses the dark theme in both pages, so it reads.
+    const panels = canvases.map((canvas) => within(canvas).getByRole('group', { name: 'Canvas zoom' }));
+    await expect(getComputedStyle(panels[0]!).backgroundColor).toBe(getComputedStyle(panels[1]!).backgroundColor);
     await expect(JSON.parse(localStorage.getItem(CANVAS_BACKGROUND_STORAGE_KEY)!)).toEqual({
       dots: false,
       fill: 'black',

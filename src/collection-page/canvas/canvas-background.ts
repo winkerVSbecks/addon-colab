@@ -7,7 +7,8 @@
  * shares the one value (`useCanvasBackground`).
  *
  * `theme` follows Storybook's theme (its app background, light or dark); the others are fixed colours,
- * whatever the theme, with dots that show on them.
+ * whatever the theme, with dots that show on them. On a fixed colour, what is drawn on the canvas (story
+ * titles, the zoom panel) uses the light or dark theme that reads on it (`canvasScheme`).
  */
 import { useSyncExternalStore } from 'react';
 
@@ -36,6 +37,12 @@ const FIXED: Record<Exclude<CanvasFill, 'theme'>, { color: string; dot: string }
   dark: { color: '#222425', dot: 'rgba(255, 255, 255, 0.2)' },
   black: { color: '#000000', dot: 'rgba(255, 255, 255, 0.22)' },
 };
+
+/** The colour scheme that reads on a fill: undefined for `theme`, which keeps the page's theme. */
+export function canvasScheme(fill: CanvasFill): 'light' | 'dark' | undefined {
+  if (fill === 'theme') return undefined;
+  return fill === 'dark' || fill === 'black' ? 'dark' : 'light';
+}
 
 /** The background and dot colours for a fill, given the theme's. */
 export function canvasColors(fill: CanvasFill, theme: { color: string; dot: string }): { color: string; dot: string } {

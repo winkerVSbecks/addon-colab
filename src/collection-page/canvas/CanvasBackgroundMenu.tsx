@@ -37,13 +37,17 @@ const Swatch = styled.span(({ theme }) => ({
 
 const ITEMS = '[role="menuitemcheckbox"], [role="menuitemradio"]';
 
-export function CanvasBackgroundPanel({
-  value,
-  onChange,
-}: {
+interface CanvasBackgroundMenuProps {
   value: CanvasBackground;
   onChange: (change: Partial<CanvasBackground>) => void;
-}) {
+  /**
+   * The page theme's canvas colour, for the Theme swatch. The menu sits on the canvas, which takes the
+   * light or dark theme of a fixed colour, so its own theme may not be the page's. Defaults to its own.
+   */
+  themeColor?: string;
+}
+
+export function CanvasBackgroundPanel({ value, onChange, themeColor }: CanvasBackgroundMenuProps) {
   const theme = useTheme();
   const headingId = useId();
   const menuRef = useRef<HTMLDivElement>(null);
@@ -93,7 +97,7 @@ export function CanvasBackgroundPanel({
               onClick={() => onChange({ fill })}
             >
               {value.fill === fill ? <CheckIcon /> : <span />}
-              <Swatch style={{ background: fillSwatch(fill, theme.background.app) }} />
+              <Swatch style={{ background: fillSwatch(fill, themeColor ?? theme.background.app) }} />
               <MenuName>{CANVAS_FILL_LABELS[fill]}</MenuName>
             </MenuOption>
           ))}
@@ -103,13 +107,7 @@ export function CanvasBackgroundPanel({
   );
 }
 
-export function CanvasBackgroundMenu({
-  value,
-  onChange,
-}: {
-  value: CanvasBackground;
-  onChange: (change: Partial<CanvasBackground>) => void;
-}) {
+export function CanvasBackgroundMenu({ value, onChange, themeColor }: CanvasBackgroundMenuProps) {
   const [open, setOpen] = useState(false);
   return (
     <PopoverProvider
@@ -118,7 +116,7 @@ export function CanvasBackgroundMenu({
       padding={0}
       visible={open}
       onVisibleChange={setOpen}
-      popover={() => <CanvasBackgroundPanel value={value} onChange={onChange} />}
+      popover={() => <CanvasBackgroundPanel value={value} onChange={onChange} themeColor={themeColor} />}
     >
       <MenuOnlyTrigger
         variant="ghost"

@@ -21,6 +21,7 @@
  */
 import React, {
   forwardRef,
+  useMemo,
   useCallback,
   useEffect,
   useImperativeHandle,
@@ -30,12 +31,14 @@ import React, {
 } from 'react';
 import { flushSync } from 'react-dom';
 
-import { styled, useTheme } from 'storybook/theming/emotion';
+import { ThemeProvider, styled, useTheme } from 'storybook/theming/emotion';
+
+import { resolveTheme } from '../../ui-theme';
 
 import { CANVAS_MOVED_EVENT, PAN_EVENT, type PanEventDetail } from '../comments/frame-geometry';
 import { isTyping } from '../comments/use-threads';
 import { storyFrameQueue } from '../frame/load-queue';
-import { type CanvasBackground, DEFAULT_CANVAS_BACKGROUND, canvasColors } from './canvas-background';
+import { type CanvasBackground, DEFAULT_CANVAS_BACKGROUND, canvasColors, canvasScheme } from './canvas-background';
 import {
   type Point,
   type Rect,
@@ -200,6 +203,10 @@ export const CanvasSurface = forwardRef<CanvasHandle, CanvasSurfaceProps>(functi
   ref,
 ) {
   const theme = useTheme();
+  // On a fixed background colour, what is drawn on the canvas uses the theme that reads on it. Always
+  // the same provider, so changing the background never remounts (and reloads) the stories.
+  const scheme = canvasScheme(background.fill);
+  const contentTheme = useMemo(() => (scheme && scheme !== theme.base ? resolveTheme(scheme) : theme), [scheme, theme]);
   const rootRef = useRef<HTMLDivElement>(null);
   const surfaceRef = useRef<HTMLDivElement>(null);
   const stored = useRef(readStoredViewport(collectionId));
@@ -657,10 +664,12 @@ export const CanvasSurface = forwardRef<CanvasHandle, CanvasSurfaceProps>(functi
       onKeyDownCapture={onKeyDownCapture}
       onFocus={onFocus}
     >
-      <Surface ref={surfaceRef} data-view="canvas" style={{ transform: transformOf(view) }}>
-        {children}
-      </Surface>
-      {controls?.(view.zoom)}
+      <ThemeProvider theme={contentTheme}>
+        <Surface ref={surfaceRef} data-view="canvas" style={{ transform: transformOf(view) }}>
+          {children}
+        </Surface>
+        {controls?.(view.zoom)}
+      </ThemeProvider>
     </Root>
   );
 });

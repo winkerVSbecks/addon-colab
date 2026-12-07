@@ -11,7 +11,7 @@ import { ThemeProvider, convert, ensure, getPreferredColorScheme, themes } from 
 /** `'light'`, `'dark'`, a theme from `create()`, or nothing for the system colour scheme. */
 export type ThemeChoice = 'light' | 'dark' | ThemeVars | undefined;
 
-function resolveTheme(choice: ThemeChoice) {
+export function resolveTheme(choice: ThemeChoice) {
   if (choice && typeof choice === 'object') return ensure(choice);
   return convert(themes[choice ?? getPreferredColorScheme()]);
 }
