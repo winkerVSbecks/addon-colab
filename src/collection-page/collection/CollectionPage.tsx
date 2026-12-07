@@ -799,9 +799,11 @@ export function CollectionPage({
   // Before a saved viewport changes a story's width: remember where every story is now. Not needed
   // while no story is placed: the automatic layout already makes room.
   const startReflow = () => {
-    reflow.current = items.some((item) => settledOf(item))
-      ? { before: canvasBoxes(), until: Date.now() + REFLOW_WINDOW }
-      : null;
+    // Read-only pages save nothing (and show no viewport menus to start one from).
+    reflow.current =
+      !readOnly && items.some((item) => settledOf(item))
+        ? { before: canvasBoxes(), until: Date.now() + REFLOW_WINDOW }
+        : null;
   };
 
   const apply = useCallback(
