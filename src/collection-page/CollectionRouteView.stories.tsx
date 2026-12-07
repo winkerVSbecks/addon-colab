@@ -227,6 +227,10 @@ export const Arrange: Story = {
           .map((item) => item.getAttribute('data-colab-item')),
       ).toEqual(readingOrder),
     );
+    // Enter returns focus to the button from the keyboard, which opens its tooltip. Leave the story at rest.
+    await waitFor(() => expect(button).toHaveFocus());
+    button.blur();
+    await waitFor(() => expect(body.queryByTestId('tooltip')).toBeNull());
   },
 };
 
@@ -433,6 +437,11 @@ export const ViewportForEveryStory: Story = {
     await expect(body.queryByRole('menuitem', { name: /Apply Auto/ })).toBeNull();
     await userEvent.keyboard('{Escape}');
     await waitFor(() => expect(body.queryByRole('menu', { name: 'Viewports' })).toBeNull());
+    // Escape returns focus to the trigger from the keyboard, which opens its tooltip, and the frames are
+    // still reloading at Auto, so it lands above or below the button. Leave the story at rest.
+    await waitFor(() => expect(itemMenu('item_1')).toHaveFocus());
+    itemMenu('item_1').blur();
+    await waitFor(() => expect(body.queryByTestId('tooltip')).toBeNull());
   },
 };
 
