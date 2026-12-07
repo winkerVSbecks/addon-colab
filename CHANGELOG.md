@@ -11,12 +11,19 @@ All notable changes to `storybook-addon-colab` are recorded here. The format fol
 - **Warning: deployed Storybooks now include comment threads.** Publishing is on by default, so a static build (`storybook build`, Chromatic) includes every collection's comment threads, and the comment text becomes visible to anyone who can see the Storybook. To keep threads out, turn publishing off: `addons: [{ name: 'storybook-addon-colab', options: { publishCollections: false } }]`.
 - **Canvas background.** A paintbrush button in the canvas's zoom panel opens **Canvas background**: turn **Show dots** off to hide the dot grid, and pick the colour behind the stories: **Theme** (follows Storybook's theme, the default), **White**, **Light grey**, **Dark grey** or **Black**. On a fixed colour, story titles and the zoom panel switch to the light or dark theme that reads on it. The setting is yours: it is kept in this browser (localStorage) for every collection and shows in every open tab, and it is never written to the collection file, so teammates and agents keep their own.
 - **New collection… in Add to collection.** The toolbar's Add to collection menu can create a collection with the open story already in it, named after the story's component unless you rename it. A new project no longer has to make a collection from the Collections menu before adding its first story ([#26](https://github.com/winkerVSbecks/addon-colab/issues/26)).
+- **Select a story on the canvas.** Click a story's title (or press <kbd>Enter</kbd> on it) to select it, as in design tools: it is outlined and the URL gets `&frame=<item id>`, so a link opens the collection with that story selected and in view. <kbd>Delete</kbd> or <kbd>Backspace</kbd> removes the selected story, with **Undo** (not in a read-only collection); <kbd>Esc</kbd> or a click on the canvas clears the selection.
+- **Back to the canvas.** Double-click a story's title, or use its new **Open** button, to open it in Storybook. The toolbar then shows **Back to <collection>**, which returns to the canvas with that story selected.
+
+### Changed
+
+- **Story header controls show on hover.** On the canvas, a story's grip, viewport menu, Paused switch, Open and remove buttons show only while the pointer is over it, when it is selected, or when keyboard focus is in it. The open-thread count, a temporary width and **Live** always show; on touch screens every control shows.
 
 ### Fixed
 
 - **<kbd>⌘</kbd>/<kbd>Ctrl</kbd> + scroll zooms the canvas over a live story.** A live story takes the pointer, so the wheel went to the story and the canvas did not zoom. Now <kbd>⌘</kbd>/<kbd>Ctrl</kbd> + scroll, and a trackpad pinch, zoom the canvas around the pointer wherever it is. A plain scroll over a live story still scrolls the story.
 - **Paused stories stop JavaScript animations.** Storybook's freeze missed animation loops that hold the browser's timer functions from before it started, such as those of animation libraries imported from `.storybook/preview`, so paused stories kept the tab busy. The addon now drops their animation frames and timers once the story is paused, and pauses video, audio and SVG animations. Work in Web Workers is not stopped.
 - **Element pickers work on paused stories.** Tools that pick an element on the page to comment on (the ChatGPT app's, devtools' inspector) only found the story's frame, never its elements, unless the story was live. They now see into paused stories. Paused stories still don't respond to presses or typing, and their scripts don't see the pointer (CSS hover styles now show); the wheel still pans and zooms the canvas, and stories dragged from the sidebar still drop onto them.
+- **Clicking a story's title did nothing.** Pressing the title bar captured the pointer for a possible drag, so the click never reached the title. The pointer is now captured only once the press becomes a drag.
 
 ## [0.4.1] - 2026-12-05
 
