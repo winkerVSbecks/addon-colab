@@ -5,7 +5,9 @@
  * - it is frozen by default (`freeze=finished`: animations finished and paused, no interaction);
  *   the Live switch reloads it without `freeze`, so it is interactive and hot-reloads;
  * - its height follows the story's rendered height (measured in the nested document, which is
- *   same-origin) unless a height is given, in which case the story scrolls inside it.
+ *   same-origin) unless a height is given, in which case the story scrolls inside it;
+ * - Cmd/Ctrl+wheel inside it is handed to the page (`forwardZoomWheel`), so the canvas zooms with the
+ *   pointer over a live story too.
  *
  * Plain props only: it knows nothing about the collection file.
  */
@@ -17,6 +19,7 @@ import { type FrameStatus, hasIframe, readPreviewStatus } from './frame-status';
 import { measureStoryHeight, storyFrameUrl, storyManagerUrl } from './frame-url';
 import { type LoadHandle, type LoadQueue, storyFrameQueue } from './load-queue';
 import { useNearViewport } from './use-near-viewport';
+import { forwardZoomWheel } from './zoom-wheel';
 
 /** Body height before the story has been measured. */
 const PLACEHOLDER_HEIGHT = 160;
@@ -184,10 +187,13 @@ export function StoryFrame({
     if (!mounted || !iframe) return;
     let mutations: MutationObserver | undefined;
     let sizes: ResizeObserver | undefined;
+    let unforward: (() => void) | undefined;
 
     const attach = () => {
       mutations?.disconnect();
       sizes?.disconnect();
+      unforward?.();
+      unforward = forwardZoomWheel(iframe);
       let doc: Document | null = null;
       try {
         doc = iframe.contentDocument;
@@ -240,6 +246,7 @@ export function StoryFrame({
     return () => {
       mutations?.disconnect();
       sizes?.disconnect();
+      unforward?.();
       iframe.removeEventListener('load', attach);
     };
   }, [mounted, src, boot, height]);
