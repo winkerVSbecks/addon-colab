@@ -74,3 +74,38 @@ export function measureStoryHeight(doc: MeasurableDocument): number | null {
   const height = Math.ceil(bottom - rootRect.top + padding);
   return height > 0 ? height : null;
 }
+
+/** The story's iframe, as `measureNaturalStoryHeight` resizes it. */
+interface ResizableFrame {
+  style: { height: string };
+}
+
+/** The preview document, as `measureNaturalStoryHeight` keeps its scroll position. */
+interface ScrollableDocument extends MeasurableDocument {
+  scrollingElement?: { scrollTop: number; scrollLeft: number } | null;
+}
+
+/**
+ * `measureStoryHeight` with the iframe collapsed to no height while it measures, so the result is
+ * the story's own height and not the frame's. A story that fills the viewport (`min-height: 100vh`,
+ * `height: 100%` all the way up) is as tall as the iframe; measured at the iframe's height it would
+ * never shrink, and in the `padded` layout it would grow by the body's padding on every measurement,
+ * since the frame grows to fit what was measured. The iframe is put back before anything is painted
+ * (and before resize observers run), and so is the document's scroll position, which the collapse
+ * resets.
+ */
+export function measureNaturalStoryHeight(doc: ScrollableDocument, iframe: ResizableFrame): number | null {
+  const scroller = doc.scrollingElement;
+  const scroll = scroller ? { top: scroller.scrollTop, left: scroller.scrollLeft } : null;
+  const previous = iframe.style.height;
+  iframe.style.height = '0px';
+  try {
+    return measureStoryHeight(doc);
+  } finally {
+    iframe.style.height = previous;
+    if (scroller && scroll) {
+      scroller.scrollTop = scroll.top;
+      scroller.scrollLeft = scroll.left;
+    }
+  }
+}

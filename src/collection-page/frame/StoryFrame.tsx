@@ -5,7 +5,8 @@
  * - it is frozen by default (`freeze=finished`: animations finished and paused, no interaction);
  *   the Live switch reloads it without `freeze`, so it is interactive and hot-reloads;
  * - its height follows the story's rendered height (measured in the nested document, which is
- *   same-origin) unless a height is given, in which case the story scrolls inside it;
+ *   same-origin, at no height so a story that fills the viewport measures to its content) unless a
+ *   height is given, in which case the story scrolls inside it;
  * - Cmd/Ctrl+wheel inside it is handed to the page (`forwardZoomWheel`), so the canvas zooms with the
  *   pointer over a live story too.
  *
@@ -16,7 +17,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { storyTitle, storyTitleFromId } from './story-title';
 import { StoryFrameView } from './StoryFrameView';
 import { type FrameStatus, hasIframe, readPreviewStatus } from './frame-status';
-import { measureStoryHeight, storyFrameUrl, storyManagerUrl } from './frame-url';
+import { measureNaturalStoryHeight, storyFrameUrl, storyManagerUrl } from './frame-url';
 import { type LoadHandle, type LoadQueue, storyFrameQueue } from './load-queue';
 import { useNearViewport } from './use-near-viewport';
 import { forwardZoomWheel } from './zoom-wheel';
@@ -217,7 +218,7 @@ export function StoryFrame({
       }
       const measure = () => {
         if (!previewDoc.body.classList.contains('sb-show-main')) return;
-        const next = measureStoryHeight(previewDoc);
+        const next = measureNaturalStoryHeight(previewDoc, iframe);
         if (next === null) return;
         setMeasured((current) => (current === next ? current : next));
         onMeasureRef.current?.(next);
