@@ -35,6 +35,9 @@ export const MAX_MESSAGE_LENGTH = 10_000;
 /** Custom widths, in CSS px. Storybook's own minimum for a viewport is 40px. */
 export const MIN_VIEWPORT_WIDTH = 40;
 export const MAX_VIEWPORT_WIDTH = 4000;
+/** A story's saved height on the canvas (its body, title bar excluded), in CSS px. */
+export const MIN_STORY_HEIGHT = 40;
+export const MAX_STORY_HEIGHT = 20_000;
 
 const id = z.string().min(1).max(100).regex(ID_PATTERN, 'must contain only letters, digits, "-" and "_"');
 const timestamp = z.iso.datetime();
@@ -98,6 +101,11 @@ export const storyItemSchema = z.object({
   viewport: viewportChoiceSchema.optional(),
   /** Its place on the canvas view. Absent: the canvas lays it out automatically, below the placed ones. */
   position: positionSchema.optional(),
+  /**
+   * Its height on the canvas view (the story's body, title bar excluded, in CSS px), set with its
+   * bottom or corner resize handle; the story scrolls inside it. Absent: as tall as the story renders.
+   */
+  height: z.number().int().min(MIN_STORY_HEIGHT).max(MAX_STORY_HEIGHT).optional(),
 });
 
 /** Identifies one DOM node inside a rendered story, robustly enough for an agent to find it in source. */
@@ -502,6 +510,11 @@ export function setStoryItemViewport(
   viewport: ViewportChoice | null,
 ): CollectionFile {
   return updateItem(collection, itemId, (item) => ({ ...item, viewport: viewport ?? undefined }));
+}
+
+/** Sets or (with `null`) removes a story item's canvas height, so it follows the story's own height again. */
+export function setStoryItemHeight(collection: CollectionFile, itemId: string, height: number | null): CollectionFile {
+  return updateItem(collection, itemId, (item) => ({ ...item, height: height ?? undefined }));
 }
 
 /**

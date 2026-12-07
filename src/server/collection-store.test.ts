@@ -514,6 +514,25 @@ describe('story items', () => {
     );
   });
 
+  it('sets and removes a canvas height, writing nothing when unchanged', async () => {
+    const a = await addOne('s--a');
+    tick();
+    const set = await store.setItemHeight({ collectionId: 'board', itemId: a.id, height: 600 });
+    expect(set.item).toEqual({ ...a, height: 600 });
+    expect(set.collection.updatedAt).toBe(clock.toISOString());
+    expect(await readCollectionText('board')).toContain('"height": 600');
+    tick();
+    const same = await store.setItemHeight({ collectionId: 'board', itemId: a.id, height: 600 });
+    expect(same.collection.updatedAt).toBe(set.collection.updatedAt);
+    const reset = await store.setItemHeight({ collectionId: 'board', itemId: a.id, height: null });
+    expect(reset.item).toEqual({ id: a.id, storyId: 's--a' });
+    expect(await readCollectionText('board')).not.toContain('height');
+    for (const height of [10, 600.5, 1_000_000]) {
+      await expectStoreError(store.setItemHeight({ collectionId: 'board', itemId: a.id, height }), 'INVALID_INPUT');
+    }
+    await expectStoreError(store.setItemHeight({ collectionId: 'board', itemId: 'item-x', height: 600 }), 'NOT_FOUND');
+  });
+
   it('rejects invalid items and unknown ids', async () => {
     await expectStoreError(store.addItems({ collectionId: 'board', items: [{ storyId: '' }] }), 'INVALID_INPUT');
     await expectStoreError(store.addItems({ collectionId: 'board', items: [] }), 'INVALID_INPUT');

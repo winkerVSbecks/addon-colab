@@ -27,6 +27,7 @@ import {
   sameViewport,
   setCollectionViewport,
   clearStoryItemViewports,
+  setStoryItemHeight,
   setStoryItemViewport,
   setStoryItemPositions,
   samePosition,
@@ -603,6 +604,19 @@ describe('viewports in the file', () => {
     expect(collection).not.toHaveProperty('viewport');
     expect(collection.items[0]).toEqual({ id: 'item-a', storyId: 's--a' });
     expect(() => setStoryItemViewport(collection, 'item-x', null)).toThrow(CollectionEditError);
+  });
+
+  it('round-trips a canvas height and removes it with null', () => {
+    let collection = addStoryItems(base(), [{ id: 'item-a', storyId: 's--a' }]).collection;
+    collection = setStoryItemHeight(collection, 'item-a', 720);
+    const text = serializeCollectionFile(collection);
+    expect(text).toContain('"height": 720');
+    const parsed = parseCollectionFile(text);
+    expect(parsed.ok && parsed.collection.items[0]!.height).toBe(720);
+    expect(parseCollectionFile(text.replace('720', '12')).ok).toBe(false);
+    collection = setStoryItemHeight(collection, 'item-a', null);
+    expect(collection.items[0]).toEqual({ id: 'item-a', storyId: 's--a' });
+    expect(() => setStoryItemHeight(collection, 'item-x', 100)).toThrow(CollectionEditError);
   });
 
   it("clears every story's own viewport in one edit, and returns the same object when there is none", () => {
