@@ -7,8 +7,9 @@
  * - Side by side (their tops and bottoms overlapped): a story is pushed right, past the ones on its
  *   left, keeping the gap it had to them (at most `LAYOUT_GAP`).
  * - Then any story a story above it (or beside it) now runs into is pushed down, below it, keeping
- *   the gap it had to one above it (at most `LAYOUT_GAP`).
- * Stories that already overlapped are left overlapping: that was the person's choice.
+ *   the gap it had to one above it (at most `LAYOUT_GAP`). Two that already overlapped are moved
+ *   apart the same way (the lower one, or the right one at the same height, goes below), so no story
+ *   overlaps another afterwards.
  */
 import type { Position } from '../../collection-file';
 import { LAYOUT_GAP, type Rect, type Size } from './canvas-geometry';
@@ -22,16 +23,17 @@ const right = (box: Rect) => box.x + box.width;
 const bottom = (box: Rect) => box.y + box.height;
 const spanOverlap = (start: number, end: number, otherStart: number, otherEnd: number) =>
   start < otherEnd && otherStart < end;
-const overlaps = (a: Rect, b: Rect) =>
-  spanOverlap(a.x, right(a), b.x, right(b)) && spanOverlap(a.y, bottom(a), b.y, bottom(b));
 
 /**
  * Positions for the stories in `before` (where they were, at the size they were) once they are the
- * size in `sizes` (a story missing from it keeps its size), so none overlaps another it didn't
- * overlap before.
+ * size in `sizes` (a story missing from it keeps its size), so none overlaps another.
  */
 export function reflowPositions(before: readonly Box[], sizes: ReadonlyMap<string, Size>): Map<string, Position> {
-  const sizeOf = (box: Box): Size => sizes.get(box.id) ?? box;
+  // Only the size: the map may hold whole boxes, whose positions must not leak into the result.
+  const sizeOf = (box: Box): Size => {
+    const { width, height } = sizes.get(box.id) ?? box;
+    return { width, height };
+  };
 
   // Right: in order from the left, past every story that was on its left in the same row.
   const x = new Map<string, number>();
@@ -54,9 +56,8 @@ export function reflowPositions(before: readonly Box[], sizes: ReadonlyMap<strin
     for (let moved = true; moved; ) {
       moved = false;
       for (const other of placed) {
-        if (overlaps(other.box, box)) continue;
         const gap = box.y - bottom(other.box);
-        // Below one it was under it keeps its gap; one beside it only needs to clear it.
+        // Below one it was under it keeps its gap; one beside (or on) it goes a layout gap below it.
         const clearance = gap >= 0 ? Math.min(gap, LAYOUT_GAP) : 0;
         const tooClose =
           spanOverlap(other.rect.x, right(other.rect), rect.x, right(rect)) &&

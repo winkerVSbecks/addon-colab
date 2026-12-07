@@ -12,15 +12,9 @@ function after(before: readonly Box[], sizes: ReadonlyMap<string, Size>): Box[] 
   return before.map((box) => ({ id: box.id, ...positions.get(box.id)!, ...(sizes.get(box.id) ?? box) }));
 }
 
-/** Pairs that overlap now but didn't before. */
-function newOverlaps(before: readonly Box[], now: readonly Box[]): string[] {
-  const found: string[] = [];
-  for (let i = 0; i < now.length; i++) {
-    for (let j = i + 1; j < now.length; j++) {
-      if (overlap(now[i], now[j]) && !overlap(before[i], before[j])) found.push(`${now[i].id}/${now[j].id}`);
-    }
-  }
-  return found;
+/** Pairs that overlap. */
+function overlapping(boxes: readonly Box[]): string[] {
+  return boxes.flatMap((a, i) => boxes.slice(i + 1).flatMap((b) => (overlap(a, b) ? [`${a.id}/${b.id}`] : [])));
 }
 
 const allSized = (boxes: readonly Box[], size: Partial<Size>) =>
@@ -97,17 +91,41 @@ describe('reflowPositions', () => {
     }
     const positions = reflowPositions(before, allSized(before, { width: 836, height: 500 }));
     for (const box of before) {
-      const [row, column] = box.id.split('-').map(Number);
+      const [row = 0, column = 0] = box.id.split('-').map(Number);
       expect(positions.get(box.id)).toEqual({ x: column * (836 + LAYOUT_GAP), y: row * (500 + LAYOUT_GAP) });
     }
   });
 
-  it('leaves stories that already overlapped where they are', () => {
+  it('moves stories that already overlapped apart: the lower one goes below', () => {
     const before: Box[] = [
       { id: 'a', x: 0, y: 0, width: 482, height: 300 },
       { id: 'b', x: 100, y: 100, width: 482, height: 300 },
     ];
-    expect(reflowPositions(before, allSized(before, { width: 836 })).get('b')).toEqual({ x: 100, y: 100 });
+    expect(reflowPositions(before, allSized(before, { width: 836 })).get('b')).toEqual({ x: 100, y: 340 });
+  });
+
+  it('pushes the stories beside a story that grew from one viewport to another, even once it overlaps', () => {
+    // One story was given Tablet on its own (overlapping its neighbour), then Tablet was applied to all.
+    const before: Box[] = [
+      { id: 'a', x: 0, y: 0, width: 836, height: 300 },
+      { id: 'b', x: 522, y: 0, width: 482, height: 300 },
+    ];
+    const positions = reflowPositions(before, allSized(before, { width: 836 }));
+    expect(
+      after(before, allSized(before, { width: 836 })).every((box, index, all) =>
+        all.every((other) => other === box || !overlap(box, other)),
+      ),
+    ).toBe(true);
+    expect(positions.get('a')).toEqual({ x: 0, y: 0 });
+  });
+
+  it('takes only the sizes from boxes given as sizes, not their positions', () => {
+    const before: Box[] = [
+      { id: 'a', x: 0, y: 0, width: 482, height: 98 },
+      { id: 'b', x: 522, y: 0, width: 482, height: 98 },
+    ];
+    const now = new Map(before.map((box) => [box.id, { ...box, width: box.id === 'a' ? 836 : box.width }]));
+    expect(reflowPositions(before, now).get('b')).toEqual({ x: 876, y: 0 });
   });
 
   it('uses the size it had for a story without a new one', () => {
@@ -118,7 +136,7 @@ describe('reflowPositions', () => {
     expect(reflowPositions(before, new Map()).get('b')).toEqual({ x: 522, y: 0 });
   });
 
-  it('never leaves a new overlap, for any layout and sizes', () => {
+  it('never leaves an overlap, for any layout and sizes', () => {
     let seed = 7;
     const random = () => {
       seed = (seed * 16807) % 2147483647;
@@ -135,7 +153,7 @@ describe('reflowPositions', () => {
           width: 200 + Math.round(random() * 600),
           height: 100 + Math.round(random() * 500),
         };
-        if (!before.some((other) => overlap(other, box))) before.push(box);
+        if (random() < 0.2 || !before.some((other) => overlap(other, box))) before.push(box);
       }
       const sizes = new Map(
         before.map((box) => [
@@ -143,7 +161,7 @@ describe('reflowPositions', () => {
           { width: 200 + Math.round(random() * 1200), height: 100 + Math.round(random() * 900) },
         ]),
       );
-      expect(newOverlaps(before, after(before, sizes))).toEqual([]);
+      expect(overlapping(after(before, sizes))).toEqual([]);
     }
   });
 });
