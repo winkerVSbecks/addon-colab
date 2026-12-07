@@ -352,6 +352,48 @@ export const CanvasPlaced: Story = {
 };
 
 /**
+ * A collection in a static build (`storybook build`), bundled at build time: it pans, zooms and opens
+ * stories, and its threads can be read, but nothing in it can be changed, so the page offers no way to
+ * (no Arrange menu, collection menu, grips, width handles, viewport menus or Remove) and sends nothing.
+ */
+export const ReadOnly: Story = {
+  name: 'Read-only (static build)',
+  beforeEach: () => {
+    requests.length = 0;
+  },
+  args: {
+    renderCollection: (collection) => <CollectionPage collection={collection} channel={recording} readOnly />,
+    state: {
+      kind: 'ready',
+      collection: {
+        ...collectionWith('grid'),
+        items: collectionWith('grid').items.map((item, index) =>
+          index === 0 ? { ...item, viewport: { name: 'mobile2' } } : item,
+        ),
+      },
+    },
+  },
+  parameters: { paneHeight: 560 },
+  play: async ({ canvasElement }) => {
+    const page = within(canvasElement);
+    await expect(page.getAllByText('Read-only')[0]).toHaveAttribute(
+      'title',
+      expect.stringMatching(/deployed Storybook/),
+    );
+    await expect(page.queryByRole('button', { name: 'Arrange stories' })).toBeNull();
+    await expect(page.queryByRole('button', { name: 'Remove' })).toBeNull();
+    await expect(canvasElement.querySelector('[data-colab-item-grip]')).toBeNull();
+    await expect(canvasElement.querySelector('[data-colab-width-handle]')).toBeNull();
+    await expect(canvasElement.querySelector('[data-colab-viewport-menu]')).toBeNull();
+    await expect(canvasElement.querySelector('[data-colab-viewport-label]')).not.toBeNull();
+    const [toggle] = page.getAllByRole('button', { name: /^Comments: show threads, 0 open/ });
+    await userEvent.click(toggle!);
+    await waitFor(() => expect(page.getAllByText('This collection has no threads.').length).toBeGreaterThan(0));
+    await expect(requests).toEqual([]);
+  },
+};
+
+/**
  * Every story has its own viewport in the collection. "Apply to all stories" in one story's menu sets
  * the collection's viewport to that story's and clears each story's own, in one write, so every story
  * follows it. It is disabled while every story already renders at that viewport. A story's own menu

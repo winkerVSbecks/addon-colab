@@ -29,16 +29,23 @@ function WithCollectionDialogs({ children }: { children?: React.ReactNode }) {
 
 /**
  * Collections live on the dev server (`storybook dev`). A static build (`storybook build`) has no collection
- * server and no collection entries, so the addon adds nothing to its manager.
+ * server: its collection entries (unless `publishCollections` is false) are read-only pages, so the manager
+ * gets their layout, icons and theme, and none of the tools that change collections.
  */
 const hasCollectionServer = (globalThis as { CONFIG_TYPE?: string }).CONFIG_TYPE !== 'PRODUCTION';
 
 // No addon panel and no Storybook toolbar on collection pages: the collection page has its own toolbar.
-if (hasCollectionServer) installCollectionLayout(addons);
+installCollectionLayout(addons);
 // Collection icons on the "Collections" row and each collection row in the sidebar.
-if (hasCollectionServer) installCollectionIcons();
+installCollectionIcons();
 
 addons.register(ADDON_ID, (api) => {
+  const channel = addons.getChannel();
+  // Collection pages follow the manager's theme, not the system colour scheme.
+  installManagerTheme(channel as ChannelLike);
+  // Storybook's zoom stays at 100% on collection pages, where its toolbar is hidden.
+  holdStorybookZoomOnCollections(api, [STORY_CHANGED, STORY_SPECIFIED]);
+
   if (!hasCollectionServer) return;
 
   // Collections toolbar menu: new, rename, delete, and the list of collections.
@@ -57,9 +64,6 @@ addons.register(ADDON_ID, (api) => {
 
   // A collection deleted elsewhere (another tab, an MCP agent, a hand edit) while it is open: leave its
   // page. The store's event usually comes first; the index check catches deletes it does not see.
-  const channel = addons.getChannel();
-  // Collection pages follow the manager's theme, not the system colour scheme.
-  installManagerTheme(channel as ChannelLike);
   // A warning icon on broken collection files in the sidebar.
   trackBrokenCollections(channel as ChannelLike);
   // The number of open threads on each collection row in the sidebar.
@@ -68,9 +72,6 @@ addons.register(ADDON_ID, (api) => {
     if (event.type === 'deleted') void leaveCollection(api, event.id);
   });
   channel.on(STORY_INDEX_INVALIDATED, () => void leaveRemovedCollection(api));
-
-  // Storybook's zoom stays at 100% on collection pages, where its toolbar is hidden.
-  holdStorybookZoomOnCollections(api, [STORY_CHANGED, STORY_SPECIFIED]);
 
   // Adding stories: drag them from the sidebar onto a collection page, or "Add to collection" in the toolbar.
   registerAddStories(api);

@@ -35,6 +35,8 @@ interface UseThreadsOptions {
   collection: CollectionFile;
   channel: ChannelLike;
   onError: (message: string) => void;
+  /** Nothing is sent to the channel (a static build): threads can be read, not started or changed. */
+  readOnly?: boolean;
 }
 
 const describe = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -46,7 +48,7 @@ function sameThreads(a: readonly Thread[], b: readonly Thread[]): boolean {
   );
 }
 
-export function useThreads({ collection, channel, onError }: UseThreadsOptions) {
+export function useThreads({ collection, channel, onError, readOnly = false }: UseThreadsOptions) {
   const [mode, setMode] = useState(false);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
@@ -174,14 +176,14 @@ export function useThreads({ collection, channel, onError }: UseThreadsOptions) 
   /** Fills in a selector-only element target from the element its selector found (see `isBareTarget`). */
   const fillTarget = useCallback(
     (threadId: string, facts: TargetIdentityFacts) => {
-      if (filling.current.has(threadId)) return;
+      if (readOnly || filling.current.has(threadId)) return;
       filling.current.add(threadId);
       void requestCollection(channel, 'fillThreadTarget', { collectionId, threadId, facts }).catch(() => {
         // Not filled: the pin still attaches by its selector, and the next page load tries again.
         filling.current.delete(threadId);
       });
     },
-    [collectionId, channel],
+    [collectionId, channel, readOnly],
   );
 
   // The last match sent per thread, so a pin placed on every frame only reports a change.
@@ -192,6 +194,7 @@ export function useThreads({ collection, channel, onError }: UseThreadsOptions) 
    */
   const reportMatch = useCallback(
     (threadId: string, match: ThreadMatch) => {
+      if (readOnly) return;
       const key = JSON.stringify(match);
       if (reportedMatches.current.get(threadId) === key) return;
       reportedMatches.current.set(threadId, key);
@@ -200,7 +203,7 @@ export function useThreads({ collection, channel, onError }: UseThreadsOptions) 
         if (reportedMatches.current.get(threadId) === key) reportedMatches.current.delete(threadId);
       });
     },
-    [collectionId, channel],
+    [collectionId, channel, readOnly],
   );
 
   const setStatus = useCallback(

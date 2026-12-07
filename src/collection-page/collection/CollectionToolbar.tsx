@@ -25,8 +25,10 @@ interface CollectionToolbarProps {
   /** The collection's description, shown after the name (in full in its tooltip). */
   description?: string;
   count: number;
-  /** Moves every story into an arrangement, once. */
-  onArrange: (arrangement: Arrangement) => void;
+  /** Moves every story into an arrangement, once. Without it there is no Arrange menu. */
+  onArrange?: (arrangement: Arrangement) => void;
+  /** Says the collection can't be changed here (a static build), and why. */
+  readOnly?: boolean;
   /** Commenting (the thread sidebar and comment mode): shows the Comments button when `onCommentingChange` is given. */
   commenting?: boolean;
   onCommentingChange?: (on: boolean) => void;
@@ -117,6 +119,21 @@ const Count = styled.span(({ theme }) => ({
   [narrow]: visuallyHidden,
 }));
 
+/** "Read-only", after the story count, in a static build. */
+const ReadOnlyBadge = styled.span(({ theme }) => ({
+  flex: 'none',
+  padding: '0 6px',
+  border: `1px solid ${theme.appBorderColor}`,
+  borderRadius: theme.appBorderRadius,
+  fontSize: theme.typography.size.s1,
+  lineHeight: '18px',
+  color: theme.textMutedColor,
+  whiteSpace: 'nowrap',
+}));
+
+/** Why a deployed collection can't be changed. */
+export const READ_ONLY_HINT = 'Read-only in a deployed Storybook. Run storybook dev to edit this collection.';
+
 const Right = styled.div({ marginLeft: 'auto', flex: 'none', display: 'flex', alignItems: 'center', gap: 8 });
 
 const Tally = styled.span(({ theme }) => ({
@@ -143,6 +160,7 @@ export function CollectionToolbar({
   description,
   count,
   onArrange,
+  readOnly = false,
   commenting = false,
   onCommentingChange,
   openThreads = 0,
@@ -156,20 +174,35 @@ export function CollectionToolbar({
         </Description>
       )}
       <Count data-colab-collection-count="">{storyCount(count)}</Count>
+      {readOnly && (
+        <ReadOnlyBadge title={READ_ONLY_HINT} aria-label={READ_ONLY_HINT} data-colab-read-only="">
+          Read-only
+        </ReadOnlyBadge>
+      )}
       <Right>
-        <ArrangeMenu onArrange={onArrange} disabled={count === 0} label={ArrangeLabel} />
+        {onArrange && <ArrangeMenu onArrange={onArrange} disabled={count === 0} label={ArrangeLabel} />}
         {onCommentingChange && (
           <>
-            <Separator data-colab-toolbar-divider="" />
+            {onArrange && <Separator data-colab-toolbar-divider="" />}
             <ToggleButton
               variant="ghost"
               padding="small"
               pressed={commenting}
               ariaLabel={false}
-              aria-label={`Comments: show threads and comment on stories, ${openThreads} open`}
+              aria-label={
+                readOnly
+                  ? `Comments: show threads, ${openThreads} open`
+                  : `Comments: show threads and comment on stories, ${openThreads} open`
+              }
               aria-keyshortcuts="C"
               tooltip={
-                commenting ? 'Hide threads and stop commenting (C or Esc)' : 'Show threads and comment on stories (C)'
+                readOnly
+                  ? commenting
+                    ? 'Hide threads (C or Esc)'
+                    : 'Show threads (C)'
+                  : commenting
+                    ? 'Hide threads and stop commenting (C or Esc)'
+                    : 'Show threads and comment on stories (C)'
               }
               data-colab-comments-toggle=""
               onClick={() => onCommentingChange(!commenting)}
