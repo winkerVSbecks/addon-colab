@@ -35,6 +35,7 @@ import {
   collectionExportName,
   collectionMetaId,
   collectionNameKey,
+  isCollectionStoryId,
 } from '../collection-entry';
 
 const FILE_SUFFIX = '.json';
@@ -375,6 +376,33 @@ export function collectionTagOptions(existing: TagsOptions = {}): TagsOptions {
   };
 }
 
+/** A sorter in Storybook's `storySorts` list: a comparator, a sort object or an order array. */
+type StorySorter = ((a: { id: string }, b: { id: string }) => number) | object;
+
+/** Puts collection entries before every other entry; ties are left to the sorters after it. */
+export const collectionsFirst = (a: { id: string }, b: { id: string }): number =>
+  Number(!isCollectionStoryId(a.id)) - Number(!isCollectionStoryId(b.id));
+
+/** The part of Storybook's story index generator `sortCollectionsFirst` changes. */
+interface SortableIndexGenerator {
+  options?: { storySorts?: StorySorter[] };
+}
+
+/**
+ * Makes the "Collections" section the first in the sidebar, on the dev server and in a static build,
+ * whatever the project's own `storySorts` say: collections come before everything else, and the
+ * project's sorters still order the rest. This is done on the index generator rather than in the
+ * `storySorts` preset because a project that sets `storySorts` to a plain list in `.storybook/main`
+ * replaces every addon's sorters; the generator is created after that, from the final list.
+ */
+export function sortCollectionsFirst<G>(generator: G): G {
+  const options = (generator as SortableIndexGenerator | undefined)?.options;
+  if (options && !options.storySorts?.includes(collectionsFirst)) {
+    options.storySorts = [collectionsFirst, ...(options.storySorts ?? [])];
+  }
+  return generator;
+}
+
 /** Preset options these hooks read. */
 type CollectionPresetOptions = { configType?: 'DEVELOPMENT' | 'PRODUCTION' };
 
@@ -407,6 +435,7 @@ export function collectionEntryPresets<O extends CollectionPresetOptions>(
       ...existing,
     ],
     tags: async (existing: TagsOptions = {}): Promise<TagsOptions> => collectionTagOptions(existing),
+    storyIndexGenerator: async <G>(generator: G): Promise<G> => sortCollectionsFirst(await generator),
     viteFinal: async <C extends { plugins?: unknown[] }>(config: C, options: O): Promise<C> => ({
       ...config,
       plugins: [

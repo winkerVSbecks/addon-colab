@@ -17,6 +17,8 @@ import {
   collectionVitePlugin,
   createCollectionIndexer,
   readPublishedCollection,
+  collectionsFirst,
+  sortCollectionsFirst,
   withoutCollectionImporters,
 } from './collection-index';
 
@@ -408,5 +410,37 @@ describe('collection tags in the sidebar filter', () => {
     expect(collectionTagOptions({ [COLLECTION_TAG]: { hideFromFilterPanel: false } })[COLLECTION_TAG]).toEqual({
       hideFromFilterPanel: false,
     });
+  });
+});
+
+describe('the Collections section sorts first', () => {
+  const entry = (id: string) => ({ id });
+  const ids = (list: { id: string }[]) => list.map((item) => item.id);
+
+  it('puts collection entries before every other entry and leaves ties alone', () => {
+    const list = [
+      entry('a-intro--docs'),
+      entry('colab-collection-review--collection'),
+      entry('b-button--primary'),
+      entry('colab-collection-board--collection'),
+    ];
+    expect(ids([...list].sort(collectionsFirst))).toEqual([
+      'colab-collection-review--collection',
+      'colab-collection-board--collection',
+      'a-intro--docs',
+      'b-button--primary',
+    ]);
+  });
+
+  it("goes ahead of the project's sorters, once", async () => {
+    const project = ['Intro', '*'];
+    const generator = { options: { storySorts: [project] as object[] } };
+    const presets = collectionEntryPresets(() => dir);
+    expect(await presets.storyIndexGenerator(Promise.resolve(generator))).toBe(generator);
+    sortCollectionsFirst(generator);
+    expect(generator.options.storySorts).toEqual([collectionsFirst, project]);
+    const bare: { options: { storySorts?: object[] } } = { options: {} };
+    expect(sortCollectionsFirst(bare).options.storySorts).toEqual([collectionsFirst]);
+    expect(sortCollectionsFirst(undefined)).toBeUndefined();
   });
 });

@@ -56,8 +56,8 @@ export const experimental_devServer = async <A extends DevServerApp>(
 };
 
 // Collections as sidebar entries: one "Collections" entry per collection file. A static build has them
-// read-only unless `publishCollections` is false. `tags` keeps the collection tags out of the sidebar's tag filter.
-export const { stories, experimental_indexers, viteFinal, tags } = collectionEntryPresets<Options & ColabAddonOptions>(
-  collectionDirFor,
-  (options) => options.publishCollections !== false,
-);
+// read-only unless `publishCollections` is false. `tags` keeps the collection tags out of the sidebar's tag filter;
+// `storyIndexGenerator` puts the Collections section first in the sidebar, whatever the project's sort.
+export const { stories, experimental_indexers, viteFinal, tags, storyIndexGenerator } = collectionEntryPresets<
+  Options & ColabAddonOptions
+>(collectionDirFor, (options) => options.publishCollections !== false);
