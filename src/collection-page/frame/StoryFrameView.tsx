@@ -373,7 +373,7 @@ export function StoryFrameView({
               size="small"
               ariaLabel={`Open ${fullTitle} in Storybook`}
               tooltip="Open in Storybook"
-              data-story-frame-open=""
+              data-story-frame-open-button=""
               {...(controls === 'hover' ? { 'data-story-frame-hover-only': 'collapse' } : {})}
               onClick={() => onOpenStory(storyId)}
             >

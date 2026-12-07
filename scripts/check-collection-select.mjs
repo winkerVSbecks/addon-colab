@@ -149,7 +149,7 @@ check('the Back button is gone on the collection page', (await back.count()) ===
 
 // The Open button does the same.
 await item('item-2').hover();
-await item('item-2').locator('[data-story-frame-open]').click();
+await item('item-2').locator('[data-story-frame-open-button]').click();
 await page.waitForFunction(() => location.href.includes('example-page--logged-out'), null, { timeout: 10000 });
 check('the Open button opens the story', page.url().includes('example-page--logged-out'), page.url());
 
