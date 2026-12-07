@@ -2,6 +2,8 @@
 // - with 20 frames on a page, only the frames near the viewport have an iframe, and scrolling loads
 //   the next ones and unloads the ones left far behind;
 // - a paused frame (freeze=finished) has its animations paused; Live reloads it without freeze;
+// - a paused frame stops JavaScript animation loops too, including ones that hold the browser's timer
+//   functions from before Storybook's freezer replaced them (src/paused-timers.ts); a live one runs them;
 // - the header button names the state ("Paused" with the pause icon, "Live" with the play icon)
 //   and keeps its width when toggled;
 // - clicking a frame's title opens that story in Storybook.
@@ -225,6 +227,39 @@ check('… and Storybook shows that story', true);
 check('the title reads "Button / Primary"', titleText === 'Button / Primary', titleText);
 
 if (process.env.OUT) await page.screenshot({ path: `${process.env.OUT}/story-frame-many.png` });
+
+// JavaScript animations: every loop in "JS animated target" stops in a paused frame, and runs live.
+const jsTarget = await browser.newPage({ viewport: { width: 600, height: 400 } });
+const jsLoops = async (query) => {
+  await jsTarget.goto(`${SB}/iframe.html?id=addon-story-frame-js-animated-target--running&viewMode=story${query}`);
+  await jsTarget.waitForSelector('[data-loop="raf"]', { timeout: 20000 });
+  await jsTarget.waitForTimeout(800);
+  const read = () =>
+    jsTarget.evaluate(() =>
+      Object.fromEntries(
+        [...document.querySelectorAll('[data-loop]')].map((el) => [
+          el.dataset.loop,
+          el.dataset.ticks ?? getComputedStyle(el).width,
+        ]),
+      ),
+    );
+  const before = await read();
+  await jsTarget.waitForTimeout(600);
+  return { before, after: await read() };
+};
+const pausedLoops = await jsLoops('&embed=true&freeze=finished');
+check(
+  'a paused frame stops every JavaScript loop, even ones holding timers from before the freezer',
+  JSON.stringify(pausedLoops.before) === JSON.stringify(pausedLoops.after),
+  pausedLoops,
+);
+const liveLoops = await jsLoops('');
+check(
+  '… and a live one runs them all',
+  ['raf', 'raf-early', 'interval', 'waapi'].every((loop) => liveLoops.before[loop] !== liveLoops.after[loop]),
+  liveLoops,
+);
+await jsTarget.close();
 
 const serious = errors.filter((e) => !/favicon|Failed to load resource/.test(e));
 check('no page errors', serious.length === 0, serious);

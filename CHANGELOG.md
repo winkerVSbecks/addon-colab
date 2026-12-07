@@ -14,6 +14,8 @@ All notable changes to `storybook-addon-colab` are recorded here. The format fol
 ### Fixed
 
 - **<kbd>⌘</kbd>/<kbd>Ctrl</kbd> + scroll zooms the canvas over a live story.** A live story takes the pointer, so the wheel went to the story and the canvas did not zoom. Now <kbd>⌘</kbd>/<kbd>Ctrl</kbd> + scroll, and a trackpad pinch, zoom the canvas around the pointer wherever it is. A plain scroll over a live story still scrolls the story.
+- **Paused stories stop JavaScript animations.** Storybook's freeze missed animation loops that hold the browser's timer functions from before it started, such as those of animation libraries imported from `.storybook/preview`, so paused stories kept the tab busy. The addon now drops their animation frames and timers once the story is paused, and pauses video, audio and SVG animations. Work in Web Workers is not stopped.
+- **Element pickers work on paused stories.** Tools that pick an element on the page to comment on (the ChatGPT app's, devtools' inspector) only found the story's frame, never its elements, unless the story was live. They now see into paused stories. Paused stories still don't respond to presses or typing, and their scripts don't see the pointer (CSS hover styles now show); the wheel still pans and zooms the canvas, and stories dragged from the sidebar still drop onto them.
 
 ## [0.4.1] - 2026-12-05
 

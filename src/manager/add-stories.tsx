@@ -6,7 +6,7 @@ import React from 'react';
 
 import { type API, addons, types } from 'storybook/manager-api';
 
-import { ADDON_ID } from '../constants';
+import { ADDON_ID, STORY_DRAG_EVENT } from '../constants';
 import { AddToCollectionTool } from './AddToCollectionTool';
 import { installSidebarDrag } from './sidebar-drag';
 
@@ -24,6 +24,7 @@ export function registerAddStories(api: API) {
     installSidebarDrag({
       selectStory: (storyId) => api.selectStory(storyId),
       getData: (storyId) => api.getData(storyId) as { type?: string; tags?: string[] } | undefined,
+      onDragChange: (dragging) => addons.getChannel().emit(STORY_DRAG_EVENT, dragging),
     });
   }
 }

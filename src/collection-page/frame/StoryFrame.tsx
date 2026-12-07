@@ -3,7 +3,9 @@
  * - it loads only when near the viewport, through a shared queue that boots a few frames at a time,
  *   and unloads when far away, leaving a placeholder of the same size;
  * - it is frozen by default (`freeze=finished`: animations finished and paused, no interaction);
- *   the Live switch reloads it without `freeze`, so it is interactive and hot-reloads;
+ *   once frozen, element pickers can see into it (`paused-frame.ts`; the iframe is then marked
+ *   `data-story-frame-open`); the Live switch reloads it without `freeze`, so it is interactive and
+ *   hot-reloads;
  * - its height follows the story's rendered height (measured in the nested document, which is
  *   same-origin, at no height so a story that fills the viewport measures to its content) unless a
  *   height is given, in which case the story scrolls inside it;
@@ -19,6 +21,7 @@ import { StoryFrameView } from './StoryFrameView';
 import { type FrameStatus, hasIframe, readPreviewStatus } from './frame-status';
 import { measureNaturalStoryHeight, storyFrameUrl, storyManagerUrl } from './frame-url';
 import { type LoadHandle, type LoadQueue, storyFrameQueue } from './load-queue';
+import { openPausedFrame } from './paused-frame';
 import { useNearViewport } from './use-near-viewport';
 import { forwardZoomWheel } from './zoom-wheel';
 
@@ -195,12 +198,15 @@ export function StoryFrame({
     let mutations: MutationObserver | undefined;
     let sizes: ResizeObserver | undefined;
     let unforward: (() => void) | undefined;
+    let closePaused: (() => void) | undefined;
 
     const attach = () => {
       mutations?.disconnect();
       sizes?.disconnect();
       unforward?.();
       unforward = forwardZoomWheel(iframe);
+      closePaused?.();
+      closePaused = undefined;
       let doc: Document | null = null;
       try {
         doc = iframe.contentDocument;
@@ -209,6 +215,7 @@ export function StoryFrame({
       }
       if (!doc?.body) return;
       const previewDoc = doc;
+      if (!live) closePaused = openPausedFrame(iframe, doc);
       if (height !== undefined && !doc.getElementById(SCROLL_STYLE_ID)) {
         // The story scrolls inside a fixed-height frame; reaching its end must not scroll the page.
         const style = doc.createElement('style');
@@ -254,9 +261,10 @@ export function StoryFrame({
       mutations?.disconnect();
       sizes?.disconnect();
       unforward?.();
+      closePaused?.();
       iframe.removeEventListener('load', attach);
     };
-  }, [mounted, src, boot, height]);
+  }, [mounted, src, boot, height, live]);
 
   const retry = useCallback(() => setBoot((value) => value + 1), []);
 
@@ -294,7 +302,8 @@ export function StoryFrame({
             src={src}
             title={titles.full}
             data-story-frame-iframe=""
-            // Frozen frames take no input; a live one is a normal, interactive story.
+            // Frozen frames take no input (pickers can still see into them); a live one is a normal,
+            // interactive story.
             tabIndex={live ? undefined : -1}
           />
         )}

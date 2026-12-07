@@ -7,7 +7,8 @@
  * primary mouse press on a story row, this module:
  * - marks the row `draggable` (the whole row is the handle, not just its label);
  * - stops the press from reaching the tree (as Storybook's own row buttons do with `stopRowPress`);
- * - navigates on click instead, with `api.selectStory`, when no drag happened.
+ * - navigates on click instead, with `api.selectStory`, when no drag happened;
+ * - tells `api.onDragChange` when a story drag starts and ends (the collection page listens).
  * Keyboard navigation (arrows, Enter) and touch are untouched: they never reach these handlers.
  *
  * Everything is event delegation on the manager document, so it works with any `renderLabel`,
@@ -21,6 +22,8 @@ import { isCollectionEntry, isCollectionStoryId } from '../collection-entry';
 interface SidebarDragApi {
   selectStory: (storyId: string) => void;
   getData: (storyId: string) => { type?: string; tags?: string[] } | undefined;
+  /** A story drag started (`true`) or ended (`false`). */
+  onDragChange?: (dragging: boolean) => void;
 }
 
 const ROW_SELECTOR = '[role="row"][data-item-id]';
@@ -122,9 +125,11 @@ export function installSidebarDrag(api: SidebarDragApi, doc: Document = document
     event.dataTransfer.setData(STORY_DRAG_TYPE, storyId);
     event.dataTransfer.setData('text/plain', storyId);
     event.dataTransfer.effectAllowed = 'copy';
+    api.onDragChange?.(true);
   };
 
   const onDragEnd = () => {
+    if (dragging) api.onDragChange?.(false);
     dragging = false;
     pressed = undefined;
   };

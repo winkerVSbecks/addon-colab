@@ -173,7 +173,11 @@ describe('installSidebarDrag', () => {
   function install(rows: FakeElement[]) {
     const doc = fakeDocument(rows);
     const selectStory = vi.fn();
-    const uninstall = installSidebarDrag({ selectStory, getData: (id) => entries[id] }, doc as unknown as Document);
+    const onDragChange = vi.fn();
+    const uninstall = installSidebarDrag(
+      { selectStory, getData: (id) => entries[id], onDragChange },
+      doc as unknown as Document,
+    );
     const fire = (type: string, target: FakeElement | null, init: Record<string, unknown> = {}) => {
       const event = { type, target, button: 0, stopPropagation: vi.fn(), ...init };
       doc.listeners.get(type)?.forEach((listener) => listener(event));
@@ -187,7 +191,7 @@ describe('installSidebarDrag', () => {
       const data = new Map<string, string>();
       return { data, effectAllowed: '', setData: (type: string, value: string) => data.set(type, value) };
     };
-    return { doc, selectStory, uninstall, fire, press, dataTransfer };
+    return { doc, selectStory, onDragChange, uninstall, fire, press, dataTransfer };
   }
 
   it('marks story rows draggable, also rows that appear later, and not other rows', () => {
@@ -245,6 +249,22 @@ describe('installSidebarDrag', () => {
     press(row);
     fire('click', row);
     expect(selectStory).toHaveBeenCalledTimes(1);
+  });
+
+  it('says when a story drag starts and ends, and nothing for other drags', () => {
+    const row = storyRow();
+    const component = componentRow();
+    const { press, fire, onDragChange, dataTransfer } = install([row, component]);
+    fire('dragstart', component, { dataTransfer: dataTransfer() });
+    fire('dragend', component);
+    expect(onDragChange).not.toHaveBeenCalled();
+
+    press(row);
+    fire('dragstart', row, { dataTransfer: dataTransfer() });
+    expect(onDragChange).toHaveBeenLastCalledWith(true);
+    fire('dragend', row);
+    expect(onDragChange).toHaveBeenLastCalledWith(false);
+    expect(onDragChange).toHaveBeenCalledTimes(2);
   });
 
   it('a press released on another row does not navigate', () => {

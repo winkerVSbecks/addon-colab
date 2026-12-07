@@ -49,7 +49,7 @@ import { SELECT_STORY } from 'storybook/internal/core-events';
 import { DragIcon } from '@storybook/icons';
 import { styled, useTheme } from 'storybook/theming/emotion';
 
-import { STORY_DRAG_TYPE } from '../../constants';
+import { STORY_DRAG_EVENT, STORY_DRAG_TYPE } from '../../constants';
 import {
   DEFAULT_VIEWPORT_OPTIONS,
   type ViewportOption,
@@ -500,6 +500,14 @@ export function CollectionPage({
   const [live, setLive] = useState<Record<string, boolean>>({});
   const [notice, setNotice] = useState<PageNoticeContent | null>(null);
   const [dropActive, setDropActive] = useState(false);
+  // A story drag from the sidebar is under way (the manager says so as it starts, before it reaches
+  // the page): every story iframe lets the pointer through until it ends.
+  const [storyDrag, setStoryDrag] = useState(false);
+  useEffect(() => {
+    const follow = (dragging: unknown) => setStoryDrag(dragging === true);
+    channel.on(STORY_DRAG_EVENT, follow);
+    return () => channel.off(STORY_DRAG_EVENT, follow);
+  }, [channel]);
 
   const pageRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<CanvasHandle>(null);
@@ -1031,7 +1039,7 @@ export function CollectionPage({
           label={`Stories in ${shown.name}, on a canvas. Arrow keys pan, + and − zoom, 0 for 100%, Shift+1 to fit`}
           bounds={canvasBounds}
           readingOrder={canvasOrder}
-          interacting={!!drag || resizing || dropActive}
+          interacting={!!drag || resizing || dropActive || storyDrag}
           dropActive={dropActive}
           background={canvasBackground}
           controls={(zoom) => (

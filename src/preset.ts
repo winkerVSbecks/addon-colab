@@ -4,6 +4,7 @@ import { isAbsolute, join, resolve } from 'node:path';
 import type { Options } from 'storybook/internal/types';
 
 import type { ChannelLike } from './channel';
+import { PAUSED_TIMERS_SCRIPT } from './paused-timers';
 import { registerCollectionChannel } from './server/collection-channel';
 import { collectionEntryPresets } from './server/collection-index';
 import { getCollectionStore } from './server/collection-store';
@@ -61,3 +62,8 @@ export const experimental_devServer = async <A extends DevServerApp>(
 export const { stories, experimental_indexers, viteFinal, tags, storyIndexGenerator } = collectionEntryPresets<
   Options & ColabAddonOptions
 >(collectionDirFor, (options) => options.publishCollections !== false);
+
+// Paused story frames stop JavaScript animations too, including loops that hold the browser's timer
+// functions from before Storybook's freezer replaced them. Must run before any module, so it goes
+// first in the preview's <head>. See src/paused-timers.ts.
+export const previewHead = (head = '') => `${PAUSED_TIMERS_SCRIPT}\n${head}`;
