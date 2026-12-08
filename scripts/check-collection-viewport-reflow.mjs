@@ -6,7 +6,9 @@
 //   40px apart, the stories' tops unchanged, and none overlap once they have reloaded;
 // - the new positions are saved in the file, as shown;
 // - resizing a story by hand straight after (width handle drag or keys) moves no other story and saves
-//   no position.
+//   no position;
+// - nor does a drag of the bottom edge or the corner (#45), mid-drag or after; a viewport chosen
+//   afterwards reflows from the story's resized height.
 // Run with `pnpm check:browser viewport-reflow`.
 import { writeFileSync } from 'node:fs';
 
@@ -183,6 +185,110 @@ check(
   JSON.stringify(readCollection().items.map((item) => item.position)) === savedBefore,
   readCollection().items,
 );
+
+// --- Height and corner handles (#45) -------------------------------------------------------------------
+// A above B, 40px apart. Dragging A's bottom edge (a saved height) moves nothing else, mid-drag or after,
+// even though A now overlaps B. Choosing a viewport for A then reflows from A's resized height: B goes
+// below it. A corner drag straight after moves nothing else either.
+writeFileSync(
+  COLLECTION_FILE,
+  JSON.stringify(
+    {
+      schemaVersion: 3,
+      id: 'collection',
+      name: 'Collection',
+      view: 'grid',
+      createdAt: '2026-12-01T10:00:00.000Z',
+      updatedAt: '2026-12-01T10:00:00.000Z',
+      items: [
+        { id: 'item-a', storyId: STORIES[0], position: { x: 0, y: 0 } },
+        { id: 'item-b', storyId: STORIES[3], position: { x: 0, y: 200 } },
+      ],
+      threads: [],
+    },
+    null,
+    2,
+  ) + '\n',
+);
+await page.waitForFunction(
+  () =>
+    !!document.querySelector('#storybook-preview-iframe').contentDocument.querySelector('[data-colab-item="item-b"]'),
+  undefined,
+  { timeout: 20000 },
+);
+await preview.locator('[data-colab-zoom="reset"]').click();
+await allReady();
+await page.waitForTimeout(800);
+const byId = async () => Object.fromEntries((await boxes()).map((box) => [box.id, box]));
+const savedOf = (id) => readCollection().items.find((item) => item.id === id);
+const pair = await byId();
+const bStart = { x: pair['item-b'].x, y: pair['item-b'].y };
+
+/** Presses the centre of `selector` (in the collection page), moves by `dx`/`dy`, and stays pressed. */
+async function press(selector, { dx = 0, dy }) {
+  const target = preview.locator(selector);
+  await target.hover();
+  const box = await target.boundingBox();
+  const at = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  await page.mouse.move(at.x, at.y);
+  await page.mouse.down();
+  await page.mouse.move(at.x + dx / 2, at.y + dy / 2, { steps: 5 });
+  await page.mouse.move(at.x + dx, at.y + dy, { steps: 5 });
+  await page.waitForTimeout(500);
+}
+const bStill = (now) => now['item-b'].x === bStart.x && now['item-b'].y === bStart.y;
+
+await press('[data-colab-item="item-a"] [data-colab-height-handle]', { dy: 233 });
+const midHeight = await byId();
+check(
+  'mid-drag of a bottom edge, the story is taller and the one below has not moved',
+  midHeight['item-a'].height > pair['item-a'].height + 150 && bStill(midHeight),
+  midHeight,
+);
+await page.mouse.up();
+await page.waitForTimeout(1000);
+const afterHeight = await byId();
+const tallA = afterHeight['item-a'];
+const savedHeightA = savedOf('item-a').height;
+check(
+  '… nor after it; the height is saved and no position is',
+  bStill(afterHeight) && typeof savedOf('item-a').height === 'number' && savedOf('item-b').position.y === bStart.y,
+  { afterHeight, items: readCollection().items },
+);
+
+// A viewport for A: the reflow starts from A's resized height, so B goes below it.
+await openMenu('item-a');
+await preview.locator('[data-colab-viewport-panel] [data-colab-viewport-option="mobile2"]').click();
+await page.waitForTimeout(1500);
+await allReady();
+await page.waitForTimeout(1000);
+const reflowed = await byId();
+check(
+  'a viewport chosen afterwards reflows from the resized height: the story below goes below it',
+  reflowed['item-a'].height === tallA.height &&
+    reflowed['item-b'].y >= reflowed['item-a'].y + reflowed['item-a'].height &&
+    overlapping(Object.values(reflowed)).length === 0,
+  reflowed,
+);
+check('… and keeps its saved height', savedOf('item-a').height === savedHeightA, savedOf('item-a'));
+check('… and the new position is saved', savedOf('item-b').position.y === reflowed['item-b'].y, savedOf('item-b'));
+
+// A corner drag inside the reflow's time moves nothing else.
+const bAfter = { x: reflowed['item-b'].x, y: reflowed['item-b'].y };
+await press('[data-colab-item="item-a"] [data-colab-corner-handle]', { dx: 77, dy: 177 });
+const midCorner = await byId();
+const stays = (now) => now['item-b'].x === bAfter.x && now['item-b'].y === bAfter.y;
+check(
+  'mid-drag of a corner, the story is larger and the other has not moved',
+  midCorner['item-a'].height > reflowed['item-a'].height + 100 && stays(midCorner),
+  midCorner,
+);
+await page.mouse.up();
+await page.waitForTimeout(1000);
+check('… nor after it', stays(await byId()) && savedOf('item-b').position.y === bAfter.y, {
+  now: await byId(),
+  items: readCollection().items,
+});
 
 check('no page errors', errors.length === 0, errors);
 await browser.close();
