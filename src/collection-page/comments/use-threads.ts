@@ -16,6 +16,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import type { Anchor, CollectionFile, TargetIdentityFacts, Thread, ThreadMatch } from '../../collection-file';
 import { type ChannelLike, requestCollection } from '../../channel';
+import { isCollectionParked } from '../parked';
 
 /** A thread being written: what it is about. Its text is kept here so a closed composer keeps it. */
 export interface Draft {
@@ -306,7 +307,8 @@ export function useCommentModeKeys(doc: Document | null, toggle: () => void, lea
   useEffect(() => {
     if (!doc) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || isTyping(event)) return;
+      // A parked page (kept while another story is shown, `keep-alive.tsx`) leaves the story's keys alone.
+      if (event.defaultPrevented || isTyping(event) || isCollectionParked()) return;
       if (event.key === 'c' || event.key === 'C') {
         if (event.shiftKey) return;
         event.preventDefault();

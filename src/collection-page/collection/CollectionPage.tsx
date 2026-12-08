@@ -115,6 +115,7 @@ import { type FrameCommentActions, FrameComments, ThreadCount } from '../comment
 import { ThreadSidebar } from '../comments/ThreadSidebar';
 import { openThreadOrder, stepThread } from '../comments/thread-list';
 import { type Draft, isTyping, useCommentModeKeys, useThreads } from '../comments/use-threads';
+import { isCollectionParked, onCollectionShown } from '../parked';
 import { StoryFrame, storyFrameTitles } from '../frame/StoryFrame';
 import { CollectionNameMenu } from './CollectionNameMenu';
 import { CollectionToolbar } from './CollectionToolbar';
@@ -576,17 +577,32 @@ export function CollectionPage({
       return false;
     }
   });
+  const selectedNow = useRef(selected);
+  selectedNow.current = selected;
   useEffect(() => {
     const onSelection = ({ collectionId, itemId }: FrameSelection) => {
-      if (collectionId !== collection.id || !itemId) return;
+      if (collectionId !== collection.id) return;
+      if (!itemId) {
+        // Nothing to restore. A page shown again (below) still has its own selection: put it back
+        // in the URL, which lost it when the story was opened.
+        if (selectedNow.current) select(selectedNow.current);
+        return;
+      }
       if (!keepView) revealSelection.current = itemId;
       // Reported back, so a selection restored by Back is in the URL too (the manager skips no-ops).
       select(itemId);
     };
+    const request = () => channel.emit(FRAME_SELECTION_REQUEST, { collectionId: collection.id });
     channel.on(FRAME_SELECTION, onSelection);
-    channel.emit(FRAME_SELECTION_REQUEST, { collectionId: collection.id });
-    return () => channel.off(FRAME_SELECTION, onSelection);
-    // `select` changes only with these: asked once per collection.
+    request();
+    // A page kept while a story was shown (`keep-alive.tsx`) is not mounted again when it is shown
+    // again, so it asks again: that restores the selection Back brings, and clears the Back target.
+    const offShown = onCollectionShown(request);
+    return () => {
+      channel.off(FRAME_SELECTION, onSelection);
+      offShown();
+    };
+    // `select` changes only with these: asked once per collection, and each time it is shown again.
   }, [channel, collection.id, select, keepView]);
 
   // Viewports: the project's list, each story's own viewport, and the collection-wide choice.
@@ -1046,7 +1062,7 @@ export function CollectionPage({
   useEffect(() => {
     if (typeof document === 'undefined') return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || isTyping(event)) return;
+      if (event.defaultPrevented || isTyping(event) || isCollectionParked()) return;
       const key = event.key.toLowerCase();
       if (key !== 'j' && key !== 'k') return;
       const current = keys.current;
@@ -1073,7 +1089,8 @@ export function CollectionPage({
     if (typeof document === 'undefined') return;
     const onKeyDown = (event: KeyboardEvent) => {
       const current = selectionKeys.current;
-      if (!current.selected || event.defaultPrevented || isTyping(event)) return;
+      // A parked page (kept while a story is shown) must not take the story's Escape or Backspace.
+      if (!current.selected || event.defaultPrevented || isTyping(event) || isCollectionParked()) return;
       // Only for this page (stories may show more than one).
       const target = event.target as Node | null;
       if (target && target !== document.body && !pageRef.current?.contains(target)) return;

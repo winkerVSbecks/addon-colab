@@ -17,6 +17,7 @@ All notable changes to `storybook-addon-colab` are recorded here. The format fol
 ### Changed
 
 - **Story header controls show on hover.** On the canvas, a story's grip, viewport menu, Paused switch, Open and remove buttons show only while the pointer is over it, when it is selected, or when keyboard focus is in it. The open-thread count, a temporary width and **Live** always show; on touch screens every control shows.
+- **Coming back to a collection is instant.** Open a story from a collection (or anywhere else) and go back, and the collection is as you left it: the stories that had rendered are still there, not loaded again, and the pan and zoom are unchanged. The last collection you opened stays loaded, hidden, while another story is shown, and follows changes to its file in the meantime; its keyboard shortcuts are off until you return. Opening a different collection replaces it.
 
 ### Fixed
 
