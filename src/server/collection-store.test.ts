@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { mkdtemp, readdir, readFile, rm, unlink, writeFile } from 'node:fs/promises';
+import { mkdtemp, open, readdir, readFile, rm, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -1121,6 +1121,26 @@ describe('change events', () => {
 
       await writeFile(fileOf('board'), serializeCollectionFile(collection));
       expect(await rec.next()).toEqual({ type: 'changed', id: 'board', collection: collection, source: 'external' });
+    });
+
+    it('does not report a file caught half-saved as invalid', async () => {
+      // An editor saving in place truncates the file, then writes it. If the watcher reads in
+      // between (a slow disk, a stalled CI runner), the file is briefly empty or cut off.
+      const collection = await store.create({ name: 'Board' });
+      const rec = recorder(store);
+      const text = serializeCollectionFile({ ...collection, name: 'Saved in place' });
+      const file = await open(fileOf('board'), 'r+');
+      try {
+        await file.truncate(0);
+        await file.write(text.slice(0, 20), 0);
+        await delay(100); // longer than the watch debounce
+        await file.write(text.slice(20), 20);
+      } finally {
+        await file.close();
+      }
+      expect(await rec.next()).toMatchObject({ type: 'changed', id: 'board', collection: { name: 'Saved in place' } });
+      await delay(400);
+      expect(rec.events.map((e) => e.type)).toEqual(['changed']);
     });
 
     it('ignores temp and non-collection files', async () => {
