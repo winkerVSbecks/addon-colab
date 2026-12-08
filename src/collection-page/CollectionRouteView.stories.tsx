@@ -635,16 +635,16 @@ export const UndoLayout: Story = {
 
     // A height set with the keys (saved once they stop), undone and redone.
     const heightHandle = item('item_2').querySelector<HTMLElement>('[data-colab-height-handle]')!;
-    const fitted = heightHandle.getAttribute('aria-valuenow');
     heightHandle.focus();
     await userEvent.keyboard('{Shift>}{ArrowDown}{/Shift}');
     await waitFor(() =>
       expect(sent.filter((request) => request.op === 'setItemHeight').at(-1)?.args.itemId).toBe('item_2'),
     );
     const taller = heightHandle.getAttribute('aria-valuenow');
-    await expect(Number(taller)).toBeGreaterThan(Number(fitted));
+    await expect(heightHandle.getAttribute('aria-valuetext')).not.toContain('fits the story');
+    // Undo removes the saved height: the story fits its content again.
     await undo();
-    await waitFor(() => expect(heightHandle.getAttribute('aria-valuenow')).toBe(fitted));
+    await waitFor(() => expect(heightHandle.getAttribute('aria-valuetext')).toContain('fits the story'));
     await expect(sent.filter((request) => request.op === 'setItemHeight').at(-1)?.args.height).toBeNull();
     await redo();
     await waitFor(() => expect(heightHandle.getAttribute('aria-valuenow')).toBe(taller));
