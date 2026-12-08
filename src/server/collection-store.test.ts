@@ -54,25 +54,34 @@ async function expectStoreError(promise: Promise<unknown>, code: string) {
 }
 
 /**
- * Collects change events; `next()` waits for the next one matching `filter`. The limit is generous:
- * it only decides how long a missing event takes to fail, and CI runners can stall for seconds.
+ * Collects change events; `next()` returns the next one matching `filter` that no earlier `next()`
+ * returned, including one that arrived before the call: the watcher can report a file operation
+ * before the test's `await` on it resumes. The limit is generous: it only decides how long a
+ * missing event takes to fail, and CI runners can stall for seconds.
  */
 function recorder(target: CollectionStore) {
   const events: CollectionChangeEvent[] = [];
+  /** Events at or after this index have not been returned by `next()`. */
+  let unread = 0;
   const waiters: { filter: (e: CollectionChangeEvent) => boolean; resolve: (e: CollectionChangeEvent) => void }[] = [];
   const unsubscribe = target.subscribe((event) => {
     events.push(event);
-    for (const waiter of [...waiters]) {
-      if (waiter.filter(event)) {
-        waiters.splice(waiters.indexOf(waiter), 1);
-        waiter.resolve(event);
-      }
+    const waiter = waiters.find((w) => w.filter(event));
+    if (waiter) {
+      waiters.splice(waiters.indexOf(waiter), 1);
+      unread = events.length;
+      waiter.resolve(event);
     }
   });
   return {
     events,
     unsubscribe,
     next(filter: (e: CollectionChangeEvent) => boolean = () => true, timeout = 8000) {
+      const index = events.findIndex((e, i) => i >= unread && filter(e));
+      if (index !== -1) {
+        unread = index + 1;
+        return Promise.resolve(events[index]!);
+      }
       return new Promise<CollectionChangeEvent>((resolve, reject) => {
         const timer = setTimeout(() => reject(new Error('timed out waiting for a change event')), timeout);
         waiters.push({
@@ -1048,6 +1057,17 @@ describe('change events', () => {
     rec.unsubscribe();
     await store.create({ name: 'Quiet' });
     expect(rec.events).toHaveLength(3);
+  });
+
+  it('(test helper) recorder.next() returns events that arrived before it was called, each once', async () => {
+    // On a slow Linux runner the watcher's event can arrive before the test's `await unlink()`
+    // resumes and calls next(); a next() that only waited for later events then timed out.
+    const rec = recorder(store);
+    await store.create({ name: 'One' });
+    await store.create({ name: 'Two' });
+    expect(await rec.next(undefined, 100)).toMatchObject({ id: 'one' });
+    expect(await rec.next((e) => e.id === 'two', 100)).toMatchObject({ id: 'two' });
+    await expect(rec.next(undefined, 100)).rejects.toThrow('timed out');
   });
 
   describe('while watching', () => {
