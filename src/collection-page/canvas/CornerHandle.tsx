@@ -31,10 +31,11 @@ interface CornerHandleProps {
   options: readonly ViewportOption[];
   zoom: () => number;
   onPreview: (size: { width: number; height: number } | null) => void;
-  /** Sets the temporary width (when it changed). */
-  onCommitWidth: (width: number) => void;
-  /** Saves the height (when it changed); null goes back to fit. */
-  onCommitHeight: (height: number | null) => void;
+  /**
+   * Once per drag, with what changed: the temporary width, and the height to save (null: back to
+   * fit). Together, so the page records one drag as one change (one undo step).
+   */
+  onCommit: (change: { width?: number; height?: number | null }) => void;
   onDragging: (dragging: boolean) => void;
   boxes: () => { own: Rect; others: readonly Rect[] } | undefined;
   onGuides: (guides: readonly SnapGuide[]) => void;
@@ -84,15 +85,14 @@ export function CornerHandle({
   options,
   zoom,
   onPreview,
-  onCommitWidth,
-  onCommitHeight,
+  onCommit,
   onDragging,
   boxes,
   onGuides,
 }: CornerHandleProps) {
   const [active, setActive] = useState<{ width: SnappedWidth; height: SnappedHeight } | null>(null);
-  const latest = useRef({ onPreview, onCommitWidth, onCommitHeight, natural });
-  latest.current = { onPreview, onCommitWidth, onCommitHeight, natural };
+  const latest = useRef({ onPreview, onCommit, natural });
+  latest.current = { onPreview, onCommit, natural };
 
   const onPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
     if (event.button !== 0) return;
@@ -130,10 +130,11 @@ export function CornerHandle({
         onDragging(false);
         onGuides([]);
         if (commit) {
-          if (current.width.width !== width) latest.current.onCommitWidth(current.width.width);
-          if (current.height.height !== height) {
-            latest.current.onCommitHeight(heightToSave(current.height.height, latest.current.natural));
-          }
+          const change: { width?: number; height?: number | null } = {};
+          if (current.width.width !== width) change.width = current.width.width;
+          if (current.height.height !== height)
+            change.height = heightToSave(current.height.height, latest.current.natural);
+          if ('width' in change || 'height' in change) latest.current.onCommit(change);
         }
         setActive(null);
         latest.current.onPreview(null);
