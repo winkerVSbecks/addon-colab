@@ -146,6 +146,8 @@ const MAX_COMMIT_ATTEMPTS = 5;
 /** How often `watch()` touches its probe file, and how long it waits for the watcher to report one before giving up. */
 const WATCH_PROBE_INTERVAL_MS = 50;
 const WATCH_READY_LIMIT_MS = 2000;
+/** How long an externally edited file must keep reading as the same invalid text before it is reported invalid. */
+const INVALID_SETTLE_MS = 500;
 /** Longest description or note text accepted before trimming; the schema checks the trimmed length. */
 const MAX_DESCRIPTION_INPUT = 10_000;
 const MAX_NOTE_INPUT = 10_000;
@@ -197,6 +199,8 @@ export function createCollectionStore(options: CollectionStoreOptions): Collecti
    * for one edit, are not broadcast again.
    */
   const known = new Map<string, string | null>();
+  /** Invalid text the watcher has read but not reported yet, and when it first read it (`INVALID_SETTLE_MS`). */
+  const unsettled = new Map<string, { text: string; since: number }>();
   /** The project's viewport list, once a page has reported it. Never written to disk. */
   let reportedViewports: ViewportOption[] | undefined;
   /** Element threads' match reports by collection and thread (`reportThreadMatch`), oldest first. */
@@ -390,8 +394,25 @@ export function createCollectionStore(options: CollectionStoreOptions): Collecti
       emit({ type: 'deleted', id, source: 'external' });
       return;
     }
-    known.set(id, text);
     const result = parseFor(id, text);
+    if (!result.ok) {
+      // An editor saving in place truncates the file, then writes it, so a read in between sees it
+      // empty or cut off. Report it invalid only once it has read the same for INVALID_SETTLE_MS,
+      // timed from the first read: further events for the file (attributes, repeats) don't shorten it.
+      const seen = unsettled.get(id);
+      if (seen?.text !== text) {
+        unsettled.set(id, { text, since: Date.now() });
+        scheduleCheck(id, INVALID_SETTLE_MS);
+        return;
+      }
+      const remaining = seen.since + INVALID_SETTLE_MS - Date.now();
+      if (remaining > 0) {
+        scheduleCheck(id, remaining);
+        return;
+      }
+    }
+    unsettled.delete(id);
+    known.set(id, text);
     emit(
       result.ok
         ? { type: 'changed', id, collection: result.collection, source: 'external' }
@@ -399,7 +420,7 @@ export function createCollectionStore(options: CollectionStoreOptions): Collecti
     );
   }
 
-  function scheduleCheck(id: string) {
+  function scheduleCheck(id: string, delayMs = debounceMs) {
     if (!watcher) return; // e.g. scheduleAll's readdir finished after close()
     clearTimeout(timers.get(id));
     timers.set(
@@ -409,7 +430,7 @@ export function createCollectionStore(options: CollectionStoreOptions): Collecti
         void withLock(id, () => checkFile(id)).catch((error) =>
           console.error(`[addon-colab] could not read collection file ${id}${FILE_SUFFIX}`, error),
         );
-      }, debounceMs),
+      }, delayMs),
     );
   }
 
@@ -449,7 +470,7 @@ export function createCollectionStore(options: CollectionStoreOptions): Collecti
     for (const file of await readdir(dir).catch(() => [] as string[])) {
       if (isCollectionFileName(file)) names.add(file.slice(0, -FILE_SUFFIX.length));
     }
-    names.forEach(scheduleCheck);
+    names.forEach((id) => scheduleCheck(id));
   }
 
   const store: CollectionStore = {
@@ -484,6 +505,7 @@ export function createCollectionStore(options: CollectionStoreOptions): Collecti
       watcher = undefined;
       timers.forEach((timer) => clearTimeout(timer));
       timers.clear();
+      unsettled.clear();
     },
 
     async list() {
