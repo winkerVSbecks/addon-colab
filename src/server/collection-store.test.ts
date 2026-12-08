@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { mkdtemp, open, readdir, readFile, rm, unlink, writeFile } from 'node:fs/promises';
+import { mkdtemp, open, readdir, readFile, rm, unlink, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -1123,9 +1123,11 @@ describe('change events', () => {
       expect(await rec.next()).toEqual({ type: 'changed', id: 'board', collection: collection, source: 'external' });
     });
 
-    it('does not report a file caught half-saved as invalid', async () => {
-      // An editor saving in place truncates the file, then writes it. If the watcher reads in
-      // between (a slow disk, a stalled CI runner), the file is briefly empty or cut off.
+    /**
+     * Saves the collection in place the way an editor does: truncate, write part of it, pause
+     * (`whilePartial`), write the rest. Expects one 'changed' event and no 'invalid' one.
+     */
+    async function expectHalfSavedFileNotReportedInvalid(whilePartial: () => Promise<unknown>) {
       const collection = await store.create({ name: 'Board' });
       const rec = recorder(store);
       const text = serializeCollectionFile({ ...collection, name: 'Saved in place' });
@@ -1133,14 +1135,30 @@ describe('change events', () => {
       try {
         await file.truncate(0);
         await file.write(text.slice(0, 20), 0);
-        await delay(100); // longer than the watch debounce
+        await whilePartial();
         await file.write(text.slice(20), 20);
       } finally {
         await file.close();
       }
       expect(await rec.next()).toMatchObject({ type: 'changed', id: 'board', collection: { name: 'Saved in place' } });
-      await delay(400);
+      await delay(700); // past the settle time, in case a late 'invalid' were coming
       expect(rec.events.map((e) => e.type)).toEqual(['changed']);
+    }
+
+    it('does not report a file caught half-saved as invalid', async () => {
+      // If the watcher reads between the truncate and the rest of the write (a slow disk, a
+      // stalled CI runner), the file is briefly cut off.
+      await expectHalfSavedFileNotReportedInvalid(() => delay(80)); // longer than the watch debounce
+    });
+
+    it('does not report a half-saved file as invalid when another event arrives while it settles', async () => {
+      // e.g. an editor setting attributes after writing, or FSEvents repeating an event.
+      await expectHalfSavedFileNotReportedInvalid(async () => {
+        await delay(80); // the watcher reads the cut-off file
+        const touched = new Date();
+        await utimes(fileOf('board'), touched, touched); // same content, a new event
+        await delay(100); // the watcher reads the same cut-off file again
+      });
     });
 
     it('ignores temp and non-collection files', async () => {

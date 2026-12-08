@@ -147,7 +147,7 @@ const MAX_COMMIT_ATTEMPTS = 5;
 const WATCH_PROBE_INTERVAL_MS = 50;
 const WATCH_READY_LIMIT_MS = 2000;
 /** How long an externally edited file must keep reading as the same invalid text before it is reported invalid. */
-const INVALID_SETTLE_MS = 250;
+const INVALID_SETTLE_MS = 500;
 /** Longest description or note text accepted before trimming; the schema checks the trimmed length. */
 const MAX_DESCRIPTION_INPUT = 10_000;
 const MAX_NOTE_INPUT = 10_000;
@@ -199,8 +199,8 @@ export function createCollectionStore(options: CollectionStoreOptions): Collecti
    * for one edit, are not broadcast again.
    */
   const known = new Map<string, string | null>();
-  /** Invalid text the watcher read once and will report only if a second look finds it unchanged. */
-  const unsettled = new Map<string, string>();
+  /** Invalid text the watcher has read but not reported yet, and when it first read it (`INVALID_SETTLE_MS`). */
+  const unsettled = new Map<string, { text: string; since: number }>();
   /** The project's viewport list, once a page has reported it. Never written to disk. */
   let reportedViewports: ViewportOption[] | undefined;
   /** Element threads' match reports by collection and thread (`reportThreadMatch`), oldest first. */
@@ -395,12 +395,21 @@ export function createCollectionStore(options: CollectionStoreOptions): Collecti
       return;
     }
     const result = parseFor(id, text);
-    if (!result.ok && unsettled.get(id) !== text) {
+    if (!result.ok) {
       // An editor saving in place truncates the file, then writes it, so a read in between sees it
-      // empty or cut off. Look again shortly, and report it invalid only if it still reads the same.
-      unsettled.set(id, text);
-      scheduleCheck(id, INVALID_SETTLE_MS);
-      return;
+      // empty or cut off. Report it invalid only once it has read the same for INVALID_SETTLE_MS,
+      // timed from the first read: further events for the file (attributes, repeats) don't shorten it.
+      const seen = unsettled.get(id);
+      if (seen?.text !== text) {
+        unsettled.set(id, { text, since: Date.now() });
+        scheduleCheck(id, INVALID_SETTLE_MS);
+        return;
+      }
+      const remaining = seen.since + INVALID_SETTLE_MS - Date.now();
+      if (remaining > 0) {
+        scheduleCheck(id, remaining);
+        return;
+      }
     }
     unsettled.delete(id);
     known.set(id, text);
