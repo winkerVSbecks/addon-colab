@@ -4,6 +4,8 @@ All notable changes to `storybook-addon-colab` are recorded here. The format fol
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-07
+
 ### Added
 
 - **Undo and redo on the canvas.** <kbd>⌘</kbd>/<kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes and <kbd>Shift</kbd>+<kbd>⌘</kbd>/<kbd>Ctrl</kbd>+<kbd>Z</kbd> (or <kbd>Ctrl</kbd>+<kbd>Y</kbd>) redoes layout changes made on the collection page: moving a story, temporary widths, heights, corner drags, viewports chosen in a menu (including **Apply to all stories**), **Arrange** and removing a story. One gesture is one step: a corner drag undoes its width and height together, and undoing **Apply to all stories** also puts back the stories it moved out of each other's way. Undoing **Arrange** puts every story back where it was. Undo puts back only what that change changed, so edits made meanwhile by an agent or another tab stay. Typing in a field keeps its own undo.
@@ -168,7 +170,8 @@ The first pre-release. Install it with `npm install -D storybook-addon-colab@nex
 
 See [Known limitations](https://github.com/winkerVSbecks/addon-colab#known-limitations) and [How comment pins find their element](https://github.com/winkerVSbecks/addon-colab#how-comment-pins-find-their-element-and-when-they-dont) in the README for the full list.
 
-[Unreleased]: https://github.com/winkerVSbecks/addon-colab/compare/v0.4.1...HEAD
+[Unreleased]: https://github.com/winkerVSbecks/addon-colab/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/winkerVSbecks/addon-colab/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/winkerVSbecks/addon-colab/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/winkerVSbecks/addon-colab/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/winkerVSbecks/addon-colab/compare/v0.2.1...v0.3.0
