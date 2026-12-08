@@ -160,7 +160,7 @@ export const Grid: Story = {
 };
 
 /**
- * A click on a story's title selects it: it is outlined, its header controls stay shown (other stories
+ * A click on a story's title selects it (here in both the light and the dark page): it is outlined, its header controls stay shown (other stories
  * show theirs only on hover or focus), and it reports the selection for the manager's URL. Delete
  * removes it, Escape deselects. A double click on the title or the Open button opens the story.
  */
@@ -192,10 +192,19 @@ export const SelectedStory: Story = {
     await waitFor(() => expect(item('item_1')).not.toHaveAttribute('data-selected'));
     await expect(selections.at(-1)).toEqual({ collectionId: 'checkout-review', itemId: null });
 
-    // Selected again for the snapshot.
-    await userEvent.click(item('item_1').querySelector<HTMLElement>('[data-story-frame-title]')!);
-    await userEvent.unhover(item('item_1'));
-    await waitFor(() => expect(item('item_1')).toHaveAttribute('data-selected'));
+    // Selected again for the snapshot, in both the light and the dark page: each page (one per theme,
+    // `withLightAndDark`) keeps its own selection.
+    const pages = [...canvasElement.querySelectorAll<HTMLElement>('[data-colab-collection]')];
+    await expect(pages).toHaveLength(2);
+    for (const each of pages) {
+      const story = each.querySelector<HTMLElement>('[data-colab-item="item_1"]')!;
+      await userEvent.click(story.querySelector<HTMLElement>('[data-story-frame-title]')!);
+      await userEvent.unhover(story);
+      await waitFor(() => expect(story).toHaveAttribute('data-selected'));
+    }
+    for (const each of pages) {
+      await expect(each.querySelector('[data-colab-item="item_1"]')).toHaveAttribute('data-selected');
+    }
   },
 };
 
