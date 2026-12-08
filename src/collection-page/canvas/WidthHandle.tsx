@@ -39,8 +39,11 @@ interface WidthHandleProps {
   zoom: () => number;
   /** The width to show while dragging or stepping, or null when done. */
   onPreview: (width: number | null) => void;
-  /** Sets the story's temporary width (a drag released, or a width key). */
-  onCommit: (width: number) => void;
+  /**
+   * Sets the story's temporary width: a drag released, or a width key (`step`: one of a run of key
+   * presses, which make one undo step together).
+   */
+  onCommit: (width: number, step?: boolean) => void;
   /** A drag is in progress (live stories let the pointer through). */
   onDragging: (dragging: boolean) => void;
   /** When a drag starts: this story's box and the other stories' boxes on the canvas, to snap to. */
@@ -181,7 +184,7 @@ export function WidthHandle({
     event.stopPropagation();
     pendingKey.current = next;
     setActive(next);
-    if (next.width !== base) latest.current.onCommit(next.width);
+    if (next.width !== base) latest.current.onCommit(next.width, true);
     clearTimeout(keyTimer.current);
     keyTimer.current = setTimeout(endKeys, KEY_LABEL_MS);
   };

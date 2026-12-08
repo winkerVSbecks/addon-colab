@@ -335,9 +335,10 @@ interface ItemActions {
   setResizeGuides: (guides: readonly SnapGuide[]) => void;
   /**
    * Sets a story's size by hand, as one undo step: its temporary width (null: reset, in this tab
-   * only), its saved height (null: back to fit), or both from one corner drag.
+   * only), its saved height (null: back to fit), or both from one corner drag. `step`: one of a run
+   * of width key presses, which are one undo step together; each drag is its own.
    */
-  resize: (itemId: string, change: { width?: number | null; height?: number | null }) => void;
+  resize: (itemId: string, change: { width?: number | null; height?: number | null }, step?: boolean) => void;
   /** Gives every story the viewport this story renders at, or (`auto`) no collection viewport. */
   applyViewportToAll: (itemId: string, auto?: boolean) => void;
   /** Resets every story's temporary width. */
@@ -574,7 +575,9 @@ const CollectionItem = memo(function CollectionItem({
             zoom={() => actions.current?.zoom() ?? 1}
             onPreview={setPreviewWidth}
             // Back at its saved width, the story has no temporary width.
-            onCommit={(next) => actions.current?.resize(item.id, { width: next === frame.width ? null : next })}
+            onCommit={(next, step) =>
+              actions.current?.resize(item.id, { width: next === frame.width ? null : next }, step)
+            }
             onDragging={(on) => actions.current?.setResizing(on)}
             boxes={() => actions.current?.boxes(item.id)}
             onGuides={(guides) => actions.current?.setResizeGuides(guides)}
@@ -1080,10 +1083,11 @@ export function CollectionPage({
 
   /**
    * A size set by hand: a temporary width (null: reset), a saved height (null: back to fit), or both
-   * from one corner drag. One undo entry; quick repeats on the same story (keyboard steps) are one too.
+   * from one corner drag. One undo entry per drag; a run of width key presses on the same story (`step`,
+   * each commits at once) is one too. The height keys already commit once per run (`HeightHandle`).
    * It ends any reflow, as a move does: the other stories stay where they are.
    */
-  const resize = (itemId: string, change: { width?: number | null; height?: number | null }) => {
+  const resize = (itemId: string, change: { width?: number | null; height?: number | null }, step = false) => {
     reflow.current = null;
     const before = layoutNow();
     const { width, height } = change;
@@ -1095,7 +1099,7 @@ export function CollectionPage({
       collection: heightChanges ? setStoryItemHeight(before.collection, itemId, height) : before.collection,
       widths,
     };
-    recordLayout(`Resize ${titleOf(itemId)}`, before, after, `resize:${itemId}`);
+    recordLayout(`Resize ${titleOf(itemId)}`, before, after, step ? `resize-key:${itemId}` : undefined);
     if (width !== undefined && widths !== before.widths) temporary.set(itemId, width);
     if (heightChanges) {
       apply((current) => setStoryItemHeight(current, itemId, height));

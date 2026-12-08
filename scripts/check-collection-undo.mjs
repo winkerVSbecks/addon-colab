@@ -2,6 +2,7 @@
 // layout-undo.ts, wired in CollectionPage.tsx), against the real collection server:
 // - arrow-key steps of a story are one undo step; undo puts its saved position back;
 // - a drag of a story's bottom edge (a saved height) is undone, and redone;
+// - two quick drags of the same edge, one right after the other, are two undo steps;
 // - a corner drag (temporary width and saved height) is ONE undo step: one undo puts back both;
 // - "Apply to all stories" and the moves its reflow makes (#48) are one undo step: one undo puts back
 //   the viewport and every position the reflow saved; redo puts both back again;
@@ -97,8 +98,8 @@ const noticeText = () =>
     .locator('[data-colab-notice]')
     .textContent({ timeout: 3000 })
     .catch(() => '');
-/** Presses the centre of `selector`, moves by `dx`/`dy`, and lets go. */
-async function drag(selector, { dx = 0, dy = 0 }) {
+/** Presses the centre of `selector`, moves by `dx`/`dy`, and lets go (after `hold`, then waits `settle`). */
+async function drag(selector, { dx = 0, dy = 0, hold = 300, settle = 800 }) {
   const target = preview.locator(selector);
   await target.hover();
   const box = await target.boundingBox();
@@ -107,9 +108,9 @@ async function drag(selector, { dx = 0, dy = 0 }) {
   await page.mouse.down();
   await page.mouse.move(at.x + dx / 2, at.y + dy / 2, { steps: 5 });
   await page.mouse.move(at.x + dx, at.y + dy, { steps: 5 });
-  await page.waitForTimeout(300);
+  await page.waitForTimeout(hold);
   await page.mouse.up();
-  await page.waitForTimeout(800);
+  await page.waitForTimeout(settle);
 }
 
 await preview.locator('[data-colab-zoom="reset"]').click();
@@ -151,6 +152,29 @@ await page.keyboard.press(REDO);
 check('redo saves the height again', await fileHas(() => savedOf('item-1').height === tall), savedOf('item-1'));
 await page.keyboard.press(UNDO);
 await fileHas(() => savedOf('item-1').height === undefined);
+
+// Two separate drags well within a second of each other: each is its own step.
+const quick = Date.now();
+await drag('[data-colab-item="item-1"] [data-colab-height-handle]', { dy: 120, hold: 50, settle: 50 });
+await drag('[data-colab-item="item-1"] [data-colab-height-handle]', { dy: 90, hold: 50, settle: 50 });
+const quickMs = Date.now() - quick;
+await fileHas(() => typeof savedOf('item-1').height === 'number');
+await page.waitForTimeout(400);
+const second = savedOf('item-1').height;
+await page.keyboard.press(UNDO);
+await fileHas(() => savedOf('item-1').height !== second);
+const first = savedOf('item-1').height;
+check(
+  'two quick height drags: one undo puts back the first drag\'s height, not the original',
+  typeof first === 'number' && typeof second === 'number' && first < second && quickMs < 1000,
+  { first, second, quickMs },
+);
+await page.keyboard.press(UNDO);
+check(
+  '… and a second undo removes the saved height',
+  await fileHas(() => savedOf('item-1').height === undefined),
+  savedOf('item-1'),
+);
 
 // --- Corner (temporary width and saved height): one step -----------------------------------------
 const before2 = (await boxes())['item-2'];
