@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { CollectionFile, StoryItem } from '../../collection-file';
-import { applyLayoutChange, layoutRequests, snapshotLayout } from './layout-undo';
+import { applyLayoutChange, layoutRequests, mergeLayoutChange, snapshotLayout } from './layout-undo';
 
 const item = (id: string, extra: Partial<StoryItem> = {}): StoryItem =>
   ({ id, storyId: `story-${id}`, ...extra }) as StoryItem;
@@ -130,5 +130,91 @@ describe('layoutRequests', () => {
   it('writes nothing when the layout is already there', () => {
     const saved = collection([item('a', { position: { x: 1, y: 1 } })]);
     expect(layoutRequests(saved, saved)).toEqual([]);
+  });
+});
+
+describe('heights', () => {
+  it('undoes and redoes a height set with the height handle, and a height reset to fit', () => {
+    const before = collection([item('a'), item('b', { height: 300 })]);
+    const after = collection([item('a', { height: 480 }), item('b')]);
+    const undone = applyLayoutChange(
+      { collection: after, widths: none },
+      snapshotLayout(after, none),
+      snapshotLayout(before, none),
+    );
+    expect(undone.collection).toEqual(before);
+    const redone = applyLayoutChange(undone, snapshotLayout(before, none), snapshotLayout(after, none));
+    expect(redone.collection).toEqual(after);
+    expect('height' in redone.collection.items[1]!).toBe(false);
+  });
+
+  it('saves each height that differs, removing one that the target has not', () => {
+    const saved = collection([item('a', { height: 480 }), item('b')]);
+    const target = collection([item('a'), item('b', { height: 300 })]);
+    expect(layoutRequests(saved, target)).toEqual([
+      { op: 'setItemHeight', args: { collectionId: 'c', itemId: 'a', height: null } },
+      { op: 'setItemHeight', args: { collectionId: 'c', itemId: 'b', height: 300 } },
+    ]);
+  });
+});
+
+describe('mergeLayoutChange', () => {
+  it('makes a corner drag (a temporary width, then a height) one change', () => {
+    const start = collection([item('a'), item('b')]);
+    const first = snapshotLayout(start, none);
+    // The width is committed first; the page has not re-rendered when the height follows, so the
+    // height's "before" still has the old width.
+    const widthTo = snapshotLayout(start, new Map([['a', 700]]));
+    const heightTo = snapshotLayout(collection([item('a', { height: 420 }), item('b')]), none);
+    const to = mergeLayoutChange(widthTo, first, heightTo);
+    expect(to.widths).toEqual(new Map([['a', 700]]));
+    expect(to.items.get('a')?.height).toBe(420);
+
+    const now = { collection: collection([item('a', { height: 420 }), item('b')]), widths: new Map([['a', 700]]) };
+    const undone = applyLayoutChange(now, to, first);
+    expect(undone.collection).toEqual(start);
+    expect(undone.widths.size).toBe(0);
+  });
+
+  it('folds the reflow after Apply to all stories into it, so one undo puts back viewports and positions', () => {
+    const start = collection(
+      [item('a', { position: { x: 0, y: 0 } }), item('b', { position: { x: 400, y: 0 }, viewport: { width: 320 } })],
+      { viewport: { name: 'mobile1' } },
+    );
+    const applied = collection([item('a', { position: { x: 0, y: 0 } }), item('b', { position: { x: 400, y: 0 } })], {
+      viewport: { name: 'tablet' },
+    });
+    // The stories grow; the reflow pushes b right, then (heights settled) a little further.
+    const reflowed1 = collection([item('a', { position: { x: 0, y: 0 } }), item('b', { position: { x: 850, y: 0 } })], {
+      viewport: { name: 'tablet' },
+    });
+    const reflowed2 = collection([item('a', { position: { x: 0, y: 0 } }), item('b', { position: { x: 860, y: 0 } })], {
+      viewport: { name: 'tablet' },
+    });
+    const widths = new Map([['a', 900]]);
+    let to = snapshotLayout(applied, none);
+    to = mergeLayoutChange(to, snapshotLayout(applied, none), snapshotLayout(reflowed1, none));
+    to = mergeLayoutChange(to, snapshotLayout(reflowed1, none), snapshotLayout(reflowed2, none));
+    expect(to.items.get('b')?.position).toEqual({ x: 860, y: 0 });
+    expect(to.viewport).toEqual({ name: 'tablet' });
+
+    const from = snapshotLayout(start, widths);
+    const undone = applyLayoutChange({ collection: reflowed2, widths: none }, to, from);
+    expect(undone.collection).toEqual(start);
+    expect(undone.widths).toEqual(widths);
+    const redone = applyLayoutChange(undone, from, to);
+    expect(redone.collection).toEqual(reflowed2);
+    expect(layoutRequests(reflowed2, undone.collection)).toEqual([
+      { op: 'setItemPositions', args: { collectionId: 'c', positions: [{ itemId: 'b', position: { x: 400, y: 0 } }] } },
+      { op: 'setViewport', args: { id: 'c', viewport: { name: 'mobile1' } } },
+      { op: 'setItemViewport', args: { collectionId: 'c', itemId: 'b', viewport: { width: 320 } } },
+    ]);
+  });
+
+  it('keeps what the later change left alone', () => {
+    const a = collection([item('a', { position: { x: 1, y: 1 } })], { view: 'rows' });
+    const base = snapshotLayout(a, new Map([['a', 500]]));
+    const merged = mergeLayoutChange(base, snapshotLayout(a, none), snapshotLayout(a, none));
+    expect(merged).toEqual(base);
   });
 });

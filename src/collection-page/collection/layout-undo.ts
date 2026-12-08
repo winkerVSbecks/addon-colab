@@ -4,9 +4,13 @@
  * change made meanwhile by an agent or another tab to anything else is kept: undoing a move doesn't
  * undo a viewport the agent set since.
  *
- * The layout is everything about where and how wide the stories are drawn: the arrangement (`view`),
- * the list order (the arrangement follows it), the collection viewport, each story's position and own
- * viewport, and the temporary widths of this tab (`../canvas/temporary-widths`).
+ * The layout is everything about where and how big the stories are drawn: the arrangement (`view`),
+ * the list order (the arrangement follows it), the collection viewport, each story's position, own
+ * viewport and saved height, and the temporary widths of this tab (`../canvas/temporary-widths`).
+ *
+ * One gesture is one entry. A change that belongs to an earlier one (the second half of a corner
+ * drag, or the stories a viewport change moves out of each other's way as they take their new sizes)
+ * is folded into that entry's "after" layout (`mergeLayoutChange`), so one undo sets back both.
  */
 import {
   type CollectionFile,
@@ -20,12 +24,19 @@ import {
 import type { CollectionOperationArgs } from '../../channel';
 import type { TemporaryWidths } from '../canvas/temporary-widths';
 
+/** What a snapshot keeps of each story. */
+export interface ItemLayout {
+  position: Position | undefined;
+  viewport: ViewportChoice | undefined;
+  height: number | undefined;
+}
+
 export interface LayoutSnapshot {
   view: CollectionView;
   viewport: ViewportChoice | undefined;
   /** Item ids in list order. */
   order: readonly string[];
-  items: ReadonlyMap<string, { position: Position | undefined; viewport: ViewportChoice | undefined }>;
+  items: ReadonlyMap<string, ItemLayout>;
   widths: TemporaryWidths;
 }
 
@@ -35,7 +46,9 @@ export function snapshotLayout(collection: CollectionFile, widths: TemporaryWidt
     viewport: collection.viewport,
     order: collection.items.map((item) => item.id),
     items: new Map(
-      collection.items.map((item) => [item.id, { position: item.position, viewport: item.viewport }] as const),
+      collection.items.map(
+        (item) => [item.id, { position: item.position, viewport: item.viewport, height: item.height }] as const,
+      ),
     ),
     widths,
   };
@@ -81,6 +94,7 @@ export function applyLayoutChange(
       let changed = item;
       if (!samePosition(was.position, next.position)) changed = withValue(changed, 'position', next.position);
       if (!sameViewport(was.viewport, next.viewport)) changed = withValue(changed, 'viewport', next.viewport);
+      if (was.height !== next.height) changed = withValue(changed, 'height', next.height);
       return changed;
     }),
   };
@@ -98,11 +112,46 @@ export function applyLayoutChange(
   return { collection, widths };
 }
 
+/**
+ * `base` (an entry's "after" layout) with a later change folded in: each part that differs between
+ * `from` and `to` is set as it is in `to`; everything else stays as it is in `base`.
+ */
+export function mergeLayoutChange(base: LayoutSnapshot, from: LayoutSnapshot, to: LayoutSnapshot): LayoutSnapshot {
+  const items = new Map(base.items);
+  for (const [id, next] of to.items) {
+    const was = from.items.get(id);
+    const kept = items.get(id);
+    if (!was || !kept) continue;
+    items.set(id, {
+      position: samePosition(was.position, next.position) ? kept.position : next.position,
+      viewport: sameViewport(was.viewport, next.viewport) ? kept.viewport : next.viewport,
+      height: was.height === next.height ? kept.height : next.height,
+    });
+  }
+  let widths = base.widths;
+  for (const id of new Set([...from.widths.keys(), ...to.widths.keys()])) {
+    const next = to.widths.get(id);
+    if (from.widths.get(id) === next) continue;
+    const copy = new Map(widths);
+    if (next === undefined) copy.delete(id);
+    else copy.set(id, next);
+    widths = copy;
+  }
+  return {
+    view: from.view === to.view ? base.view : to.view,
+    viewport: sameViewport(from.viewport, to.viewport) ? base.viewport : to.viewport,
+    order: sameOrder(from.order, to.order) ? base.order : to.order,
+    items,
+    widths,
+  };
+}
+
 /** A store write that takes the saved collection toward a layout. */
 export type LayoutRequest =
   | { op: 'setView'; args: CollectionOperationArgs<'setView'> }
   | { op: 'setViewport'; args: CollectionOperationArgs<'setViewport'> }
   | { op: 'setItemViewport'; args: CollectionOperationArgs<'setItemViewport'> }
+  | { op: 'setItemHeight'; args: CollectionOperationArgs<'setItemHeight'> }
   | { op: 'setItemPositions'; args: CollectionOperationArgs<'setItemPositions'> };
 
 /**
@@ -128,24 +177,27 @@ export function layoutRequests(saved: CollectionFile, target: CollectionFile): L
   }
   const wanted = new Map(target.items.map((item) => [item.id, item]));
   const positions: { itemId: string; position: Position | null }[] = [];
-  const viewports: LayoutRequest[] = [];
+  const sizes: LayoutRequest[] = [];
   for (const item of base.items) {
     const next = wanted.get(item.id);
     if (!next) continue;
     if (!samePosition(item.position, next.position))
       positions.push({ itemId: item.id, position: next.position ?? null });
     if (!sameViewport(item.viewport, next.viewport)) {
-      viewports.push({
+      sizes.push({
         op: 'setItemViewport',
         args: { collectionId: id, itemId: item.id, viewport: next.viewport ?? null },
       });
     }
+    if (item.height !== next.height) {
+      sizes.push({ op: 'setItemHeight', args: { collectionId: id, itemId: item.id, height: next.height ?? null } });
+    }
   }
-  // Positions first: they are what a move or an Arrange changed, and show at once.
+  // Positions first: they are what a move or an Arrange changed, and show at once. Then the sizes.
   if (positions.length) requests.push({ op: 'setItemPositions', args: { collectionId: id, positions } });
   if (!sameViewport(base.viewport, target.viewport)) {
     requests.push({ op: 'setViewport', args: { id, viewport: target.viewport ?? null } });
   }
-  requests.push(...viewports);
+  requests.push(...sizes);
   return requests;
 }
