@@ -142,7 +142,13 @@ import { AUTO, ViewportMenu } from './ViewportMenu';
 import { rendersEverywhere, viewportToApply } from './apply-viewport';
 import { useStoryViewports } from './use-story-viewports';
 import { type CollectionGlobals, frameGlobalsParam, toolbarGlobals } from './globals';
-import { type LayoutSnapshot, applyLayoutChange, layoutRequests, snapshotLayout } from './layout-undo';
+import {
+  type LayoutSnapshot,
+  applyLayoutChange,
+  layoutRequests,
+  mergeLayoutChange,
+  snapshotLayout,
+} from './layout-undo';
 import { type UndoEntry, UndoHistory, historyKey, isEditing } from './undo-history';
 import { ARRANGEMENT_LABELS } from './ArrangeMenu';
 import type { ViewportConfig } from './viewport-config';
@@ -327,10 +333,11 @@ interface ItemActions {
   boxes: (itemId: string) => { own: Rect; others: readonly Rect[] } | undefined;
   /** The guides of a width drag. */
   setResizeGuides: (guides: readonly SnapGuide[]) => void;
-  /** Sets (null: resets) a story's temporary width, in this tab only. */
-  setTemporaryWidth: (itemId: string, width: number | null) => void;
-  /** Saves (null: removes) a story's canvas height. */
-  setHeight: (itemId: string, height: number | null) => void;
+  /**
+   * Sets a story's size by hand, as one undo step: its temporary width (null: reset, in this tab
+   * only), its saved height (null: back to fit), or both from one corner drag.
+   */
+  resize: (itemId: string, change: { width?: number | null; height?: number | null }) => void;
   /** Gives every story the viewport this story renders at, or (`auto`) no collection viewport. */
   applyViewportToAll: (itemId: string, auto?: boolean) => void;
   /** Resets every story's temporary width. */
@@ -490,7 +497,7 @@ const CollectionItem = memo(function CollectionItem({
                 width={temporaryWidth}
                 options={options}
                 title={title}
-                onReset={() => actions.current?.setTemporaryWidth(item.id, null)}
+                onReset={() => actions.current?.resize(item.id, { width: null })}
               />
             )}
             {readOnly ? (
@@ -567,7 +574,7 @@ const CollectionItem = memo(function CollectionItem({
             zoom={() => actions.current?.zoom() ?? 1}
             onPreview={setPreviewWidth}
             // Back at its saved width, the story has no temporary width.
-            onCommit={(next) => actions.current?.setTemporaryWidth(item.id, next === frame.width ? null : next)}
+            onCommit={(next) => actions.current?.resize(item.id, { width: next === frame.width ? null : next })}
             onDragging={(on) => actions.current?.setResizing(on)}
             boxes={() => actions.current?.boxes(item.id)}
             onGuides={(guides) => actions.current?.setResizeGuides(guides)}
@@ -579,7 +586,7 @@ const CollectionItem = memo(function CollectionItem({
             title={title}
             zoom={() => actions.current?.zoom() ?? 1}
             onPreview={setPreviewHeight}
-            onCommit={(next) => actions.current?.setHeight(item.id, next)}
+            onCommit={(next) => actions.current?.resize(item.id, { height: next })}
             onDragging={(on) => actions.current?.setResizing(on)}
             boxes={() => actions.current?.boxes(item.id)}
             onGuides={(guides) => actions.current?.setResizeGuides(guides)}
@@ -594,8 +601,13 @@ const CollectionItem = memo(function CollectionItem({
               setPreviewWidth(size?.width ?? null);
               setPreviewHeight(size?.height ?? null);
             }}
-            onCommitWidth={(next) => actions.current?.setTemporaryWidth(item.id, next === frame.width ? null : next)}
-            onCommitHeight={(next) => actions.current?.setHeight(item.id, next)}
+            // One drag, one undo step: the width and the height together.
+            onCommit={(next) =>
+              actions.current?.resize(item.id, {
+                ...('width' in next ? { width: next.width === frame.width ? null : next.width } : {}),
+                ...('height' in next ? { height: next.height } : {}),
+              })
+            }
             onDragging={(on) => actions.current?.setResizing(on)}
             boxes={() => actions.current?.boxes(item.id)}
             onGuides={(guides) => actions.current?.setResizeGuides(guides)}
@@ -882,6 +894,9 @@ export function CollectionPage({
     widths: temporary.widths,
   });
   const restoreLayout = (from: LayoutSnapshot, to: LayoutSnapshot) => {
+    // An undo or redo puts the stories exactly where the entry has them: a reflow still running
+    // (after a viewport change) must not move them again.
+    reflow.current = null;
     const current = layoutNow();
     const next = applyLayoutChange(current, from, to);
     const was = new Map(current.collection.items.map((item) => [item.id, item.position]));
@@ -907,27 +922,45 @@ export function CollectionPage({
   };
   const restore = useRef(restoreLayout);
   restore.current = restoreLayout;
-  /** Records a layout change made on this page, from the layout before it to the one after. */
-  const recordLayout = (label: string, before: Layout, after: Layout, merge?: string) => {
+  /** Folds a later change into an entry, so one undo sets back both (`mergeLayoutChange`). */
+  const foldInto = (entry: LayoutEntry, before: Layout, after: Layout) => {
+    entry.to = mergeLayoutChange(
+      entry.to,
+      snapshotLayout(before.collection, before.widths),
+      snapshotLayout(after.collection, after.widths),
+    );
+  };
+  /**
+   * Records a layout change made on this page, from the layout before it to the one after, and returns
+   * its entry. With `merge`, a change with the same key right after the last one (arrow-key steps of
+   * one story, the width and height of one corner drag) is folded into it.
+   */
+  const recordLayout = (label: string, before: Layout, after: Layout, merge?: string): LayoutEntry => {
     keepWidths.current = null;
-    const to = snapshotLayout(after.collection, after.widths);
     const last = history.current.last as LayoutEntry | undefined;
     const now = Date.now();
     if (merge && last?.merge === merge && now - last.at < MERGE_MS) {
-      last.to = to;
+      foldInto(last, before, after);
       last.at = now;
-      return;
+      return last;
     }
     const entry: LayoutEntry = {
       label,
       from: snapshotLayout(before.collection, before.widths),
-      to,
+      to: snapshotLayout(after.collection, after.widths),
       merge,
       at: now,
       undo: () => restore.current(entry.to, entry.from),
       redo: () => restore.current(entry.from, entry.to),
     };
     history.current.push(entry);
+    return entry;
+  };
+  // The entry of the viewport change a running reflow belongs to: the moves it makes are folded into
+  // it, so undoing the viewport change also puts back the stories it moved.
+  const reflowEntry = useRef<{ reflow: Reflow; entry: LayoutEntry } | null>(null);
+  const startReflowFor = (entry: LayoutEntry) => {
+    reflowEntry.current = reflow.current ? { reflow: reflow.current, entry } : null;
   };
 
   // "Apply to all stories" in a story's menu reaches every story, in one write: it sets the collection
@@ -936,10 +969,12 @@ export function CollectionPage({
   const applyViewportToAll = (choice: ViewportChoice | null) => {
     startReflow();
     const before = layoutNow();
-    recordLayout('Apply to all stories', before, {
-      collection: clearStoryItemViewports(setCollectionViewport(before.collection, choice)),
-      widths: new Map(),
-    });
+    startReflowFor(
+      recordLayout('Apply to all stories', before, {
+        collection: clearStoryItemViewports(setCollectionViewport(before.collection, choice)),
+        widths: new Map(),
+      }),
+    );
     temporary.clear();
     apply((current) => clearStoryItemViewports(setCollectionViewport(current, choice)));
     requestCollection(channel, 'setViewport', { id: collection.id, viewport: choice, applyToAll: true }).catch(
@@ -990,10 +1025,12 @@ export function CollectionPage({
     }
     for (const [itemId, position] of changes) all.set(itemId, roundPosition(position));
     if (all.size === 0) return Promise.resolve();
-    if (undo) {
+    const folding = fromReflow && reflowEntry.current?.reflow === reflow.current ? reflowEntry.current : null;
+    if (undo || folding) {
       const before = layoutNow();
       const after = { ...before, collection: setStoryItemPositions(before.collection, all) };
-      recordLayout(undo.label, before, after, undo.merge);
+      if (folding) foldInto(folding.entry, before, after);
+      else if (undo) recordLayout(undo.label, before, after, undo.merge);
     }
     for (const [itemId, position] of all) pendingPositions.current.set(itemId, position);
     bumpPending();
@@ -1041,6 +1078,33 @@ export function CollectionPage({
     }
   };
 
+  /**
+   * A size set by hand: a temporary width (null: reset), a saved height (null: back to fit), or both
+   * from one corner drag. One undo entry; quick repeats on the same story (keyboard steps) are one too.
+   * It ends any reflow, as a move does: the other stories stay where they are.
+   */
+  const resize = (itemId: string, change: { width?: number | null; height?: number | null }) => {
+    reflow.current = null;
+    const before = layoutNow();
+    const { width, height } = change;
+    const widths = width === undefined ? before.widths : withTemporaryWidth(before.widths, itemId, width);
+    const savedHeight = before.collection.items.find((item) => item.id === itemId)?.height;
+    const heightChanges = height !== undefined && savedHeight !== (height ?? undefined);
+    if (widths === before.widths && !heightChanges) return;
+    const after = {
+      collection: heightChanges ? setStoryItemHeight(before.collection, itemId, height) : before.collection,
+      widths,
+    };
+    recordLayout(`Resize ${titleOf(itemId)}`, before, after, `resize:${itemId}`);
+    if (width !== undefined && widths !== before.widths) temporary.set(itemId, width);
+    if (heightChanges) {
+      apply((current) => setStoryItemHeight(current, itemId, height));
+      requestCollection(channel, 'setItemHeight', { collectionId: collection.id, itemId, height }).catch((error) =>
+        fail("Couldn't change the story's height", error),
+      );
+    }
+  };
+
   const actions = useRef<ItemActions | null>(null);
   actions.current = {
     remove: (item) => {
@@ -1084,10 +1148,12 @@ export function CollectionPage({
     setViewport: (itemId, choice) => {
       startReflow();
       const before = layoutNow();
-      recordLayout(`Change the viewport of ${titleOf(itemId)}`, before, {
-        collection: setStoryItemViewport(before.collection, itemId, choice),
-        widths: withTemporaryWidth(before.widths, itemId, null),
-      });
+      startReflowFor(
+        recordLayout(`Change the viewport of ${titleOf(itemId)}`, before, {
+          collection: setStoryItemViewport(before.collection, itemId, choice),
+          widths: withTemporaryWidth(before.widths, itemId, null),
+        }),
+      );
       temporary.set(itemId, null);
       apply((current) => setStoryItemViewport(current, itemId, choice));
       requestCollection(channel, 'setItemViewport', { collectionId: collection.id, itemId, viewport: choice }).catch(
@@ -1212,22 +1278,7 @@ export function CollectionPage({
       return own && { own, others: boxes.filter((box) => box.id !== itemId) };
     },
     setResizeGuides,
-    setTemporaryWidth: (itemId, width) => {
-      reflow.current = null;
-      const before = layoutNow();
-      const widths = withTemporaryWidth(before.widths, itemId, width);
-      if (widths === before.widths) return;
-      recordLayout(`Resize ${titleOf(itemId)}`, before, { ...before, widths });
-      temporary.set(itemId, width);
-    },
-    setHeight: (itemId, height) => {
-      // A height set by hand ends any reflow too, as a width does.
-      reflow.current = null;
-      apply((current) => setStoryItemHeight(current, itemId, height));
-      requestCollection(channel, 'setItemHeight', { collectionId: collection.id, itemId, height }).catch((error) =>
-        fail("Couldn't change the story's height", error),
-      );
-    },
+    resize,
     applyViewportToAll: (itemId, auto) => {
       const item = byId.get(itemId)?.item;
       if (auto) applyViewportToAll(null);
