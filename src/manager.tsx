@@ -5,10 +5,12 @@ import { addons, types } from 'storybook/manager-api';
 
 import { type ChannelLike, onCollectionChanged } from './channel';
 import { ADDON_ID } from './constants';
+import { BackToCollectionTool } from './manager/BackToCollectionTool';
 import { CollectionDialogHost, CollectionTool } from './manager/CollectionTool';
 import { registerAddStories } from './manager/add-stories';
 import { trackBrokenCollections } from './manager/broken-status';
 import { holdStorybookZoomOnCollections, installCollectionLayout } from './manager/layout';
+import { installFrameSelection } from './manager/frame-selection';
 import { leaveCollection, leaveRemovedCollection } from './manager/navigation';
 import { installThreadCounts } from './manager/sidebar-count';
 import { installCollectionIcons } from './manager/sidebar-icon';
@@ -16,6 +18,7 @@ import { installManagerTheme } from './manager/theme';
 
 const COLLECTION_TOOL_ID = `${ADDON_ID}/collections`;
 const COLLECTION_DIALOGS_ID = `${ADDON_ID}/collection-dialogs`;
+const BACK_TO_COLLECTION_ID = `${ADDON_ID}/back-to-collection`;
 
 /** Wraps the preview so the collection page's menu can open the manager's dialogs with no toolbar shown. */
 function WithCollectionDialogs({ children }: { children?: React.ReactNode }) {
@@ -45,6 +48,17 @@ addons.register(ADDON_ID, (api) => {
   installManagerTheme(channel as ChannelLike);
   // Storybook's zoom stays at 100% on collection pages, where its toolbar is hidden.
   holdStorybookZoomOnCollections(api, [STORY_CHANGED, STORY_SPECIFIED]);
+
+  // The selected frame on a collection page is in the URL (`frame`); a story opened from a frame gets
+  // "Back to <collection>" in the toolbar. Both only navigate, so read-only pages have them too.
+  const selection = installFrameSelection(api, channel as ChannelLike);
+  channel.on(STORY_CHANGED, () => selection.storyChanged());
+  addons.add(BACK_TO_COLLECTION_ID, {
+    type: types.TOOL,
+    title: 'Back to collection',
+    match: ({ viewMode }) => viewMode === 'story' || viewMode === 'docs',
+    render: () => <BackToCollectionTool selection={selection} />,
+  });
 
   if (!hasCollectionServer) return;
 
