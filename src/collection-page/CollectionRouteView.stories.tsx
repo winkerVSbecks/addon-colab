@@ -415,7 +415,7 @@ export const CanvasPlaced: Story = {
 /**
  * A collection in a static build (`storybook build`), bundled at build time: it pans, zooms and opens
  * stories, and its threads can be read, but nothing in it can be changed, so the page offers no way to
- * (no Arrange menu, collection menu, grips, width handles, viewport menus or Remove) and sends nothing.
+ * (no Arrange menu, collection menu, grips, resize handles, viewport menus or Remove) and sends nothing.
  */
 export const ReadOnly: Story = {
   name: 'Read-only (static build)',
@@ -445,6 +445,8 @@ export const ReadOnly: Story = {
     await expect(page.queryByRole('button', { name: 'Remove' })).toBeNull();
     await expect(canvasElement.querySelector('[data-colab-item-grip]')).toBeNull();
     await expect(canvasElement.querySelector('[data-colab-width-handle]')).toBeNull();
+    await expect(canvasElement.querySelector('[data-colab-height-handle]')).toBeNull();
+    await expect(canvasElement.querySelector('[data-colab-corner-handle]')).toBeNull();
     await expect(canvasElement.querySelector('[data-colab-viewport-menu]')).toBeNull();
     await expect(canvasElement.querySelector('[data-colab-viewport-label]')).not.toBeNull();
     const [toggle] = page.getAllByRole('switch', { name: /^Comments: show threads, 0 open/ });
@@ -501,6 +503,59 @@ export const CanvasBackground: Story = {
     });
     await userEvent.keyboard('{Escape}');
     await waitFor(() => expect(button).toHaveAttribute('aria-expanded', 'false'));
+  },
+};
+
+/**
+ * Story heights on the canvas. The first story has a saved height (120px), so it scrolls inside it;
+ * the second is as tall as it renders. The height handle on a story's bottom edge sets its height and
+ * saves it once the keys stop (`setItemHeight`); double-click goes back to fit (null). The corner
+ * handle (bottom right) does width and height in one drag.
+ */
+export const CanvasHeights: Story = {
+  name: 'Canvas, story heights',
+  beforeEach: () => {
+    sent.length = 0;
+  },
+  args: {
+    renderCollection: (collection) => <CollectionPage collection={collection} channel={answering} />,
+    state: {
+      kind: 'ready',
+      collection: {
+        ...collectionWith('canvas'),
+        items: [
+          { id: 'item_0', storyId: 'example-page--logged-out', position: { x: 0, y: 0 }, height: 120 },
+          { id: 'item_1', storyId: 'example-button--primary', position: { x: 560, y: 0 } },
+        ],
+      },
+    },
+  },
+  parameters: { paneHeight: 560 },
+  play: async ({ canvasElement }) => {
+    const root = canvasElement.querySelector<HTMLElement>('[data-colab-canvas]')!;
+    const item = (id: string) => root.querySelector<HTMLElement>(`[data-colab-item="${id}"]`)!;
+    const handle = (id: string) => item(id).querySelector<HTMLElement>('[data-colab-height-handle]')!;
+    const heightWrites = () => sent.filter((request) => request.op === 'setItemHeight').map(({ args }) => args);
+
+    await expect(handle('item_0')).toHaveAttribute('role', 'slider');
+    await expect(handle('item_0')).toHaveAttribute('aria-valuenow', '120');
+    await expect(item('item_0').querySelector('[data-colab-corner-handle]')).not.toBeNull();
+
+    // Keys change the height at once and save it once they stop, in one write.
+    handle('item_0').focus();
+    await userEvent.keyboard('{Shift>}{ArrowDown}{/Shift}{ArrowDown}');
+    await expect(handle('item_0')).toHaveAttribute('aria-valuenow', '180');
+    await expect(item('item_0').querySelector('[data-colab-height-label]')!.textContent).toBe('180 px');
+    await waitFor(() =>
+      expect(heightWrites()).toEqual([{ collectionId: 'checkout-review', itemId: 'item_0', height: 180 }]),
+    );
+
+    // Double-click goes back to fit: the saved height is removed.
+    await userEvent.dblClick(handle('item_0'));
+    await waitFor(() =>
+      expect(heightWrites().at(-1)).toEqual({ collectionId: 'checkout-review', itemId: 'item_0', height: null }),
+    );
+    await waitFor(() => expect(handle('item_0').getAttribute('aria-valuetext')).toContain('fits the story'));
   },
 };
 

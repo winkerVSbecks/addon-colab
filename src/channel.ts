@@ -156,6 +156,14 @@ export interface CollectionOperations {
     result: { collection: CollectionFile; item: StoryItem };
   };
   /**
+   * One story's height on the canvas view (its body, in px; it scrolls inside); `null` lets it follow
+   * the story's own height again.
+   */
+  setItemHeight: {
+    args: { collectionId: string; itemId: string; height: number | null };
+    result: { collection: CollectionFile; item: StoryItem };
+  };
+  /**
    * Places stories on the canvas view, in one write: each entry sets an item's position, or with
    * `null` removes it (the canvas then lays the story out automatically). Entries that change nothing
    * are skipped; when none changes anything, nothing is written.
@@ -235,6 +243,7 @@ export const COLLECTION_OPERATIONS = [
   'moveItem',
   'setItemNote',
   'setItemViewport',
+  'setItemHeight',
   'setItemPositions',
   'addThread',
   'addReply',

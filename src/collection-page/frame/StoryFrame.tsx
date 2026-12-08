@@ -29,6 +29,11 @@ import { forwardZoomWheel } from './zoom-wheel';
 const PLACEHOLDER_HEIGHT = 160;
 const MIN_BODY_HEIGHT = 40;
 
+/** The height a frame's body is drawn at: `height` when given, else the story's measured height. */
+export function storyBodyHeight(height: number | undefined, measured: number | undefined): number {
+  return Math.max(MIN_BODY_HEIGHT, height ?? measured ?? PLACEHOLDER_HEIGHT);
+}
+
 interface StoryFrameProps {
   storyId: string;
   /** Width of the story in CSS pixels. */
@@ -200,7 +205,9 @@ export function StoryFrame({
     if (status.kind === 'ready' || status.kind === 'missing' || status.kind === 'error') handleRef.current?.release();
   }, [status.kind]);
 
-  // Follow the preview's state and size while the iframe is mounted.
+  // Follow the preview's state and size while the iframe is mounted. A height being dragged changes
+  // on every move; only whether there is one matters here.
+  const fixedHeight = height !== undefined;
   useEffect(() => {
     const iframe = iframeRef.current;
     if (!mounted || !iframe) return;
@@ -225,7 +232,7 @@ export function StoryFrame({
       if (!doc?.body) return;
       const previewDoc = doc;
       if (!live) closePaused = openPausedFrame(iframe, doc);
-      if (height !== undefined && !doc.getElementById(SCROLL_STYLE_ID)) {
+      if (fixedHeight && !doc.getElementById(SCROLL_STYLE_ID)) {
         // The story scrolls inside a fixed-height frame; reaching its end must not scroll the page.
         const style = doc.createElement('style');
         style.id = SCROLL_STYLE_ID;
@@ -273,13 +280,13 @@ export function StoryFrame({
       closePaused?.();
       iframe.removeEventListener('load', attach);
     };
-  }, [mounted, src, boot, height, live]);
+  }, [mounted, src, boot, fixedHeight, live]);
 
   const retry = useCallback(() => setBoot((value) => value + 1), []);
 
   const titles = storyFrameTitles(storyId, story);
   const settledHeight = status.kind === 'missing' || status.kind === 'error' ? undefined : measured;
-  const bodyHeight = Math.max(MIN_BODY_HEIGHT, height ?? settledHeight ?? PLACEHOLDER_HEIGHT);
+  const bodyHeight = storyBodyHeight(height, settledHeight);
 
   return (
     <div ref={rootRef}>

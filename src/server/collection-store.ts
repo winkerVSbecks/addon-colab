@@ -54,6 +54,7 @@ import {
   setCollectionViewport,
   clearStoryItemViewports,
   setStoryItemNote,
+  setStoryItemHeight,
   setStoryItemPositions,
   setStoryItemViewport,
   storyItemSchema,
@@ -733,6 +734,18 @@ export function createCollectionStore(options: CollectionStoreOptions): Collecti
         return { collection: next, result: item, unchanged: sameViewport(before.viewport, item.viewport) };
       });
       return { collection: collection, item: result };
+    },
+
+    async setItemHeight({ collectionId, itemId, height }) {
+      assertItemId(itemId, 'itemId');
+      const input = parseInput(storyItemSchema.shape.height.unwrap().nullable(), height, 'height');
+      const { collection, result } = await mutate(collectionId, (current) => {
+        const next = setStoryItemHeight(current, itemId, input);
+        const item = next.items.find((i) => i.id === itemId)!;
+        const before = current.items.find((i) => i.id === itemId)!;
+        return { collection: next, result: item, unchanged: before.height === item.height };
+      });
+      return { collection, item: result };
     },
 
     async setItemPositions({ collectionId, positions }) {
