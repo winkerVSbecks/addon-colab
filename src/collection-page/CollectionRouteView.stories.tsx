@@ -561,7 +561,8 @@ export const CanvasHeights: Story = {
 
 /**
  * Undo and redo: Cmd/Ctrl+Z undoes and Shift+Cmd/Ctrl+Z redoes moves, Arrange layouts, widths tried
- * with the width handle and viewport choices. Quick arrow-key steps of one story are undone together.
+ * with the width handle, heights and viewport choices. Quick arrow-key steps of one story are undone
+ * together. (Corner drags and the reflow after "Apply to all stories": `pnpm check:browser undo`.)
  */
 export const UndoLayout: Story = {
   name: 'Undo layout changes',
@@ -631,6 +632,23 @@ export const UndoLayout: Story = {
     await undo();
     await waitFor(() => expect(marker()).toBeNull());
     handle.blur();
+
+    // A height set with the keys (saved once they stop), undone and redone.
+    const heightHandle = item('item_2').querySelector<HTMLElement>('[data-colab-height-handle]')!;
+    const fitted = heightHandle.getAttribute('aria-valuenow');
+    heightHandle.focus();
+    await userEvent.keyboard('{Shift>}{ArrowDown}{/Shift}');
+    await waitFor(() =>
+      expect(sent.filter((request) => request.op === 'setItemHeight').at(-1)?.args.itemId).toBe('item_2'),
+    );
+    const taller = heightHandle.getAttribute('aria-valuenow');
+    await expect(Number(taller)).toBeGreaterThan(Number(fitted));
+    await undo();
+    await waitFor(() => expect(heightHandle.getAttribute('aria-valuenow')).toBe(fitted));
+    await expect(sent.filter((request) => request.op === 'setItemHeight').at(-1)?.args.height).toBeNull();
+    await redo();
+    await waitFor(() => expect(heightHandle.getAttribute('aria-valuenow')).toBe(taller));
+    heightHandle.blur();
     await waitFor(() => expect(body.queryByTestId('tooltip')).toBeNull());
   },
 };
