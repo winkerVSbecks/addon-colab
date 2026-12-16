@@ -33,7 +33,7 @@ Each collection is a JSON file in your repository, so collections can be committ
 
 3. **Interact with a story.** Stories are paused when they load (animations stopped, no hot reload), so a collection of many stories stays quiet. Press **Live** in a story's header to make it live: click its buttons, type in its inputs, and see code changes hot-reload.
 
-4. **Comment.** Double-click a paused preview to play and inspect just that story. Click the highlighted element to open the composer, then press **Comment** to post. Press <kbd>Esc</kbd> to leave inspection and interact with the live story. See [Comments and threads](#comments-and-threads).
+4. **Comment.** Double-click what you want to comment on in a paused preview. A comment box opens there and the story stays paused. Write your comment and press **Comment** to post. You are now inspecting that story: click another element to comment on it too, or press <kbd>Esc</kbd> to stop. See [Comments and threads](#comments-and-threads).
 
    <picture>
      <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/winkerVSbecks/addon-colab/main/assets/screenshots/commenting-dark.png">
@@ -220,7 +220,7 @@ A thread is a conversation pinned to one of three places:
 
 ### Adding a comment
 
-1. Pins are visible by default. Double-click a paused preview or press <kbd>I</kbd> on its title to inspect it. This makes just that story live while clicks still pick elements. Press <kbd>Esc</kbd> after closing the composer to exit inspection and keep the story live. For collection-wide commenting, turn on **Comments** or press <kbd>C</kbd> to open the sidebar.
+1. Pins are visible by default. Double-click a paused preview to inspect just that story: the composer opens on what you double-clicked, and the story stays paused. Or press <kbd>I</kbd> on its title to make it live and inspect it, while clicks still pick elements. Press <kbd>Esc</kbd> after closing the composer to exit inspection; the story stays paused or live, as it was. For collection-wide commenting, turn on **Comments** or press <kbd>C</kbd> to open the sidebar.
 2. Point at what you want to comment on. The highlight shows what a click would pick, with a label such as `button “Sign up”`. Interactive elements win over what is inside them: pointing at a button's icon picks the button. Hold <kbd>Alt</kbd>/<kbd>⌥</kbd> to pick the exact element under the pointer instead.
 3. Click. A new pin marks the spot and a box opens beside it. Write your comment and press **Comment** or <kbd>⌘</kbd>/<kbd>Ctrl</kbd>+<kbd>Enter</kbd>. **Cancel** throws the draft away.
 
