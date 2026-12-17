@@ -477,6 +477,8 @@ interface RowProps {
   about: string;
   /** Before what the thread is about. */
   lead?: React.ReactNode;
+  /** `lead` in words, first in the row's spoken label. */
+  leadLabel?: string;
   /** After it: something to know about the element. */
   note?: string;
   expanded: boolean;
@@ -491,6 +493,7 @@ export function ThreadRow({
   thread,
   about,
   lead,
+  leadLabel,
   note,
   expanded,
   pin,
@@ -559,6 +562,7 @@ export function ThreadRow({
         aria-expanded={expanded}
         aria-controls={expanded ? region : undefined}
         aria-label={
+          (leadLabel ? leadLabel + '. ' : '') +
           authorLabel(thread.author) +
           ': ' +
           spokenExcerpt(thread.body) +

@@ -267,11 +267,14 @@ export const Marks: Story = {
     const ui = within(light!);
     const numbers = () => [...light!.querySelectorAll('[data-colab-mark-number]')].map((el) => el.textContent);
     await expect(numbers()).toEqual(['1']);
-    await expect(ui.getByRole('button', { name: /Same for this one.*not found on this page/ })).toBeVisible();
+    // The number is in the row's spoken label too, while its mark is there.
+    await expect(ui.getByRole('button', { name: /^Thread 1\. You: Log out should be/ })).toBeVisible();
+    await expect(ui.getByRole('button', { name: /^You: Same for this one.*not found on this page/ })).toBeVisible();
     const toggle = ui.getByRole('switch', { name: 'Show marks' });
     await userEvent.click(toggle);
     await expect(toggle).not.toBeChecked();
     await expect(numbers()).toEqual([]);
+    await expect(ui.getByRole('button', { name: /^You: Log out should be/ })).toBeVisible();
     await expect(ui.getByText(/Not found on this page/)).toBeVisible();
     await userEvent.click(toggle);
     await expect(numbers()).toEqual(['1']);

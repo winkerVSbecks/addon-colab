@@ -178,14 +178,15 @@ function CollectionThreads({
           const ref = { collectionId, threadId: thread.id };
           const expanded = thread.id === selectedId;
           const place = marks?.places.get(threadKey(ref));
+          const mark = marks?.show && place?.found ? place : null;
           return (
             <ThreadRow
               key={thread.id}
               thread={thread}
               about={aboutThread(thread)}
-              lead={
-                marks?.show && place?.found ? <MarkNumber data-colab-mark-number="">{place.number}</MarkNumber> : null
-              }
+              lead={mark && <MarkNumber data-colab-mark-number="">{mark.number}</MarkNumber>}
+              // As the mark's menu says it: "Open thread 3".
+              leadLabel={mark ? `Thread ${mark.number}` : undefined}
               note={place && !place.found ? 'Not found on this page' : undefined}
               expanded={expanded}
               readOnly={readOnly}
