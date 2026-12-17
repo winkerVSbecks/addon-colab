@@ -32,7 +32,8 @@ jobs:
     env:
       CHECKS: >-
         add comment-handoff edit external frame-geometry frame-links gestures guidance inspect
-        layout live-inspect live-zoom new-from-story paused return sidebar-count sidebar-icon tour
+        layout live-inspect live-zoom new-from-story paused return sidebar-count sidebar-icon
+        story-comments story-marks tour
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
