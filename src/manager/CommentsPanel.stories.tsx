@@ -268,6 +268,46 @@ export const Answering: Story = {
   },
 };
 
+/** Sending with the button leaves the focus in the reply box, ready for the next one. */
+export const SendWithButton: Story = {
+  args: { selected: { collectionId: 'checkout', threadId: 't-logout' } },
+  // Looks like `Answering`; only the focus matters.
+  parameters: { chromatic: { disableSnapshot: true } },
+  play: async ({ canvasElement }) => {
+    const [light] = await panes(canvasElement);
+    const ui = within(light!);
+    const box = ui.getByRole('textbox', { name: 'Reply' });
+    await userEvent.type(box, 'Looks right now.');
+    await userEvent.click(ui.getByRole('button', { name: 'Reply' }));
+    await waitFor(() => expect(ui.getByText('Looks right now.')).toBeVisible());
+    await expect(box).toHaveValue('');
+    await expect(box).toHaveFocus();
+    // The same from the keyboard: Tab to the button and press it.
+    await userEvent.type(box, 'One more thing.');
+    await userEvent.tab();
+    await expect(ui.getByRole('button', { name: 'Reply' })).toHaveFocus();
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() => expect(ui.getByText('One more thing.')).toBeVisible());
+    await expect(box).toHaveFocus();
+  },
+};
+
+/** A send that fails from the button keeps the text and the focus. */
+export const SendWithButtonFails: Story = {
+  args: { failing: ['addReply'], selected: { collectionId: 'checkout', threadId: 't-logout' } },
+  parameters: { chromatic: { disableSnapshot: true } },
+  play: async ({ canvasElement }) => {
+    const [light] = await panes(canvasElement);
+    const ui = within(light!);
+    const box = ui.getByRole('textbox', { name: 'Reply' });
+    await userEvent.type(box, 'Looks right now.');
+    await userEvent.click(ui.getByRole('button', { name: 'Reply' }));
+    await waitFor(() => expect(ui.getByText(/Reply not confirmed/)).toBeVisible());
+    await expect(box).toHaveValue('Looks right now.');
+    await expect(box).toHaveFocus();
+  },
+};
+
 /** The story is in no collection. */
 export const NoCollection: Story = {
   args: { collections: [] },

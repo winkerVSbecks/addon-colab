@@ -107,6 +107,23 @@ await list.locator('[data-colab-composer="reply"]').press('Enter');
 await soon('a reply on the canvas is in the panel', panel.getByText('From the canvas'));
 await page.screenshot({ path: `${OUT}/story-comments-light.png` });
 
+// The Send button, in the panel, the canvas's list and the pin's card: the focus ends in the reply box.
+for (const [name, scope, composer] of [
+  ['panel', panel, 'reply'],
+  ['canvas list', canvas, 'reply'],
+  ['pin card', canvas, 'pin-reply'],
+]) {
+  const box = scope.locator(`[data-colab-composer="${composer}"]`);
+  await box.fill(`Sent with the button: ${name}`);
+  await scope.locator(`[data-colab-submit="${composer}"]`).click();
+  await soon(`${name}: a reply sent with the button is in the panel`, panel.getByText(`Sent with the button: ${name}`));
+  await scope.locator(`[data-colab-composer="${composer}"]:not([readonly])`).waitFor();
+  check(
+    `${name}: the focus is in the empty reply box`,
+    await box.evaluate((el) => el.ownerDocument.activeElement === el && el.value === ''),
+  );
+}
+
 await card(panel, LOG_OUT.id).locator('[data-colab-thread-status-toggle="resolve"]').click();
 await soon('resolving in the panel lowers the count', page.locator('[data-colab-comments-count="1"]'));
 await canvas.locator('[data-colab-thread-filter="resolved"]').click();
@@ -263,7 +280,7 @@ const dark = await launch({ dpr: 2, width: 1400, height: 900, colorScheme: 'dark
 await dark.page.goto(`${SB}/?path=/story/${STORY}`);
 await dark.page.getByRole('tab', { name: /^Comments/ }).click();
 await dark.page.locator(`[data-colab-thread-row="${LOG_OUT.id}"]`).click();
-await dark.page.getByText('From the canvas').waitFor();
+await dark.page.getByText('Sent with the button: pin card').waitFor();
 await dark.page.screenshot({ path: `${OUT}/story-comments-dark.png` });
 check('no page errors (dark)', dark.errors.length === 0, dark.errors);
 await dark.browser.close();

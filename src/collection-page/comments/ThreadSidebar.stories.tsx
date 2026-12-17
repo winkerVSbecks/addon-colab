@@ -308,6 +308,24 @@ export const ReadOnly: Story = { args: { readOnly: true, openId: 't-logout' } };
 /** A conversation open, with Resolve, the agent's messages set apart, and the reply box. */
 export const Conversation: Story = { args: { openId: 't-logout' } };
 
+/** Sending with the button leaves the focus in the reply box, ready for the next one. */
+export const SendWithButton: Story = {
+  args: { openId: 't-logout' },
+  // Looks like `Conversation`; only the focus matters.
+  parameters: { chromatic: { disableSnapshot: true } },
+  play: async ({ canvasElement, args }) => {
+    const [light] = sidebars(canvasElement);
+    const ui = within(light!);
+    const box = ui.getByRole('textbox', { name: 'Reply' });
+    await userEvent.type(box, 'Looks right now.');
+    await userEvent.click(ui.getByRole('button', { name: 'Reply' }));
+    await waitFor(() => expect(ui.getByText('Looks right now.')).toBeVisible());
+    await expect(args.onReply).toHaveBeenCalledTimes(1);
+    await expect(box).toHaveValue('');
+    await expect(box).toHaveFocus();
+  },
+};
+
 /** Larger histories can be expanded and folded without leaving the list. */
 export const LongThread: Story = {
   args: { threads: [long, ...populated], openId: 't-long' },

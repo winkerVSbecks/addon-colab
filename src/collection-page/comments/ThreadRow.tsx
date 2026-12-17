@@ -409,7 +409,11 @@ function Reply({ text, busy, error, onChange, onSend, popup = false }: ReplyProp
           title="Reply (Enter)"
           data-colab-submit={name}
           disabled={disabled}
-          onClick={onSend}
+          onClick={() => {
+            // Sending disables this button, and a disabled button drops the focus to the page.
+            field.current?.focus({ preventScroll: true });
+            onSend();
+          }}
         >
           <ArrowUpIcon
             size={18}
