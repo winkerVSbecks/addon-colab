@@ -56,8 +56,8 @@
     "start": "run-p build:watch \"storybook --quiet\"",
     "screenshots": "node scripts/readme-screenshots.mjs",
     "storybook": "storybook dev -p 6006",
-    "test": "vitest run --project unit",
-    "test:stories": "vitest run --project storybook --project real-input",
+    "test": "vitest run",
+    "test:stories": "vitest run --config vitest.stories.config.ts",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit"
   },
