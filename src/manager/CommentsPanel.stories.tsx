@@ -27,7 +27,8 @@ import { replyDraftsFor } from '../collection-page/comments/reply-drafts';
 import type { FrameSelectionAnswer } from '../frame-selection';
 import { withLightAndDark } from '../stories-support';
 import { CommentsPanel, CommentsTitle } from './CommentsPanel';
-import { type ThreadRef, createStoryThreads } from './story-threads';
+import type { StoryMarksState } from './story-marks';
+import { type ThreadRef, createStoryThreads, threadKey } from './story-threads';
 
 const STORY = 'example-header--logged-in';
 const NOW = Date.now();
@@ -166,11 +167,13 @@ interface PanelStoryProps {
   readOnly?: boolean;
   /** Operations the server refuses. */
   failing?: string[];
+  /** Where the threads' elements are on the story; without it, the panel has no marks to switch. */
+  places?: StoryMarksState['places'];
   onOpenCollection: (target: FrameSelectionAnswer) => void;
 }
 
 /** The panel under its tab title, on a real thread store. */
-function PanelStory({ collections, selected, readOnly, failing = [], onOpenCollection }: PanelStoryProps) {
+function PanelStory({ collections, selected, readOnly, failing = [], places, onOpenCollection }: PanelStoryProps) {
   const [threads] = useState(() => {
     const store = createStoryThreads(fakeServer(collections, failing));
     store.showStory(STORY);
@@ -182,6 +185,7 @@ function PanelStory({ collections, selected, readOnly, failing = [], onOpenColle
     return (id?: string) => drafts.get(id!) ?? drafts.set(id!, replyDraftsFor()).get(id!)!;
   });
   const state = useSyncExternalStore(threads.subscribe, threads.getState);
+  const [show, setShow] = useState(true);
   return (
     <Frame>
       <Tab>
@@ -193,6 +197,7 @@ function PanelStory({ collections, selected, readOnly, failing = [], onOpenColle
           state={state}
           readOnly={readOnly}
           onOpenCollection={onOpenCollection}
+          marks={places && { show, places, setShow }}
           draftsFor={draftsFor}
         />
       </Body>
@@ -238,6 +243,38 @@ export const SeveralCollections: Story = {
       itemId: null,
       threadId: 't-logout',
     });
+  },
+};
+
+/** Threads with a mark on the story carry its number; one whose element is not on the page says so. */
+export const Marks: Story = {
+  args: {
+    collections: [
+      collection('checkout', 'Checkout review', [
+        thread('t-logout', 'user', 'Log out should be a secondary button.', 90, { anchor: logOut }),
+        thread('t-gone', 'user', 'Same for this one.', 80, { anchor: logOut }),
+        thread('t-name', 'agent', 'Should a long name wrap, or be cut with an ellipsis?', 45),
+      ]),
+    ],
+    places: new Map([
+      [threadKey({ collectionId: 'checkout', threadId: 't-logout' }), { number: 1, found: true }],
+      [threadKey({ collectionId: 'checkout', threadId: 't-gone' }), { number: 2, found: false }],
+    ]),
+  },
+  parameters: { paneHeight: 340 },
+  play: async ({ canvasElement }) => {
+    const [light] = await panes(canvasElement);
+    const ui = within(light!);
+    const numbers = () => [...light!.querySelectorAll('[data-colab-mark-number]')].map((el) => el.textContent);
+    await expect(numbers()).toEqual(['1']);
+    await expect(ui.getByRole('button', { name: /Same for this one.*not found on this page/ })).toBeVisible();
+    const toggle = ui.getByRole('switch', { name: 'Show marks' });
+    await userEvent.click(toggle);
+    await expect(toggle).not.toBeChecked();
+    await expect(numbers()).toEqual([]);
+    await expect(ui.getByText(/Not found on this page/)).toBeVisible();
+    await userEvent.click(toggle);
+    await expect(numbers()).toEqual(['1']);
   },
 };
 

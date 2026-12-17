@@ -52,6 +52,9 @@ export function sameThread(a: ThreadRef | null, b: ThreadRef | null): boolean {
   return a === b || (!!a && !!b && a.collectionId === b.collectionId && a.threadId === b.threadId);
 }
 
+/** A string that names the thread. */
+export const threadKey = ({ collectionId, threadId }: ThreadRef): string => JSON.stringify([collectionId, threadId]);
+
 export function openThreadCount(collections: readonly StoryInCollection[]): number {
   return collections.reduce((sum, { threads }) => sum + threads.filter(({ status }) => status === 'open').length, 0);
 }

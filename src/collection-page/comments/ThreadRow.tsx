@@ -475,6 +475,10 @@ function useReply(thread: Thread, drafts: ReplyDrafts, onReply: RowProps['onRepl
 interface RowProps {
   thread: Thread;
   about: string;
+  /** Before what the thread is about. */
+  lead?: React.ReactNode;
+  /** After it: something to know about the element. */
+  note?: string;
   expanded: boolean;
   pin?: HTMLElement | null;
   readOnly: boolean;
@@ -483,7 +487,19 @@ interface RowProps {
   drafts: ReplyDrafts;
   onReply: (id: string, text: string, replyId: string) => Promise<boolean>;
 }
-export function ThreadRow({ thread, about, expanded, pin, readOnly, onToggle, onStatus, drafts, onReply }: RowProps) {
+export function ThreadRow({
+  thread,
+  about,
+  lead,
+  note,
+  expanded,
+  pin,
+  readOnly,
+  onToggle,
+  onStatus,
+  drafts,
+  onReply,
+}: RowProps) {
   const reply = useReply(thread, drafts, onReply);
   const [saving, setSaving] = useState(false);
   const [showAll, setShowAll] = useState(false);
@@ -548,6 +564,7 @@ export function ThreadRow({ thread, about, expanded, pin, readOnly, onToggle, on
           spokenExcerpt(thread.body) +
           '. ' +
           about +
+          (note ? ', ' + note.toLowerCase() : '') +
           '. ' +
           (count ? repliesLabel(count) : 'No replies') +
           (badge ? ', waiting on you' : '') +
@@ -569,10 +586,12 @@ export function ThreadRow({ thread, about, expanded, pin, readOnly, onToggle, on
           data-context={resolved || thread.anchor.type === 'element' ? '' : undefined}
           title={about}
         >
+          {lead}
           {[
             count && !expanded ? repliesLabel(count) : null,
             expanded ? null : badge,
             thread.anchor.type === 'element' ? describeTarget(thread.anchor.target) : null,
+            note,
             resolved ? 'Resolved' : null,
           ]
             .filter(Boolean)

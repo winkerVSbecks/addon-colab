@@ -2,12 +2,14 @@
  * The Comments panel and its tab, on the manager's state. Apart from `CommentsPanel.tsx` so that its
  * stories do not load Storybook's manager API.
  */
-import React, { useSyncExternalStore } from 'react';
+import React, { useEffect, useSyncExternalStore } from 'react';
 
 import { AddonPanel } from 'storybook/internal/components';
-import { useStorybookState } from 'storybook/manager-api';
+import { useStorybookApi, useStorybookState } from 'storybook/manager-api';
 
+import { COMMENTS_PANEL_ID } from '../constants';
 import { CommentsPanel, type CommentsPanelProps, CommentsTitle } from './CommentsPanel';
+import type { StoryMarks } from './story-marks';
 import { type StoryThreads, type StoryThreadsState, threadsOf, viewedStory } from './story-threads';
 
 /**
@@ -28,12 +30,28 @@ export function CommentsTitleHost({ threads }: { threads: StoryThreads }) {
 export function CommentsPanelHost({
   active,
   threads,
+  marks,
   ...props
-}: { active: boolean; threads: StoryThreads } & Pick<CommentsPanelProps, 'readOnly' | 'onOpenCollection'>) {
+}: { active: boolean; threads: StoryThreads; marks: StoryMarks } & Pick<
+  CommentsPanelProps,
+  'readOnly' | 'onOpenCollection'
+>) {
   const state = useViewedThreads(threads);
+  const { show, places } = useSyncExternalStore(marks.subscribe, marks.getState);
+  // Not `active`: Storybook keeps every panel mounted with `active` true, whichever is selected.
+  const api = useStorybookApi();
+  const showing = api.getIsPanelShown() && api.getSelectedPanel() === COMMENTS_PANEL_ID;
+  useEffect(() => {
+    marks.setActive(showing);
+    return () => marks.setActive(false);
+  }, [marks, showing]);
   return (
     <AddonPanel active={active} hasScrollbar={false}>
-      {active ? <CommentsPanel state={state} {...threads} {...props} /> : <></>}
+      {active ? (
+        <CommentsPanel state={state} marks={{ show, places, setShow: marks.setShow }} {...threads} {...props} />
+      ) : (
+        <></>
+      )}
     </AddonPanel>
   );
 }

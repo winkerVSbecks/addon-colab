@@ -9,8 +9,9 @@ import {
 import { addons, types } from 'storybook/manager-api';
 
 import { type ChannelLike, onCollectionChanged } from './channel';
-import { ADDON_ID, COLLECTION_RETARGET } from './constants';
+import { ADDON_ID, COLLECTION_RETARGET, COMMENTS_PANEL_ID } from './constants';
 import { isCollectionStoryId } from './collection-entry';
+import { storyDocument } from './collection-page/comments/story-dom';
 import { BackToCollectionTool } from './manager/BackToCollectionTool';
 import { CommentsPanelHost, CommentsTitleHost } from './manager/CommentsPanelHost';
 import { CollectionDialogHost, CollectionTool } from './manager/CollectionTool';
@@ -21,12 +22,12 @@ import { installFrameSelection } from './manager/frame-selection';
 import { leaveCollection, leaveRemovedCollection } from './manager/navigation';
 import { installThreadCounts } from './manager/sidebar-count';
 import { installCollectionIcons } from './manager/sidebar-icon';
+import { createStoryMarks } from './manager/story-marks';
 import { createStoryThreads, followStory } from './manager/story-threads';
 import { installManagerTheme } from './manager/theme';
 
 const COLLECTION_TOOL_ID = `${ADDON_ID}/collections`;
 const COLLECTION_DIALOGS_ID = `${ADDON_ID}/collection-dialogs`;
-const COMMENTS_PANEL_ID = `${ADDON_ID}/comments`;
 const BACK_TO_COLLECTION_ID = `${ADDON_ID}/back-to-collection`;
 
 /** Wraps the preview so the collection page's menu can open the manager's dialogs with no toolbar shown. */
@@ -82,6 +83,13 @@ addons.register(ADDON_ID, (api) => {
   // collections (`src/published-collections.ts`) and cannot be changed.
   const storyThreads = createStoryThreads(channel as ChannelLike);
   followStory(storyThreads, api, channel as ChannelLike);
+  // And where they point on the story, while the panel is showing.
+  const storyMarks = createStoryMarks({
+    threads: storyThreads,
+    channel: channel as ChannelLike,
+    getDocument: () => storyDocument(document.querySelector<HTMLIFrameElement>('#storybook-preview-iframe')),
+    openPanel: () => api.setSelectedPanel(COMMENTS_PANEL_ID),
+  });
   addons.add(COMMENTS_PANEL_ID, {
     type: types.PANEL,
     title: () => <CommentsTitleHost threads={storyThreads} />,
@@ -90,6 +98,7 @@ addons.register(ADDON_ID, (api) => {
       <CommentsPanelHost
         active={!!active}
         threads={storyThreads}
+        marks={storyMarks}
         readOnly={!hasCollectionServer}
         onOpenCollection={selection.open}
       />

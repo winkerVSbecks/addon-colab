@@ -4,7 +4,7 @@
  */
 import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
 
-import { Badge, Button } from 'storybook/internal/components';
+import { Badge, Button, Form } from 'storybook/internal/components';
 import { styled } from 'storybook/theming/emotion';
 
 import type { StoryInCollection, Thread } from '../collection-file';
@@ -14,7 +14,9 @@ import { openCountLabel } from '../collection-page/comments/thread-list';
 import { revealInList, useMinuteTick } from '../collection-page/comments/thread-ui';
 import { ThreadRow } from '../collection-page/comments/ThreadRow';
 import type { FrameSelectionAnswer } from '../frame-selection';
-import { type StoryThreads, type StoryThreadsState, openThreadCount } from './story-threads';
+import { MARK_COLORS } from './mark-style';
+import type { StoryMarks, StoryMarksState } from './story-marks';
+import { type StoryThreads, type StoryThreadsState, openThreadCount, threadKey } from './story-threads';
 
 const Root = styled.div(({ theme }) => ({
   display: 'flex',
@@ -48,6 +50,35 @@ const Note = styled.div(({ theme }) => ({
   color: theme.textMutedColor,
   '&[role="alert"]': { color: theme.color.defaultText, boxShadow: `inset 3px 0 ${theme.color.negative}` },
 }));
+
+const Header = styled.div(({ theme }) => ({
+  flex: 'none',
+  display: 'flex',
+  justifyContent: 'flex-end',
+  padding: '0 12px',
+  borderBottom: `1px solid ${theme.appBorderColor}`,
+  fontSize: theme.typography.size.s1,
+  '& label': { display: 'flex', alignItems: 'center', gap: 6, minHeight: 32, cursor: 'pointer' },
+  '& input': { margin: 0 },
+}));
+
+/** The number on the thread's mark, as the mark shows it. */
+const MarkNumber = styled.span(({ theme }) => {
+  const { accent, ink } = MARK_COLORS[theme.base === 'dark' ? 'dark' : 'light'];
+  return {
+    display: 'inline-block',
+    minWidth: 16,
+    marginRight: 6,
+    padding: '0 4px',
+    boxSizing: 'border-box',
+    borderRadius: 8,
+    background: accent,
+    color: ink,
+    fontSize: 10,
+    fontWeight: 700,
+    textAlign: 'center',
+  };
+});
 
 const GroupHead = styled.div(({ theme }) => ({
   position: 'sticky',
@@ -106,6 +137,8 @@ export interface CommentsPanelProps extends Pick<StoryThreads, 'select' | 'reply
   readOnly?: boolean;
   /** Opens a collection on a thread, or with the story's frame selected. */
   onOpenCollection: (target: FrameSelectionAnswer) => void;
+  /** The threads' marks on the story, with the switch that shows them. Without it, no switch. */
+  marks?: StoryMarksState & Pick<StoryMarks, 'setShow'>;
   /** Unsent replies, per collection. */
   draftsFor?: typeof replyDraftsFor;
 }
@@ -126,6 +159,7 @@ function CollectionThreads({
   reply,
   setStatus,
   onOpenCollection,
+  marks,
   draftsFor = replyDraftsFor,
 }: GroupProps) {
   const { id: collectionId, name, itemIds } = collection;
@@ -143,11 +177,16 @@ function CollectionThreads({
         {threads.map((thread) => {
           const ref = { collectionId, threadId: thread.id };
           const expanded = thread.id === selectedId;
+          const place = marks?.places.get(threadKey(ref));
           return (
             <ThreadRow
               key={thread.id}
               thread={thread}
               about={aboutThread(thread)}
+              lead={
+                marks?.show && place?.found ? <MarkNumber data-colab-mark-number="">{place.number}</MarkNumber> : null
+              }
+              note={place && !place.found ? 'Not found on this page' : undefined}
               expanded={expanded}
               readOnly={readOnly}
               drafts={drafts}
@@ -229,7 +268,7 @@ function NoThreads({
 
 export function CommentsPanel({ state, reload, setStatus, ...props }: CommentsPanelProps) {
   const { storyId, status, error, collections, selected } = state;
-  const { readOnly = false, select, onOpenCollection } = props;
+  const { readOnly = false, select, onOpenCollection, marks } = props;
   useMinuteTick();
   const listRef = useRef<HTMLDivElement>(null);
   const withThreads = collections.filter(({ threads }) => threads.length > 0);
@@ -256,7 +295,7 @@ export function CommentsPanel({ state, reload, setStatus, ...props }: CommentsPa
   });
 
   // Whoever selected the thread (a press here, or something else on the page), show it.
-  const selectedKey = selected && JSON.stringify([selected.collectionId, selected.threadId]);
+  const selectedKey = selected && threadKey(selected);
   const shown = !!selected && withThreads.some(({ id }) => id === selected.collectionId);
   useLayoutEffect(() => {
     const card = listRef.current?.querySelector('[data-colab-thread]');
@@ -281,6 +320,19 @@ export function CommentsPanel({ state, reload, setStatus, ...props }: CommentsPa
             Try again
           </Button>
         </Note>
+      )}
+      {marks && marks.places.size > 0 && (
+        <Header>
+          <label>
+            <Form.Checkbox
+              role="switch"
+              checked={marks.show}
+              data-colab-show-marks=""
+              onChange={(event: React.ChangeEvent<HTMLInputElement>) => marks.setShow(event.target.checked)}
+            />
+            Show marks
+          </label>
+        </Header>
       )}
       <List
         ref={listRef}
