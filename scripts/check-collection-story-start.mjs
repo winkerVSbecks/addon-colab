@@ -11,7 +11,7 @@
 //   open box create nothing;
 // - a draft stays with its story; a save in flight cannot be sent twice; a failed save keeps the text.
 // Writes screenshots to $OUT. Run with `pnpm check:browser story-start`.
-import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 
 import { check, COLLECTION_FILE, COLLECTION_URL, done, launch, readCollection, SB } from './collection-lib.mjs';
 import { elementPinCheck, showItem, startThread, writeCommentCollection } from './comments-lib.mjs';
@@ -27,6 +27,21 @@ const INBOX_FILE = new URL('inbox.json', COLLECTION_FILE);
 const SECOND_FILE = new URL('second.json', COLLECTION_FILE);
 const read = (file) => JSON.parse(readFileSync(file, 'utf8'));
 const settle = (ms = 600) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// The checks share one collections folder, and earlier ones leave collections that hold the same
+// stories. Set them aside so this check decides which collections each story is in, and put them
+// back when it ends.
+const ASIDE = new URL('../story-start-aside/', COLLECTION_FILE);
+const OWN = new URL('.', COLLECTION_FILE);
+const others = readdirSync(OWN).filter((name) => name.endsWith('.json') && !COLLECTION_FILE.href.endsWith(`/${name}`));
+mkdirSync(ASIDE, { recursive: true });
+for (const name of others) renameSync(new URL(name, OWN), new URL(name, ASIDE));
+process.on('exit', () => {
+  rmSync(INBOX_FILE, { force: true });
+  rmSync(SECOND_FILE, { force: true });
+  for (const name of others) if (existsSync(new URL(name, ASIDE))) renameSync(new URL(name, ASIDE), new URL(name, OWN));
+  rmSync(ASIDE, { recursive: true, force: true });
+});
 
 rmSync(INBOX_FILE, { force: true });
 rmSync(SECOND_FILE, { force: true });
