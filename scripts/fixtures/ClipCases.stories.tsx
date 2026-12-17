@@ -6,11 +6,12 @@ import React, { useLayoutEffect, useRef } from 'react';
 
 import type { Meta, StoryObj } from '@storybook/react-vite';
 
-type Draw = (target: (css?: string) => string, top: number) => string;
+type Draw = (target: (css?: string) => string, top: number, rect: (attributes?: string) => string) => string;
 
 const SIZE = 'width:90px;height:30px;';
 const SCROLLS = `${SIZE}overflow:auto;`;
 const box = (css: string, content: string) => `<div style="${css}">${content}</div>`;
+const svg = (attributes: string, content: string) => `<svg width="90" height="30" ${attributes}>${content}</svg>`;
 
 /** A fixed and an absolute target in a scroll box with `css`. */
 const containing = (css: string): Record<string, Draw> => ({
@@ -70,6 +71,19 @@ const CASES: Record<string, Draw> = {
   'scroll box at scale(2)': (target, top) => scaled(target, 2, top),
   'scroll box at scale(.5)': (target, top) => scaled(target, 0.5, top),
   'contain: paint, no overflow': (target) => box(`${SIZE}contain:paint`, target()),
+  'shape in an svg': (_, __, rect) => svg('', rect()),
+  'shape in a block svg': (_, __, rect) => svg('style="display:block"', rect()),
+  'shape in a group in an svg': (_, __, rect) => svg('', `<g style="overflow:hidden">${rect()}</g>`),
+  'shape in an svg that shows its overflow': (_, __, rect) => svg('style="overflow:visible"', rect()),
+  'shape in an svg in an svg': (_, __, rect) =>
+    `<svg width="100" height="70" viewBox="0 0 50 35"><svg width="45" height="15" viewBox="0 0 90 30">${rect()}</svg></svg>`,
+  'shape with position: fixed in an svg': (_, __, rect) => svg('', rect('style="position:fixed"')),
+  'fixed in a foreignObject': (target) =>
+    svg('', `<foreignObject width="90" height="70">${target('position:fixed')}</foreignObject>`),
+  'shape in an svg in a foreignObject': (_, __, rect) =>
+    `<svg width="90" height="70"><foreignObject x="5" width="80" height="70">${svg('', rect())}</foreignObject></svg>`,
+  'shape in an svg in a scroll box': (_, __, rect) =>
+    box(SCROLLS, `<svg width="90" height="70" style="display:block">${rect()}</svg>`),
 };
 
 function scaled(target: (css?: string) => string, scale: number, top: number) {
@@ -91,7 +105,8 @@ function ClipCases() {
       const id = `data-testid="clip-${index}-${where}" data-case="${name.replaceAll('"', '')} / ${where}"`;
       const target = (css = '') =>
         `<b ${id} style="display:block;width:20px;height:10px;margin-top:${top}px;background:#0a7;${css}"></b>`;
-      return `<div style="height:75px">${draw(target, top)}</div>`;
+      const rect = (attributes = '') => `<rect ${id} y="${top}" width="20" height="10" fill="#0a7" ${attributes}/>`;
+      return `<div style="height:75px">${draw(target, top, rect)}</div>`;
     }),
   );
   return (

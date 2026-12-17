@@ -267,6 +267,41 @@ describe('storyClipRect', () => {
     });
   });
 
+  describe('and a shape in an svg', () => {
+    const HIDES = 'overflow-x: hidden; overflow-y: hidden';
+    const clipOf = (html: string, inner = {}) => {
+      document.body.innerHTML = `<div id="storybook-root">${html}</div>`;
+      for (const [side, value] of Object.entries(inner))
+        Object.defineProperty(document.getElementById('inner')!, side, { value: { baseVal: { value } } });
+      const outer = document.querySelector('svg')!;
+      rect(outer, 10, 20, 100, 40);
+      // happy-dom gives an svg neither of these.
+      Object.defineProperties(outer, { clientLeft: { value: 0 }, clientTop: { value: 0 } });
+      outer.getScreenCTM = () => ({ a: 2, b: 0, c: 0, d: 2, e: 10, f: 20 }) as DOMMatrix;
+      return storyClipRect(document.getElementById('shape')!);
+    };
+    const inside = { left: 10, top: 20, width: 100, height: 40 };
+
+    it('is the svg, inline or not, whatever position the shape has', () => {
+      expect(clipOf(`<svg style="display: inline; ${HIDES}"><rect id="shape" /></svg>`)).toEqual(inside);
+      expect(clipOf(`<svg style="display: block; ${HIDES}"><rect id="shape" /></svg>`)).toEqual(inside);
+      expect(
+        clipOf(`<svg style="display: inline; ${HIDES}"><rect id="shape" style="position: fixed" /></svg>`),
+      ).toEqual(inside);
+      expect(clipOf('<svg style="display: inline"><rect id="shape" /></svg>')).toBeNull();
+    });
+
+    it('is not a group, which does not clip', () => {
+      expect(clipOf(`<svg style="display: inline"><g style="${HIDES}"><rect id="shape" /></g></svg>`)).toBeNull();
+    });
+
+    it('is an svg in the svg, at its place there', () => {
+      const html = `<svg style="display: inline"><svg id="inner" style="${HIDES}"><rect id="shape" /></svg></svg>`;
+      const at = { x: 5, y: 5, width: 30, height: 10 };
+      expect(clipOf(html, at)).toEqual({ left: 20, top: 30, width: 60, height: 20 });
+    });
+  });
+
   it('is null when nothing inside the story clips the element', () => {
     document.body.innerHTML = `<div id="storybook-root"><p><button id="b">Reply</button></p></div>`;
     expect(storyClipRect(document.getElementById('b')!)).toBeNull();

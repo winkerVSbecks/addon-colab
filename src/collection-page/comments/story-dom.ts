@@ -236,20 +236,45 @@ export function storyClipRect(element: Element): Rect | null {
     const style = win.getComputedStyle(box);
     // Has no box of its own, so it neither clips nor holds anything.
     if (style.display === 'contents') continue;
-    if (!holds(style, position)) continue;
+    // An svg holds everything in it, and clips like a box also when it is inline. Its groups do not clip.
+    const inSvg = box.namespaceURI === SVG_NAMESPACE;
+    if (!inSvg && !holds(style, position)) continue;
     position = style.position;
-    if (style.display === 'inline') continue;
+    if (inSvg ? !SVG_VIEWPORTS.has(box.localName) : style.display === 'inline') continue;
     if (!clipsContent(style.overflowX, style.overflowY)) continue;
-    const r = box.getBoundingClientRect();
-    const inner: Rect = {
-      left: r.left + box.clientLeft,
-      top: r.top + box.clientTop,
-      width: box.clientWidth,
-      height: box.clientHeight,
-    };
+    const inner = insideOf(box);
     clip = clip ? intersectRects(clip, inner) : inner;
   }
   return clip;
+}
+
+const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
+const SVG_VIEWPORTS = new Set(['svg', 'foreignObject']);
+
+/** The area a box shows its content in, in story client pixels. */
+function insideOf(box: Element): Rect {
+  const parent = box.parentElement;
+  const nested =
+    box.localName === 'svg' && parent?.namespaceURI === SVG_NAMESPACE && parent.localName !== 'foreignObject';
+  const matrix = nested && (parent as Element as SVGGraphicsElement).getScreenCTM();
+  if (matrix) {
+    // An svg in an svg has no client size, and its bounding rect is that of its shapes.
+    const svg = box as SVGSVGElement;
+    const [x, y, width, height] = [svg.x, svg.y, svg.width, svg.height].map(({ baseVal }) => baseVal.value);
+    return {
+      left: matrix.e + matrix.a * x!,
+      top: matrix.f + matrix.d * y!,
+      width: matrix.a * width!,
+      height: matrix.d * height!,
+    };
+  }
+  const r = box.getBoundingClientRect();
+  return {
+    left: r.left + box.clientLeft,
+    top: r.top + box.clientTop,
+    width: box.clientWidth,
+    height: box.clientHeight,
+  };
 }
 
 /** Whether a box with this style moves and clips an element in it that has `position`. */
