@@ -36,7 +36,7 @@ import { sortComments } from '../collection-page/comments/comment-pins';
 import { resolveTarget, selectorFor } from '../collection-page/comments/element-target';
 import { isClippedAway, storyRoot } from '../collection-page/comments/story-dom';
 import { spokenExcerpt } from '../collection-page/comments/thread-list';
-import { isOnDark, markStyles } from './mark-style';
+import { type AtEdge, isOnDark, markStyles, storyEdges } from './mark-style';
 import { type StoryThreads, type ThreadRef, sameThread, threadKey } from './story-threads';
 
 /**
@@ -86,6 +86,7 @@ interface Geometry {
   dark: boolean;
   /** Scrolled out of a box inside the story. */
   clipped: boolean;
+  atEdge: AtEdge;
 }
 
 interface Mark {
@@ -99,15 +100,19 @@ function documentSelector(element: Element, root: Element): string {
   return `#storybook-root ${selectorFor(element, root).replace(/^:scope /, '')}`;
 }
 
+const NOWHERE: Geometry = { key: '', dark: false, clipped: false, atEdge: { top: false, right: false } };
+
 function geometryOf(element: Element): Geometry {
   const win = element.ownerDocument.defaultView;
   const { left, top, width, height } = element.getBoundingClientRect();
-  if (!win || !element.isConnected || width === 0 || height === 0) return { key: '', dark: false, clipped: false };
+  if (!win || !element.isConnected || width === 0 || height === 0) return NOWHERE;
   const fixed = win.getComputedStyle(element).position === 'fixed';
   const box = [left + (fixed ? 0 : win.scrollX), top + (fixed ? 0 : win.scrollY), width, height];
   const dark = isOnDark(element);
   const clipped = isClippedAway(element);
-  return { key: [...box.map((value) => value.toFixed(1)), dark, clipped].join(), dark, clipped };
+  const atEdge = storyEdges(element, fixed);
+  const key = [...box.map((value) => value.toFixed(1)), dark, clipped, atEdge.top, atEdge.right].join();
+  return { key, dark, clipped, atEdge };
 }
 
 export function createStoryMarks({
@@ -228,6 +233,7 @@ export function createStoryMarks({
             more: entries.length > 1,
             dark: geometry.dark,
             focused: !!chosen,
+            atEdge: geometry.atEdge,
           }),
           menu: [
             entries.map(({ ref, number, thread }) => ({

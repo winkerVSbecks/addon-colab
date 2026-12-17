@@ -1,7 +1,8 @@
 /**
  * How a thread's mark looks on the story: a ring around the element with a numbered pin on its top-right
  * corner. Storybook's highlight boxes have no content, only CSS, so the mark is a border image: one SVG cut
- * into nine slices, with the pin in the top-right one, drawn outside the box.
+ * into nine slices, with the pin in the top-right one, drawn outside the box. At the story's top or right edge
+ * there is no room outside, so there the pin moves inside the corner.
  */
 
 /** Accent, the outline around the pin, and the digit, on a light and on a dark background. */
@@ -10,22 +11,37 @@ export const MARK_COLORS = {
   dark: { accent: '#4cb3ff', ring: '#1b1c1d', ink: '#0b1b26' },
 } as const;
 
-// 24px corners around a 1px middle that stretches. The box's edge is 12px in.
-const CORNER = 24;
-const SIZE = CORNER * 2 + 1;
-const OUTSET = 12;
+/** The edges of the story an element is at, so that a pin on that side of its corner would be cut off. */
+export interface AtEdge {
+  top: boolean;
+  right: boolean;
+}
 
-function markImage(label: string, dark: boolean, focused: boolean): string {
+/** The pin's radius, with its outline: the room it needs outside the box. */
+export const PIN_RADIUS = 11;
+// The slices around a 1px middle that stretches: the top and right ones hold the pin.
+const PIN_SLICE = 24;
+const PLAIN_SLICE = 16;
+const SIZE = PLAIN_SLICE + 1 + PIN_SLICE;
+/** How far the image reaches outside the box; at an edge of the story, only the ring does. */
+const OUTSET = 12;
+const EDGE_OUTSET = 2;
+const SLICES = [PIN_SLICE, PIN_SLICE, PLAIN_SLICE, PLAIN_SLICE];
+
+const outsets = ({ top, right }: AtEdge) => [top ? EDGE_OUTSET : OUTSET, right ? EDGE_OUTSET : OUTSET, OUTSET, OUTSET];
+
+function markImage(label: string, dark: boolean, focused: boolean, atEdge: AtEdge): string {
   const { accent, ring, ink } = MARK_COLORS[dark ? 'dark' : 'light'];
   const stroke = focused ? 4 : 2;
-  const inset = OUTSET - stroke / 2;
-  const side = SIZE - inset * 2;
+  const [top = 0, right = 0, bottom = 0, left = 0] = outsets(atEdge);
+  const cx = SIZE - right - (atEdge.right ? PIN_RADIUS : 0);
+  const cy = top + (atEdge.top ? PIN_RADIUS : 0);
   const fontSize = label.length > 2 ? 9 : label.length > 1 ? 11 : 13;
   const svg =
     `<svg xmlns="http://www.w3.org/2000/svg" width="${SIZE}" height="${SIZE}" viewBox="0 0 ${SIZE} ${SIZE}">` +
-    `<rect x="${inset}" y="${inset}" width="${side}" height="${side}" rx="3" fill="none" stroke="${accent}" stroke-width="${stroke}"/>` +
-    `<circle cx="37" cy="12" r="10" fill="${accent}" stroke="${ring}" stroke-width="2"/>` +
-    `<text x="37" y="${12 + fontSize * 0.36}" font-family="Arial,Helvetica,sans-serif" font-size="${fontSize}" font-weight="700" text-anchor="middle" fill="${ink}">${label}</text>` +
+    `<rect x="${left}" y="${top}" width="${SIZE - left - right}" height="${SIZE - top - bottom}" rx="3" fill="none" stroke="${accent}" stroke-width="${stroke}"/>` +
+    `<circle cx="${cx}" cy="${cy}" r="${PIN_RADIUS - 1}" fill="${accent}" stroke="${ring}" stroke-width="2"/>` +
+    `<text x="${cx}" y="${cy + fontSize * 0.36}" font-family="Arial,Helvetica,sans-serif" font-size="${fontSize}" font-weight="700" text-anchor="middle" fill="${ink}">${label}</text>` +
     '</svg>';
   return `url("data:image/svg+xml,${encodeURIComponent(svg)}")`;
 }
@@ -36,22 +52,25 @@ export function markStyles({
   more,
   dark,
   focused,
+  atEdge,
 }: {
   number: number;
   more: boolean;
   dark: boolean;
   focused: boolean;
+  atEdge: AtEdge;
 }): Record<'styles' | 'hoverStyles' | 'focusStyles', Record<string, string>> {
   const label = `${number > 99 ? 99 : number}${more || number > 99 ? '+' : ''}`;
   const tint = `${MARK_COLORS[dark ? 'dark' : 'light'].accent}22`;
+  const px = (values: number[]) => values.map((value) => `${value}px`).join(' ');
   const look = (strong: boolean) => ({
     borderStyle: 'solid',
     borderWidth: '0px',
     borderColor: 'transparent',
-    borderImageSource: markImage(label, dark, strong),
-    borderImageSlice: String(CORNER),
-    borderImageWidth: `${CORNER}px`,
-    borderImageOutset: `${OUTSET}px`,
+    borderImageSource: markImage(label, dark, strong, atEdge),
+    borderImageSlice: SLICES.join(' '),
+    borderImageWidth: px(SLICES),
+    borderImageOutset: px(outsets(atEdge)),
     borderImageRepeat: 'stretch',
     // Set either way: Storybook resets only `background` between states.
     backgroundColor: strong ? tint : 'transparent',
@@ -90,4 +109,17 @@ export function isOnDark(element: Element): boolean {
     if (dark !== null) return dark;
   }
   return false;
+}
+
+/**
+ * Which edges of the story `element` is at. Of the story, not of what is scrolled into view: a pin cut off by
+ * scrolling comes back by scrolling.
+ */
+export function storyEdges(element: Element, fixed: boolean): AtEdge {
+  const { documentElement: page, defaultView: win } = element.ownerDocument;
+  const rect = element.getBoundingClientRect();
+  const top = rect.top + (fixed ? 0 : (win?.scrollY ?? 0));
+  const right = rect.right + (fixed ? 0 : (win?.scrollX ?? 0));
+  const width = fixed || right <= page.clientWidth ? page.clientWidth : page.scrollWidth;
+  return { top: top < PIN_RADIUS, right: width - right < PIN_RADIUS };
 }

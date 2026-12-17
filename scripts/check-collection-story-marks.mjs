@@ -3,6 +3,7 @@
 // - a mark's menu opens its thread; a thread chosen in the panel scrolls to its element and stands out;
 // - a mark follows its element: moved by a neighbour, scrolled (page and inner box), resized, zoomed;
 // - an element scrolled out of a box inside the story has no mark, and what is drawn there keeps its clicks;
+// - the number shows in full on an element at the top or right edge of the story;
 // - a thread whose element goes (hot reload, args) loses its mark and is listed as not found;
 // - the switch, another panel, a hidden panel, another story and a docs page give the story its clicks back,
 //   and leave other addons' highlights alone;
@@ -179,6 +180,56 @@ await page.setViewportSize({ width: 1000, height: 900 });
 await follows('window resized: the mark follows', 'button.storybook-button--primary');
 await page.setViewportSize({ width: 1400, height: 900 });
 
+/** How many px of the pin with `label` are outside the story; its outline is 1px of that. */
+const cutOff = (label) =>
+  inStory((_, label) => {
+    const el = [...document.querySelectorAll('#storybook-highlights-root > div[popover]')].find((box) =>
+      decodeURIComponent(box.style.borderImageSource).includes(`>${label}</text>`),
+    );
+    const svg = decodeURIComponent(el.style.borderImageSource);
+    const read = (pattern) => Number(pattern.exec(svg)[1]);
+    const [size, cx, cy, r] = [/svg" width="([\d.]+)"/, /cx="([\d.]+)"/, /cy="([\d.]+)"/, / r="([\d.]+)"/].map(read);
+    const sides = (value) => {
+      const [top, right = top, bottom = top, left = right] = value.split(' ').map(parseFloat);
+      return { top, right, bottom, left };
+    };
+    const out = sides(el.style.borderImageOutset);
+    const slice = sides(el.style.borderImageWidth);
+    const box = el.getBoundingClientRect();
+    // The browser shrinks the corners of a box too small for them.
+    const shrink = Math.min(
+      1,
+      (box.width + out.left + out.right) / (slice.left + slice.right),
+      (box.height + out.top + out.bottom) / (slice.top + slice.bottom),
+    );
+    const right = box.right + out.right - (size - cx - r - 1) * shrink;
+    const top = box.top - out.top + (cy - r - 1) * shrink;
+    return Math.max(0, right - document.documentElement.clientWidth, -top);
+  }, label);
+const edges = async (theme) => {
+  for (const [where, css] of [
+    ['top', 'top: 0; left: 200px'],
+    ['right', 'top: 120px; right: 0'],
+    ['top and right', 'top: 0; right: 0'],
+    ['top, the full width', 'top: 0; left: 0; right: 0; padding: 12px'],
+  ]) {
+    await inStory(
+      (_, css) => (document.querySelector('#storybook-root h1').style.cssText = `position: fixed; margin: 0; ${css}`),
+      css,
+    );
+    await follows(`${theme}, at the ${where}: the mark follows`, 'h1');
+    // Storybook moves the box itself; the pin changes sides with the update after that.
+    check(
+      `${theme}, at the ${where}: the number shows in full`,
+      await until(async () => (await cutOff('1')) < 0.5, 2000),
+      await cutOff('1'),
+    );
+    await page.screenshot({ path: `${OUT}/story-marks-edge-${theme}-${where.replace(/\W+/g, '-')}.png` });
+  }
+  await inStory(() => (document.querySelector('#storybook-root h1').style.cssText = ''));
+};
+await edges('light');
+
 // What React's hot reload does: the text changes with no render announced.
 const rename = (text) =>
   inStory((_, text) => (document.querySelector('#storybook-root h1').firstChild.nodeValue = text), text);
@@ -338,6 +389,7 @@ await follows('and the mark has the new size', 'button');
 await page.goto(`${SB}/?path=/story/${HEADER}&globals=theme:dark`);
 await row('acme').waitFor();
 await marksAre('dark: marks', 2);
+await edges('dark');
 // Storybook's toolbar zoom scales the iframe, so a box in the story's pixels stays true.
 await page.getByRole('switch', { name: 'Change zoom level' }).click();
 await page.getByRole('button', { name: 'Zoom to 200%' }).click();
