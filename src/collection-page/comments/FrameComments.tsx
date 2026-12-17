@@ -26,7 +26,14 @@ import { CommentIcon } from '@storybook/icons';
 import { keyframes, styled } from 'storybook/theming/emotion';
 
 import { describeTarget, stackIndexes } from './comment-pins';
-import { describeElement, identityFacts, labelFacts, resolveTarget, targetMatch } from './element-target';
+import {
+  type TargetStory,
+  describeElement,
+  identityFacts,
+  labelFacts,
+  resolveTarget,
+  targetMatch,
+} from './element-target';
 import { type Thread, type ThreadMatch, isBareTarget } from '../../collection-file';
 import type { DraftDetail, StopDetail } from '../../guidance/tour';
 import type { FrameStatus } from '../frame/frame-status';
@@ -61,9 +68,10 @@ import {
   visibleLayerRect,
   wheelScroller,
 } from './story-dom';
-import { type CloseReason, NonModalPopover } from './NonModalPopover';
+import { DraftComposer } from './DraftComposer';
+import type { CloseReason } from './NonModalPopover';
 import { Avatar } from './ThreadRow';
-import { Composer, ComposerCard, Muted, authorLabel } from './thread-ui';
+import { authorLabel } from './thread-ui';
 import { type Draft, type ThreadState, isTyping } from './use-threads';
 
 /** What frames call back with; one stable object (a ref), so frames only re-render for their own threads. */
@@ -116,6 +124,12 @@ export interface FrameCommentsProps {
   /** A request to bring the open thread's pin into view (its number), when it is on this frame. */
   reveal?: number | null;
   actions: { readonly current: FrameCommentActions | null };
+  /** The story's title and file, where the caller knows them (the manager has no preview to read them from). */
+  facts?: TargetStory;
+  /** Shown in the new thread's box, above the text. */
+  composerNote?: React.ReactNode;
+  /** The new thread cannot be sent now (its text can still be written). */
+  composerBlocked?: boolean;
 }
 
 type PinState = 'attached' | 'detached' | 'hidden';
@@ -549,6 +563,9 @@ export const FrameComments = memo(function FrameComments({
   openId,
   reveal = null,
   actions,
+  facts: knownFacts,
+  composerNote,
+  composerBlocked,
 }: FrameCommentsProps) {
   const [layer, setLayer] = useState<HTMLDivElement | null>(null);
   const [tick, bump] = useReducer((n: number) => n + 1, 0);
@@ -557,7 +574,7 @@ export const FrameComments = memo(function FrameComments({
   const [hover, setHover] = useState<HoverBox | null>(null);
   const [hoveredPin, setHoveredPin] = useState<string | null>(null);
   const [focusedPin, setFocusedPin] = useState<string | null>(null);
-  const [composerOpen, setComposerOpen] = useState(true);
+  const [composerOpen, setComposerOpen] = useState(!draft?.tucked);
   const ready = status.kind === 'ready' && !!iframe;
   const pending = useRef<ImageDraft | null>(null);
 
@@ -675,9 +692,10 @@ export const FrameComments = memo(function FrameComments({
 
   // A new draft opens its composer.
   const draftAnchor = draft?.initialAnchor ?? draft?.anchor;
+  const draftTucked = draft?.tucked;
   useEffect(() => {
-    if (draftAnchor) setComposerOpen(true);
-  }, [draftAnchor]);
+    if (draftAnchor) setComposerOpen(!draftTucked);
+  }, [draftAnchor, draftTucked]);
 
   // The composer is not modal: a press outside it reaches its target. On a story in comment mode,
   // that layer handles it (a new draft, or a nudge when this one has text: see `startDraft`).
@@ -815,7 +833,7 @@ export const FrameComments = memo(function FrameComments({
         const offset = hit.storyPoint ? storyOffset(hit.storyPoint, hit.measure.scroll) : undefined;
         return act.startDraft({ type: 'story', itemId, storyId, ...offset }, storyName, undefined, draftPoint);
       }
-      const facts = storyFacts(storyId);
+      const facts = knownFacts ?? storyFacts(storyId);
       const target = describeElement(
         hit.element,
         hit.root,
@@ -835,7 +853,7 @@ export const FrameComments = memo(function FrameComments({
       }
       return started;
     },
-    [actions, iframe, layer, itemId, storyId, storyName],
+    [actions, iframe, layer, itemId, storyId, storyName, knownFacts],
   );
 
   // The freezer consumes clicks at document capture. Listen on this frame's
@@ -1259,26 +1277,17 @@ export const FrameComments = memo(function FrameComments({
                 <PinShape />
               </Marker>
               {composerOpen && draftPin && (
-                <NonModalPopover
+                <DraftComposer
                   anchor={draftPin}
-                  ariaLabel="New thread"
                   clip={layer?.closest('[data-colab-collection-scroller]')}
+                  draft={draft}
+                  note={composerNote}
+                  blocked={composerBlocked}
                   onClose={closeComposer}
-                >
-                  <ComposerCard data-colab-draft="" data-colab-agent-draft={draft.agent ? '' : undefined}>
-                    <Muted title={draft.label}>{draft.label}</Muted>
-                    <Composer
-                      name="thread"
-                      placeholder="Add a comment…"
-                      submitLabel="Comment"
-                      initial={draft.text}
-                      autoFocus={!draft.agent}
-                      onTextChange={(text) => actions.current?.setDraftText(text)}
-                      onSubmit={submit}
-                      onCancel={() => actions.current?.cancelDraft()}
-                    />
-                  </ComposerCard>
-                </NonModalPopover>
+                  onTextChange={(text) => actions.current?.setDraftText(text)}
+                  onSubmit={submit}
+                  onCancel={() => actions.current?.cancelDraft()}
+                />
               )}
             </React.Fragment>
           );

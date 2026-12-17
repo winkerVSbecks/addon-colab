@@ -36,6 +36,8 @@ export interface Draft {
    * element); its frame answers each by bringing the composer back, focused, and flashing its pin.
    */
   nudges?: number;
+  /** Its composer starts closed, behind its pin: a draft come back to, rather than one just started. */
+  tucked?: boolean;
 }
 
 interface UseThreadsOptions {

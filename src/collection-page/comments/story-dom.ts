@@ -77,13 +77,18 @@ export function measureFrame(iframe: HTMLIFrameElement, layer: Element): FrameMe
   };
 }
 
+/** Where Storybook draws highlights (any addon's); one with a menu takes the pointer over its element. */
+const HIGHLIGHTS = '#storybook-highlights-root';
+
 /** The topmost story element at a point in the story's client pixels, `inert` or not. */
 export function elementAtStoryPoint(doc: Document, point: Point): Element | null {
   const { body } = doc;
   const inert = body.getAttribute('inert');
   if (inert !== null) body.removeAttribute('inert');
   try {
-    return doc.elementFromPoint(point.x, point.y);
+    const hit = doc.elementFromPoint(point.x, point.y);
+    if (!hit?.closest(HIGHLIGHTS)) return hit;
+    return doc.elementsFromPoint(point.x, point.y).find((element) => !element.closest(HIGHLIGHTS)) ?? null;
   } finally {
     if (inert !== null) body.setAttribute('inert', inert);
   }

@@ -43,6 +43,17 @@ describe('elementAtStoryPoint', () => {
     expect(() => elementAtStoryPoint(document, { x: 0, y: 0 })).toThrow('boom');
     expect(document.body.getAttribute('inert')).toBe('');
   });
+
+  it('looks through Storybook’s highlights to the element under them', () => {
+    document.body.innerHTML =
+      '<div id="storybook-root"><button></button></div><div id="storybook-highlights-root"><div><i></i></div></div>';
+    const [button, highlight, inside] = ['button', '#storybook-highlights-root > div', 'i'].map(
+      (selector) => document.querySelector(selector)!,
+    );
+    document.elementFromPoint = vi.fn(() => inside!);
+    document.elementsFromPoint = vi.fn(() => [inside!, highlight!, button!, document.body]);
+    expect(elementAtStoryPoint(document, { x: 10, y: 10 })).toBe(button);
+  });
 });
 
 describe('storyRendered', () => {

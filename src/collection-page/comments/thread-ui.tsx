@@ -114,6 +114,7 @@ export function Composer({
   initial = '',
   autoFocus,
   maxRows = 8,
+  blocked = false,
   onSubmit,
   onCancel,
   onTextChange,
@@ -124,6 +125,8 @@ export function Composer({
   initial?: string;
   autoFocus?: boolean;
   maxRows?: number;
+  /** Cannot be sent now; the text can still be written. */
+  blocked?: boolean;
   onSubmit: (body: string) => Promise<boolean>;
   onCancel?: () => void;
   onTextChange?: (text: string) => void;
@@ -139,7 +142,7 @@ export function Composer({
   const tooLong = !!hint?.over;
   const hintId = useId();
   const submit = () => {
-    if (empty || tooLong || busy) return;
+    if (empty || tooLong || busy || blocked) return;
     setBusy(true);
     void onSubmit(text).then((ok) => {
       setBusy(false);
@@ -181,7 +184,7 @@ export function Composer({
           variant="solid"
           size="small"
           ariaLabel={false}
-          disabled={empty || tooLong || busy}
+          disabled={empty || tooLong || busy || blocked}
           data-colab-submit={name}
           onClick={submit}
         >
