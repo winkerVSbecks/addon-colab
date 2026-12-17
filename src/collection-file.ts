@@ -643,6 +643,13 @@ export function anchoredStoryId(anchor: Anchor): string | undefined {
   return anchor.type === 'story' ? anchor.storyId : undefined;
 }
 
+/**
+ * The collection that takes comments on stories in no collection (`addInboxThread`). An ordinary
+ * collection, known by its id: it can be renamed, and is created again when needed if deleted.
+ */
+export const INBOX_COLLECTION_ID = 'inbox';
+export const INBOX_COLLECTION_NAME = 'Inbox';
+
 /** What one collection holds about one story. */
 export interface StoryInCollection {
   /** The collection's id and name. */

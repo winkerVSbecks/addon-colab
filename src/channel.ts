@@ -13,6 +13,7 @@
 import type { Channel } from 'storybook/internal/channels';
 
 import type {
+  Anchor,
   CollectionFile,
   CollectionView,
   Reply,
@@ -74,6 +75,10 @@ export type CollectionChangeEvent =
 /** A story to add. The store gives it an id. */
 type StoryItemInput = Omit<StoryItem, 'id'>;
 type ThreadInput = Pick<Thread, 'author' | 'body' | 'anchor'>;
+/** An anchor to a story or an element in it, before the story has an item to name. */
+type UnplacedAnchor =
+  | Omit<Extract<Anchor, { type: 'element' }>, 'itemId'>
+  | Omit<Extract<Anchor, { type: 'story' }>, 'itemId'>;
 type ReplyInput = Pick<Reply, 'author' | 'body'>;
 
 /**
@@ -183,6 +188,15 @@ export interface CollectionOperations {
     args: { collectionId: string; thread: ThreadInput };
     result: { collection: CollectionFile; thread: Thread };
   };
+  /**
+   * Starts a thread about a story in the Inbox, in one write: creates the collection with id `inbox`
+   * if there is none, adds the anchor's story if it is not in it, and ties the thread to the story's
+   * first item. Fails with `INVALID_FILE`, changing nothing, when `inbox.json` does not validate.
+   */
+  addInboxThread: {
+    args: { thread: Pick<Thread, 'author' | 'body'> & { anchor: UnplacedAnchor } };
+    result: { collection: CollectionFile; item: StoryItem; thread: Thread };
+  };
   addReply: {
     args: { collectionId: string; threadId: string; replyId?: string; reply: ReplyInput };
     result: { collection: CollectionFile; thread: Thread; reply: Reply };
@@ -254,6 +268,7 @@ export const COLLECTION_OPERATIONS = [
   'setItemHeight',
   'setItemPositions',
   'addThread',
+  'addInboxThread',
   'addReply',
   'fillThreadTarget',
   'reportThreadMatch',
