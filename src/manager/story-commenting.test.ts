@@ -1,0 +1,204 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { CollectionRequestError } from '../channel';
+import type { StoryInCollection } from '../collection-file';
+import { UNPLACED_ITEM, commentingOf, createStoryCommenting, destinationOf } from './story-commenting';
+import type { SavedThread, StoryAnchor, StoryThreadsState } from './story-threads';
+
+const A = 'example-a--one';
+const B = 'example-b--one';
+const anchor = (storyId = A): StoryAnchor => ({ type: 'story', itemId: UNPLACED_ITEM, storyId, x: 1, y: 2 });
+const entry = (id: string, itemIds = ['item-1']): StoryInCollection => ({ id, name: id, itemIds, threads: [] });
+
+const stored = new Map<string, string>();
+beforeEach(() => {
+  stored.clear();
+  vi.stubGlobal('sessionStorage', {
+    getItem: (key: string) => stored.get(key) ?? null,
+    setItem: (key: string, value: string) => stored.set(key, value),
+  });
+});
+
+function setup(collections: StoryInCollection[] = [entry('one')]) {
+  let state: StoryThreadsState = { storyId: A, status: 'ready', collections, selected: null };
+  const listeners = new Set<() => void>();
+  const update = (next: Partial<StoryThreadsState>) => {
+    state = { ...state, ...next };
+    for (const listener of listeners) listener();
+  };
+  const saves: { args: unknown[]; resolve: (saved: SavedThread) => void; reject: (reason: Error) => void }[] = [];
+  const openPanel = vi.fn();
+  const commenting = createStoryCommenting({
+    threads: {
+      getState: () => state,
+      subscribe: (listener) => {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+      start: (...args) => new Promise((resolve, reject) => saves.push({ args, resolve, reject })),
+    },
+    openPanel,
+  });
+  const write = (text: string, storyId = A) => {
+    const actions = commenting.actionsFor(storyId).current;
+    expect(actions.startDraft(anchor(storyId), 'the story')).toBe(true);
+    actions.setDraftText(text);
+    return actions;
+  };
+  return { commenting, openPanel, saves, update, write };
+}
+const SAVED: SavedThread = { collectionId: 'one', threadId: 't1', collectionName: 'one' };
+
+describe('where a comment is saved', () => {
+  it('offers only collections the story is in, and the Inbox when there are none', () => {
+    const removed = entry('removed', []);
+    expect(destinationOf({ status: 'ready', collections: [removed] }, 'removed')).toEqual({
+      status: 'ready',
+      options: [],
+      chosen: null,
+    });
+    const [one, two] = [entry('one'), entry('two')];
+    const choose = (choice: string | null) =>
+      destinationOf({ status: 'ready', collections: [one, removed, two] }, choice);
+    expect(choose('two')).toEqual({ status: 'ready', options: [one, two], chosen: two });
+    expect(choose(null)).toMatchObject({ chosen: one });
+    expect(choose('removed')).toMatchObject({ chosen: one });
+    expect(destinationOf({ status: 'loading', collections: [] }, null)).toEqual({ status: 'loading' });
+  });
+
+  it('remembers the choice for the tab', () => {
+    const collections = [entry('one'), entry('two')];
+    setup(collections).commenting.choose('two');
+    expect(setup(collections).commenting.getState().destination).toMatchObject({ chosen: { id: 'two' } });
+  });
+
+  it('works when the browser refuses its storage', () => {
+    vi.stubGlobal('sessionStorage', {
+      getItem: () => null,
+      setItem: () => {
+        throw new Error('QuotaExceededError');
+      },
+    });
+    const { commenting } = setup([entry('one'), entry('two')]);
+    commenting.choose('two');
+    expect(commenting.getState().destination).toMatchObject({ chosen: { id: 'two' } });
+  });
+});
+
+describe('picking', () => {
+  it('shows the panel when it goes on, and only on a story page', () => {
+    const { commenting, openPanel, update } = setup();
+    commenting.toggle();
+    expect(commenting.getState().picking).toBe(true);
+    expect(openPanel).toHaveBeenCalledTimes(1);
+    commenting.toggle();
+    expect(commenting.getState().picking).toBe(false);
+    update({ storyId: undefined });
+    commenting.toggle();
+    expect(commenting.getState().picking).toBe(false);
+    expect(openPanel).toHaveBeenCalledTimes(1);
+  });
+
+  it('is left to Storybook’s shortcut when the layer asks to toggle it', () => {
+    const { commenting } = setup();
+    commenting.actionsFor(A).current.setMode((on) => !on);
+    expect(commenting.getState().picking).toBe(false);
+  });
+
+  it('drops an empty draft when it goes off and keeps one with text', () => {
+    const { commenting, write } = setup();
+    commenting.setPicking(true);
+    write('  ');
+    commenting.setPicking(false);
+    expect(commenting.getState().draft).toBeNull();
+    commenting.setPicking(true);
+    const actions = write('Text');
+    commenting.setPicking(false);
+    expect(commenting.getState().draft?.text).toBe('Text');
+    // And another is not started over it.
+    expect(actions.startDraft(anchor(), 'another')).toBe(false);
+    expect(commenting.getState().draft).toMatchObject({ text: 'Text', nudges: 1 });
+  });
+});
+
+describe('another story', () => {
+  it('ends picking, keeps the draft for its story, and offers it closed', () => {
+    const { commenting, update, write } = setup();
+    commenting.setPicking(true);
+    const actions = write('About A');
+    commenting.resumeDraft();
+    update({ storyId: B });
+    expect(commenting.getState()).toMatchObject({ storyId: B, picking: false, draft: null });
+    // A late call from the layer of the story that was left.
+    actions.setDraftText('');
+    actions.cancelDraft();
+    write('About B', B);
+    actions.setDraftText('');
+    expect(commenting.getState().draft?.text).toBe('About B');
+    update({ storyId: A });
+    expect(commenting.getState().draft).toMatchObject({ text: 'About A', tucked: true, nudges: undefined });
+    update({ storyId: B });
+    expect(commenting.getState().draft?.text).toBe('About B');
+  });
+
+  it('is never given the state of the one before', () => {
+    const { commenting, write } = setup();
+    commenting.setPicking(true);
+    write('About A');
+    expect(commentingOf(commenting.getState(), A)).toBe(commenting.getState());
+    expect(commentingOf(commenting.getState(), B)).toMatchObject({ storyId: B, picking: false, draft: null });
+  });
+});
+
+describe('saving', () => {
+  it('sends once while a save is in flight, then turns picking off and says where it went', async () => {
+    const { commenting, saves, write } = setup();
+    commenting.setPicking(true);
+    const actions = write('Text');
+    const first = actions.submitDraft('Text');
+    expect(commenting.getState().saving).toBe(true);
+    expect(await actions.submitDraft('Text')).toBe(false);
+    expect(saves.map(({ args }) => args)).toEqual([['one', anchor(), 'Text']]);
+    saves[0]!.resolve(SAVED);
+    expect(await first).toBe(true);
+    expect(commenting.getState()).toMatchObject({ picking: false, draft: null, saving: false, saved: SAVED });
+  });
+
+  it('goes to the Inbox for a story in no collection, and waits until that is known', async () => {
+    const { commenting, saves, update, write } = setup([entry('removed', [])]);
+    update({ status: 'loading' });
+    const actions = write('Text');
+    expect(await actions.submitDraft('Text')).toBe(false);
+    update({ status: 'ready' });
+    void actions.submitDraft('Text');
+    expect(saves[0]!.args[0]).toBeNull();
+    expect(commenting.getState().saving).toBe(true);
+  });
+
+  it('keeps the text when it fails, and warns when it may have been saved', async () => {
+    const { commenting, saves, write } = setup();
+    const actions = write('Text');
+    const failed = actions.submitDraft('Text');
+    saves[0]!.reject(new Error('The disk is full'));
+    expect(await failed).toBe(false);
+    expect(commenting.getState()).toMatchObject({ saving: false, draft: { text: 'Text' } });
+    expect(commenting.getState().error).toContain('The disk is full');
+    const lost = actions.submitDraft('Text');
+    expect(commenting.getState().error).toBeNull();
+    saves[1]!.reject(new CollectionRequestError('Timed out', 'TIMEOUT'));
+    await lost;
+    expect(commenting.getState().error).toMatch(/may have been saved/);
+  });
+
+  it('clears the draft of a story left while it was being saved, and nothing on the new one', async () => {
+    const { commenting, saves, update, write } = setup();
+    const save = write('About A').submitDraft('About A');
+    update({ storyId: B });
+    write('About B', B);
+    saves[0]!.resolve(SAVED);
+    await save;
+    expect(commenting.getState()).toMatchObject({ draft: { text: 'About B' }, saved: null });
+    update({ storyId: A });
+    expect(commenting.getState().draft).toBeNull();
+  });
+});

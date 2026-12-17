@@ -161,6 +161,56 @@ describe('story threads', () => {
     await respond(1, { success: false, error: 'Gone', code: 'NOT_FOUND' });
     await expect(resolve).rejects.toThrow("Couldn't resolve the thread: Gone");
   });
+
+  it('starts a thread on the story’s first item, lists it and selects it', async () => {
+    const { store, requests, respond, answer, changed } = setup();
+    store.showStory(STORY);
+    await answer(0, [{ ...entry('a', 'A', []), itemIds: ['item-1', 'item-2'] }]);
+    const anchor = { type: 'story' as const, itemId: 'unplaced', storyId: STORY };
+    const started = store.start('a', anchor, ' Hello ');
+    expect(requests[1]!.body).toEqual({
+      op: 'addThread',
+      args: {
+        collectionId: 'a',
+        thread: { author: 'user', body: 'Hello', anchor: { ...anchor, itemId: 'item-1' } },
+      },
+    });
+    // The change event comes before the answer, and a newer change may too: the answer must not undo it.
+    changed(file('a', 'A', [thread('t1', 'resolved')]));
+    await respond(1, { success: true, result: { collection: file('a', 'A', [thread('t1')]), thread: thread('t1') } });
+    await expect(started).resolves.toEqual({ collectionId: 'a', threadId: 't1', collectionName: 'A' });
+    expect(store.getState().selected).toEqual({ collectionId: 'a', threadId: 't1' });
+    expect(store.getState().collections[0]!.threads[0]!.status).toBe('resolved');
+  });
+
+  it('starts a thread in the Inbox without an item, and lists it without waiting for the event', async () => {
+    const { store, requests, respond, answer } = setup();
+    store.showStory(STORY);
+    await answer(0, []);
+    const started = store.start(null, { type: 'story', itemId: 'unplaced', storyId: STORY, x: 1, y: 2 }, 'Hello');
+    expect(requests[1]!.body).toEqual({
+      op: 'addInboxThread',
+      args: { thread: { author: 'user', body: 'Hello', anchor: { type: 'story', storyId: STORY, x: 1, y: 2 } } },
+    });
+    const inbox = file('inbox', 'Inbox', [thread('t1')]);
+    await respond(1, { success: true, result: { collection: inbox, thread: inbox.threads[0] } });
+    await started;
+    expect(store.getState()).toMatchObject({
+      collections: [{ id: 'inbox', threads: [{ id: 't1' }] }],
+      selected: { collectionId: 'inbox', threadId: 't1' },
+    });
+  });
+
+  it('selects nothing when the story was left while its thread was being saved', async () => {
+    const { store, respond, answer } = setup();
+    store.showStory(STORY);
+    await answer(0, [entry('a', 'A', [])]);
+    const started = store.start('a', { type: 'story', itemId: 'unplaced', storyId: STORY }, 'Hello');
+    store.showStory('example-header--logged-in');
+    await respond(1, { success: true, result: { collection: file('a', 'A', [thread('t1')]), thread: thread('t1') } });
+    await started;
+    expect(store.getState()).toMatchObject({ collections: [], selected: null });
+  });
 });
 
 describe('following the manager’s selection', () => {

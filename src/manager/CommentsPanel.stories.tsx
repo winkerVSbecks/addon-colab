@@ -26,7 +26,7 @@ import { LONG_AGENT_REPLY, LONG_URL, LONG_USER_COMMENT } from '../collection-pag
 import { replyDraftsFor } from '../collection-page/comments/reply-drafts';
 import type { FrameSelectionAnswer } from '../frame-selection';
 import { withLightAndDark } from '../stories-support';
-import { CommentsPanel, CommentsTitle } from './CommentsPanel';
+import { CommentsPanel, type CommentsPanelProps, CommentsTitle } from './CommentsPanel';
 import type { StoryMarksState } from './story-marks';
 import { type ThreadRef, createStoryThreads, threadKey } from './story-threads';
 
@@ -169,11 +169,21 @@ interface PanelStoryProps {
   failing?: string[];
   /** Where the threads' elements are on the story; without it, the panel has no marks to switch. */
   places?: StoryMarksState['places'];
+  /** Starting a thread; without it, the panel has no button for it. */
+  commenting?: CommentsPanelProps['commenting'];
   onOpenCollection: (target: FrameSelectionAnswer) => void;
 }
 
 /** The panel under its tab title, on a real thread store. */
-function PanelStory({ collections, selected, readOnly, failing = [], places, onOpenCollection }: PanelStoryProps) {
+function PanelStory({
+  collections,
+  selected,
+  readOnly,
+  failing = [],
+  places,
+  commenting,
+  onOpenCollection,
+}: PanelStoryProps) {
   const [threads] = useState(() => {
     const store = createStoryThreads(fakeServer(collections, failing));
     store.showStory(STORY);
@@ -198,6 +208,7 @@ function PanelStory({ collections, selected, readOnly, failing = [], places, onO
           readOnly={readOnly}
           onOpenCollection={onOpenCollection}
           marks={places && { show, places, setShow }}
+          commenting={commenting}
           draftsFor={draftsFor}
         />
       </Body>
@@ -284,6 +295,67 @@ export const Marks: Story = {
     await expect(ui.getByText(/Not found on this page/)).toBeVisible();
     await userEvent.click(toggle);
     await expect(numbers()).toEqual(['1', '3']);
+  },
+};
+
+const commenting = (): NonNullable<CommentsPanelProps['commenting']> => ({
+  picking: false,
+  draft: null,
+  saved: null,
+  toggle: fn(),
+  resumeDraft: fn(),
+  discardDraft: fn(),
+  dismissSaved: fn(),
+});
+
+/** Picking what to comment on: the button is on, and the panel says what to do. */
+export const Picking: Story = {
+  args: { commenting: { ...commenting(), picking: true } },
+  parameters: { paneHeight: 340 },
+  play: async ({ canvasElement, args }) => {
+    const [light] = await panes(canvasElement);
+    const ui = within(light!);
+    await expect(ui.getByRole('switch', { name: 'New comment' })).toBeChecked();
+    await expect(ui.getByRole('status')).toHaveTextContent(/^Click an element/);
+    await userEvent.click(ui.getByRole('switch', { name: 'New comment' }));
+    await expect(args.commenting!.toggle).toHaveBeenCalledOnce();
+  },
+};
+
+/** An unsent comment from an earlier visit to the story. */
+export const UnsentComment: Story = {
+  args: { commenting: { ...commenting(), draft: { label: 'button “Log out” in Header › Logged In' } } },
+  parameters: { paneHeight: 340 },
+  play: async ({ canvasElement, args }) => {
+    const [light] = await panes(canvasElement);
+    await userEvent.click(within(light!).getByRole('button', { name: 'Continue' }));
+    await expect(args.commenting!.resumeDraft).toHaveBeenCalledOnce();
+    await userEvent.click(within(light!).getByRole('button', { name: 'Discard' }));
+    await expect(args.commenting!.discardDraft).toHaveBeenCalledOnce();
+  },
+};
+
+/** The first comment on a story in no collection was saved to the Inbox. */
+export const SavedToInbox: Story = {
+  args: {
+    collections: [collection('inbox', 'Inbox', [thread('t-new', 'user', 'Too much padding here.', 0)])],
+    selected: { collectionId: 'inbox', threadId: 't-new' },
+    commenting: {
+      ...commenting(),
+      saved: { collectionId: 'inbox', threadId: 't-new', collectionName: 'Inbox' },
+    },
+  },
+  parameters: { paneHeight: 340 },
+  play: async ({ canvasElement, args }) => {
+    const [light] = await panes(canvasElement);
+    const ui = within(light!);
+    await expect(ui.getByText('Saved to Inbox')).toBeVisible();
+    await userEvent.click(ui.getByRole('button', { name: 'Open Inbox' }));
+    await expect(args.onOpenCollection).toHaveBeenLastCalledWith({
+      collectionId: 'inbox',
+      itemId: null,
+      threadId: 't-new',
+    });
   },
 };
 

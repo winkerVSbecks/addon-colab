@@ -2,9 +2,10 @@
  * The Comments panel on story pages: the threads about the story from every collection, grouped by
  * collection, to read, answer, resolve and reopen. The rows are the collection page's own (`ThreadRow`).
  */
-import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
-import { Badge, Button, Form } from 'storybook/internal/components';
+import { Badge, Button, Form, ToggleButton } from 'storybook/internal/components';
+import { CommentAddIcon } from '@storybook/icons';
 import { styled } from 'storybook/theming/emotion';
 
 import type { StoryInCollection, Thread } from '../collection-file';
@@ -15,6 +16,7 @@ import { revealInList, useMinuteTick } from '../collection-page/comments/thread-
 import { ThreadRow } from '../collection-page/comments/ThreadRow';
 import type { FrameSelectionAnswer } from '../frame-selection';
 import { MARK_COLORS } from './mark-style';
+import type { StoryCommenting, StoryCommentingState } from './story-commenting';
 import type { StoryMarks, StoryMarksState } from './story-marks';
 import { type StoryThreads, type StoryThreadsState, openThreadCount, threadKey } from './story-threads';
 
@@ -51,14 +53,20 @@ const Note = styled.div(({ theme }) => ({
   '&[role="alert"]': { color: theme.color.defaultText, boxShadow: `inset 3px 0 ${theme.color.negative}` },
 }));
 
+const NoteActions = styled.span({ flex: 'none', display: 'flex', gap: 4 });
+
 const Header = styled.div(({ theme }) => ({
   flex: 'none',
   display: 'flex',
-  justifyContent: 'flex-end',
+  alignItems: 'center',
+  justifyContent: 'space-between',
+  gap: 8,
+  minHeight: 36,
   padding: '0 12px',
   borderBottom: `1px solid ${theme.appBorderColor}`,
   fontSize: theme.typography.size.s1,
-  '& label': { display: 'flex', alignItems: 'center', gap: 6, minHeight: 32, cursor: 'pointer' },
+  '& label': { display: 'flex', alignItems: 'center', gap: 6, minHeight: 32, marginLeft: 'auto', cursor: 'pointer' },
+  '& button': { marginLeft: -8 },
   '& input': { margin: 0 },
 }));
 
@@ -138,6 +146,11 @@ export interface CommentsPanelProps extends Pick<StoryThreads, 'select' | 'reply
   onOpenCollection: (target: FrameSelectionAnswer) => void;
   /** The threads' marks on the story, with the switch that shows them. Without it, no switch. */
   marks?: StoryMarksState & Pick<StoryMarks, 'setShow'>;
+  /** Starting a thread about the story. Without it, threads can only be answered. */
+  commenting?: Pick<StoryCommentingState, 'picking' | 'saved'> & {
+    /** An unsent comment, kept with its pin on the story. */
+    draft: { label: string } | null;
+  } & Pick<StoryCommenting, 'toggle' | 'resumeDraft' | 'discardDraft' | 'dismissSaved'>;
   /** Unsent replies, per collection. */
   draftsFor?: typeof replyDraftsFor;
 }
@@ -145,7 +158,7 @@ export interface CommentsPanelProps extends Pick<StoryThreads, 'select' | 'reply
 const aboutThread = ({ anchor }: Thread) =>
   anchor.type === 'element' ? describeTarget(anchor.target) : 'The whole story';
 
-type GroupProps = Omit<CommentsPanelProps, 'state' | 'reload'> & {
+type GroupProps = Omit<CommentsPanelProps, 'state' | 'reload' | 'commenting'> & {
   collection: StoryInCollection;
   selectedId: string | null;
 };
@@ -272,9 +285,11 @@ function NoThreads({
   );
 }
 
-export function CommentsPanel({ state, reload, setStatus, ...props }: CommentsPanelProps) {
+export function CommentsPanel({ state, reload, setStatus, commenting, ...props }: CommentsPanelProps) {
   const { storyId, status, error, collections, selected } = state;
   const { readOnly = false, select, onOpenCollection, marks } = props;
+  const saved = commenting?.saved;
+  const hasMarks = !!marks && marks.places.size > 0;
   useMinuteTick();
   const listRef = useRef<HTMLDivElement>(null);
   const withThreads = collections.filter(({ threads }) => threads.length > 0);
@@ -299,6 +314,19 @@ export function CommentsPanel({ state, reload, setStatus, ...props }: CommentsPa
     )
       focused.focus({ preventScroll: true });
   });
+
+  // The box a comment was written in is gone once it is saved. Go on from its row in the list.
+  const savedId = saved?.threadId;
+  useEffect(() => {
+    if (!savedId) return;
+    const frame = requestAnimationFrame(() => {
+      if (document.activeElement && document.activeElement !== document.body) return;
+      listRef.current
+        ?.querySelector<HTMLElement>(`[data-colab-thread-row="${savedId}"]`)
+        ?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [savedId]);
 
   // Whoever selected the thread (a press here, or something else on the page), show it.
   const selectedKey = selected && threadKey(selected);
@@ -327,18 +355,71 @@ export function CommentsPanel({ state, reload, setStatus, ...props }: CommentsPa
           </Button>
         </Note>
       )}
-      {marks && marks.places.size > 0 && (
+      {(commenting || hasMarks) && (
         <Header>
-          <label>
-            <Form.Checkbox
-              role="switch"
-              checked={marks.show}
-              data-colab-show-marks=""
-              onChange={(event: React.ChangeEvent<HTMLInputElement>) => marks.setShow(event.target.checked)}
-            />
-            Show marks
-          </label>
+          {commenting && (
+            <ToggleButton
+              variant="ghost"
+              size="small"
+              ariaLabel={false}
+              pressed={commenting.picking}
+              data-colab-new-comment=""
+              onClick={commenting.toggle}
+            >
+              <CommentAddIcon aria-hidden />
+              New comment
+            </ToggleButton>
+          )}
+          {marks && hasMarks && (
+            <label>
+              <Form.Checkbox
+                role="switch"
+                checked={marks.show}
+                data-colab-show-marks=""
+                onChange={(event: React.ChangeEvent<HTMLInputElement>) => marks.setShow(event.target.checked)}
+              />
+              Show marks
+            </label>
+          )}
         </Header>
+      )}
+      {commenting?.picking && !commenting.draft && (
+        <Note role="status" data-colab-picking-hint="">
+          Click an element in the story to comment on it, or empty space for the whole story. Esc stops.
+        </Note>
+      )}
+      {commenting?.draft && !commenting.picking && (
+        <Note role="status" data-colab-kept-draft="">
+          <span>Unsent comment on {commenting.draft.label}</span>
+          <NoteActions>
+            <Button variant="outline" size="small" ariaLabel={false} onClick={commenting.resumeDraft}>
+              Continue
+            </Button>
+            <Button variant="ghost" size="small" ariaLabel={false} onClick={commenting.discardDraft}>
+              Discard
+            </Button>
+          </NoteActions>
+        </Note>
+      )}
+      {saved && (
+        <Note role="status" data-colab-comment-saved={saved.threadId}>
+          <span>Saved to {saved.collectionName}</span>
+          <NoteActions>
+            <Button
+              variant="outline"
+              size="small"
+              ariaLabel={false}
+              onClick={() =>
+                onOpenCollection({ collectionId: saved.collectionId, itemId: null, threadId: saved.threadId })
+              }
+            >
+              Open {saved.collectionName}
+            </Button>
+            <Button variant="ghost" size="small" ariaLabel={false} onClick={commenting?.dismissSaved}>
+              Dismiss
+            </Button>
+          </NoteActions>
+        </Note>
       )}
       <List
         ref={listRef}

@@ -10,15 +10,22 @@
 import { CURRENT_STORY_WAS_SET, SET_CURRENT_STORY } from 'storybook/internal/core-events';
 import type { API } from 'storybook/manager-api';
 
-import { type ChannelLike, onCollectionChanged, requestCollection } from '../channel';
+import { type ChannelLike, type UnplacedAnchor, onCollectionChanged, requestCollection } from '../channel';
 import { isCollectionStoryId } from '../collection-entry';
-import { type StoryInCollection, storyInCollection } from '../collection-file';
+import { type Anchor, type CollectionFile, type StoryInCollection, storyInCollection } from '../collection-file';
 import { saveReply, saveThreadStatus } from '../collection-page/comments/thread-actions';
 
 /** A thread, by the collection it is in: a copied collection file repeats its thread ids. */
 export interface ThreadRef {
   collectionId: string;
   threadId: string;
+}
+
+/** What a thread on a story page is about. Its item depends on the collection it is saved in. */
+export type StoryAnchor = Exclude<Anchor, { type: 'collection' }>;
+
+export interface SavedThread extends ThreadRef {
+  collectionName: string;
 }
 
 export interface StoryThreadsState {
@@ -41,6 +48,13 @@ export interface StoryThreads {
   /** Asks for the story's threads again. */
   reload: () => void;
   select: (thread: ThreadRef | null) => void;
+  /**
+   * Saves a new thread about the story its anchor names, in a collection (tied to the story's first item
+   * there) or, with `null`, in the Inbox. The thread is then listed and, if its story is still the one being
+   * viewed, selected. Rejects when the save is not confirmed; it may have been saved all the same, so do not
+   * send it again without asking.
+   */
+  start: (collectionId: string | null, anchor: StoryAnchor, body: string) => Promise<SavedThread>;
   /** Saves a reply; rejects when not confirmed. Retry with the same `replyId` (see `saveReply`). */
   reply: (thread: ThreadRef, body: string, replyId: string) => Promise<true>;
   /** Resolves or reopens; rejects with a message to show. */
@@ -156,6 +170,41 @@ export function createStoryThreads(channel: ChannelLike): StoryThreads {
       set({ collections: withCollection(state.collections, event.id, entry) });
   });
 
+  const start: StoryThreads['start'] = async (collectionId, anchor, body) => {
+    const storyId = anchor.type === 'element' ? anchor.target.storyId : anchor.storyId;
+    const message = { author: 'user' as const, body: body.trim() };
+    let saved: { collection: CollectionFile; thread: { id: string } };
+    if (collectionId === null) {
+      const unplaced: Omit<StoryAnchor, 'itemId'> & { itemId?: string } = { ...anchor };
+      delete unplaced.itemId;
+      saved = await requestCollection(channel, 'addInboxThread', {
+        thread: { ...message, anchor: unplaced as UnplacedAnchor },
+      });
+    } else {
+      const itemId = state.collections.find(({ id }) => id === collectionId)?.itemIds[0];
+      if (!itemId) throw new Error('The story is no longer in this collection');
+      saved = await requestCollection(channel, 'addThread', {
+        collectionId,
+        thread: { ...message, anchor: { ...anchor, itemId } },
+      });
+    }
+    const { collection, thread } = saved;
+    const ref = { collectionId: collection.id, threadId: thread.id };
+    if (state.storyId === storyId) {
+      // The change event normally comes first, and may by now be followed by newer ones.
+      const listed = state.collections.some(
+        ({ id, threads }) => id === collection.id && threads.some(({ id: threadId }) => threadId === thread.id),
+      );
+      const entry = listed ? undefined : storyInCollection(collection, storyId);
+      if (entry) changed.set(collection.id, entry);
+      set({
+        ...(entry ? { collections: withCollection(state.collections, collection.id, entry) } : {}),
+        selected: ref,
+      });
+    }
+    return { ...ref, collectionName: collection.name };
+  };
+
   return {
     getState: () => state,
     subscribe: (listener) => {
@@ -171,6 +220,7 @@ export function createStoryThreads(channel: ChannelLike): StoryThreads {
     select: (thread) => {
       if (!sameThread(thread, state.selected)) set({ selected: thread });
     },
+    start,
     reply: ({ collectionId, threadId }, body, replyId) => saveReply(channel, collectionId, threadId, body, replyId),
     setStatus: ({ collectionId, threadId }, op) => saveThreadStatus(channel, collectionId, threadId, op),
     dispose: () => {

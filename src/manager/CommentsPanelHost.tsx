@@ -9,6 +9,7 @@ import { useStorybookApi, useStorybookState } from 'storybook/manager-api';
 
 import { COMMENTS_PANEL_ID } from '../constants';
 import { CommentsPanel, type CommentsPanelProps, CommentsTitle } from './CommentsPanel';
+import { type StoryCommenting, type StoryCommentingState, commentingOf } from './story-commenting';
 import type { StoryMarks } from './story-marks';
 import { type StoryThreads, type StoryThreadsState, threadsOf, viewedStory } from './story-threads';
 
@@ -22,6 +23,9 @@ function useViewedThreads(threads: StoryThreads): StoryThreadsState {
   return threadsOf(state, viewedStory({ storyId, viewMode, refId }));
 }
 
+const never = () => () => {};
+const NOT_COMMENTING = commentingOf({} as StoryCommentingState, undefined);
+
 /** The tab in the addon panel. */
 export function CommentsTitleHost({ threads }: { threads: StoryThreads }) {
   return <CommentsTitle collections={useViewedThreads(threads).collections} />;
@@ -31,24 +35,50 @@ export function CommentsPanelHost({
   active,
   threads,
   marks,
-  ...props
-}: { active: boolean; threads: StoryThreads; marks: StoryMarks } & Pick<
-  CommentsPanelProps,
-  'readOnly' | 'onOpenCollection'
->) {
+  commenting,
+  onOpenCollection,
+}: {
+  active: boolean;
+  threads: StoryThreads;
+  marks: StoryMarks;
+  /** Null in a static build, where nothing can be saved. */
+  commenting: StoryCommenting | null;
+} & Pick<CommentsPanelProps, 'onOpenCollection'>) {
   const state = useViewedThreads(threads);
   const { show, places } = useSyncExternalStore(marks.subscribe, marks.getState);
+  const latest = useSyncExternalStore(commenting?.subscribe ?? never, commenting?.getState ?? (() => NOT_COMMENTING));
+  const { picking, draft, saved } = commentingOf(latest, state.storyId);
   // Not `active`: Storybook keeps every panel mounted with `active` true, whichever is selected.
   const api = useStorybookApi();
   const showing = api.getIsPanelShown() && api.getSelectedPanel() === COMMENTS_PANEL_ID;
   useEffect(() => {
-    marks.setActive(showing);
+    // A mark takes the clicks on its element, which picking is about to use.
+    marks.setActive(showing && !picking);
     return () => marks.setActive(false);
-  }, [marks, showing]);
+  }, [marks, showing, picking]);
   return (
     <AddonPanel active={active} hasScrollbar={false}>
       {active ? (
-        <CommentsPanel state={state} marks={{ show, places, setShow: marks.setShow }} {...threads} {...props} />
+        <CommentsPanel
+          state={state}
+          marks={{ show, places, setShow: marks.setShow }}
+          commenting={
+            commenting && state.storyId
+              ? {
+                  picking,
+                  draft: draft?.text.trim() ? draft : null,
+                  saved,
+                  toggle: commenting.toggle,
+                  resumeDraft: commenting.resumeDraft,
+                  discardDraft: commenting.discardDraft,
+                  dismissSaved: commenting.dismissSaved,
+                }
+              : undefined
+          }
+          readOnly={!commenting}
+          onOpenCollection={onOpenCollection}
+          {...threads}
+        />
       ) : (
         <></>
       )}

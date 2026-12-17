@@ -15,6 +15,7 @@ import { storyDocument } from './collection-page/comments/story-dom';
 import { BackToCollectionTool } from './manager/BackToCollectionTool';
 import { CommentsPanelHost, CommentsTitleHost } from './manager/CommentsPanelHost';
 import { CollectionDialogHost, CollectionTool } from './manager/CollectionTool';
+import { CommentTool, StoryCommentingHost } from './manager/StoryCommentingHost';
 import { registerAddStories } from './manager/add-stories';
 import { trackBrokenCollections } from './manager/broken-status';
 import { holdStorybookZoomOnCollections, installCollectionLayout } from './manager/layout';
@@ -23,11 +24,14 @@ import { leaveCollection, leaveRemovedCollection } from './manager/navigation';
 import { installThreadCounts } from './manager/sidebar-count';
 import { installCollectionIcons } from './manager/sidebar-icon';
 import { createRenderedStory } from './manager/rendered-story';
+import { createStoryCommenting } from './manager/story-commenting';
 import { createStoryMarks } from './manager/story-marks';
 import { createStoryThreads, followStory } from './manager/story-threads';
 import { installManagerTheme } from './manager/theme';
 
 const COLLECTION_TOOL_ID = `${ADDON_ID}/collections`;
+const COMMENT_TOOL_ID = `${ADDON_ID}/comment`;
+const COMMENTING_ID = `${ADDON_ID}/story-commenting`;
 const COLLECTION_DIALOGS_ID = `${ADDON_ID}/collection-dialogs`;
 const BACK_TO_COLLECTION_ID = `${ADDON_ID}/back-to-collection`;
 
@@ -94,6 +98,16 @@ addons.register(ADDON_ID, (api) => {
     rendered: renderedStory,
     openPanel: () => api.setSelectedPanel(COMMENTS_PANEL_ID),
   });
+  // And starting one from the story. Comments are saved by the dev server.
+  const commenting = hasCollectionServer
+    ? createStoryCommenting({
+        threads: storyThreads,
+        openPanel: () => {
+          void api.togglePanel(true);
+          api.setSelectedPanel(COMMENTS_PANEL_ID);
+        },
+      })
+    : null;
   addons.add(COMMENTS_PANEL_ID, {
     type: types.PANEL,
     title: () => <CommentsTitleHost threads={storyThreads} />,
@@ -103,13 +117,34 @@ addons.register(ADDON_ID, (api) => {
         active={!!active}
         threads={storyThreads}
         marks={storyMarks}
-        readOnly={!hasCollectionServer}
+        commenting={commenting}
         onOpenCollection={selection.open}
       />
     ),
   });
 
-  if (!hasCollectionServer) return;
+  if (!commenting) return;
+
+  addons.add(COMMENT_TOOL_ID, {
+    type: types.TOOL,
+    title: 'Comment',
+    match: ({ viewMode }) => viewMode === 'story',
+    render: () => <CommentTool commenting={commenting} />,
+  });
+  addons.add(COMMENTING_ID, {
+    type: types.PREVIEW,
+    render: ({ children }: { children?: React.ReactNode }) => (
+      <>
+        {children}
+        <StoryCommentingHost
+          commenting={commenting}
+          threads={storyThreads}
+          rendered={renderedStory}
+          getIframe={previewIframe}
+        />
+      </>
+    ),
+  });
 
   // Collections toolbar menu: new, rename, delete, and the list of collections.
   addons.add(COLLECTION_TOOL_ID, {

@@ -76,7 +76,7 @@ export type CollectionChangeEvent =
 type StoryItemInput = Omit<StoryItem, 'id'>;
 type ThreadInput = Pick<Thread, 'author' | 'body' | 'anchor'>;
 /** An anchor to a story or an element in it, before the story has an item to name. */
-type UnplacedAnchor =
+export type UnplacedAnchor =
   | Omit<Extract<Anchor, { type: 'element' }>, 'itemId'>
   | Omit<Extract<Anchor, { type: 'story' }>, 'itemId'>;
 type ReplyInput = Pick<Reply, 'author' | 'body'>;
