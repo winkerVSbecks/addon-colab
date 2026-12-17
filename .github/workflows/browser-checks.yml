@@ -31,8 +31,8 @@ jobs:
       contents: read
     env:
       CHECKS: >-
-        add comment-handoff edit external frame-geometry frame-links gestures guidance inspect
-        layout live-inspect live-zoom new-from-story paused return sidebar-count sidebar-icon
+        add clip-cases comment-handoff edit external frame-geometry frame-links gestures guidance
+        inspect layout live-inspect live-zoom new-from-story paused return sidebar-count sidebar-icon
         story-comments story-marks tour
     steps:
       - name: Checkout

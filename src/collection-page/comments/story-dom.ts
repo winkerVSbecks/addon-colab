@@ -234,10 +234,11 @@ export function storyClipRect(element: Element): Rect | null {
     box = box.parentElement
   ) {
     const style = win.getComputedStyle(box);
-    const positioned = style.position !== 'static' && style.position !== '' && position !== 'fixed';
-    if ((position === 'fixed' || position === 'absolute') && !positioned && !containsFixed(style)) continue;
+    // Has no box of its own, so it neither clips nor holds anything.
+    if (style.display === 'contents') continue;
+    if (!holds(style, position)) continue;
     position = style.position;
-    if (style.display === 'inline' || style.display === 'contents') continue;
+    if (style.display === 'inline') continue;
     if (!clipsContent(style.overflowX, style.overflowY)) continue;
     const r = box.getBoundingClientRect();
     const inner: Rect = {
@@ -251,10 +252,57 @@ export function storyClipRect(element: Element): Rect | null {
   return clip;
 }
 
-/** Whether a box with this style is the containing block of the fixed elements in it. */
-function containsFixed({ transform, filter, perspective, contain }: CSSStyleDeclaration): boolean {
+/** Whether a box with this style moves and clips an element in it that has `position`. */
+function holds(style: CSSStyleDeclaration, position: string): boolean {
+  if (position !== 'fixed' && position !== 'absolute') return true;
+  if (containsFixed(style)) return true;
+  if (position === 'fixed') return false;
+  return (style.position !== 'static' && style.position !== '') || willChange(style).includes('position');
+}
+
+/** The properties that make an inline box the containing block of the fixed elements in it. */
+const CONTAINS_FIXED_INLINE = ['filter', 'backdrop-filter'];
+/** And those that do so for other boxes, which is also what `will-change` does when it names one. */
+const CONTAINS_FIXED = [
+  ...CONTAINS_FIXED_INLINE,
+  'transform',
+  'translate',
+  'scale',
+  'rotate',
+  'offset-path',
+  'transform-style',
+  'perspective',
+  'contain',
+];
+
+/**
+ * Whether a box with this style is the containing block of the fixed elements in it (and so of the absolute
+ * ones). A container (`container-type`) is not, nor is one with `contain: size` or `style`.
+ */
+function containsFixed(style: CSSStyleDeclaration): boolean {
   const set = (value: string | undefined) => !!value && value !== 'none';
-  return set(transform) || set(filter) || set(perspective) || /paint|layout|strict|content/.test(contain ?? '');
+  const inline = style.display === 'inline';
+  const names = inline ? CONTAINS_FIXED_INLINE : CONTAINS_FIXED;
+  if (willChange(style).some((name) => names.includes(name))) return true;
+  if (set(style.filter) || set(style.backdropFilter)) return true;
+  // Transforms and containment do not apply to an inline box.
+  if (inline) return false;
+  return (
+    set(style.transform) ||
+    set(style.translate) ||
+    set(style.scale) ||
+    set(style.rotate) ||
+    set(style.offsetPath) ||
+    set(style.perspective) ||
+    style.transformStyle === 'preserve-3d' ||
+    /paint|layout|strict|content/.test(style.contain ?? '') ||
+    /auto|hidden/.test(style.contentVisibility ?? '')
+  );
+}
+
+/** The properties `will-change` names, without a vendor prefix. */
+function willChange(style: CSSStyleDeclaration): string[] {
+  return (style.willChange ?? '').split(',').map((name) => name.trim().replace(/^-webkit-/, ''));
 }
 
 /** Whether none of `element` can be seen past the boxes inside the story that clip it. */

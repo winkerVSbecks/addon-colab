@@ -195,6 +195,78 @@ describe('storyClipRect', () => {
     expect(clipOf('display: inline', 'static')).toBeNull();
   });
 
+  describe('and an element placed by its containing block', () => {
+    const inside = { left: 0, top: 0, width: 100, height: 40 };
+    /** The clip of a `position`ed button in a wrapper with `wrapper`, in a scroll box with `box`. */
+    const clipOf = (position: string, box: string, wrapper = '') => {
+      document.body.innerHTML = `<div id="storybook-root"><div id="box" style="overflow-x: auto; overflow-y: auto; ${box}"><div style="${wrapper}"><button id="b" style="position: ${position}">Reply</button></div></div></div>`;
+      rect(document.getElementById('box')!, 0, 0, 100, 40);
+      return storyClipRect(document.getElementById('b')!);
+    };
+
+    it.each([
+      'transform: translateX(1px)',
+      'translate: 1px',
+      'scale: 1',
+      'rotate: 0deg',
+      'offset-path: path("M0 0 H1")',
+      'transform-style: preserve-3d',
+      'perspective: 100px',
+      'filter: blur(1px)',
+      'backdrop-filter: blur(1px)',
+      'contain: layout',
+      'contain: size paint',
+      'contain: strict',
+      'contain: content',
+      'content-visibility: auto',
+      'will-change: transform',
+      'will-change: opacity, translate',
+      'will-change: perspective',
+      'will-change: -webkit-filter',
+      'will-change: backdrop-filter',
+      'will-change: contain',
+    ])('a box with %s holds fixed and absolute elements', (box) => {
+      const css = box.replaceAll('"', "'");
+      expect(clipOf('fixed', css)).toEqual(inside);
+      expect(clipOf('absolute', css)).toEqual(inside);
+    });
+
+    it.each([
+      'transform: none',
+      'translate: none',
+      'transform-style: flat',
+      'contain: size',
+      'contain: inline-size',
+      'container-type: size',
+      'content-visibility: visible',
+      'will-change: auto',
+      'will-change: opacity',
+      'will-change: transform-origin',
+    ])('a box with %s holds neither', (box) => {
+      expect(clipOf('fixed', box)).toBeNull();
+      expect(clipOf('absolute', box)).toBeNull();
+    });
+
+    it('will-change: position holds absolute elements only', () => {
+      expect(clipOf('absolute', 'will-change: position')).toEqual(inside);
+      expect(clipOf('fixed', 'will-change: position')).toBeNull();
+    });
+
+    it('display: contents has no box to hold them with', () => {
+      expect(clipOf('absolute', '', 'display: contents; position: relative')).toBeNull();
+      expect(clipOf('fixed', '', 'display: contents; transform: scale(1)')).toBeNull();
+    });
+
+    it('an inline box holds them with a position or a filter, not with a transform', () => {
+      expect(clipOf('absolute', '', 'display: inline; position: relative')).toEqual(inside);
+      expect(clipOf('fixed', '', 'display: inline; filter: blur(1px)')).toEqual(inside);
+      expect(clipOf('fixed', '', 'display: inline; will-change: filter')).toEqual(inside);
+      expect(clipOf('absolute', '', 'display: inline; transform: scale(1)')).toBeNull();
+      expect(clipOf('fixed', '', 'display: inline; will-change: transform')).toBeNull();
+      expect(clipOf('fixed', '', 'display: inline; contain: layout')).toBeNull();
+    });
+  });
+
   it('is null when nothing inside the story clips the element', () => {
     document.body.innerHTML = `<div id="storybook-root"><p><button id="b">Reply</button></p></div>`;
     expect(storyClipRect(document.getElementById('b')!)).toBeNull();
