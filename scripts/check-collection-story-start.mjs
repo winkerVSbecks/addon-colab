@@ -480,20 +480,38 @@ await text.fill('From the story page');
 await send.click();
 await gone(box);
 
-// Empty space: the whole story, with the point.
+// Empty space in the story's padding, above the button: the whole story, with the point.
 await startPicking();
-const space = { x: button.left + 300, y: button.top + 200 };
-await page.mouse.move(space.x, space.y);
+const beside = { x: button.left + 300, y: button.top - 8 * button.scale };
+await page.mouse.move(beside.x, beside.y);
 check('empty space outlines the story', await until(async () => (await hover.getAttribute('data-kind')) === 'story'));
-await page.mouse.click(space.x, space.y);
+await page.mouse.click(beside.x, beside.y);
 await text.fill('About all of it');
 await send.click();
 await gone(box);
-const [fromStory, whole] = readCollection().threads;
+// Below the story, where a canvas frame (the story's height) has nothing: no point, as from the keyboard there.
+await startPicking();
+const below = { x: button.left + 300, y: button.top + 200 };
+await page.mouse.move(below.x, below.y);
+await until(async () => (await hover.getAttribute('data-kind')) === 'story');
+await page.mouse.click(below.x, below.y);
+await text.fill('About all of it, from below');
+await send.click();
+await gone(box);
+const [fromStory, whole, wholeBelow] = readCollection().threads;
 check(
   'a story anchor with the click point',
-  whole?.anchor.type === 'story' && whole.anchor.storyId === BUTTON && whole.anchor.x > 300 && whole.anchor.y > 200,
+  whole?.anchor.type === 'story' &&
+    whole.anchor.storyId === BUTTON &&
+    whole.anchor.x > 300 &&
+    whole.anchor.y > 0 &&
+    whole.anchor.y < 16,
   whole?.anchor,
+);
+check(
+  'below the story: a story anchor without a point',
+  wholeBelow?.anchor.type === 'story' && wholeBelow.anchor.x === undefined && wholeBelow.anchor.y === undefined,
+  wholeBelow?.anchor,
 );
 
 // --- The same thread on the canvas, and one started there --------------------------------------------------------------------
@@ -509,6 +527,17 @@ const pin = () => elementPinCheck(canvasPage, fromStory.id, `item-${BUTTON}`, { 
 await until(async () => (await pin()).ok, 10000);
 check('on the canvas, its pin is on the same element and point', (await pin()).ok, await pin());
 check('and so is the saved point', Math.abs(fromStory.anchor.point.u - (button.width / 2 + 8) / button.width) < 0.02);
+for (const [name, thread] of [
+  ['the padding', whole],
+  ['below', wholeBelow],
+]) {
+  const storyPin = canvas.locator(`[data-colab-comment-layer="item-${BUTTON}"] [data-colab-pin="${thread.id}"]`);
+  check(
+    `on the canvas, the whole-story pin from ${name} is shown in its frame`,
+    await until(async () => (await storyPin.getAttribute('data-state')) === 'attached'),
+    await storyPin.getAttribute('data-state').catch(() => 'missing'),
+  );
+}
 const target = (await pin()).element;
 const { thread: fromCanvas } = await startThread(
   canvasPage,

@@ -48,8 +48,14 @@ export interface StoryCommenting {
   resumeDraft: () => void;
   discardDraft: () => void;
   dismissSaved: () => void;
-  /** What the comment layer calls for one story. Calls for a story that was left do nothing. */
-  actionsFor: (storyId: string) => { readonly current: FrameCommentActions };
+  /**
+   * What the comment layer calls for one story. Calls for a story that was left do nothing. `inContent` says
+   * whether a point of the story's document is on its rendered content (see `startDraft`).
+   */
+  actionsFor: (
+    storyId: string,
+    inContent?: (point: { x: number; y: number }) => boolean,
+  ) => { readonly current: FrameCommentActions };
   dispose: () => void;
 }
 
@@ -225,15 +231,26 @@ export function createStoryCommenting({
     }
   };
 
-  const actionsFor: StoryCommenting['actionsFor'] = (storyId) => {
+  const actionsFor: StoryCommenting['actionsFor'] = (storyId, inContent) => {
     const here = () => state.storyId === storyId;
     return {
       current: {
         get draft() {
           return here() ? state.draft : null;
         },
-        startDraft: (anchor, label, _caption, imagePoint) => {
+        startDraft: (picked, label, _caption, imagePoint) => {
           if (!here()) return false;
+          // A story page is mostly empty space below the story, which a canvas frame (the story's height) does
+          // not have. A whole-story comment there gets no point, as one started from the keyboard on the canvas:
+          // its pin is at the frame's corner, not outside the frame.
+          const anchor =
+            picked.type === 'story' &&
+            picked.x !== undefined &&
+            picked.y !== undefined &&
+            inContent &&
+            !inContent({ x: picked.x, y: picked.y })
+              ? { type: picked.type, itemId: picked.itemId, storyId: picked.storyId }
+              : picked;
           if (hasText(state.draft)) {
             nudge();
             return false;

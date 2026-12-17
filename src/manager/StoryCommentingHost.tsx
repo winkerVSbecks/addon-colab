@@ -16,7 +16,8 @@ import { styled } from 'storybook/theming/emotion';
 
 import { ADDON_ID } from '../constants';
 import { FrameComments } from '../collection-page/comments/FrameComments';
-import { storyDocument } from '../collection-page/comments/story-dom';
+import { storyDocument, storyRoot } from '../collection-page/comments/story-dom';
+import { measureStoryHeight } from '../collection-page/frame/frame-url';
 import { isTyping } from '../collection-page/comments/use-threads';
 import { CommentDestination } from './CommentDestination';
 import type { RenderedStory } from './rendered-story';
@@ -141,6 +142,22 @@ export function StoryCommentingHost(props: HostProps) {
   return <StoryLayer key={storyId} storyId={storyId} {...props} />;
 }
 
+/**
+ * Whether a point of the story's document (a story anchor's x and y) is within the story's rendered content: above
+ * the height a canvas frame gives the story (`measureStoryHeight`) and left of the content's right edge, body
+ * padding included. True when that cannot be measured.
+ */
+export function inStoryContent(doc: Document | null, { x, y }: { x: number; y: number }): boolean {
+  const view = doc?.defaultView;
+  const root = doc && storyRoot(doc);
+  const height = doc && measureStoryHeight(doc);
+  if (!doc || !view || !root || !height) return true;
+  let right = root.getBoundingClientRect().right;
+  for (const child of Array.from(root.children)) right = Math.max(right, child.getBoundingClientRect().right);
+  right += view.scrollX + (parseFloat(view.getComputedStyle(doc.body).paddingRight) || 0);
+  return x <= right && y <= height;
+}
+
 const SURFACE = '[data-colab-story-commenting] [data-colab-comment-surface]';
 
 /**
@@ -226,7 +243,10 @@ function StoryLayer({ storyId, commenting, threads, rendered, getIframe }: HostP
   useEffect(() => rendered.subscribe(refresh), [rendered]);
   const iframe = getIframe();
   const box = useIframeBox(iframe, cover);
-  const actions = useMemo(() => commenting.actionsFor(storyId), [commenting, storyId]);
+  const actions = useMemo(
+    () => commenting.actionsFor(storyId, (point) => inStoryContent(storyDocument(getIframe()), point)),
+    [commenting, storyId, getIframe],
+  );
 
   const data = api.getData(storyId);
   const [title, name, importPath] =

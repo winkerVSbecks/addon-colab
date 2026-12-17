@@ -123,6 +123,25 @@ describe('picking', () => {
   });
 });
 
+describe('a whole-story comment', () => {
+  it('keeps its point on the story’s content and drops one outside it', () => {
+    const { commenting } = setup();
+    const inContent = vi.fn(({ y }: { x: number; y: number }) => y <= 66);
+    const actions = commenting.actionsFor(A, inContent).current;
+    const on = { type: 'story', itemId: UNPLACED_ITEM, storyId: A, x: 300, y: 40 } as const;
+    expect(actions.startDraft(on, 'the story')).toBe(true);
+    expect(commenting.getState().draft?.anchor).toEqual(on);
+    actions.cancelDraft();
+    expect(actions.startDraft({ ...on, y: 316 }, 'the story', undefined, { x: 0.5, y: 0.6 })).toBe(true);
+    expect(commenting.getState().draft).toMatchObject({
+      anchor: { type: 'story', itemId: UNPLACED_ITEM, storyId: A },
+      imagePoint: { x: 0.5, y: 0.6 },
+    });
+    expect(commenting.getState().draft?.anchor).not.toHaveProperty('x');
+    expect(inContent).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe('another story', () => {
   it('ends picking, keeps the draft for its story, and offers it closed', () => {
     const { commenting, update, write } = setup();
