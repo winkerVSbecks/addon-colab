@@ -135,8 +135,87 @@ export function StoryCommentingHost(props: HostProps) {
     return () => document.removeEventListener('keydown', onKeyDown);
   }, [picking, commenting]);
 
+  useStoryKeptOut(picking, commenting, props.getIframe);
+
   if (!storyId || (!picking && !draft)) return null;
   return <StoryLayer key={storyId} storyId={storyId} {...props} />;
+}
+
+const SURFACE = '[data-colab-story-commenting] [data-colab-comment-surface]';
+
+/**
+ * While picking, the story gets no keys, as on the canvas, where it is inert. The focus leaves the story for the
+ * layer's "Comment on …" button, a tab stop already, so Tab, Enter and the rest act on the layer and Escape and `C`
+ * still end picking; Tab and Shift+Tab go round the story. Keys sent to the story before the focus is out (or after
+ * a script puts it back) are stopped in the story's window. When picking ends without a comment, the focus goes back
+ * to where it was.
+ *
+ * Moving the focus, not only stopping keys: a story's own listeners can come before ours in its window.
+ */
+function useStoryKeptOut(picking: boolean, commenting: StoryCommenting, getIframe: HostProps['getIframe']) {
+  useEffect(() => {
+    const iframe = picking ? getIframe() : null;
+    if (!iframe) return;
+    const before = document.activeElement;
+    const storyBefore = before === iframe ? (storyDocument(iframe)?.activeElement ?? null) : null;
+
+    // Skips the story's content in the tab order (Chrome, Firefox and Safari).
+    const tabIndex = iframe.getAttribute('tabindex');
+    iframe.setAttribute('tabindex', '-1');
+
+    let frame = 0;
+    let tries = 0;
+    const leaveStory = () => {
+      cancelAnimationFrame(frame);
+      if (document.activeElement !== iframe) return;
+      const surface = document.querySelector<HTMLElement>(SURFACE);
+      if (surface) surface.focus({ preventScroll: true });
+      // The layer comes once the story has rendered; until then the keys are stopped below.
+      else if (tries++ < 120) frame = requestAnimationFrame(leaveStory);
+    };
+    const onKey = (event: KeyboardEvent) => {
+      event.stopImmediatePropagation();
+      event.preventDefault();
+      if (event.type === 'keydown' && !event.repeat && !event.isComposing) {
+        const plainC = (event.key === 'c' || event.key === 'C') && !event.shiftKey && !event.altKey;
+        if (event.key === 'Escape' || (plainC && !event.metaKey && !event.ctrlKey)) commenting.setPicking(false);
+      }
+      leaveStory();
+    };
+    let win: Window | null = null;
+    const listen = (on: boolean) => {
+      const method = on ? 'addEventListener' : 'removeEventListener';
+      for (const type of ['keydown', 'keypress', 'keyup'] as const) win?.[method](type, onKey as EventListener, true);
+      win?.[method]('focusin', leaveStory, true);
+    };
+    const attach = () => {
+      listen(false);
+      win = iframe.contentWindow;
+      listen(true);
+      leaveStory();
+    };
+    attach();
+    iframe.addEventListener('load', attach);
+
+    return () => {
+      cancelAnimationFrame(frame);
+      iframe.removeEventListener('load', attach);
+      listen(false);
+      if (tabIndex === null) iframe.removeAttribute('tabindex');
+      else iframe.setAttribute('tabindex', tabIndex);
+
+      // A saved comment puts the focus on its row; a press elsewhere keeps it where it went.
+      if (commenting.getState().saved) return;
+      const now = document.activeElement;
+      if (now && now !== document.body && !now.closest('[data-colab-story-commenting]')) return;
+      if (storyBefore?.isConnected && iframe.isConnected) {
+        iframe.contentWindow?.focus();
+        (storyBefore as HTMLElement).focus?.({ preventScroll: true });
+      } else if (before instanceof HTMLElement && before !== document.body && before.isConnected) {
+        before.focus({ preventScroll: true });
+      }
+    };
+  }, [picking, commenting, getIframe]);
 }
 
 function StoryLayer({ storyId, commenting, threads, rendered, getIframe }: HostProps & { storyId: string }) {

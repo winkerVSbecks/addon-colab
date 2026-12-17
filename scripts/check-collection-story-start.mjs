@@ -187,6 +187,59 @@ await page.keyboard.press('c');
 await layer.waitFor();
 await page.keyboard.press('c');
 check('C twice, focus in the story: off', await gone(layer));
+// While picking, no key reaches the story, however it started. The story's listeners come first, so
+// only keys that never get to the story go unheard.
+await inStory(() => {
+  window.__keys = [];
+  for (const type of ['keydown', 'keypress', 'keyup', 'click', 'focusin', 'beforeinput'])
+    window.addEventListener(type, (event) => window.__keys.push(`${event.type}:${event.key ?? ''}`), true);
+});
+const storyFocus = () =>
+  page.evaluate(() =>
+    document.activeElement?.id === 'storybook-preview-iframe'
+      ? document.activeElement.contentDocument.activeElement?.textContent || 'body'
+      : null,
+  );
+for (const end of ['Escape', 'c']) {
+  await preview.locator('#storybook-root h1').click();
+  await inStory(() =>
+    [...document.querySelectorAll('#storybook-root button')].find((b) => /Log in/.test(b.textContent)).focus(),
+  );
+  await page.keyboard.press('c');
+  check(`C on the story’s Log in button: on (then ${end})`, await there(layer));
+  await page.waitForTimeout(300);
+  await inStory(() => (window.__keys.length = 0));
+  // The focus is on the layer's story button: Tab and Shift+Tab go round the story, and Space or Enter
+  // there start a comment on the whole story.
+  for (const key of ['ArrowDown', 'ArrowRight', 'a', 'Tab', 'Shift+Tab', 'Shift+Tab', 'Tab'])
+    await page.keyboard.press(key);
+  check('Tab and Shift+Tab skip the story', await layer.evaluate((el) => document.activeElement === el));
+  await page.keyboard.press(end === 'c' ? 'Space' : 'Enter');
+  check('the story button opens the box', await there(text));
+  await page.keyboard.press('Escape');
+  await gone(box);
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(200);
+  const heard = await inStory(() => window.__keys.join());
+  check(`while picking, the story hears no keys (then ${end})`, heard === '', heard);
+  check('and picking is still on', (await layer.count()) === 1);
+  // The story takes the focus back itself.
+  await inStory(() => {
+    window.__keys.length = 0;
+    [...document.querySelectorAll('#storybook-root button')].find((b) => /Sign up/.test(b.textContent)).focus();
+  });
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('ArrowUp');
+  const after = await inStory(() => window.__keys.filter((key) => !key.startsWith('focusin')).join());
+  check('a story that takes the focus still hears no keys', after === '', after);
+  await page.keyboard.press(end);
+  check(`${end} ends picking`, await gone(layer));
+  check(
+    'and the focus is back on Log in in the story',
+    await until(async () => (await storyFocus()) === 'Log in'),
+    await storyFocus(),
+  );
+}
 await page.locator('#storybook-explorer-searchfield').click();
 await page.keyboard.type('c');
 await page.waitForTimeout(300);
