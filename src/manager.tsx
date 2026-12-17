@@ -1,6 +1,7 @@
 import React from 'react';
 
 import {
+  CURRENT_STORY_WAS_SET,
   SET_CURRENT_STORY,
   STORY_CHANGED,
   STORY_INDEX_INVALIDATED,
@@ -12,6 +13,7 @@ import { type ChannelLike, onCollectionChanged } from './channel';
 import { ADDON_ID, COLLECTION_RETARGET } from './constants';
 import { isCollectionStoryId } from './collection-entry';
 import { BackToCollectionTool } from './manager/BackToCollectionTool';
+import { CommentsPanelHost, CommentsTitle } from './manager/CommentsPanel';
 import { CollectionDialogHost, CollectionTool } from './manager/CollectionTool';
 import { registerAddStories } from './manager/add-stories';
 import { trackBrokenCollections } from './manager/broken-status';
@@ -20,10 +22,12 @@ import { installFrameSelection } from './manager/frame-selection';
 import { leaveCollection, leaveRemovedCollection } from './manager/navigation';
 import { installThreadCounts } from './manager/sidebar-count';
 import { installCollectionIcons } from './manager/sidebar-icon';
+import { createStoryThreads } from './manager/story-threads';
 import { installManagerTheme } from './manager/theme';
 
 const COLLECTION_TOOL_ID = `${ADDON_ID}/collections`;
 const COLLECTION_DIALOGS_ID = `${ADDON_ID}/collection-dialogs`;
+const COMMENTS_PANEL_ID = `${ADDON_ID}/comments`;
 const BACK_TO_COLLECTION_ID = `${ADDON_ID}/back-to-collection`;
 
 /** Wraps the preview so the collection page's menu can open the manager's dialogs with no toolbar shown. */
@@ -73,6 +77,28 @@ addons.register(ADDON_ID, (api) => {
     title: 'Back to collection',
     match: ({ viewMode }) => viewMode === 'story' || viewMode === 'docs',
     render: () => <BackToCollectionTool selection={selection} />,
+  });
+
+  // The story's threads, in a panel next to Controls. In a static build they are read from the published
+  // collections (`src/published-collections.ts`) and cannot be changed.
+  const storyThreads = createStoryThreads(channel as ChannelLike);
+  channel.on(CURRENT_STORY_WAS_SET, ({ storyId, viewMode }: { storyId: string; viewMode: string }) => {
+    // A story from a composed Storybook can share an id with a local one, and is in no collection here.
+    const own = viewMode === 'story' && !isCollectionStoryId(storyId) && !api.getCurrentStoryData()?.refId;
+    storyThreads.showStory(own ? storyId : undefined);
+  });
+  addons.add(COMMENTS_PANEL_ID, {
+    type: types.PANEL,
+    title: () => <CommentsTitle threads={storyThreads} />,
+    match: ({ viewMode }) => viewMode === 'story',
+    render: ({ active }) => (
+      <CommentsPanelHost
+        active={!!active}
+        threads={storyThreads}
+        readOnly={!hasCollectionServer}
+        onOpenCollection={selection.open}
+      />
+    ),
   });
 
   if (!hasCollectionServer) return;

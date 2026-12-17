@@ -1,0 +1,346 @@
+/**
+ * The Comments panel on story pages: the threads about the story from every collection, grouped by
+ * collection, to read, answer, resolve and reopen. The rows are the collection page's own (`ThreadRow`).
+ */
+import React, { useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+
+import { AddonPanel, Badge, Button } from 'storybook/internal/components';
+import { styled } from 'storybook/theming/emotion';
+
+import type { StoryInCollection, Thread } from '../collection-file';
+import { describeTarget, sortComments } from '../collection-page/comments/comment-pins';
+import { replyDraftsFor } from '../collection-page/comments/reply-drafts';
+import { openCountLabel } from '../collection-page/comments/thread-list';
+import { revealInList, useMinuteTick } from '../collection-page/comments/thread-ui';
+import { ThreadRow } from '../collection-page/comments/ThreadRow';
+import type { FrameSelectionAnswer } from '../frame-selection';
+import { type StoryThreads, type StoryThreadsState, openThreadCount } from './story-threads';
+
+const Root = styled.div(({ theme }) => ({
+  display: 'flex',
+  flexDirection: 'column',
+  height: '100%',
+  minHeight: 0,
+  containerType: 'inline-size',
+  background: theme.background.content,
+  color: theme.color.defaultText,
+  fontFamily: theme.typography.fonts.base,
+  fontSize: theme.typography.size.s2,
+  lineHeight: '20px',
+}));
+
+const List = styled.div({
+  flex: '1 1 auto',
+  minHeight: 0,
+  overflowY: 'auto',
+  overflowAnchor: 'none',
+  outline: 'none',
+});
+
+const Note = styled.div(({ theme }) => ({
+  flex: 'none',
+  display: 'flex',
+  alignItems: 'center',
+  justifyContent: 'space-between',
+  gap: 8,
+  padding: '8px 12px',
+  borderBottom: `1px solid ${theme.appBorderColor}`,
+  color: theme.textMutedColor,
+  '&[role="alert"]': { color: theme.color.defaultText, boxShadow: `inset 3px 0 ${theme.color.negative}` },
+}));
+
+const GroupHead = styled.div(({ theme }) => ({
+  position: 'sticky',
+  top: 0,
+  zIndex: 1,
+  display: 'flex',
+  alignItems: 'center',
+  gap: 8,
+  padding: '4px 8px 4px 12px',
+  background: theme.background.content,
+  color: theme.textMutedColor,
+  fontSize: theme.typography.size.s1,
+  '& h3': {
+    minWidth: 0,
+    margin: 0,
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+    fontSize: 'inherit',
+    fontWeight: theme.typography.weight.bold,
+    color: theme.color.defaultText,
+  },
+  '& > span': { flex: 'none', fontVariantNumeric: 'tabular-nums' },
+  '& > button': { flex: 'none', marginLeft: 'auto' },
+  '@container (max-width: 300px)': { '& > span': { display: 'none' } },
+}));
+
+const Removed = styled.p(({ theme }) => ({
+  margin: 0,
+  padding: '0 12px 4px',
+  fontSize: theme.typography.size.s1,
+  lineHeight: '16px',
+  color: theme.textMutedColor,
+}));
+
+const Threads = styled.ul({
+  listStyle: 'none',
+  margin: 0,
+  padding: '0 14px 6px',
+  // Lines of a message stay readable when the panel runs along the bottom of the window.
+  maxWidth: 760,
+  '@container (max-width: 320px)': { paddingInline: 8 },
+});
+
+const Empty = styled.div(({ theme }) => ({
+  padding: '24px 16px',
+  textAlign: 'center',
+  color: theme.textMutedColor,
+  '& strong': { display: 'block', marginBottom: 4, color: theme.color.defaultText },
+  '& > div': { display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: 6, marginTop: 12 },
+}));
+
+export interface CommentsPanelProps extends Pick<StoryThreads, 'select' | 'reply' | 'setStatus' | 'reload'> {
+  state: StoryThreadsState;
+  /** Threads can be read, not answered, resolved or reopened (a static build). */
+  readOnly?: boolean;
+  /** Opens a collection on a thread, or with the story's frame selected. */
+  onOpenCollection: (target: FrameSelectionAnswer) => void;
+  /** Unsent replies, per collection. */
+  draftsFor?: typeof replyDraftsFor;
+}
+
+const aboutThread = ({ anchor }: Thread) =>
+  anchor.type === 'element' ? describeTarget(anchor.target) : 'The whole story';
+
+type GroupProps = Omit<CommentsPanelProps, 'state' | 'reload'> & {
+  collection: StoryInCollection;
+  selectedId: string | null;
+};
+
+function CollectionThreads({
+  collection,
+  selectedId,
+  readOnly = false,
+  select,
+  reply,
+  setStatus,
+  onOpenCollection,
+  draftsFor = replyDraftsFor,
+}: GroupProps) {
+  const { id: collectionId, name, itemIds } = collection;
+  const drafts = useMemo(() => draftsFor(collectionId), [draftsFor, collectionId]);
+  const threads = useMemo(() => sortComments(collection.threads), [collection.threads]);
+  return (
+    <div role="group" aria-label={name} data-colab-comments-collection={collectionId}>
+      <GroupHead>
+        <h3 title={name}>{name}</h3>
+        <span>{openCountLabel(openThreadCount([collection]))}</span>
+        <OpenInCollection collection={collection} threadId={selectedId} onOpen={onOpenCollection} />
+      </GroupHead>
+      {itemIds.length === 0 && <Removed>The story is no longer in this collection.</Removed>}
+      <Threads>
+        {threads.map((thread) => {
+          const ref = { collectionId, threadId: thread.id };
+          const expanded = thread.id === selectedId;
+          return (
+            <ThreadRow
+              key={thread.id}
+              thread={thread}
+              about={aboutThread(thread)}
+              expanded={expanded}
+              readOnly={readOnly}
+              drafts={drafts}
+              onToggle={() => select(expanded ? null : ref)}
+              onStatus={async () => {
+                await setStatus(ref, thread.status === 'resolved' ? 'reopenThread' : 'resolveThread');
+                return true;
+              }}
+              onReply={(_, body, replyId) => reply(ref, body, replyId)}
+            />
+          );
+        })}
+      </Threads>
+    </div>
+  );
+}
+
+function OpenInCollection({
+  collection: { id, name, itemIds },
+  threadId,
+  onOpen,
+  children = 'Open in collection',
+}: {
+  collection: StoryInCollection;
+  threadId?: string | null;
+  onOpen: CommentsPanelProps['onOpenCollection'];
+  children?: React.ReactNode;
+}) {
+  return (
+    <Button
+      variant="ghost"
+      size="small"
+      ariaLabel={`Open in ${name}`}
+      tooltip={threadId ? `Open this thread in ${name}` : `Open ${name}`}
+      data-colab-open-collection={id}
+      onClick={() =>
+        onOpen(
+          threadId ? { collectionId: id, itemId: null, threadId } : { collectionId: id, itemId: itemIds[0] ?? null },
+        )
+      }
+    >
+      {children}
+    </Button>
+  );
+}
+
+function NoThreads({
+  collections,
+  readOnly,
+  onOpen,
+}: {
+  collections: readonly StoryInCollection[];
+  readOnly: boolean;
+  onOpen: CommentsPanelProps['onOpenCollection'];
+}) {
+  if (!collections.length)
+    return (
+      <Empty data-colab-comments-empty="no-collection">
+        <strong>No comments on this story</strong>
+        {readOnly
+          ? 'It is in none of the published collections.'
+          : 'It is not in a collection yet. A comment here will be saved to the Inbox collection.'}
+      </Empty>
+    );
+  return (
+    <Empty data-colab-comments-empty="no-threads">
+      <strong>No comments on this story</strong>
+      {collections.length === 1 ? 'It is in this collection:' : 'It is in these collections:'}
+      <div>
+        {collections.map((collection) => (
+          <OpenInCollection key={collection.id} collection={collection} onOpen={onOpen}>
+            {collection.name}
+          </OpenInCollection>
+        ))}
+      </div>
+    </Empty>
+  );
+}
+
+export function CommentsPanel({ state, reload, setStatus, ...props }: CommentsPanelProps) {
+  const { storyId, status, error, collections, selected } = state;
+  const { readOnly = false, select, onOpenCollection } = props;
+  useMinuteTick();
+  const listRef = useRef<HTMLDivElement>(null);
+  const withThreads = collections.filter(({ threads }) => threads.length > 0);
+
+  const [failure, setFailure] = useState<{ storyId?: string; message: string } | null>(null);
+  const saveStatus: StoryThreads['setStatus'] = async (ref, op) => {
+    setFailure(null);
+    try {
+      await setStatus(ref, op);
+    } catch (reason) {
+      setFailure({ storyId, message: reason instanceof Error ? reason.message : String(reason) });
+    }
+  };
+
+  // Resolving moves a row below the open ones, and moving an element in the document drops its focus.
+  const focused = typeof document === 'undefined' ? null : document.activeElement;
+  useLayoutEffect(() => {
+    if (
+      focused instanceof HTMLElement &&
+      document.activeElement === document.body &&
+      listRef.current?.contains(focused)
+    )
+      focused.focus({ preventScroll: true });
+  });
+
+  // Whoever selected the thread (a press here, or something else on the page), show it.
+  const selectedKey = selected && JSON.stringify([selected.collectionId, selected.threadId]);
+  const shown = !!selected && withThreads.some(({ id }) => id === selected.collectionId);
+  useLayoutEffect(() => {
+    const card = listRef.current?.querySelector('[data-colab-thread]');
+    if (shown && card) revealInList(card, listRef.current!);
+  }, [selectedKey, shown]);
+
+  return (
+    <Root data-colab-comments-panel={status}>
+      {readOnly && <Note>Read-only: comments can be added and answered where this Storybook is developed.</Note>}
+      {failure && failure.storyId === storyId && (
+        <Note role="alert">
+          {failure.message}
+          <Button variant="ghost" size="small" ariaLabel={false} onClick={() => setFailure(null)}>
+            Dismiss
+          </Button>
+        </Note>
+      )}
+      {status === 'error' && (
+        <Note role="alert">
+          Couldn’t load the comments: {error}
+          <Button variant="outline" size="small" ariaLabel={false} onClick={reload}>
+            Try again
+          </Button>
+        </Note>
+      )}
+      <List
+        ref={listRef}
+        data-colab-thread-list=""
+        role="region"
+        aria-label="Comments on this story"
+        aria-busy={status === 'loading'}
+        tabIndex={-1}
+        onKeyDown={(event) => {
+          if (event.key !== 'Escape' || event.defaultPrevented || event.nativeEvent.isComposing || !selected) return;
+          event.preventDefault();
+          event.stopPropagation();
+          listRef.current
+            ?.querySelector<HTMLElement>('[data-colab-thread-row][aria-expanded="true"]')
+            ?.focus({ preventScroll: true });
+          select(null);
+        }}
+      >
+        {status === 'ready' && withThreads.length === 0 && (
+          <NoThreads collections={collections} readOnly={readOnly} onOpen={onOpenCollection} />
+        )}
+        {withThreads.map((collection) => (
+          <CollectionThreads
+            key={collection.id}
+            {...props}
+            setStatus={saveStatus}
+            collection={collection}
+            selectedId={selected?.collectionId === collection.id ? selected.threadId : null}
+          />
+        ))}
+      </List>
+    </Root>
+  );
+}
+
+/** The tab: "Comments", with the number of open threads. */
+export function CommentsTitle({ threads }: { threads: StoryThreads }) {
+  const { collections } = useSyncExternalStore(threads.subscribe, threads.getState);
+  const count = openThreadCount(collections);
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+      <span>Comments</span>
+      {count > 0 && (
+        <span data-colab-comments-count={count} title={openCountLabel(count)}>
+          <Badge compact>{count}</Badge>
+        </span>
+      )}
+    </div>
+  );
+}
+
+export function CommentsPanelHost({
+  active,
+  threads,
+  ...props
+}: { active: boolean; threads: StoryThreads } & Pick<CommentsPanelProps, 'readOnly' | 'onOpenCollection'>) {
+  const state = useSyncExternalStore(threads.subscribe, threads.getState);
+  return (
+    <AddonPanel active={active} hasScrollbar={false}>
+      {active ? <CommentsPanel state={state} {...threads} {...props} /> : <></>}
+    </AddonPanel>
+  );
+}
