@@ -6,7 +6,7 @@ import { Channel } from 'storybook/internal/channels';
 import type { Options } from 'storybook/internal/types';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { serializeCollectionFile } from '../collection-file';
+import { serializeCollectionFile, storyInCollection } from '../collection-file';
 import {
   COLLECTION_REQUEST,
   COLLECTION_RESPONSE,
@@ -60,6 +60,21 @@ describe('requestCollection over the channel', () => {
     expect(await requestCollection(channel, 'get', { id: 'board' })).toMatchObject({ items });
     expect(await requestCollection(channel, 'setView', { id: 'board', view: 'rows' })).toMatchObject({ view: 'rows' });
     expect((await requestCollection(channel, 'list')).collections.map((c) => c.id)).toEqual(['board']);
+  });
+
+  it('looks a story up, and a change event is enough to keep the answer current', async () => {
+    const storyId = 'example-button--primary';
+    await requestCollection(channel, 'create', { name: 'Board' });
+    const { items } = await requestCollection(channel, 'addItems', { collectionId: 'board', items: [{ storyId }] });
+    const events = changes();
+    await requestCollection(channel, 'addThread', {
+      collectionId: 'board',
+      thread: { author: 'user', body: 'Hi', anchor: { type: 'story', itemId: items[0]!.id, storyId } },
+    });
+    const { collections } = await requestCollection(channel, 'findStory', { storyId });
+    expect(collections).toMatchObject([{ id: 'board', itemIds: [items[0]!.id], threads: [{ body: 'Hi' }] }]);
+    const event = events[0]!;
+    expect(event.type === 'changed' && storyInCollection(event.collection, storyId)).toEqual(collections[0]);
   });
 
   it('rejects with the store error code and details', async () => {

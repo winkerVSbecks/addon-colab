@@ -57,6 +57,7 @@ import {
   setStoryItemHeight,
   setStoryItemPositions,
   setStoryItemViewport,
+  storyInCollection,
   storyItemSchema,
   targetIdentitySchema,
   type ThreadMatch,
@@ -69,7 +70,6 @@ import { DEFAULT_VIEWPORT_OPTIONS, type ViewportOption } from '../viewports';
 import type {
   CollectionChangeEvent,
   CollectionErrorCode,
-  CollectionListing,
   CollectionOperation,
   CollectionOperationArgs,
   CollectionOperationResult,
@@ -391,6 +391,35 @@ export function createCollectionStore(options: CollectionStoreOptions): Collecti
     };
   }
 
+  /** Every collection in the directory, sorted by name then id, and the files that are not valid ones. */
+  async function readAll(): Promise<{ collections: CollectionFile[]; invalid: InvalidCollection[] }> {
+    let files: string[];
+    try {
+      files = await readdir(dir);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { collections: [], invalid: [] };
+      throw error;
+    }
+    const listing: { collections: CollectionFile[]; invalid: InvalidCollection[] } = { collections: [], invalid: [] };
+    for (const file of files.filter((name) => name.endsWith(FILE_SUFFIX) && !name.startsWith('.')).sort()) {
+      const id = file.slice(0, -FILE_SUFFIX.length);
+      const invalid = (errors: string[]): InvalidCollection => ({ id, file, errors });
+      if (!isCollectionId(id)) {
+        listing.invalid.push(
+          invalid([`file name: "${id}" is not a collection id (a lowercase slug such as "design-review")`]),
+        );
+        continue;
+      }
+      const text = await readText(id);
+      if (text === null) continue; // deleted while listing
+      const result = parseFor(id, text);
+      if (result.ok) listing.collections.push(result.collection);
+      else listing.invalid.push(invalid(result.errors));
+    }
+    listing.collections.sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+    return listing;
+  }
+
   async function checkFile(id: string) {
     const text = await readText(id);
     if (text === known.get(id)) return;
@@ -514,35 +543,20 @@ export function createCollectionStore(options: CollectionStoreOptions): Collecti
     },
 
     async list() {
-      let files: string[];
-      try {
-        files = await readdir(dir);
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { collections: [], invalid: [] };
-        throw error;
-      }
-      const listing: CollectionListing = { collections: [], invalid: [] };
-      for (const file of files.filter((name) => name.endsWith(FILE_SUFFIX) && !name.startsWith('.')).sort()) {
-        const id = file.slice(0, -FILE_SUFFIX.length);
-        const invalid = (errors: string[]): InvalidCollection => ({ id, file, errors });
-        if (!isCollectionId(id)) {
-          listing.invalid.push(
-            invalid([`file name: "${id}" is not a collection id (a lowercase slug such as "design-review")`]),
-          );
-          continue;
-        }
-        const text = await readText(id);
-        if (text === null) continue; // deleted while listing
-        const result = parseFor(id, text);
-        if (result.ok) listing.collections.push(summarize(result.collection));
-        else listing.invalid.push(invalid(result.errors));
-      }
-      listing.collections.sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
-      return listing;
+      const { collections, invalid } = await readAll();
+      return { collections: collections.map(summarize), invalid };
     },
 
     async get({ id }) {
       return (await load(id)).collection;
+    },
+
+    async findStory({ storyId }) {
+      const id = parseInput(storyItemSchema.shape.storyId, storyId, 'storyId');
+      const { collections } = await readAll();
+      return {
+        collections: collections.flatMap((collection) => storyInCollection(collection, id) ?? []),
+      };
     },
 
     async create({ name, id, description, view, viewport }) {

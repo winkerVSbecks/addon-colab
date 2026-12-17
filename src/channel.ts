@@ -16,6 +16,7 @@ import type {
   CollectionFile,
   CollectionView,
   Reply,
+  StoryInCollection,
   StoryItem,
   TargetIdentityFacts,
   Thread,
@@ -87,6 +88,12 @@ export interface CollectionOperations {
   list: { args: void; result: CollectionListing };
   /** Reads version 3 only: a file from an older version fails with `INVALID_FILE` and is never upgraded or rewritten. */
   get: { args: { id: string }; result: CollectionFile };
+  /**
+   * Every collection that contains the story or has threads about it, sorted like `list`, with those
+   * threads. Invalid files are skipped (`list` reports them). To stay current, apply
+   * `storyInCollection` to the collection each change event carries, or ask again.
+   */
+  findStory: { args: { storyId: string }; result: { collections: StoryInCollection[] } };
   /**
    * `id` defaults to a slug of `name`, with `-2`, `-3`… appended if taken. An explicit `id` that is
    * taken fails. `view` defaults to `grid`.
@@ -231,6 +238,7 @@ export type CollectionOperationResult<Op extends CollectionOperation> = Collecti
 export const COLLECTION_OPERATIONS = [
   'list',
   'get',
+  'findStory',
   'create',
   'rename',
   'setDescription',
