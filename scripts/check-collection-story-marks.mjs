@@ -2,6 +2,7 @@
 // - marks appear on the threads' elements while the Comments panel shows, in light and dark;
 // - a mark's menu opens its thread; a thread chosen in the panel scrolls to its element and stands out;
 // - a mark follows its element: moved by a neighbour, scrolled (page and inner box), resized, zoomed;
+// - an element scrolled out of a box inside the story has no mark, and what is drawn there keeps its clicks;
 // - a thread whose element goes (hot reload, args) loses its mark and is listed as not found;
 // - the switch, another panel, a hidden panel, another story and a docs page give the story its clicks back,
 //   and leave other addons' highlights alone;
@@ -62,6 +63,7 @@ await writeCommentCollection({
     thread('button', BUTTON, 'button', 'button', 'Button', 'button'),
     thread('hot', HOT, 'button', 'button', 'Save draft', 'button'),
     thread('message', INBOX, 'li:nth-of-type(3) button', 'button', 'Reply to message 3', 'button'),
+    thread('message-10', INBOX, 'li:nth-of-type(10) button', 'button', 'Reply to message 10', 'button'),
   ],
 });
 
@@ -245,9 +247,63 @@ await page.screenshot({ path: `${OUT}/story-marks-chosen.png` });
 await page.setViewportSize({ width: 1400, height: 900 });
 
 await open(INBOX);
-await marksAre('a scroll box in a story: mark', 1);
+await marksAre('a scroll box in a story: a mark on the message in view, none on the one below', 1);
+await follows('and it is on that message', 'li:nth-of-type(3) button');
+check(
+  'the message scrolled out of the box is still found',
+  (await row('message-10').locator('[data-colab-mark-number]').count()) === 1 &&
+    !(await row('message-10').textContent()).includes('Not found'),
+  await row('message-10').textContent(),
+);
 await inStory(() => document.querySelector('[data-testid="inbox-list"]').scrollBy(0, 30));
 await follows('the inner box scrolls: the mark follows', 'li:nth-of-type(3) button');
+/** Scrolls the box so that the top of message 10's button is `y` px below the top of `selector`. */
+const putMessage10 = (selector, edge, y) =>
+  inStory(
+    (_, [selector, edge, y]) => {
+      const list = document.querySelector('[data-testid="inbox-list"]');
+      const top = list.querySelector('li:nth-of-type(10) button').getBoundingClientRect().top;
+      list.scrollTop += top - document.querySelector(selector).getBoundingClientRect()[edge] - y;
+    },
+    [selector, edge, y],
+  );
+await putMessage10('#storybook-root p', 'top', 0);
+await marksAre('a marked message behind the footer has no mark', 0);
+await inStory(() => {
+  window.__clicks = 0;
+  document.querySelector('#storybook-root p').addEventListener('click', () => window.__clicks++);
+});
+const footer = await preview.locator('#storybook-root p').boundingBox();
+await page.mouse.click(footer.x + 120, footer.y + footer.height / 2);
+await page.waitForTimeout(200);
+check('the footer takes its clicks', (await inStory(() => window.__clicks)) === 1);
+check('and no menu opens', !(await menu.isVisible()));
+await page.screenshot({ path: `${OUT}/story-marks-scrolled-out.png` });
+await putMessage10('[data-testid="inbox-list"]', 'bottom', -12);
+await marksAre('partly in view: its mark is there', 1);
+await follows('on its element', 'li:nth-of-type(10) button');
+await inStory(() => document.querySelector('[data-testid="inbox-list"]').scrollTo(0, 0));
+await follows('scrolled back: the other message has its mark', 'li:nth-of-type(3) button');
+await row('message-10').click();
+// Storybook flashes an outline of its own on the element it scrolls to, which is not the mark.
+const markLabels = async () => (await boxes()).flatMap(({ mark, label }) => (mark ? [label] : [])).join();
+check(
+  'choosing a scrolled-out message brings its mark back',
+  await until(async () => (await markLabels()) === '2'),
+  await markLabels(),
+);
+await follows('on its element', 'li:nth-of-type(10) button');
+check(
+  'inside the box',
+  await until(() =>
+    inStory(() => {
+      const r = document.querySelector('li:nth-of-type(10) button').getBoundingClientRect();
+      const box = document.querySelector('[data-testid="inbox-list"]').getBoundingClientRect();
+      return r.top >= box.top && r.bottom <= box.bottom;
+    }),
+  ),
+);
+await page.screenshot({ path: `${OUT}/story-marks-scrolled-in.png` });
 
 // --- Losing the element ------------------------------------------------------------------------------------------
 await open(HOT);

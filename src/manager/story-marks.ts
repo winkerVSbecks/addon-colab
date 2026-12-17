@@ -14,6 +14,9 @@
  * A mark has a menu, and Storybook's box then takes the clicks meant for the element. So marks are only
  * there while the Comments panel is the one showing and its "Show marks" switch is on.
  *
+ * Storybook draws its boxes above everything, also for an element scrolled out of a box inside the story. Such
+ * an element has no mark until it is scrolled back, but it is still found, and can be scrolled to.
+ *
  * The API shows one highlight per element, the one with the highest priority. Threads on the same element
  * therefore share a mark, with a menu item each.
  */
@@ -31,7 +34,7 @@ import type { ChannelLike } from '../channel';
 import type { ElementTarget, Thread } from '../collection-file';
 import { sortComments } from '../collection-page/comments/comment-pins';
 import { resolveTarget, selectorFor } from '../collection-page/comments/element-target';
-import { storyRoot } from '../collection-page/comments/story-dom';
+import { isClippedAway, storyRoot } from '../collection-page/comments/story-dom';
 import { spokenExcerpt } from '../collection-page/comments/thread-list';
 import { isOnDark, markStyles } from './mark-style';
 import { type StoryThreads, type ThreadRef, sameThread, threadKey } from './story-threads';
@@ -77,10 +80,18 @@ interface OpenElementThread {
   number: number;
 }
 
+interface Geometry {
+  /** Where the highlight API would draw its box now, and on what; '' for an element that takes no space. */
+  key: string;
+  dark: boolean;
+  /** Scrolled out of a box inside the story. */
+  clipped: boolean;
+}
+
 interface Mark {
   options: HighlightOptions;
   threads: OpenElementThread[];
-  geometry: string;
+  geometry: Geometry;
 }
 
 /** `selectorFor` as a selector for the whole document, which is where the highlight API looks. */
@@ -88,14 +99,15 @@ function documentSelector(element: Element, root: Element): string {
   return `#storybook-root ${selectorFor(element, root).replace(/^:scope /, '')}`;
 }
 
-/** Where the highlight API would draw its box now, and on what; '' for an element that takes no space. */
-function geometryOf(element: Element): string {
+function geometryOf(element: Element): Geometry {
   const win = element.ownerDocument.defaultView;
   const { left, top, width, height } = element.getBoundingClientRect();
-  if (!win || !element.isConnected || width === 0 || height === 0) return '';
+  if (!win || !element.isConnected || width === 0 || height === 0) return { key: '', dark: false, clipped: false };
   const fixed = win.getComputedStyle(element).position === 'fixed';
   const box = [left + (fixed ? 0 : win.scrollX), top + (fixed ? 0 : win.scrollY), width, height];
-  return [...box.map((value) => value.toFixed(1)), isOnDark(element)].join();
+  const dark = isOnDark(element);
+  const clipped = isClippedAway(element);
+  return { key: [...box.map((value) => value.toFixed(1)), dark, clipped].join(), dark, clipped };
 }
 
 export function createStoryMarks({
@@ -119,9 +131,10 @@ export function createStoryMarks({
   let rendered: { storyId: string; doc: Document | null; onPage: boolean } | undefined;
   /** What was last sent, by highlight id. '' when the API has dropped it since. */
   const sent = new Map<string, string>();
+  /** With those of clipped elements, which are not drawn. */
   let marks: Mark[] = [];
   /** The threads' elements and their geometry at the last update. */
-  let elements = new Map<Element, string>();
+  let elements = new Map<Element, Geometry>();
   let selected = threads.getState().selected;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let cost = 0;
@@ -155,7 +168,7 @@ export function createStoryMarks({
     observer.observe(doc.documentElement, { attributes: true });
     doc.addEventListener('scroll', onChange, { capture: true, passive: true });
     const checks = setInterval(() => {
-      for (const [element, geometry] of elements) if (geometryOf(element) !== geometry) return schedule(0);
+      for (const [element, geometry] of elements) if (geometryOf(element).key !== geometry.key) return schedule(0);
     }, CHECK_EVERY);
     stopWatching = () => {
       observer.disconnect();
@@ -187,7 +200,7 @@ export function createStoryMarks({
         const { element } = target;
         const geometry = elements.get(element) ?? geometryOf(element);
         elements.set(element, geometry);
-        found = geometry !== '';
+        found = geometry.key !== '';
         if (found) byElement.set(element, [...(byElement.get(element) ?? []), entry]);
       }
       places.set(threadKey(entry.ref), { number: entry.number, found });
@@ -197,6 +210,7 @@ export function createStoryMarks({
     const ids = new Set<string>();
     return [...byElement].map(([element, entries]) => {
       const first = entries[0]!;
+      const geometry = elements.get(element)!;
       const chosen = entries.find(({ ref }) => sameThread(ref, selected));
       let id = `colab-thread-${first.ref.threadId}`;
       // A copied collection repeats its thread ids.
@@ -204,7 +218,7 @@ export function createStoryMarks({
       ids.add(id);
       return {
         threads: entries,
-        geometry: elements.get(element)!,
+        geometry,
         options: {
           id,
           selectors: [documentSelector(element, root)],
@@ -212,7 +226,7 @@ export function createStoryMarks({
           ...markStyles({
             number: (chosen ?? first).number,
             more: entries.length > 1,
-            dark: elements.get(element)!.endsWith('true'),
+            dark: geometry.dark,
             focused: !!chosen,
           }),
           menu: [
@@ -231,14 +245,15 @@ export function createStoryMarks({
   // --- Drawing the marks ----------------------------------------------------------------------------------
   const draw = (next: Mark[]) => {
     marks = next;
-    const wanted = new Set(marks.map(({ options }) => options.id));
+    const visible = marks.filter(({ geometry }) => !geometry.clipped);
+    const wanted = new Set(visible.map(({ options }) => options.id));
     for (const id of [...sent.keys()]) {
       if (wanted.has(id)) continue;
       sent.delete(id);
       channel.emit(REMOVE_HIGHLIGHT, id);
     }
-    for (const { options, geometry } of marks) {
-      const key = JSON.stringify([options, geometry]);
+    for (const { options, geometry } of visible) {
+      const key = JSON.stringify([options, geometry.key]);
       if (sent.get(options.id) === key) continue;
       sent.set(options.id, key);
       // Sending an id again replaces its highlight and measures the element anew.

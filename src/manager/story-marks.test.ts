@@ -231,6 +231,40 @@ describe('story marks', () => {
     expect(highlights.size).toBe(1);
   });
 
+  it('has no mark while its element is scrolled out of a box in the story, and still finds and scrolls to it', async () => {
+    const { marks, highlights, log, update, render } = setup([entry('one', [thread('a', 'Save')])]);
+    const place = () => marks.getState().places.get(threadKey(ref('a')));
+    marks.setActive(true);
+    render('<div id="list" style="overflow-x: hidden; overflow-y: auto"><button>Save</button></div>');
+    const list = document.getElementById('list')!;
+    Object.defineProperty(list, 'clientWidth', { value: 200 });
+    Object.defineProperty(list, 'clientHeight', { value: 100 });
+    list.getBoundingClientRect = () => ({ left: 0, top: 0, width: 200, height: 100 }) as DOMRect;
+    const scrolledTo = async (top: number) => {
+      box = { ...box, top };
+      list.dispatchEvent(new Event('scroll'));
+      await settle();
+    };
+    await scrolledTo(20);
+    expect(highlights.size).toBe(1);
+    await scrolledTo(100);
+    expect(highlights.size).toBe(0);
+    expect(place()).toEqual({ number: 1, found: true });
+    await scrolledTo(90);
+    expect(highlights.size).toBe(1);
+    await scrolledTo(-30);
+    expect(highlights.size).toBe(0);
+    update({ selected: ref('a') });
+    expect(log.filter(([event]) => event === SCROLL_INTO_VIEW)).toHaveLength(1);
+    expect(highlights.size).toBe(0);
+    await scrolledTo(40);
+    expect(highlights.get('colab-thread-a')!.styles).toEqual(highlights.get('colab-thread-a')!.focusStyles);
+    // The box closes over an element that stays where it is.
+    list.getBoundingClientRect = () => ({ left: 0, top: -100, width: 200, height: 100 }) as DOMRect;
+    await settle();
+    expect(highlights.size).toBe(0);
+  });
+
   it('puts the marks back after a render of the same story and after another addon’s reset', async () => {
     const { marks, channel, highlights, phase } = setup([entry('one', [thread('a', 'Save')])]);
     document.getElementById('storybook-root')!.innerHTML = SAVE;

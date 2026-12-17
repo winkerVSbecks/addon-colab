@@ -180,6 +180,21 @@ describe('storyClipRect', () => {
     expect(storyClipRect(document.getElementById('b')!)).toEqual({ left: 10, top: 50, width: 300, height: 130 });
   });
 
+  it('leaves out boxes that do not clip the element: around its containing block, or inline', () => {
+    const clipOf = (box: string, position: string) => {
+      document.body.innerHTML = `<div id="storybook-root"><div id="box" style="overflow-x: hidden; overflow-y: hidden; ${box}"><div><button id="b" style="position: ${position}">Reply</button></div></div></div>`;
+      rect(document.getElementById('box')!, 0, 0, 100, 40);
+      return storyClipRect(document.getElementById('b')!);
+    };
+    const inside = { left: 0, top: 0, width: 100, height: 40 };
+    expect(clipOf('', 'static')).toEqual(inside);
+    expect(clipOf('', 'absolute')).toBeNull();
+    expect(clipOf('position: relative', 'absolute')).toEqual(inside);
+    expect(clipOf('position: relative', 'fixed')).toBeNull();
+    expect(clipOf('transform: translateX(1px)', 'fixed')).toEqual(inside);
+    expect(clipOf('display: inline', 'static')).toBeNull();
+  });
+
   it('is null when nothing inside the story clips the element', () => {
     document.body.innerHTML = `<div id="storybook-root"><p><button id="b">Reply</button></p></div>`;
     expect(storyClipRect(document.getElementById('b')!)).toBeNull();

@@ -218,19 +218,26 @@ export function wheelScroller(doc: Document, hit: Element | null, dx: number, dy
 
 /**
  * The part of the story's viewport where `element` can be seen past the boxes inside the story that
- * clip it (overflow other than visible), in story client pixels; null when no box clips it.
+ * clip it (overflow other than visible), in story client pixels; null when no box clips it. A box around
+ * the element's containing block does not (a fixed or absolute element is drawn outside it), nor does an
+ * inline one.
  */
 export function storyClipRect(element: Element): Rect | null {
   const doc = element.ownerDocument;
   const win = doc.defaultView;
   if (!win) return null;
   let clip: Rect | null = null;
+  let { position } = win.getComputedStyle(element);
   for (
     let box = element.parentElement;
     box && box !== doc.body && box !== doc.documentElement;
     box = box.parentElement
   ) {
     const style = win.getComputedStyle(box);
+    const positioned = style.position !== 'static' && style.position !== '' && position !== 'fixed';
+    if ((position === 'fixed' || position === 'absolute') && !positioned && !containsFixed(style)) continue;
+    position = style.position;
+    if (style.display === 'inline' || style.display === 'contents') continue;
     if (!clipsContent(style.overflowX, style.overflowY)) continue;
     const r = box.getBoundingClientRect();
     const inner: Rect = {
@@ -242,6 +249,22 @@ export function storyClipRect(element: Element): Rect | null {
     clip = clip ? intersectRects(clip, inner) : inner;
   }
   return clip;
+}
+
+/** Whether a box with this style is the containing block of the fixed elements in it. */
+function containsFixed({ transform, filter, perspective, contain }: CSSStyleDeclaration): boolean {
+  const set = (value: string | undefined) => !!value && value !== 'none';
+  return set(transform) || set(filter) || set(perspective) || /paint|layout|strict|content/.test(contain ?? '');
+}
+
+/** Whether none of `element` can be seen past the boxes inside the story that clip it. */
+export function isClippedAway(element: Element): boolean {
+  const clip = storyClipRect(element);
+  if (!clip) return false;
+  const rect = rectOf(element);
+  const { width, height } = intersectRects(rect, clip);
+  // Less than a pixel is rounding, unless the element itself is that thin.
+  return width < Math.min(1, rect.width) || height < Math.min(1, rect.height);
 }
 
 /** The boxes inside the story that scroll `element` (nearest first), for bringing it into view. */
