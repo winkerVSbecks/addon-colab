@@ -14,7 +14,7 @@ import { CollectionRequestError } from '../channel';
 import type { StoryInCollection } from '../collection-file';
 import type { FrameCommentActions } from '../collection-page/comments/FrameComments';
 import type { Draft } from '../collection-page/comments/use-threads';
-import type { SavedThread, StoryThreads, StoryThreadsState } from './story-threads';
+import { type SavedThread, type StoryThreads, type StoryThreadsState, threadKey } from './story-threads';
 
 /** Where a new thread will be saved. */
 export type Destination =
@@ -29,6 +29,7 @@ export interface StoryCommentingState {
   picking: boolean;
   draft: Draft | null;
   destination: Destination;
+  /** A save is in flight, or timed out and its thread has not shown up yet: Comment is off. */
   saving: boolean;
   /** Why the last save was not confirmed. */
   error: string | null;
@@ -98,7 +99,7 @@ export function createStoryCommenting({
   threads,
   openPanel,
 }: {
-  threads: Pick<StoryThreads, 'getState' | 'subscribe' | 'start'>;
+  threads: Pick<StoryThreads, 'getState' | 'subscribe' | 'start' | 'select'>;
   /** Shows the Comments panel. */
   openPanel: () => void;
 }): StoryCommenting {
@@ -107,18 +108,57 @@ export function createStoryCommenting({
   const kept = new Map<string, Draft>();
   /** The anchors of the drafts being saved. */
   const inFlight = new Set<Draft['anchor']>();
+  /**
+   * Saves that timed out, by their draft's anchor: the dev server may still save them. Until their thread shows
+   * up in a change event (a new thread by the user with the same text, on the same story), the draft cannot be
+   * sent again; once it does, it is as if the save had been confirmed.
+   */
+  const unconfirmed = new Map<Draft['anchor'], { storyId: string; body: string; known: Set<string> }>();
   let state: StoryCommentingState = commentingOf({} as StoryCommentingState, undefined);
   const listeners = new Set<() => void>();
   const set = (next: Partial<StoryCommentingState>) => {
     state = { ...state, ...next };
-    state.saving = !!state.draft && inFlight.has(identity(state.draft)!);
+    const anchor = identity(state.draft);
+    state.saving = !!anchor && (inFlight.has(anchor) || unconfirmed.has(anchor));
     for (const listener of [...listeners]) listener();
+  };
+
+  const threadKeys = ({ collections }: Pick<StoryThreadsState, 'collections'>) =>
+    new Set(
+      collections.flatMap(({ id, threads }) =>
+        threads.map((thread) => threadKey({ collectionId: id, threadId: thread.id })),
+      ),
+    );
+
+  /** A timed-out save's thread showed up: finish that save. True when that changed the state. */
+  const arrived = (viewed: StoryThreadsState): boolean => {
+    for (const [anchor, { storyId, body, known }] of unconfirmed) {
+      if (storyId !== viewed.storyId) continue;
+      for (const collection of viewed.collections) {
+        const thread = collection.threads.find(
+          (thread) =>
+            thread.author === 'user' &&
+            thread.body === body &&
+            !known.has(threadKey({ collectionId: collection.id, threadId: thread.id })),
+        );
+        if (!thread) continue;
+        unconfirmed.delete(anchor);
+        if (identity(kept.get(storyId)) === anchor) kept.delete(storyId);
+        const saved = { collectionId: collection.id, threadId: thread.id, collectionName: collection.name };
+        threads.select(saved);
+        const current = !state.draft || identity(state.draft) === anchor;
+        set({ saved, error: null, ...(current ? { draft: null, picking: false } : {}) });
+        return true;
+      }
+    }
+    return false;
   };
 
   const onThreads = () => {
     const viewed = threads.getState();
     const destination = destinationOf(viewed, choice);
     if (viewed.storyId === state.storyId) {
+      if (arrived(viewed)) return;
       // Also told of every selection.
       if (JSON.stringify(destination) !== JSON.stringify(state.destination)) set({ destination });
       return;
@@ -155,7 +195,8 @@ export function createStoryCommenting({
     const { draft, destination } = state;
     if (state.storyId !== storyId || !draft || !body.trim() || destination.status !== 'ready') return false;
     const anchor = identity(draft)!;
-    if (inFlight.has(anchor)) return false;
+    if (inFlight.has(anchor) || unconfirmed.has(anchor)) return false;
+    const known = threadKeys(threads.getState());
     inFlight.add(anchor);
     set({ error: null });
     try {
@@ -168,15 +209,18 @@ export function createStoryCommenting({
       }
       return true;
     } catch (reason) {
-      inFlight.delete(anchor);
       const message = reason instanceof Error ? reason.message : String(reason);
       const unsure = reason instanceof CollectionRequestError && reason.code === 'TIMEOUT';
+      if (unsure) unconfirmed.set(anchor, { storyId, body: body.trim(), known });
+      inFlight.delete(anchor);
       if (state.storyId === storyId)
         set({
           error: unsure
-            ? 'The dev server did not confirm the comment. It may have been saved: check the list before you send it again.'
+            ? 'The dev server has not confirmed the comment yet. It may still be saved: this box closes when it is. To give up, cancel the comment.'
             : `Couldn’t save the comment: ${message}`,
         });
+      // Its change event can come before the timeout.
+      if (unsure && state.storyId === storyId) arrived(threads.getState());
       return false;
     }
   };

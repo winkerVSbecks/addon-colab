@@ -388,7 +388,30 @@ await send.click();
 check('a failed save says so in the box', await there(box.locator('[data-colab-comment-error]')));
 check('and keeps the text', (await text.inputValue()) === 'Will not save');
 await page.screenshot({ path: `${OUT}/story-start-failed-light.png` });
-await box.locator('[data-colab-cancel="thread"]').click();
+// A save the dev server does not confirm in time, and makes later.
+await page.evaluate(() => {
+  window.__answer = 'hold';
+  window.__requests.length = 0;
+});
+const threadsBefore = read(SECOND_FILE).threads.length;
+await send.click();
+check(
+  'a timed-out save says it may still be saved',
+  await until(async () => /may still be saved/.test(await box.textContent()), 8000),
+);
+check('and Comment stays off', await send.evaluate((b) => b.disabled || b.ariaDisabled === 'true'));
+await text.press('ControlOrMeta+Enter');
+check('so it cannot be sent twice', (await page.evaluate(() => __requests.length)) === 1);
+await page.evaluate(() => window.__release());
+check('when it is saved after all, the box closes', await gone(box));
+check('once', read(SECOND_FILE).threads.length === threadsBefore + 1, read(SECOND_FILE).threads.length);
+const late = read(SECOND_FILE).threads.at(-1);
+check(
+  'and its thread is selected',
+  await until(
+    async () => (await panel.locator(`[data-colab-thread-row="${late.id}"]`).getAttribute('aria-expanded')) === 'true',
+  ),
+);
 await page.keyboard.press('Escape');
 
 // --- One collection, zoom, viewport, scrolling ----------------------------------------------------------------------------

@@ -28,6 +28,7 @@ function setup(collections: StoryInCollection[] = [entry('one')]) {
   };
   const saves: { args: unknown[]; resolve: (saved: SavedThread) => void; reject: (reason: Error) => void }[] = [];
   const openPanel = vi.fn();
+  const select = vi.fn();
   const commenting = createStoryCommenting({
     threads: {
       getState: () => state,
@@ -36,6 +37,7 @@ function setup(collections: StoryInCollection[] = [entry('one')]) {
         return () => listeners.delete(listener);
       },
       start: (...args) => new Promise((resolve, reject) => saves.push({ args, resolve, reject })),
+      select,
     },
     openPanel,
   });
@@ -45,7 +47,7 @@ function setup(collections: StoryInCollection[] = [entry('one')]) {
     actions.setDraftText(text);
     return actions;
   };
-  return { commenting, openPanel, saves, update, write };
+  return { commenting, openPanel, saves, select, update, write };
 }
 const SAVED: SavedThread = { collectionId: 'one', threadId: 't1', collectionName: 'one' };
 
@@ -187,7 +189,46 @@ describe('saving', () => {
     expect(commenting.getState().error).toBeNull();
     saves[1]!.reject(new CollectionRequestError('Timed out', 'TIMEOUT'));
     await lost;
-    expect(commenting.getState().error).toMatch(/may have been saved/);
+    expect(commenting.getState().error).toMatch(/may still be saved/);
+  });
+
+  it('after a timeout, cannot send again, and finishes the save when its thread shows up', async () => {
+    const older = {
+      id: 'old',
+      author: 'user',
+      body: 'Text',
+      status: 'open',
+      createdAt: '',
+      anchor: anchor(),
+      replies: [],
+    };
+    const { commenting, saves, select, update, write } = setup([{ ...entry('one'), threads: [older] as never }]);
+    commenting.setPicking(true);
+    const actions = write('Text');
+    const lost = actions.submitDraft(' Text ');
+    saves[0]!.reject(new CollectionRequestError('Timed out', 'TIMEOUT'));
+    expect(await lost).toBe(false);
+    expect(commenting.getState()).toMatchObject({ saving: true, draft: { text: 'Text' } });
+    expect(commenting.getState().error).toMatch(/may still be saved/);
+    expect(await actions.submitDraft('Text')).toBe(false);
+    expect(saves).toHaveLength(1);
+    // Another thread, and one with the same text from before the save, are not it.
+    const other = { ...older, id: 'other', body: 'Something else' };
+    update({ collections: [{ ...entry('one'), threads: [older, other] as never }] });
+    expect(commenting.getState()).toMatchObject({ saving: true, saved: null });
+    const mine = { ...older, id: 'mine' };
+    update({ collections: [{ ...entry('one'), threads: [older, other, mine] as never }] });
+    expect(commenting.getState()).toMatchObject({
+      saving: false,
+      draft: null,
+      picking: false,
+      error: null,
+      saved: { collectionId: 'one', threadId: 'mine', collectionName: 'one' },
+    });
+    expect(select).toHaveBeenCalledWith({ collectionId: 'one', threadId: 'mine', collectionName: 'one' });
+    // It is finished once.
+    update({ collections: [{ ...entry('one'), threads: [older, other, mine, { ...mine, id: 'again' }] as never }] });
+    expect(select).toHaveBeenCalledTimes(1);
   });
 
   it('clears the draft of a story left while it was being saved, and nothing on the new one', async () => {
