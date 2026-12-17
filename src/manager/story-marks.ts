@@ -58,10 +58,10 @@ export interface StoryMarksState {
   /** The "Show marks" switch. */
   show: boolean;
   /**
-   * By `threadKey`, the open threads about an element: the number on the mark, and whether the element is on
-   * the page. Empty until the story has rendered.
+   * By `threadKey`, the open threads about an element: the number on the mark, whether the element is on the
+   * page, and whether the mark has the colours for a dark background. Empty until the story has rendered.
    */
-  places: ReadonlyMap<string, { number: number; found: boolean }>;
+  places: ReadonlyMap<string, { number: number; found: boolean; dark: boolean }>;
 }
 
 export interface StoryMarks {
@@ -196,19 +196,21 @@ export function createStoryMarks({
       .map((entry, index): OpenElementThread => ({ ...entry, number: index + 1 }));
 
     elements = new Map();
-    const places = new Map<string, { number: number; found: boolean }>();
+    const places = new Map<string, { number: number; found: boolean; dark: boolean }>();
     const byElement = new Map<Element, OpenElementThread[]>();
     for (const entry of open) {
       const target = resolveTarget(root, entry.target);
       let found = false;
+      let dark = false;
       if (target.kind === 'found') {
         const { element } = target;
         const geometry = elements.get(element) ?? geometryOf(element);
         elements.set(element, geometry);
         found = geometry.key !== '';
+        dark = geometry.dark;
         if (found) byElement.set(element, [...(byElement.get(element) ?? []), entry]);
       }
-      places.set(threadKey(entry.ref), { number: entry.number, found });
+      places.set(threadKey(entry.ref), { number: entry.number, found, dark });
     }
     if (JSON.stringify([...places]) !== JSON.stringify([...state.places])) set({ places });
 

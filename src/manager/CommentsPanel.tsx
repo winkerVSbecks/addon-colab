@@ -62,23 +62,22 @@ const Header = styled.div(({ theme }) => ({
   '& input': { margin: 0 },
 }));
 
-/** The number on the thread's mark, as the mark shows it. */
-const MarkNumber = styled.span(({ theme }) => {
-  const { accent, ink } = MARK_COLORS[theme.base === 'dark' ? 'dark' : 'light'];
-  return {
-    display: 'inline-block',
-    minWidth: 16,
-    marginRight: 6,
-    padding: '0 4px',
-    boxSizing: 'border-box',
-    borderRadius: 8,
-    background: accent,
-    color: ink,
-    fontSize: 10,
-    fontWeight: 700,
-    textAlign: 'center',
-  };
+/** The number on the thread's mark, in the mark's colours: those of the story, not of Storybook's theme. */
+const MarkNumber = styled.span({
+  display: 'inline-block',
+  minWidth: 16,
+  marginRight: 6,
+  padding: '0 4px',
+  boxSizing: 'border-box',
+  borderRadius: 8,
+  fontSize: 10,
+  fontWeight: 700,
+  textAlign: 'center',
 });
+const markColors = (dark: boolean) => {
+  const { accent, ink } = MARK_COLORS[dark ? 'dark' : 'light'];
+  return { background: accent, color: ink };
+};
 
 const GroupHead = styled.div(({ theme }) => ({
   position: 'sticky',
@@ -184,7 +183,13 @@ function CollectionThreads({
               key={thread.id}
               thread={thread}
               about={aboutThread(thread)}
-              lead={mark && <MarkNumber data-colab-mark-number="">{mark.number}</MarkNumber>}
+              lead={
+                mark && (
+                  <MarkNumber data-colab-mark-number="" style={markColors(mark.dark)}>
+                    {mark.number}
+                  </MarkNumber>
+                )
+              }
               // As the mark's menu says it: "Open thread 3".
               leadLabel={mark ? `Thread ${mark.number}` : undefined}
               note={place && !place.found ? 'Not found on this page' : undefined}

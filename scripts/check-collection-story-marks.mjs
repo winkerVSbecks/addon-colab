@@ -3,6 +3,7 @@
 // - a mark's menu opens its thread; a thread chosen in the panel scrolls to its element and stands out;
 // - a mark follows its element: moved by a neighbour, scrolled (page and inner box), resized, zoomed;
 // - an element scrolled out of a box inside the story has no mark, and what is drawn there keeps its clicks;
+// - the number in the list has the colour of the mark, also when Storybook and the story differ in theme;
 // - the number shows in full on an element at the top or right edge of the story;
 // - a thread whose element goes (hot reload, args) loses its mark and is listed as not found;
 // - the switch, another panel, a hidden panel, another story and a docs page give the story its clicks back,
@@ -447,6 +448,47 @@ await preview.locator('#storybook-docs h1').waitFor();
 await page.waitForTimeout(800);
 check('a docs page has no marks', (await boxes()).length === 0, await boxes());
 check('no page errors', errors.length === 0, errors);
+/** The fill of the pins in the story, and the background of the numbers in the list. */
+const colours = async ({ page }) => {
+  const hex = (rgb) =>
+    `#${rgb
+      .match(/\d+/g)
+      .map((n) => Number(n).toString(16).padStart(2, '0'))
+      .join('')}`;
+  const pins = await page
+    .frameLocator('#storybook-preview-iframe')
+    .locator('body')
+    .evaluate(() =>
+      [...document.querySelectorAll('#storybook-highlights-root > div[popover]')].flatMap(
+        (el) => /<circle[^>]* fill="([^"]+)"/.exec(decodeURIComponent(el.style.borderImageSource))?.[1] ?? [],
+      ),
+    );
+  const numbers = await page
+    .locator('[data-colab-mark-number]')
+    .evaluateAll((list) => list.map((el) => getComputedStyle(el).backgroundColor));
+  return { pins: [...new Set(pins)].join(), numbers: [...new Set(numbers.map(hex))].join() };
+};
+for (const [storybook, story, expected] of [
+  ['light', 'light', '#0071c2'],
+  ['light', 'dark', '#4cb3ff'],
+  ['dark', 'light', '#0071c2'],
+  ['dark', 'dark', '#4cb3ff'],
+]) {
+  const session = await launch({ dpr: 2, width: 1400, height: 900, colorScheme: storybook });
+  await session.page.goto(`${SB}/?path=/story/${HEADER}&globals=theme:${story}`);
+  await session.page.getByRole('tab', { name: /^Comments/ }).click();
+  const same = async () => {
+    const { pins, numbers } = await colours(session);
+    return pins === expected && numbers === expected;
+  };
+  check(
+    `${storybook} Storybook, ${story} story: one blue on the story and in the list`,
+    await until(same),
+    await colours(session),
+  );
+  await session.page.screenshot({ path: `${OUT}/story-marks-blue-${storybook}-${story}.png` });
+  await session.browser.close();
+}
 await browser.close();
 
 const dark = await launch({ dpr: 2, width: 1400, height: 900, colorScheme: 'dark' });

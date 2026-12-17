@@ -11,8 +11,16 @@ import { STORY_RENDER_PHASE_CHANGED } from 'storybook/internal/core-events';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { ElementTarget, StoryInCollection, Thread } from '../collection-file';
+import { MARK_COLORS } from './mark-style';
 import { createStoryMarks } from './story-marks';
 import { type StoryThreadsState, type ThreadRef, threadKey } from './story-threads';
+
+// happy-dom has no canvas to read a colour with.
+const story = vi.hoisted(() => ({ dark: false }));
+vi.mock('./mark-style', async (original) => ({
+  ...(await original<typeof import('./mark-style')>()),
+  isOnDark: () => story.dark,
+}));
 
 const A = 'example-a--one';
 const B = 'example-b--one';
@@ -98,6 +106,7 @@ function setup(collections: StoryInCollection[], storyId = A) {
 
 beforeEach(() => {
   vi.useFakeTimers();
+  story.dark = false;
   box = { left: 10, top: 20, width: 80, height: 30 };
   document.body.className = 'sb-show-main';
   document.body.innerHTML = '<div id="storybook-root"></div>';
@@ -129,8 +138,8 @@ describe('story marks', () => {
       [{ id: threadKey(ref('save', 'two')), title: 'Open thread 2', description: 'About Save', clickable: true }],
     ]);
     expect(Object.fromEntries(marks.getState().places)).toEqual({
-      [threadKey(ref('gone'))]: { number: 1, found: false },
-      [threadKey(ref('save', 'two'))]: { number: 2, found: true },
+      [threadKey(ref('gone'))]: { number: 1, found: false, dark: false },
+      [threadKey(ref('save', 'two'))]: { number: 2, found: true, dark: false },
     });
   });
 
@@ -155,7 +164,7 @@ describe('story marks', () => {
     document.querySelector('button')!.textContent = 'Store';
     await settle();
     expect(highlights.size).toBe(0);
-    expect(marks.getState().places.get(threadKey(ref('save')))).toEqual({ number: 1, found: false });
+    expect(marks.getState().places.get(threadKey(ref('save')))).toEqual({ number: 1, found: false, dark: false });
     document.querySelector('button')!.textContent = 'Save';
     marks.setShow(true);
     expect(highlights.size).toBe(1);
@@ -249,7 +258,7 @@ describe('story marks', () => {
     expect(highlights.size).toBe(1);
     await scrolledTo(100);
     expect(highlights.size).toBe(0);
-    expect(place()).toEqual({ number: 1, found: true });
+    expect(place()).toEqual({ number: 1, found: true, dark: false });
     await scrolledTo(90);
     expect(highlights.size).toBe(1);
     await scrolledTo(-30);
@@ -263,6 +272,20 @@ describe('story marks', () => {
     list.getBoundingClientRect = () => ({ left: 0, top: -100, width: 200, height: 100 }) as DOMRect;
     await settle();
     expect(highlights.size).toBe(0);
+  });
+
+  it('says which colours a mark has, and again when the story’s background changes', async () => {
+    const { marks, highlights, render } = setup([entry('one', [thread('a', 'Save')])]);
+    const place = () => marks.getState().places.get(threadKey(ref('a')));
+    const drawn = () => decodeURIComponent(highlights.get('colab-thread-a')!.styles!.borderImageSource as string);
+    marks.setActive(true);
+    render(SAVE);
+    expect(place()?.dark).toBe(false);
+    expect(drawn()).toContain(MARK_COLORS.light.accent);
+    story.dark = true;
+    await settle();
+    expect(place()?.dark).toBe(true);
+    expect(drawn()).toContain(MARK_COLORS.dark.accent);
   });
 
   it('puts the marks back after a render of the same story and after another addon’s reset', async () => {

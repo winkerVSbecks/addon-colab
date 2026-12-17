@@ -253,20 +253,26 @@ export const Marks: Story = {
       collection('checkout', 'Checkout review', [
         thread('t-logout', 'user', 'Log out should be a secondary button.', 90, { anchor: logOut }),
         thread('t-gone', 'user', 'Same for this one.', 80, { anchor: logOut }),
-        thread('t-name', 'agent', 'Should a long name wrap, or be cut with an ellipsis?', 45),
+        thread('t-name', 'agent', 'Should a long name wrap, or be cut with an ellipsis?', 45, { anchor: logOut }),
       ]),
     ],
     places: new Map([
-      [threadKey({ collectionId: 'checkout', threadId: 't-logout' }), { number: 1, found: true }],
-      [threadKey({ collectionId: 'checkout', threadId: 't-gone' }), { number: 2, found: false }],
+      [threadKey({ collectionId: 'checkout', threadId: 't-logout' }), { number: 1, found: true, dark: false }],
+      [threadKey({ collectionId: 'checkout', threadId: 't-gone' }), { number: 2, found: false, dark: false }],
+      [threadKey({ collectionId: 'checkout', threadId: 't-name' }), { number: 3, found: true, dark: true }],
     ]),
   },
   parameters: { paneHeight: 340 },
   play: async ({ canvasElement }) => {
-    const [light] = await panes(canvasElement);
+    const [light, dark] = await panes(canvasElement);
     const ui = within(light!);
+    // A number has its mark's colour, whichever theme Storybook has.
+    for (const pane of [light!, dark!])
+      await expect(
+        [...pane.querySelectorAll<HTMLElement>('[data-colab-mark-number]')].map((el) => el.style.background),
+      ).toEqual(['rgb(0, 113, 194)', 'rgb(76, 179, 255)']);
     const numbers = () => [...light!.querySelectorAll('[data-colab-mark-number]')].map((el) => el.textContent);
-    await expect(numbers()).toEqual(['1']);
+    await expect(numbers()).toEqual(['1', '3']);
     // The number is in the row's spoken label too, while its mark is there.
     await expect(ui.getByRole('button', { name: /^Thread 1\. You: Log out should be/ })).toBeVisible();
     await expect(ui.getByRole('button', { name: /^You: Same for this one.*not found on this page/ })).toBeVisible();
@@ -277,7 +283,7 @@ export const Marks: Story = {
     await expect(ui.getByRole('button', { name: /^You: Log out should be/ })).toBeVisible();
     await expect(ui.getByText(/Not found on this page/)).toBeVisible();
     await userEvent.click(toggle);
-    await expect(numbers()).toEqual(['1']);
+    await expect(numbers()).toEqual(['1', '3']);
   },
 };
 
