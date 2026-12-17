@@ -185,7 +185,7 @@ function PanelStory({ collections, selected, readOnly, failing = [], onOpenColle
   return (
     <Frame>
       <Tab>
-        <CommentsTitle threads={threads} />
+        <CommentsTitle collections={state.collections} />
       </Tab>
       <Body>
         <CommentsPanel

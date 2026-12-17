@@ -5,6 +5,8 @@
 //   canvas reach the panel, each within 2 seconds and without a reload;
 // - a change to the collection file on disk (an agent, git) reaches the panel within 2 seconds;
 // - "Open in collection" lands on the selected thread, on a first visit and on a page kept alive;
+// - switching stories never shows one story's threads or count under another, in 36 switches and with the
+//   preview held back while it loads;
 // - a story in no collection says where a comment would go; docs and collection pages have no panel.
 // Writes screenshots of the panel to $OUT. Run with `pnpm check:browser story-comments`.
 import { writeFileSync } from 'node:fs';
@@ -151,6 +153,100 @@ await row(panel, WHOLE.id).waitFor();
 await landsOn('kept page', WHOLE.id);
 await page.waitForTimeout(800);
 check('kept page: its story is in view', await storyInView());
+
+// --- Switching stories: never the previous story's threads -------------------------------------------------
+// The sidebar's selected row is the manager's own selection. Every DOM change and every frame, compare
+// the panel and the count with it.
+const THREADS = { [STORY]: [LOG_OUT.id, WHOLE.id, 'thread-agent'], 'example-button--primary': [OTHER.id] };
+const selectedRow = (id) => page.locator(`[data-item-id="${id}"][data-selected="true"]`);
+await page.goto(`${SB}/?path=/story/${STORY}`);
+await row(panel, LOG_OUT.id).waitFor();
+// Open both components in the sidebar, so each switch is one press on a story.
+await page.locator('[data-item-id="example-button"]').click();
+await page.locator('[data-item-id="example-button--primary"]').click();
+await row(panel, OTHER.id).waitFor();
+await page.locator(`[data-item-id="${STORY}"]`).click();
+await row(panel, LOG_OUT.id).waitFor();
+await page.evaluate((threads) => {
+  const watch = { samples: 0, stale: [] };
+  const sample = () => {
+    const story = document.querySelector('[data-item-id][data-selected="true"]')?.getAttribute('data-item-id');
+    if (!threads[story]) return;
+    const rows = [...document.querySelectorAll('[data-colab-comments-panel] [data-colab-thread-row]')].map((el) =>
+      el.getAttribute('data-colab-thread-row'),
+    );
+    const count = document.querySelector('[data-colab-comments-count]')?.getAttribute('data-colab-comments-count');
+    watch.samples++;
+    if (rows.some((id) => !threads[story].includes(id)) || (count && Number(count) !== threads[story].length))
+      watch.stale.push({ story, rows, count, at: Math.round(performance.now()) });
+  };
+  new MutationObserver(sample).observe(document.body, { subtree: true, childList: true, attributes: true });
+  const frame = () => {
+    sample();
+    requestAnimationFrame(frame);
+  };
+  frame();
+  window.__staleThreads = watch;
+}, THREADS);
+const takeSamples = () =>
+  page.evaluate(() => {
+    const { samples, stale } = window.__staleThreads;
+    Object.assign(window.__staleThreads, { samples: 0, stale: [] });
+    return { samples, stale };
+  });
+const SWITCHES = 36;
+let staleSwitches = 0;
+let samples = 0;
+for (let i = 0; i < SWITCHES; i++) {
+  const id = i % 2 ? STORY : 'example-button--primary';
+  await page.locator(`[data-item-id="${id}"]`).click();
+  await selectedRow(id).waitFor();
+  await row(panel, THREADS[id][0]).waitFor();
+  // Some switches while the preview is still rendering, some after.
+  await page.waitForTimeout((i % 3) * 100);
+  const taken = await takeSamples();
+  samples += taken.samples;
+  if (taken.stale.length) staleSwitches++;
+}
+check(
+  `no switch shows the previous story’s threads (${staleSwitches} of ${SWITCHES} did, ${samples} samples)`,
+  staleSwitches === 0 && samples > SWITCHES,
+);
+
+// The preview reloads and none of its scripts arrive until they are let through.
+let letThrough;
+const held = new Promise((resolve) => (letThrough = resolve));
+let heldScripts = 0;
+const isPreviewScript = (request) =>
+  request.resourceType() === 'script' && request.frame().url().includes('/iframe.html');
+await page.route('**/*', async (route) => {
+  if (isPreviewScript(route.request())) {
+    heldScripts++;
+    await held;
+  }
+  await route.continue();
+});
+await page.evaluate(() => document.querySelector('#storybook-preview-iframe').contentWindow.location.reload());
+await page.waitForTimeout(500);
+await takeSamples();
+await page.locator('[data-item-id="example-button--primary"]').click();
+await selectedRow('example-button--primary').waitFor();
+await soon('with the preview held back, the new story’s threads are listed', row(panel, OTHER.id));
+await page.waitForTimeout(1200);
+const whileHeld = await takeSamples();
+check(
+  `with the preview held back, no old threads (${whileHeld.samples} samples, ${heldScripts} scripts held)`,
+  heldScripts > 0 && whileHeld.samples > 0 && whileHeld.stale.length === 0,
+  whileHeld.stale.slice(0, 2),
+);
+letThrough();
+await page
+  .frameLocator('#storybook-preview-iframe')
+  .getByRole('button', { name: 'Button' })
+  .waitFor({ timeout: 30000 });
+const afterHeld = await takeSamples();
+check('nor when the preview catches up', afterHeld.stale.length === 0, afterHeld.stale.slice(0, 2));
+await page.unroute('**/*');
 
 // --- Pages with nothing to list --------------------------------------------------------------------------
 await page.goto(`${SB}/?path=/story/example-button--large`);

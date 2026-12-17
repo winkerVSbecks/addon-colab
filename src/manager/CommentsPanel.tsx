@@ -2,9 +2,9 @@
  * The Comments panel on story pages: the threads about the story from every collection, grouped by
  * collection, to read, answer, resolve and reopen. The rows are the collection page's own (`ThreadRow`).
  */
-import React, { useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
 
-import { AddonPanel, Badge, Button } from 'storybook/internal/components';
+import { Badge, Button } from 'storybook/internal/components';
 import { styled } from 'storybook/theming/emotion';
 
 import type { StoryInCollection, Thread } from '../collection-file';
@@ -317,8 +317,7 @@ export function CommentsPanel({ state, reload, setStatus, ...props }: CommentsPa
 }
 
 /** The tab: "Comments", with the number of open threads. */
-export function CommentsTitle({ threads }: { threads: StoryThreads }) {
-  const { collections } = useSyncExternalStore(threads.subscribe, threads.getState);
+export function CommentsTitle({ collections }: Pick<StoryThreadsState, 'collections'>) {
   const count = openThreadCount(collections);
   return (
     <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
@@ -329,18 +328,5 @@ export function CommentsTitle({ threads }: { threads: StoryThreads }) {
         </span>
       )}
     </div>
-  );
-}
-
-export function CommentsPanelHost({
-  active,
-  threads,
-  ...props
-}: { active: boolean; threads: StoryThreads } & Pick<CommentsPanelProps, 'readOnly' | 'onOpenCollection'>) {
-  const state = useSyncExternalStore(threads.subscribe, threads.getState);
-  return (
-    <AddonPanel active={active} hasScrollbar={false}>
-      {active ? <CommentsPanel state={state} {...threads} {...props} /> : <></>}
-    </AddonPanel>
   );
 }

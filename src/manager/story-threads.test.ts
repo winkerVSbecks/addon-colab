@@ -1,3 +1,4 @@
+import { CURRENT_STORY_WAS_SET, SET_CURRENT_STORY } from 'storybook/internal/core-events';
 import { describe, expect, it, vi } from 'vitest';
 
 import {
@@ -10,7 +11,7 @@ import {
   encodeCollectionMessage,
 } from '../channel';
 import type { CollectionFile, StoryInCollection, Thread } from '../collection-file';
-import { createStoryThreads, openThreadCount } from './story-threads';
+import { createStoryThreads, followStory, openThreadCount, threadsOf, viewedStory } from './story-threads';
 
 const STORY = 'example-button--primary';
 const thread = (id: string, status: Thread['status'] = 'open', storyId = STORY): Thread => ({
@@ -66,7 +67,7 @@ function setup() {
   const change = (event: CollectionChangeEvent) => channel.emit(COLLECTION_CHANGED, encodeCollectionMessage(event));
   const changed = (collection: CollectionFile) =>
     change({ type: 'changed', id: collection.id, collection, source: 'store' });
-  return { store: createStoryThreads(channel as never), requests, respond, answer, change, changed };
+  return { store: createStoryThreads(channel as never), channel, requests, respond, answer, change, changed };
 }
 
 describe('story threads', () => {
@@ -159,5 +160,65 @@ describe('story threads', () => {
     resolve.catch(() => undefined);
     await respond(1, { success: false, error: 'Gone', code: 'NOT_FOUND' });
     await expect(resolve).rejects.toThrow("Couldn't resolve the thread: Gone");
+  });
+});
+
+describe('following the manager’s selection', () => {
+  const OTHER = 'example-header--logged-in';
+  const manager = (storyId: string) => {
+    const current: { storyId?: string; viewMode?: string; refId?: string } = { storyId, viewMode: 'story' };
+    return {
+      current,
+      api: {
+        getUrlState: () => ({ storyId: current.storyId, viewMode: current.viewMode }),
+        getCurrentStoryData: () => ({ refId: current.refId }),
+      },
+    };
+  };
+
+  it('switches when the manager selects a story, before the preview has shown it', async () => {
+    const { store, channel, requests, answer } = setup();
+    const { api, current } = manager(STORY);
+    followStory(store, api as never, channel as never);
+    channel.emit(CURRENT_STORY_WAS_SET, { storyId: STORY, viewMode: 'story' });
+    await answer(0, [entry('a', 'A', [thread('t1')])]);
+
+    current.storyId = OTHER;
+    channel.emit(SET_CURRENT_STORY, { storyId: OTHER, viewMode: 'story' });
+    expect(store.getState()).toMatchObject({ storyId: OTHER, status: 'loading', collections: [] });
+    expect(requests[1]!.body).toEqual({ op: 'findStory', args: { storyId: OTHER } });
+  });
+
+  it('does not go back to a story the preview reports late', () => {
+    const { store, channel, requests } = setup();
+    const { api } = manager(OTHER);
+    followStory(store, api as never, channel as never);
+    channel.emit(SET_CURRENT_STORY, { storyId: OTHER, viewMode: 'story' });
+    channel.emit(CURRENT_STORY_WAS_SET, { storyId: STORY, viewMode: 'story' });
+    expect(store.getState().storyId).toBe(OTHER);
+    expect(requests).toHaveLength(1);
+  });
+
+  it('has no story on docs pages, collection pages and stories of a composed Storybook', () => {
+    expect(viewedStory({ storyId: STORY, viewMode: 'story' })).toBe(STORY);
+    expect(viewedStory({ storyId: STORY, viewMode: 'docs' })).toBeUndefined();
+    expect(viewedStory({ storyId: STORY, viewMode: 'story', refId: 'design' })).toBeUndefined();
+    expect(viewedStory({ storyId: 'colab-collection-a--collection', viewMode: 'story' })).toBeUndefined();
+    expect(viewedStory({})).toBeUndefined();
+  });
+
+  it('never gives one story’s threads for another', async () => {
+    const { store, answer } = setup();
+    store.showStory(STORY);
+    await answer(0, [entry('a', 'A', [thread('t1')])]);
+    store.select({ collectionId: 'a', threadId: 't1' });
+    expect(threadsOf(store.getState(), STORY)).toBe(store.getState());
+    expect(threadsOf(store.getState(), OTHER)).toEqual({
+      storyId: OTHER,
+      status: 'loading',
+      collections: [],
+      selected: null,
+    });
+    expect(threadsOf(store.getState(), undefined)).toMatchObject({ status: 'ready', collections: [], selected: null });
   });
 });

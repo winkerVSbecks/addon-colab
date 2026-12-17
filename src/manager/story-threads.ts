@@ -7,7 +7,11 @@
  * It asks once per story (`findStory`) and then follows the collections' change events, so it shows
  * changes made on a canvas or by an agent as they are saved.
  */
+import { CURRENT_STORY_WAS_SET, SET_CURRENT_STORY } from 'storybook/internal/core-events';
+import type { API } from 'storybook/manager-api';
+
 import { type ChannelLike, onCollectionChanged, requestCollection } from '../channel';
+import { isCollectionStoryId } from '../collection-entry';
 import { type StoryInCollection, storyInCollection } from '../collection-file';
 import { saveReply, saveThreadStatus } from '../collection-page/comments/thread-actions';
 
@@ -50,6 +54,44 @@ export function sameThread(a: ThreadRef | null, b: ThreadRef | null): boolean {
 
 export function openThreadCount(collections: readonly StoryInCollection[]): number {
   return collections.reduce((sum, { threads }) => sum + threads.filter(({ status }) => status === 'open').length, 0);
+}
+
+/** The story whose threads to show for the manager's selection; undefined where there are none. */
+export function viewedStory({
+  storyId,
+  viewMode,
+  refId,
+}: {
+  storyId?: string;
+  viewMode?: string;
+  refId?: string;
+}): string | undefined {
+  // A story from a composed Storybook can share an id with a local one, and is in no collection here.
+  return storyId && viewMode === 'story' && !refId && !isCollectionStoryId(storyId) ? storyId : undefined;
+}
+
+/** `state` if it is about `storyId`, otherwise that story's state before anything has loaded. */
+export function threadsOf(state: StoryThreadsState, storyId: string | undefined): StoryThreadsState {
+  if (state.storyId === storyId) return state;
+  return { storyId, status: storyId ? 'loading' : 'ready', collections: [], selected: null };
+}
+
+/**
+ * Keeps `threads` on the story selected in the manager. The manager announces a selection
+ * (`SET_CURRENT_STORY`) without waiting for the preview; the preview's `CURRENT_STORY_WAS_SET` covers the
+ * first load. Both read the manager's selection: the preview can report a story already left.
+ */
+export function followStory(
+  threads: Pick<StoryThreads, 'showStory'>,
+  api: Pick<API, 'getUrlState' | 'getCurrentStoryData'>,
+  channel: ChannelLike,
+): void {
+  const follow = () => {
+    const { storyId, viewMode } = api.getUrlState();
+    threads.showStory(viewedStory({ storyId, viewMode, refId: api.getCurrentStoryData()?.refId }));
+  };
+  channel.on(SET_CURRENT_STORY, follow);
+  channel.on(CURRENT_STORY_WAS_SET, follow);
 }
 
 /** `collections` with one collection's entry replaced (or dropped), in the server's order. */
