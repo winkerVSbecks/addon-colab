@@ -174,7 +174,7 @@ describe('storyClipRect', () => {
   };
 
   it('is the inside of the boxes that clip the element, nearest and outer overlapped', () => {
-    document.body.innerHTML = `<div id="storybook-root"><div id="outer" style="overflow-x: hidden; overflow-y: hidden"><ul id="list" style="overflow-y: auto"><li><button id="b">Reply</button></li></ul></div></div>`;
+    document.body.innerHTML = `<div id="storybook-root"><div id="outer" style="overflow-x: hidden; overflow-y: hidden"><ul id="list" style="overflow-x: auto; overflow-y: auto"><li><button id="b">Reply</button></li></ul></div></div>`;
     rect(document.getElementById('outer')!, 0, 0, 400, 180);
     rect(document.getElementById('list')!, 10, 50, 300, 160);
     expect(storyClipRect(document.getElementById('b')!)).toEqual({ left: 10, top: 50, width: 300, height: 130 });
@@ -300,6 +300,18 @@ describe('storyClipRect', () => {
       const at = { x: 5, y: 5, width: 30, height: 10 };
       expect(clipOf(html, at)).toEqual({ left: 20, top: 30, width: 60, height: 20 });
     });
+  });
+
+  it('is cut on one axis only by a box that clips on one axis', () => {
+    const clipOf = (overflow: string) => {
+      document.body.innerHTML = `<div id="storybook-root"><div id="outer" style="overflow-x: auto; overflow-y: auto"><div id="box" style="${overflow}"><button id="b">Reply</button></div></div></div>`;
+      rect(document.getElementById('outer')!, 0, 0, 400, 300);
+      rect(document.getElementById('box')!, 10, 20, 100, 40);
+      return storyClipRect(document.getElementById('b')!);
+    };
+    expect(clipOf('overflow-x: clip; overflow-y: visible')).toEqual({ left: 10, top: 0, width: 100, height: 300 });
+    expect(clipOf('overflow-x: visible; overflow-y: clip')).toEqual({ left: 0, top: 20, width: 400, height: 40 });
+    expect(clipOf('overflow-x: clip; overflow-y: clip')).toEqual({ left: 10, top: 20, width: 100, height: 40 });
   });
 
   it('is null when nothing inside the story clips the element', () => {

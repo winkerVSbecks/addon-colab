@@ -11,7 +11,6 @@ import { showItem, writeCommentCollection } from './comments-lib.mjs';
 
 /** Cases the rule gets wrong, with what it says instead. Fixing one fails this check: take it off the list. */
 const KNOWN = {
-  'overflow-x: clip only / out': 'hidden',
   'scroll box at scale(2) / in': 'hidden',
   'scroll box at scale(.5) / out': 'seen',
   'contain: paint, no overflow / out': 'seen',

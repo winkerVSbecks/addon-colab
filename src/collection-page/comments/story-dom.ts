@@ -241,12 +241,18 @@ export function storyClipRect(element: Element): Rect | null {
     if (!inSvg && !holds(style, position)) continue;
     position = style.position;
     if (inSvg ? !SVG_VIEWPORTS.has(box.localName) : style.display === 'inline') continue;
-    if (!clipsContent(style.overflowX, style.overflowY)) continue;
+    const [clipsX, clipsY] = [clipsContent(style.overflowX), clipsContent(style.overflowY)];
+    if (!clipsX && !clipsY) continue;
     const inner = insideOf(box);
+    if (!clipsX) Object.assign(inner, { left: -FAR, width: 2 * FAR });
+    if (!clipsY) Object.assign(inner, { top: -FAR, height: 2 * FAR });
     clip = clip ? intersectRects(clip, inner) : inner;
   }
   return clip;
 }
+
+/** Past any story, in px: where a clip ends on an axis that does not clip. Finite, so it can be scaled. */
+const FAR = 1e6;
 
 const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
 const SVG_VIEWPORTS = new Set(['svg', 'foreignObject']);
