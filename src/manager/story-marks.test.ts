@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { ElementTarget, StoryInCollection, Thread } from '../collection-file';
 import { MARK_COLORS } from './mark-style';
+import { createRenderedStory } from './rendered-story';
 import { createStoryMarks } from './story-marks';
 import { type StoryThreadsState, type ThreadRef, threadKey } from './story-threads';
 
@@ -90,7 +91,7 @@ function setup(collections: StoryInCollection[], storyId = A) {
       select: (selected) => update({ selected }),
     },
     channel: channel as never,
-    getDocument: () => document,
+    rendered: createRenderedStory(channel as never, () => document),
     openPanel,
   });
   dispose = marks.dispose;

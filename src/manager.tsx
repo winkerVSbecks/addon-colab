@@ -22,6 +22,7 @@ import { installFrameSelection } from './manager/frame-selection';
 import { leaveCollection, leaveRemovedCollection } from './manager/navigation';
 import { installThreadCounts } from './manager/sidebar-count';
 import { installCollectionIcons } from './manager/sidebar-icon';
+import { createRenderedStory } from './manager/rendered-story';
 import { createStoryMarks } from './manager/story-marks';
 import { createStoryThreads, followStory } from './manager/story-threads';
 import { installManagerTheme } from './manager/theme';
@@ -29,6 +30,8 @@ import { installManagerTheme } from './manager/theme';
 const COLLECTION_TOOL_ID = `${ADDON_ID}/collections`;
 const COLLECTION_DIALOGS_ID = `${ADDON_ID}/collection-dialogs`;
 const BACK_TO_COLLECTION_ID = `${ADDON_ID}/back-to-collection`;
+
+const previewIframe = () => document.querySelector<HTMLIFrameElement>('#storybook-preview-iframe');
 
 /** Wraps the preview so the collection page's menu can open the manager's dialogs with no toolbar shown. */
 function WithCollectionDialogs({ children }: { children?: React.ReactNode }) {
@@ -83,11 +86,12 @@ addons.register(ADDON_ID, (api) => {
   // collections (`src/published-collections.ts`) and cannot be changed.
   const storyThreads = createStoryThreads(channel as ChannelLike);
   followStory(storyThreads, api, channel as ChannelLike);
+  const renderedStory = createRenderedStory(channel as ChannelLike, () => storyDocument(previewIframe()));
   // And where they point on the story, while the panel is showing.
   const storyMarks = createStoryMarks({
     threads: storyThreads,
     channel: channel as ChannelLike,
-    getDocument: () => storyDocument(document.querySelector<HTMLIFrameElement>('#storybook-preview-iframe')),
+    rendered: renderedStory,
     openPanel: () => api.setSelectedPanel(COMMENTS_PANEL_ID),
   });
   addons.add(COMMENTS_PANEL_ID, {

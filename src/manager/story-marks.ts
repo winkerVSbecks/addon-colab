@@ -28,7 +28,6 @@ import {
   RESET_HIGHLIGHT,
   SCROLL_INTO_VIEW,
 } from 'storybook/highlight';
-import { STORY_RENDER_PHASE_CHANGED } from 'storybook/internal/core-events';
 
 import type { ChannelLike } from '../channel';
 import type { ElementTarget, Thread } from '../collection-file';
@@ -37,6 +36,7 @@ import { resolveTarget, selectorFor } from '../collection-page/comments/element-
 import { isClippedAway, storyRoot } from '../collection-page/comments/story-dom';
 import { spokenExcerpt } from '../collection-page/comments/thread-list';
 import { type AtEdge, isOnDark, markStyles, storyEdges } from './mark-style';
+import type { RenderChange, RenderedStory } from './rendered-story';
 import { type StoryThreads, type ThreadRef, sameThread, threadKey } from './story-threads';
 
 /**
@@ -50,9 +50,6 @@ const PRIORITY = 1001;
 const THROTTLE = 100;
 /** How often the marked elements' boxes are compared. */
 const CHECK_EVERY = 200;
-
-/** Render phases in which the story is on the page. `loading` comes before them, on every render. */
-const ON_PAGE = new Set(['playing', 'played', 'completing', 'completed', 'afterEach', 'finished', 'errored']);
 
 export interface StoryMarksState {
   /** The "Show marks" switch. */
@@ -118,13 +115,12 @@ function geometryOf(element: Element): Geometry {
 export function createStoryMarks({
   threads,
   channel,
-  getDocument,
+  rendered,
   openPanel,
 }: {
   threads: Pick<StoryThreads, 'getState' | 'subscribe' | 'select'>;
   channel: ChannelLike;
-  /** The preview's document; null when there is none to read. */
-  getDocument: () => Document | null;
+  rendered: Pick<RenderedStory, 'documentOf' | 'subscribe'>;
   /** Shows the Comments panel. */
   openPanel: () => void;
 }): StoryMarks {
@@ -132,8 +128,6 @@ export function createStoryMarks({
   let active = false;
   /** The story the marks and `places` are about. */
   let owner: string | undefined;
-  /** The story the preview last started to render, in which document, and whether it is on the page yet. */
-  let rendered: { storyId: string; doc: Document | null; onPage: boolean } | undefined;
   /** What was last sent, by highlight id. '' when the API has dropped it since. */
   const sent = new Map<string, string>();
   /** With those of clipped elements, which are not drawn. */
@@ -285,8 +279,7 @@ export function createStoryMarks({
       if (state.places.size) set({ places: new Map() });
     }
     // The preview shows the previous story until the new one has rendered.
-    const doc =
-      viewed && rendered?.onPage && rendered.storyId === viewed && rendered.doc === getDocument() ? rendered.doc : null;
+    const doc = rendered.documentOf(viewed);
     watch(doc);
     const root = doc && storyRoot(doc);
     if (!root) return;
@@ -310,16 +303,10 @@ export function createStoryMarks({
     const still = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     channel.emit(SCROLL_INTO_VIEW, mark.options.selectors[0], still ? { behavior: 'auto' } : undefined);
   };
-  const onPhase = ({ newPhase, storyId }: { newPhase: string; storyId: string }) => {
-    if (newPhase === 'loading') {
-      dropped();
-      rendered = { storyId, doc: getDocument(), onPage: false };
-    } else if (ON_PAGE.has(newPhase) && rendered?.storyId === storyId) {
-      const first = !rendered.onPage;
-      rendered.onPage = true;
-      if (first) sync();
-      else schedule();
-    }
+  const onRender = (change: RenderChange) => {
+    if (change === 'loading') dropped();
+    else if (change === 'rendered') sync();
+    else schedule();
   };
   const onReset = () => {
     dropped();
@@ -339,7 +326,7 @@ export function createStoryMarks({
     openPanel();
   };
   const unsubscribe = threads.subscribe(onThreads);
-  channel.on(STORY_RENDER_PHASE_CHANGED, onPhase);
+  const stopFollowing = rendered.subscribe(onRender);
   channel.on(RESET_HIGHLIGHT, onReset);
   channel.on(HIGHLIGHT_MENU_CLICK, onMenuClick);
 
@@ -364,7 +351,7 @@ export function createStoryMarks({
       sync();
       unsubscribe();
       listeners.clear();
-      channel.off(STORY_RENDER_PHASE_CHANGED, onPhase);
+      stopFollowing();
       channel.off(RESET_HIGHLIGHT, onReset);
       channel.off(HIGHLIGHT_MENU_CLICK, onMenuClick);
     },
