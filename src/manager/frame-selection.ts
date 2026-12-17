@@ -13,6 +13,7 @@ import {
   FRAME_SELECTION,
   FRAME_SELECTION_REQUEST,
   type FrameSelection,
+  type FrameSelectionAnswer,
   OPEN_FROM_COLLECTION,
   type OpenFromCollection,
   frameParam,
@@ -29,6 +30,8 @@ export interface FrameSelectionManager {
   subscribe: (listener: () => void) => () => void;
   /** Goes back to the collection, with the frame selected again. */
   back: () => void;
+  /** Opens a collection with a frame selected, or on one of its threads. */
+  open: (target: FrameSelectionAnswer) => void;
   /** The current story changed: drops the `frame` parameter on pages that are not collections. */
   storyChanged: () => void;
   dispose: () => void;
@@ -36,8 +39,8 @@ export interface FrameSelectionManager {
 
 export function installFrameSelection(api: FrameSelectionApi, channel: ChannelLike): FrameSelectionManager {
   let returnTo: ReturnTarget | null = null;
-  // Selected on the next collection page that asks (going Back), if its URL names no frame.
-  let pending: ReturnTarget | null = null;
+  // For the next collection page that asks (going Back, or `open`), if its URL names no frame.
+  let pending: FrameSelectionAnswer | null = null;
   const listeners = new Set<() => void>();
   const setReturn = (next: ReturnTarget | null) => {
     if (next === returnTo) return;
@@ -56,11 +59,15 @@ export function installFrameSelection(api: FrameSelectionApi, channel: ChannelLi
   };
   const onRequest = ({ collectionId }: { collectionId: string }) => {
     const fromUrl = isOpen(collectionId) ? frameParam(api.getQueryParam(FRAME_QUERY_PARAM)) : null;
-    const fromBack = pending?.collectionId === collectionId ? pending.itemId : null;
+    const asked = pending?.collectionId === collectionId ? pending : null;
     pending = null;
     // Back on a collection page: nothing to go back to.
     setReturn(null);
-    const answer: FrameSelection = { collectionId, itemId: fromUrl ?? fromBack };
+    const answer: FrameSelectionAnswer = {
+      collectionId,
+      itemId: fromUrl ?? asked?.itemId ?? null,
+      ...(!fromUrl && asked?.threadId ? { threadId: asked.threadId } : {}),
+    };
     channel.emit(FRAME_SELECTION, answer);
   };
   const onOpen = ({ collectionId, itemId, storyId }: OpenFromCollection) => {
@@ -72,6 +79,11 @@ export function installFrameSelection(api: FrameSelectionApi, channel: ChannelLi
   channel.on(FRAME_SELECTION_REQUEST, onRequest);
   channel.on(OPEN_FROM_COLLECTION, onOpen);
 
+  const open = (target: FrameSelectionAnswer) => {
+    pending = target;
+    api.selectStory(collectionStoryId(target.collectionId));
+  };
+
   return {
     returnTarget: () => returnTo,
     subscribe: (listener) => {
@@ -79,10 +91,9 @@ export function installFrameSelection(api: FrameSelectionApi, channel: ChannelLi
       return () => listeners.delete(listener);
     },
     back: () => {
-      if (!returnTo) return;
-      pending = returnTo;
-      api.selectStory(collectionStoryId(returnTo.collectionId));
+      if (returnTo) open(returnTo);
     },
+    open,
     storyChanged: () => {
       const { storyId } = api.getUrlState();
       if (storyId && !isCollectionStoryId(storyId) && frameParam(api.getQueryParam(FRAME_QUERY_PARAM))) {
