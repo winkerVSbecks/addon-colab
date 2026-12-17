@@ -1,10 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
-import type { Anchor, ElementTarget, Thread as Comment } from '../../collection-file';
+import { type Anchor, type ElementTarget, type Thread as Comment, anchoredStoryId } from '../../collection-file';
 import {
   type ElementOffset,
   anchorFrameId,
-  anchorStoryId,
   describeAnchor,
   describeTarget,
   pinPlacement,
@@ -88,10 +87,10 @@ describe('stackIndexes', () => {
 describe('anchors and descriptions', () => {
   it('knows the frame and story of each anchor type', () => {
     expect(anchorFrameId(elementAnchor)).toBe('frame_hdr');
-    expect(anchorStoryId(elementAnchor)).toBe('example-header--logged-out');
-    expect(anchorStoryId({ type: 'story', itemId: 'f', storyId: 's' })).toBe('s');
+    expect(anchoredStoryId(elementAnchor)).toBe('example-header--logged-out');
+    expect(anchoredStoryId({ type: 'story', itemId: 'f', storyId: 's' })).toBe('s');
     expect(anchorFrameId({ type: 'collection' })).toBeUndefined();
-    expect(anchorStoryId({ type: 'collection' })).toBeUndefined();
+    expect(anchoredStoryId({ type: 'collection' })).toBeUndefined();
   });
 
   it('describes targets and anchors in a few words', () => {

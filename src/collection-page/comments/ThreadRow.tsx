@@ -1,10 +1,11 @@
 /** A single conversation owns the controlled draft in both the list and the pin card. */
 import React, { useId, useLayoutEffect, useRef, useState } from 'react';
-import { ArrowUpIcon, CheckIcon, CrossIcon, SparkleIcon } from '@storybook/icons';
+import { ArrowUpIcon, CheckIcon, CrossIcon } from '@storybook/icons';
 import { styled } from 'storybook/theming/emotion';
 import type { Author, Thread } from '../../collection-file';
 import { newReplyId, type ReplyDrafts } from './reply-drafts';
 import { NonModalPopover } from './NonModalPopover';
+import { SparkleIcon } from './SparkleIcon';
 import { describeTarget, timeAgo } from './comment-pins';
 import { repliesLabel, spokenExcerpt, waitingBadge } from './thread-list';
 import { authorLabel, lengthHint } from './thread-ui';
