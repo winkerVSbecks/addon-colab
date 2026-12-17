@@ -672,6 +672,7 @@ pnpm install
 pnpm build            # build the addon with tsup (the example Storybook loads dist/)
 pnpm storybook        # the example stories with the addon, on port 6006
 pnpm test             # unit tests (Vitest)
+pnpm test:stories     # every story's play function, plus real-input tests, in Chromium (after pnpm build-storybook)
 pnpm lint && pnpm typecheck
 pnpm exec playwright-core install --only-shell chromium  # once per locked browser revision
 pnpm check:canvas     # same 19-frame regression suite as CI
