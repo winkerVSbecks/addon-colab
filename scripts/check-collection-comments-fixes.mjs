@@ -25,6 +25,7 @@
 import {
   COLLECTION_ID,
   COLLECTION_URL,
+  savedPaused,
   SB,
   check,
   done,
@@ -181,7 +182,13 @@ try {
     unchecked,
   );
 
+  await savedPaused(page);
   await page.goto(COLLECTION_URL);
+  const toggleComments = page.frameLocator('#storybook-preview-iframe').locator('[data-colab-comments-toggle]');
+  const enableComments = async () => {
+    if (!(await commentMode(page))) await toggleComments.click();
+  };
+  await enableComments();
   await waitForCollection(page, ITEMS.length);
   await waitForFramesReady(page);
 
@@ -261,6 +268,7 @@ try {
   );
 
   await page.reload();
+  await enableComments();
   await waitForCollection(page, ITEMS.length);
   await waitForFramesReady(page);
   await showItem(page, 'button');
@@ -279,7 +287,7 @@ try {
         visible: element?.matches(':focus-visible') ?? false,
       };
     });
-  await preview.locator('[data-colab-comments-toggle]').click();
+  await enableComments();
   await page.waitForFunction(() =>
     document.querySelector('#storybook-preview-iframe')?.contentDocument?.querySelector('[data-colab-comment-surface]'),
   );
@@ -422,6 +430,7 @@ try {
   // ---- A pin whose element is scrolled out of a box inside the story ------------------------------
   await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
+  await enableComments();
   await showItem(page, 'inbox');
   // The pin starts hidden above the list. First observe it attached so waiting
   // for hidden below cannot accidentally read the previous scroll position.
@@ -474,8 +483,8 @@ try {
     jumped,
   );
 
-  // ---- Pins on a live story outside comment mode -----------------------------------------------------
-  if (await commentMode(page)) await preview.locator('[data-colab-comments-toggle]').click();
+  // ---- The same coordinates belong to the Live story with Comments off -------------------------------
+  await enableComments();
   await showItem(page, 'inbox-live');
   await setList('inbox-live', 0);
   await waitForPinState(page, 'thread-live-pin', 'attached').catch(() => undefined);
@@ -486,7 +495,8 @@ try {
     story.document.addEventListener('click', (event) => story.__colabClicks.push(event.target.tagName), true);
   });
   const [livePin] = await pins(page, 'thread-live-pin');
-  const openBefore = await preview.locator('[data-colab-pin="thread-live-pin"]').getAttribute('aria-pressed');
+  await toggleComments.click();
+  const hiddenBefore = (await preview.locator('[data-colab-pin="thread-live-pin"]').count()) === 0;
   await page.mouse.click((livePin.left + livePin.right) / 2, (livePin.top + livePin.bottom) / 2);
   await page.waitForTimeout(300);
   const clicks = await page.evaluate(
@@ -495,11 +505,11 @@ try {
         .querySelector('#storybook-preview-iframe')
         .contentDocument.querySelector('[data-colab-item="inbox-live"] iframe').contentWindow.__colabClicks,
   );
-  const openAfter = await preview.locator('[data-colab-pin="thread-live-pin"]').getAttribute('aria-pressed');
+  const hiddenAfter = (await preview.locator('[data-colab-pin="thread-live-pin"]').count()) === 0;
   check(
-    'outside comment mode, a press on a live story’s pin reaches the story under it',
-    clicks.length === 1 && openBefore === 'false' && openAfter === 'false',
-    { clicks, openBefore, openAfter },
+    'outside comment mode, a press where a pin would be reaches the Live story',
+    clicks.length === 1 && hiddenBefore && hiddenAfter,
+    { clicks, hiddenBefore, hiddenAfter },
   );
   await preview.locator('[data-colab-comments-toggle]').click();
   await page.waitForTimeout(200);
@@ -570,7 +580,12 @@ try {
       const hit = doc.elementFromPoint(r.left + r.width / 2, r.top + Math.min(20, r.height / 2));
       const filter = (name) => doc.querySelector(`[data-colab-thread-filter="${name}"]`);
       return {
-        inert: [...doc.querySelectorAll('[inert]')].map((element) => element.tagName),
+        inert: [...doc.querySelectorAll('[inert]:not(iframe[data-story-frame-iframe])')].map(
+          (element) => element.tagName,
+        ),
+        previewInputBlocked: [...doc.querySelectorAll('iframe[data-story-frame-iframe]')].every(
+          (iframe) => iframe.inert && iframe.tabIndex < 0,
+        ),
         hidden: !!doc.querySelector('[data-colab-thread-sidebar]')?.closest('[aria-hidden="true"]'),
         listTakesPointer: !!hit && list.contains(hit),
         allPressed:
@@ -583,8 +598,12 @@ try {
     });
   const whileOpen = await sidebarState();
   check(
-    'with the composer open, nothing on the page is inert and the sidebar list takes the pointer',
-    whileOpen.composer === 'Keep me' && whileOpen.inert.length === 0 && !whileOpen.hidden && whileOpen.listTakesPointer,
+    'only the stories yield input to Comments; the open composer and sidebar still take the pointer',
+    whileOpen.composer === 'Keep me' &&
+      whileOpen.inert.length === 0 &&
+      whileOpen.previewInputBlocked &&
+      !whileOpen.hidden &&
+      whileOpen.listTakesPointer,
     whileOpen,
   );
   await preview.locator('[data-colab-thread-filter="all"]').click({ timeout: 3000 });
