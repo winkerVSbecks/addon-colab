@@ -488,6 +488,9 @@ check(
   early.every(({ presses, focusIn }) => presses === 0 && !focusIn),
   JSON.stringify(early),
 );
+console.log('DEBUG keep-out count', await page.locator('[data-colab-story-keep-out]').count(), 'active', await page.evaluate(() => document.activeElement?.outerHTML?.slice(0, 200)));
+await page.waitForTimeout(2000);
+console.log('DEBUG keep-out count after 2s', await page.locator('[data-colab-story-keep-out]').count());
 check('picking is off after', (await page.locator('[data-colab-story-keep-out]').count()) === 0);
 
 // --- One collection, zoom, viewport, scrolling ----------------------------------------------------------------------------

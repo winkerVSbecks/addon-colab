@@ -81,6 +81,7 @@ const settled = async (read) => {
     last = key;
     await page.waitForTimeout(500);
   }
+  console.log('DEBUG last value:', last);
   throw new Error('The page did not settle');
 };
 
