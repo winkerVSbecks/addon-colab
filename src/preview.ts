@@ -19,7 +19,7 @@ import { installPreviewChromeShortcut } from './preview-chrome-shortcut';
 // `getChannel()` returns a mock that would never receive anything.
 const install = (channel: unknown) => {
   installEntryReady(channel as ChannelLike);
-  installPreviewChromeShortcut(channel as ChannelLike);
+  // installPreviewChromeShortcut(channel as ChannelLike);
   installCollectionHandoff(channel as ChannelLike);
   // A static build has no collection server: the Comments panel reads the published collections from here.
   if ((globalThis as { CONFIG_TYPE?: string }).CONFIG_TYPE === 'PRODUCTION')
