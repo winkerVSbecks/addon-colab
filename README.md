@@ -336,6 +336,24 @@ A thread whose element is not on the page is listed as **Not found on this page*
 
 **In a static build** (`storybook build`, Chromatic), the Comments tab shows the threads from the published collections, read-only. It says **Read-only**, and there is no Comment tool, no <kbd>C</kbd> shortcut, no New comment, and no reply box, Resolve or Reopen. With `publishCollections: false` there are no published collections, so the tab has no threads.
 
+#### Known limits of story-page comments
+
+- Only in the dev server. Not on docs pages, and not in a published Storybook.
+- Stories from a composed Storybook (refs) show no threads and cannot be commented on.
+- An element can only be picked with the pointer. From the keyboard you can only comment on the whole story.
+- Marks cannot be reached with <kbd>Tab</kbd>. Open threads from the list instead.
+- A marked element does not take clicks while its mark shows (see Marks above).
+- Elements in a dialog that is rendered outside the story's root are **Not found on this page**.
+- A native modal dialog or popover inside the story's root can show a mark whose menu cannot be used.
+- Marks can be in the wrong place, or missing, for elements in a scroll box under a `scale()` transform and in a `contain: paint` box that does not scroll.
+- A row scrolled under a sticky header keeps its mark over the header, and the mark takes clicks there.
+- While the story scrolls, a mark lags for about 0.12 seconds, and a click in that time lands on the mark.
+- The new comment's box can cover about 20 to 30 px of an element at the right or bottom edge of the story (the same placement as on the canvas).
+- If the same text is sent from another tab while this tab's save is not confirmed yet, this tab's box closes for the other tab's thread, and its own save may later land as a second thread without a notice.
+- While picking, a story that is still loading does not get presses. Keys sent to it then are stopped in the story's window, but a key listener the story added before the addon's can still see one key.
+- After you cancel a comment while picking, the first <kbd>Esc</kbd> closes the toolbar's tooltip; a second one stops picking.
+- Not tested: Firefox, Safari, screen readers, composed Storybooks. Story-page comments were checked in Chrome only.
+
 ## Connect a coding agent
 
 While `storybook dev` is running, the addon serves an MCP endpoint (streamable HTTP) at `/colab/mcp` on the same address and port as Storybook, for example `http://localhost:6006/colab/mcp`. Use the port your Storybook runs on.
