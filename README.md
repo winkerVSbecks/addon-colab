@@ -306,7 +306,7 @@ Also:
 
 You can also read, answer and start threads from a story's own page, outside any collection. Every thread is still saved in a collection, so it also shows on that collection's canvas, and an agent sees it like any other thread.
 
-**The Comments tab.** On a story page, the addon panel has a **Comments** tab, with the number of open threads about the story. It lists the threads from every collection that has any about this story, grouped by collection, each group with its open count and **Open in collection**. With a thread open, that button opens the thread on the collection's canvas. The rows work as in the thread sidebar: open a thread to read it, reply, **Resolve** or **Reopen**. <kbd>Esc</kbd> in the list closes the open thread. If the story has been taken out of a collection that still has threads about it, the group says so. If there are no threads, the tab names the collections the story is in, or says that a comment will go to the Inbox collection. There is no Comments tab on docs pages or collection pages.
+**The Comments tab.** On a story page, the addon panel has a **Comments** tab, with the number of open threads about the story. It lists the threads from every collection that has any about this story, grouped by collection, each group with its open count and **Open in collection**. With a thread open, that button opens the thread on the collection's canvas. The rows work as in the thread sidebar: open a thread to read it, reply, **Resolve** or **Reopen**. <kbd>Esc</kbd> in the list closes the open thread. If the story has been taken out of a collection that still has threads about it, the group says so. If there are no threads, the tab names the collections the story is in, or says that a comment will go to the Inbox collection (on a story from a composed Storybook, that commenting is not available there). There is no Comments tab on docs pages or collection pages.
 
 **Starting a comment.** Turn on picking in one of three ways: the **Comment** tool in Storybook's toolbar, <kbd>C</kbd>, or **New comment** in the Comments tab. Picking also opens the Comments tab. Then:
 
@@ -338,8 +338,8 @@ A thread whose element is not on the page is listed as **Not found on this page*
 
 #### Known limits of story-page comments
 
-- Only in the dev server. Not on docs pages, and not in a published Storybook.
-- Stories from a composed Storybook (refs) show no threads and cannot be commented on.
+- Starting and answering threads only works in the dev server. In a published Storybook the Comments tab is there, read-only (see above). There is no Comments tab on docs pages.
+- Stories from a composed Storybook (refs) show no threads and cannot be commented on. Their Comments tab says so.
 - An element can only be picked with the pointer. From the keyboard you can only comment on the whole story.
 - Marks cannot be reached with <kbd>Tab</kbd>. Open threads from the list instead.
 - A marked element does not take clicks while its mark shows (see Marks above).
@@ -352,7 +352,7 @@ A thread whose element is not on the page is listed as **Not found on this page*
 - If the same text is sent from another tab while this tab's save is not confirmed yet, this tab's box closes for the other tab's thread, and its own save may later land as a second thread without a notice.
 - While picking, a story that is still loading does not get presses. Keys sent to it then are stopped in the story's window, but a key listener the story added before the addon's can still see one key.
 - After you cancel a comment while picking, the first <kbd>Esc</kbd> closes the toolbar's tooltip; a second one stops picking.
-- Not tested: Firefox, Safari, screen readers, composed Storybooks. Story-page comments were checked in Chrome only.
+- Not tested: Firefox, Safari, screen readers. Story-page comments were checked in Chrome only, and on a composed Storybook only by hand, with one ref.
 
 ## Connect a coding agent
 

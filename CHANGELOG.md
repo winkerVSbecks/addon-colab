@@ -13,6 +13,7 @@ All notable changes to `storybook-addon-colab` are recorded here. The format fol
 
 ### Fixed
 
+- **Canvas comment pins follow what a story really clips.** An element is now hidden only on the axis its box clips (it used to be clipped on both). A scroll or clip box no longer hides the pin of a fixed or absolutely positioned element drawn outside it, and inline boxes and `display: contents` boxes no longer hide pins, and an `svg`'s viewport now clips like a box. A press on the canvas also looks past Storybook's highlight layers to the element under them.
 - **<kbd>Space</kbd>-drag and <kbd>C</kbd> work while Storybook's own UI has the keyboard.** After a click in the sidebar, on a freshly loaded page, or after a click on empty canvas (which leaves focus where it was), holding <kbd>Space</kbd> didn't pan and <kbd>C</kbd> didn't turn on comment mode. Both now work whenever the pointer is over the canvas. <kbd>C</kbd> also works with nothing focused. Typing in the sidebar's search, and keys pressed on a sidebar row with the pointer over the sidebar, are still left alone. ([#76](https://github.com/winkerVSbecks/addon-colab/issues/76), [#77](https://github.com/winkerVSbecks/addon-colab/issues/77))
 
 ## [0.6.0] - 2026-12-16
