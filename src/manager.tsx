@@ -57,7 +57,7 @@ function WithCollectionManager({ children }: { children?: React.ReactNode }) {
 const hasCollectionServer = (globalThis as { CONFIG_TYPE?: string }).CONFIG_TYPE !== 'PRODUCTION';
 
 // No addon panel and no Storybook toolbar on collection pages: the collection page has its own toolbar.
-installCollectionLayout(addons, isStorybookChromeHidden);
+installCollectionLayout(addons);
 // Collection icons on the "Collections" row and each collection row in the sidebar.
 installCollectionIcons();
 
