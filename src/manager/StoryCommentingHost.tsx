@@ -159,6 +159,9 @@ export function inStoryContent(doc: Document | null, { x, y }: { x: number; y: n
 }
 
 const SURFACE = '[data-colab-story-commenting] [data-colab-comment-surface]';
+/** What turns picking on: the toolbar's tool and the panel's New comment. */
+const STARTERS = ['[data-colab-comment-tool]', '[data-colab-comments-panel] [data-colab-new-comment]'];
+const PANEL_LIST = '[data-colab-comments-panel] [data-colab-thread-list]';
 
 /**
  * While picking, the story gets no keys, as on the canvas, where it is inert. The focus leaves the story for the
@@ -214,8 +217,32 @@ function useStoryKeptOut(picking: boolean, commenting: StoryCommenting, getIfram
     attach();
     iframe.addEventListener('load', attach);
 
+    // A comment cancelled while picking goes on (Cancel, or Escape in its empty box): its box took the focus with
+    // it. Back to the control that started picking, else to the panel's list.
+    // By which control, not the element: a toolbar or panel can draw it again.
+    const starter = STARTERS.find((selector) => before instanceof HTMLElement && before.closest(selector));
+    let draft = commenting.getState().draft;
+    let refocus = 0;
+    const unsubscribe = commenting.subscribe(() => {
+      const { draft: next, picking: still, saved } = commenting.getState();
+      const cancelled = draft && !next && still && !saved;
+      draft = next;
+      if (!cancelled) return;
+      cancelAnimationFrame(refocus);
+      refocus = requestAnimationFrame(() => {
+        const now = document.activeElement;
+        if (now && now !== document.body && !now.closest('[data-colab-story-commenting]')) return;
+        const target =
+          (starter ? document.querySelector<HTMLElement>(starter) : null) ??
+          document.querySelector<HTMLElement>(PANEL_LIST);
+        target?.focus({ preventScroll: true });
+      });
+    });
+
     return () => {
       cancelAnimationFrame(frame);
+      cancelAnimationFrame(refocus);
+      unsubscribe();
       iframe.removeEventListener('load', attach);
       listen(false);
       if (tabIndex === null) iframe.removeAttribute('tabindex');

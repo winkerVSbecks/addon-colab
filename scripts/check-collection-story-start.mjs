@@ -313,9 +313,43 @@ await text.waitFor();
 check('the choice is remembered', (await chooser.inputValue()) === 'second');
 await page.keyboard.press('Escape');
 check('Escape in the empty box closes it', await gone(box));
+check(
+  'and the focus is back on the tool',
+  await until(() => tool.evaluate((el) => document.activeElement === el)),
+  await page.evaluate(() => document.activeElement?.outerHTML.slice(0, 120)),
+);
 check('and picking goes on', (await layer.count()) === 1);
+// The tool's tooltip, shown for the focus, takes the first Escape.
 await page.keyboard.press('Escape');
-check('Escape again ends it', await gone(layer));
+const escapes = (await gone(layer, 1000)) ? 1 : (await page.keyboard.press('Escape'), 2);
+check(`Escape on the tool ends it (${escapes} presses)`, await gone(layer));
+// A cancelled comment gives the focus back to what started picking, else to the panel.
+const focusIs = (locator) => until(() => locator.evaluate((el) => document.activeElement === el));
+const newComment = panel.locator('[data-colab-new-comment]');
+for (const [name, start, close, back] of [
+  ['the tool, Cancel', () => tool.click(), () => box.locator('[data-colab-cancel="thread"]').click(), tool],
+  ['New comment, Escape', () => newComment.click(), () => page.keyboard.press('Escape'), newComment],
+  [
+    'C, Cancel',
+    async () => {
+      await page.locator('body').evaluate(() => document.activeElement?.blur());
+      await page.keyboard.press('c');
+    },
+    () => box.locator('[data-colab-cancel="thread"]').click(),
+    panel.locator('[data-colab-thread-list]'),
+  ],
+]) {
+  await start();
+  await layer.waitFor();
+  await page.mouse.click(signUp.x, signUp.y);
+  await text.waitFor();
+  await close();
+  await gone(box);
+  check(`${name}: picking goes on`, (await layer.count()) === 1);
+  check(`${name}: the focus goes back`, await focusIs(back));
+  await tool.click();
+  await gone(layer);
+}
 await marksAre('the marks are back', ['1']);
 await page.reload();
 await tool.waitFor();
