@@ -43,7 +43,7 @@ function WithCollectionManager({ children }: { children?: React.ReactNode }) {
   return (
     <>
       {children}
-      <StorybookChromeShortcut />
+      {/* <StorybookChromeShortcut /> */}
       {hasCollectionServer && <CollectionDialogHost />}
     </>
   );
