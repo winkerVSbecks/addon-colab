@@ -107,6 +107,8 @@ check('every mark is on a target', marks.length === marked.size, [marks.length, 
 await page.goto(COLLECTION_URL);
 await preview.locator('[data-colab-item="item-0"]').waitFor();
 await showItem(page, 'item-0');
+// Pins show once Comments is turned on.
+await preview.locator('[data-colab-comments-toggle]').click();
 const pins = new Map(
   await settled(() =>
     preview

@@ -479,8 +479,13 @@ for (const id of [BUTTON, HEADER, BUTTON]) {
     }),
   );
   await page.waitForTimeout(500);
+  // The first Escape cancels the comment box and puts the focus back on the Comment tool. Its tooltip can open
+  // and take the next Escape (React Aria closes a tooltip first), so press until picking ends.
   await page.keyboard.press('Escape');
-  await page.keyboard.press('Escape');
+  for (let i = 0; i < 3 && (await page.locator('[data-colab-story-keep-out]').count()) > 0; i++) {
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(150);
+  }
   await page.waitForTimeout(300);
 }
 check(
