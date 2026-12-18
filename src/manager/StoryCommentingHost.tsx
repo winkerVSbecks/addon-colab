@@ -65,6 +65,13 @@ const Cover = styled.div({
   '& > div': { position: 'absolute' },
 });
 
+/**
+ * Under the layer while picking, over the story: the layer's surface comes once the story has rendered (and the
+ * iframe is measured), and a press before that would reach the story and take the focus into it. Until the iframe
+ * is measured it covers the whole preview.
+ */
+const KeepOut = styled.div({ pointerEvents: 'auto' });
+
 interface Box {
   left: number;
   top: number;
@@ -291,6 +298,14 @@ function StoryLayer({ storyId, commenting, threads, rendered, getIframe }: HostP
 
   return (
     <Cover ref={setCover} data-colab-story-commenting={picking ? 'picking' : 'draft'}>
+      {picking && (
+        <KeepOut
+          data-colab-story-keep-out=""
+          style={box ?? { inset: 0 }}
+          // The focus stays where it is, as with a press on the layer.
+          onMouseDown={(event) => event.preventDefault()}
+        />
+      )}
       {box && (
         <div style={box}>
           <FrameComments

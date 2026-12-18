@@ -9,7 +9,9 @@
 // - several collections: the box has a chooser that remembers the choice; one: it says which;
 // - no collection: the first comment creates the Inbox, a second story's reuses it, a cancelled one and an
 //   open box create nothing;
-// - a draft stays with its story; a save in flight cannot be sent twice; a failed save keeps the text.
+// - a draft stays with its story; a save in flight cannot be sent twice, nor its text changed; a failed save
+//   keeps the text;
+// - a press right after picking starts, before a new story has rendered, does not reach the story.
 // Writes screenshots to $OUT. Run with `pnpm check:browser story-start`.
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { basename } from 'node:path';
@@ -454,6 +456,39 @@ check(
   ),
 );
 await page.keyboard.press('Escape');
+
+// A press right after picking starts on a story that is still loading lands on the layer's cover, not the story.
+const early = [];
+for (const id of [BUTTON, HEADER, BUTTON]) {
+  await page.evaluate(() => {
+    const win = document.querySelector('#storybook-preview-iframe').contentWindow;
+    if (!win.__presses) {
+      win.__presses = { n: 0 };
+      for (const type of ['pointerdown', 'click']) win.addEventListener(type, () => win.__presses.n++, true);
+    }
+    win.__presses.n = 0;
+  });
+  await switchTo(id);
+  await tool.click();
+  const frame = await page.locator('#storybook-preview-iframe').boundingBox();
+  await page.mouse.click(frame.x + frame.width / 2, frame.y + 40);
+  early.push(
+    await page.evaluate(() => {
+      const iframe = document.querySelector('#storybook-preview-iframe');
+      return { presses: iframe.contentWindow.__presses.n, focusIn: document.activeElement === iframe };
+    }),
+  );
+  await page.waitForTimeout(500);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(300);
+}
+check(
+  'a press before a new story renders reaches neither it nor its focus',
+  early.every(({ presses, focusIn }) => presses === 0 && !focusIn),
+  JSON.stringify(early),
+);
+check('picking is off after', (await page.locator('[data-colab-story-keep-out]').count()) === 0);
 
 // --- One collection, zoom, viewport, scrolling ----------------------------------------------------------------------------
 await visit(INNER, 'li');
