@@ -41,13 +41,6 @@ export function anchorFrameId(anchor: Anchor): string | undefined {
   return anchor.type === 'collection' ? undefined : anchor.itemId;
 }
 
-/** The story an anchor is about, if any (it survives the frame's removal). */
-export function anchorStoryId(anchor: Anchor): string | undefined {
-  if (anchor.type === 'element') return anchor.target.storyId;
-  if (anchor.type === 'story') return anchor.storyId;
-  return undefined;
-}
-
 export function pinPlacement(
   anchor: PinnedAnchor,
   frames: ReadonlyMap<string, PinFrame>,

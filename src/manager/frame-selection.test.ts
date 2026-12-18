@@ -93,6 +93,25 @@ describe('frame selection in the manager', () => {
     expect(answers().at(-1)).toEqual({ collectionId: 'board', itemId: null });
   });
 
+  it('opens a collection on one of its threads, once', () => {
+    const { api, channel, selection, answers } = setup('example-button--primary');
+    selection.open({ collectionId: 'board', itemId: null, threadId: 'thread-1' });
+    expect(api.selectStory).toHaveBeenLastCalledWith(collectionStoryId('board'));
+    channel.emit(FRAME_SELECTION_REQUEST, { collectionId: 'board' });
+    channel.emit(FRAME_SELECTION_REQUEST, { collectionId: 'board' });
+    expect(answers()).toEqual([
+      { collectionId: 'board', itemId: null, threadId: 'thread-1' },
+      { collectionId: 'board', itemId: null },
+    ]);
+  });
+
+  it('does not open a thread on another collection than the one asked for', () => {
+    const { channel, selection, answers } = setup('example-button--primary');
+    selection.open({ collectionId: 'board', itemId: null, threadId: 'thread-1' });
+    channel.emit(FRAME_SELECTION_REQUEST, { collectionId: 'other' });
+    expect(answers()).toEqual([{ collectionId: 'other', itemId: null }]);
+  });
+
   it('keeps `frame` on collection pages when the story changes', () => {
     const { url, selection } = setup(collectionStoryId('board'), { frame: 'item-1' });
     selection.storyChanged();

@@ -17,6 +17,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Anchor, CollectionFile, TargetIdentityFacts, Thread, ThreadMatch } from '../../collection-file';
 import { type ChannelLike, requestCollection } from '../../channel';
 import { isCollectionParked } from '../parked';
+import { saveReply, saveThreadStatus } from './thread-actions';
 
 /** A thread being written: what it is about. Its text is kept here so a closed composer keeps it. */
 export interface Draft {
@@ -35,6 +36,8 @@ export interface Draft {
    * element); its frame answers each by bringing the composer back, focused, and flashing its pin.
    */
   nudges?: number;
+  /** Its composer starts closed, behind its pin: a draft come back to, rather than one just started. */
+  tucked?: boolean;
 }
 
 interface UseThreadsOptions {
@@ -165,15 +168,7 @@ export function useThreads({ collection, channel, onError, readOnly = false }: U
   );
 
   const reply = useCallback(
-    async (threadId: string, body: string, replyId?: string) => {
-      await requestCollection(channel, 'addReply', {
-        collectionId,
-        threadId,
-        replyId,
-        reply: { author: 'user', body: body.trim() },
-      });
-      return true;
-    },
+    (threadId: string, body: string, replyId?: string) => saveReply(channel, collectionId, threadId, body, replyId),
     [collectionId, channel],
   );
 
@@ -215,10 +210,10 @@ export function useThreads({ collection, channel, onError, readOnly = false }: U
   const setStatus = useCallback(
     async (threadId: string, op: 'resolveThread' | 'reopenThread') => {
       try {
-        await requestCollection(channel, op, { collectionId, threadId });
+        await saveThreadStatus(channel, collectionId, threadId, op);
         return true;
       } catch (error) {
-        onError(`Couldn't ${op === 'resolveThread' ? 'resolve' : 'reopen'} the thread: ${describe(error)}`);
+        onError(describe(error));
         return false;
       }
     },

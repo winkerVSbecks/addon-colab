@@ -637,6 +637,41 @@ export function anchoredItem(collection: CollectionFile, anchor: Anchor): StoryI
   return anchor.type === 'collection' ? undefined : collection.items.find((item) => item.id === anchor.itemId);
 }
 
+/** The story a thread is about, or `undefined` for a thread about the whole collection. */
+export function anchoredStoryId(anchor: Anchor): string | undefined {
+  if (anchor.type === 'element') return anchor.target.storyId;
+  return anchor.type === 'story' ? anchor.storyId : undefined;
+}
+
+/**
+ * The collection that takes comments on stories in no collection (`addInboxThread`). An ordinary
+ * collection, known by its id: it can be renamed, and is created again when needed if deleted.
+ */
+export const INBOX_COLLECTION_ID = 'inbox';
+export const INBOX_COLLECTION_NAME = 'Inbox';
+
+/** What one collection holds about one story. */
+export interface StoryInCollection {
+  /** The collection's id and name. */
+  id: string;
+  name: string;
+  /** The story's items, in list order. Empty when the story was removed and only its threads remain. */
+  itemIds: string[];
+  /** Threads about the story or an element in it, in file order; never collection-wide ones. */
+  threads: Thread[];
+}
+
+/**
+ * What the collection holds about a story, or `undefined` when it neither contains the story nor has
+ * threads about it. Threads match by the story id in their anchor, so those whose item was removed count.
+ */
+export function storyInCollection(collection: CollectionFile, storyId: string): StoryInCollection | undefined {
+  const itemIds = collection.items.filter((item) => item.storyId === storyId).map((item) => item.id);
+  const threads = collection.threads.filter((thread) => anchoredStoryId(thread.anchor) === storyId);
+  if (!itemIds.length && !threads.length) return undefined;
+  return { id: collection.id, name: collection.name, itemIds, threads };
+}
+
 export function isCollectionId(value: string): boolean {
   return COLLECTION_ID_PATTERN.test(value);
 }

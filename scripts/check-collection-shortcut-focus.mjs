@@ -1,6 +1,8 @@
 // Run with pnpm check:browser collection-shortcut-focus. Canvas shortcuts (Space-drag, C) with keyboard
 // focus outside the collection page: on the manager after a fresh load, on a sidebar row after a click,
-// and after a click on empty canvas. Issues #76 and #77. Real mouse/keyboard input.
+// and after a click on empty canvas. Issues #76 and #77. Real mouse/keyboard input. Also: the story page's own
+// C shortcut (Storybook's, which takes every key it matches) is not claimed on a collection page, and a round trip
+// collection page -> story page -> collection page, without a reload, leaves each page's C working.
 import { check, COLLECTION_URL, done, launch, STORIES, waitForCollection, writeCollection } from './collection-lib.mjs';
 
 await writeCollection({ storyIds: STORIES.slice(0, 2), view: 'canvas' });
@@ -111,13 +113,20 @@ try {
   await page.keyboard.down('Space');
   const armed = await root.evaluate((r) => r.hasAttribute('data-space'));
   await page.keyboard.up('Space');
+  // Storybook stops a key that matches a shortcut at the document, so the focused row would never hear it.
+  await page.evaluate(() => {
+    window.__rowKeys = [];
+    document.activeElement?.addEventListener('keydown', (e) => window.__rowKeys.push(e.key), { once: true });
+  });
   await page.keyboard.press('c');
   await settle();
+  const rowKeys = await page.evaluate(() => window.__rowKeys);
   check('pointer over the sidebar: Space and C are left to the sidebar', !armed && !(await commenting()), {
     armed,
     commenting: await commenting(),
     moved: JSON.stringify(still) !== JSON.stringify(await view()),
   });
+  check('and the focused sidebar row gets the C', rowKeys.join() === 'c', rowKeys);
 
   // Typing in the sidebar's search with the pointer over the canvas is typing.
   const search = page.locator('input[type="search"], #storybook-explorer-searchfield').first();
@@ -135,6 +144,54 @@ try {
     },
   );
   await search.fill('');
+
+  // To a story page and back without a reload: Storybook's sidebar navigation.
+  const navigate = async (path) => {
+    await page.evaluate((path) => {
+      history.pushState({}, '', `?path=${path}`);
+      dispatchEvent(new PopStateEvent('popstate'));
+    }, path);
+  };
+  const tool = page.locator('[data-colab-comment-tool]');
+  const picking = page.locator('[data-colab-story-commenting="picking"]');
+  await navigate(`/story/${STORIES[1]}`);
+  await preview.locator('#storybook-root *').first().waitFor();
+  await tool.waitFor();
+  await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
+  await settle();
+  await page.keyboard.press('c');
+  const pickingOn = await picking.waitFor({ timeout: 5000 }).then(
+    () => true,
+    () => false,
+  );
+  await page.keyboard.press('c');
+  const pickingOff = await picking.waitFor({ state: 'detached', timeout: 5000 }).then(
+    () => true,
+    () => false,
+  );
+  check('story page: C starts and stops picking', pickingOn && pickingOff, {
+    pickingOn,
+    pickingOff,
+    focus: await focusIn(),
+  });
+
+  await navigate('/story/colab-collection-collection--collection');
+  await waitForCollection(page, 2);
+  await settle();
+  await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
+  await pressC('back on the collection page, no reload');
+
+  await navigate(`/story/${STORIES[1]}`);
+  await tool.waitFor();
+  await settle();
+  await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
+  await page.keyboard.press('c');
+  const again = await picking.waitFor({ timeout: 5000 }).then(
+    () => true,
+    () => false,
+  );
+  await page.keyboard.press('Escape');
+  check('and on the story page again: C starts picking', again, { focus: await focusIn() });
 
   check('no page errors', errors.length === 0, errors.list());
 } finally {

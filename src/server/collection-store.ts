@@ -23,6 +23,7 @@ import { z } from 'zod';
 
 import {
   addStoryItems,
+  anchoredStoryId,
   anchorSchema,
   authorSchema,
   type CollectionFile,
@@ -34,6 +35,8 @@ import {
   createCollectionFile,
   createId,
   fillThreadTarget,
+  INBOX_COLLECTION_ID,
+  INBOX_COLLECTION_NAME,
   isCollectionId,
   itemNoteSchema,
   messageBodySchema,
@@ -57,10 +60,12 @@ import {
   setStoryItemHeight,
   setStoryItemPositions,
   setStoryItemViewport,
+  storyInCollection,
   storyItemSchema,
   targetIdentitySchema,
   type ThreadMatch,
   threadMatchSchema,
+  type Thread,
   threadSchema,
   validateCollectionFile,
   viewportChoiceSchema,
@@ -69,7 +74,6 @@ import { DEFAULT_VIEWPORT_OPTIONS, type ViewportOption } from '../viewports';
 import type {
   CollectionChangeEvent,
   CollectionErrorCode,
-  CollectionListing,
   CollectionOperation,
   CollectionOperationArgs,
   CollectionOperationResult,
@@ -280,9 +284,16 @@ export function createCollectionStore(options: CollectionStoreOptions): Collecti
   }
 
   async function load(id: string): Promise<{ text: string; collection: CollectionFile }> {
+    const loaded = await loadIfExists(id);
+    if (!loaded) throw new CollectionStoreError('NOT_FOUND', `No collection "${id}"`);
+    return loaded;
+  }
+
+  /** `undefined` when there is no file; an invalid file still throws. */
+  async function loadIfExists(id: string): Promise<{ text: string; collection: CollectionFile } | undefined> {
     assertCollectionId(id);
     const text = await readText(id);
-    if (text === null) throw new CollectionStoreError('NOT_FOUND', `No collection "${id}"`);
+    if (text === null) return undefined;
     const result = parseFor(id, text);
     if (!result.ok) {
       throw new CollectionStoreError(
@@ -315,16 +326,20 @@ export function createCollectionStore(options: CollectionStoreOptions): Collecti
 
   /**
    * Applies `change` to the current file and writes the result, re-running it if the file changed
-   * while it was being computed.
+   * while it was being computed. With `createMissing`, a collection that does not exist starts from
+   * what it returns and is created, changed, in the same write.
    */
   function mutate<R>(
     collectionId: string,
     change: (collection: CollectionFile) => { collection: CollectionFile; result: R; unchanged?: boolean },
+    createMissing?: () => CollectionFile,
   ): Promise<{ collection: CollectionFile; result: R }> {
     assertCollectionId(collectionId);
     return withLock(collectionId, async () => {
       for (let attempt = 0; attempt < MAX_COMMIT_ATTEMPTS; attempt++) {
-        const { text, collection } = await load(collectionId);
+        const existing = createMissing ? await loadIfExists(collectionId) : await load(collectionId);
+        const text = existing?.text ?? null;
+        const collection = existing?.collection ?? createMissing!();
         const changed = applyChange(change, structuredClone(collection));
         // Nothing to change: no write, no event, `updatedAt` stays.
         if (changed.unchanged) return { collection, result: changed.result };
@@ -332,7 +347,12 @@ export function createCollectionStore(options: CollectionStoreOptions): Collecti
         const nextText = serializeCollectionFile(next);
         await options.beforeCommit?.(collectionId);
         if ((await readText(collectionId)) !== text) continue; // someone else wrote; redo on their version
-        await writeAtomic(collectionId, nextText);
+        try {
+          await writeAtomic(collectionId, nextText, { exclusive: text === null });
+        } catch (error) {
+          if (text === null && (error as NodeJS.ErrnoException).code === 'EEXIST') continue; // just created elsewhere
+          throw error;
+        }
         known.set(collectionId, nextText);
         emit({ type: 'changed', id: collectionId, collection: next, source: 'store' });
         return { collection: next, result: changed.result };
@@ -342,6 +362,18 @@ export function createCollectionStore(options: CollectionStoreOptions): Collecti
         `Collection "${collectionId}" kept changing on disk; nothing was written`,
       );
     });
+  }
+
+  function newThread({ author, body, anchor }: Pick<Thread, 'author' | 'body' | 'anchor'>): Thread {
+    return {
+      id: createId('thread'),
+      author,
+      body,
+      status: 'open',
+      anchor,
+      createdAt: now().toISOString(),
+      replies: [],
+    };
   }
 
   /** Runs a change, turning the edit helpers' errors into store errors. */
@@ -389,6 +421,35 @@ export function createCollectionStore(options: CollectionStoreOptions): Collecti
       threadCount: collection.threads.length,
       openThreadCount: collection.threads.filter((thread) => thread.status === 'open').length,
     };
+  }
+
+  /** Every collection in the directory, sorted by name then id, and the files that are not valid ones. */
+  async function readAll(): Promise<{ collections: CollectionFile[]; invalid: InvalidCollection[] }> {
+    let files: string[];
+    try {
+      files = await readdir(dir);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { collections: [], invalid: [] };
+      throw error;
+    }
+    const listing: { collections: CollectionFile[]; invalid: InvalidCollection[] } = { collections: [], invalid: [] };
+    for (const file of files.filter((name) => name.endsWith(FILE_SUFFIX) && !name.startsWith('.')).sort()) {
+      const id = file.slice(0, -FILE_SUFFIX.length);
+      const invalid = (errors: string[]): InvalidCollection => ({ id, file, errors });
+      if (!isCollectionId(id)) {
+        listing.invalid.push(
+          invalid([`file name: "${id}" is not a collection id (a lowercase slug such as "design-review")`]),
+        );
+        continue;
+      }
+      const text = await readText(id);
+      if (text === null) continue; // deleted while listing
+      const result = parseFor(id, text);
+      if (result.ok) listing.collections.push(result.collection);
+      else listing.invalid.push(invalid(result.errors));
+    }
+    listing.collections.sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+    return listing;
   }
 
   async function checkFile(id: string) {
@@ -514,35 +575,20 @@ export function createCollectionStore(options: CollectionStoreOptions): Collecti
     },
 
     async list() {
-      let files: string[];
-      try {
-        files = await readdir(dir);
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { collections: [], invalid: [] };
-        throw error;
-      }
-      const listing: CollectionListing = { collections: [], invalid: [] };
-      for (const file of files.filter((name) => name.endsWith(FILE_SUFFIX) && !name.startsWith('.')).sort()) {
-        const id = file.slice(0, -FILE_SUFFIX.length);
-        const invalid = (errors: string[]): InvalidCollection => ({ id, file, errors });
-        if (!isCollectionId(id)) {
-          listing.invalid.push(
-            invalid([`file name: "${id}" is not a collection id (a lowercase slug such as "design-review")`]),
-          );
-          continue;
-        }
-        const text = await readText(id);
-        if (text === null) continue; // deleted while listing
-        const result = parseFor(id, text);
-        if (result.ok) listing.collections.push(summarize(result.collection));
-        else listing.invalid.push(invalid(result.errors));
-      }
-      listing.collections.sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
-      return listing;
+      const { collections, invalid } = await readAll();
+      return { collections: collections.map(summarize), invalid };
     },
 
     async get({ id }) {
       return (await load(id)).collection;
+    },
+
+    async findStory({ storyId }) {
+      const id = parseInput(storyItemSchema.shape.storyId, storyId, 'storyId');
+      const { collections } = await readAll();
+      return {
+        collections: collections.flatMap((collection) => storyInCollection(collection, id) ?? []),
+      };
     },
 
     async create({ name, id, description, view, viewport }) {
@@ -779,18 +825,38 @@ export function createCollectionStore(options: CollectionStoreOptions): Collecti
     async addThread({ collectionId, thread }) {
       const input = parseInput(threadInputSchema, thread, 'thread');
       const { collection, result } = await mutate(collectionId, (current) => {
-        const added = {
-          id: createId('thread'),
-          author: input.author,
-          body: input.body,
-          status: 'open' as const,
-          anchor: input.anchor,
-          createdAt: now().toISOString(),
-          replies: [],
-        };
+        const added = newThread(input);
         return { collection: { ...current, threads: [...current.threads, added] }, result: added };
       });
       return { collection: collection, thread: result };
+    },
+
+    async addInboxThread({ thread }) {
+      // The item is only known under the lock; a stand-in id lets the ordinary schema check the rest.
+      const anchor = { ...thread?.anchor, itemId: 'pending' };
+      const input = parseInput(threadInputSchema, { ...thread, anchor }, 'thread');
+      const storyId = anchoredStoryId(input.anchor);
+      if (input.anchor.type === 'collection' || storyId === undefined) {
+        throw new CollectionStoreError('INVALID_INPUT', 'Invalid thread', [
+          'anchor.type: an Inbox thread must be about a story or an element in one',
+        ]);
+      }
+      const storyAnchor = input.anchor;
+      const { collection, result } = await mutate(
+        INBOX_COLLECTION_ID,
+        (current) => {
+          const present = current.items.find((item) => item.storyId === storyId);
+          const withStory = present ? current : addStoryItems(current, [{ storyId }]).collection;
+          const item = present ?? withStory.items.at(-1)!;
+          const added = newThread({ ...input, anchor: { ...storyAnchor, itemId: item.id } });
+          return {
+            collection: { ...withStory, threads: [...withStory.threads, added] },
+            result: { item, thread: added },
+          };
+        },
+        () => createCollectionFile({ id: INBOX_COLLECTION_ID, name: INBOX_COLLECTION_NAME, now: now() }),
+      );
+      return { collection, ...result };
     },
 
     async addReply({ collectionId, threadId, replyId, reply }) {

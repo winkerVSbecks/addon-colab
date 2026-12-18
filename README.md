@@ -247,15 +247,19 @@ Click a thread, or a pin on the page, to open the conversation: every message wi
 
 Press <kbd>⌥</kbd>/<kbd>Alt</kbd>+<kbd>.</kbd> to hide Storybook's toolbar, sidebar, and addon panel. Press it again to restore their prior visibility and sizes. On collection pages it also hides the collection toolbar, floating zoom controls, and comment sidebar, leaving the canvas and its story state intact.
 
-On a collection page:
+On a collection page, and on a story page where the table says so:
 
 | Keys                                                                                     | Where                                                        | What                                                                 |
 | ---------------------------------------------------------------------------------------- | ------------------------------------------------------------ | -------------------------------------------------------------------- |
 | <kbd>C</kbd>                                                                             | the collection page, or a live story with focus              | Turn Comments (the sidebar and comment mode) on or off               |
 | <kbd>Esc</kbd>                                                                           | the collection page                                          | Close the open thread or the new-thread box, then turn Comments off  |
 | <kbd>Enter</kbd> / <kbd>Space</kbd>                                                      | a focused story, in comment mode                             | Start a thread on the whole story                                    |
-| Hold <kbd>Alt</kbd>/<kbd>⌥</kbd>                                                         | comment mode                                                 | Pick the exact element under the pointer                             |
+| Hold <kbd>Alt</kbd>/<kbd>⌥</kbd>                                                         | comment mode, or picking on a story page                     | Pick the exact element under the pointer                             |
 | <kbd>⌘</kbd>/<kbd>Ctrl</kbd>+<kbd>Enter</kbd>                                            | in a comment or reply box                                    | Send it                                                              |
+| <kbd>C</kbd>                                                                             | a story page, in the dev server, not while typing            | Start or stop picking an element to comment on                       |
+| <kbd>Esc</kbd>                                                                           | a story page, while picking                                  | Stop picking                                                         |
+| <kbd>Enter</kbd> / <kbd>Space</kbd>                                                      | the **Comment on …** button over a story, while picking      | Start a thread on the whole story                                    |
+| <kbd>Esc</kbd>                                                                           | the Comments tab's list                                      | Close the open thread                                                |
 | <kbd>J</kbd> / <kbd>K</kbd>                                                              | the collection page, not while typing                        | Next / previous open thread, fitted in view                          |
 | <kbd>↑</kbd> / <kbd>↓</kbd>                                                              | the sidebar's list                                           | Move between threads                                                 |
 | <kbd>⌘</kbd>/<kbd>Ctrl</kbd>+<kbd>Z</kbd>                                                | the collection page, not while typing                        | Undo the last layout change or removal                               |
@@ -299,6 +303,58 @@ Also:
 - A pin whose element is scrolled out of view inside the story (in a scrolling list, say) is dimmed on the edge of that list. Opening its thread scrolls the list to it.
 - A thread an agent starts with only a CSS selector attaches when the selector matches exactly one element; the page then fills in the element's HTML, text, role and name in the file, so from then on it is matched like any other. When the selector matches several elements, the pin is put on none of them: it shows on its story and says how many elements the selector matches.
 - The agent tools report what the open collection page last found for each element thread (`location.match`), but only after a collection page has shown the pin since Storybook started, and only in the dev server's memory.
+
+### Comments on a story page
+
+You can also read, answer and start threads from a story's own page, outside any collection. Every thread is still saved in a collection, so it also shows on that collection's canvas, and an agent sees it like any other thread.
+
+**The Comments tab.** On a story page, the addon panel has a **Comments** tab, with the number of open threads about the story. It lists the threads from every collection that has any about this story, grouped by collection, each group with its open count and **Open in collection**. With a thread open, that button opens the thread on the collection's canvas. The rows work as in the thread sidebar: open a thread to read it, reply, **Resolve** or **Reopen**. <kbd>Esc</kbd> in the list closes the open thread. If the story has been taken out of a collection that still has threads about it, the group says so. If there are no threads, the tab names the collections the story is in, or says that a comment will go to the Inbox collection (on a story from a composed Storybook, that commenting is not available there). There is no Comments tab on docs pages or collection pages.
+
+**Starting a comment.** Turn on picking in one of three ways: the **Comment** tool in Storybook's toolbar, <kbd>C</kbd>, or **New comment** in the Comments tab. Picking also opens the Comments tab. Then:
+
+1. Point at an element in the story and click it. As on the canvas, the highlight shows what a click would pick, and <kbd>Alt</kbd>/<kbd>⌥</kbd> picks the exact element under the pointer. Click empty space for a comment on the whole story. From the keyboard, <kbd>Tab</kbd> to the **Comment on …** button over the story (it names the story) and press <kbd>Enter</kbd> or <kbd>Space</kbd> to comment on the whole story.
+2. A box opens at the pin. It says where the comment will be saved (see below). Write the comment and press **Comment** or <kbd>⌘</kbd>/<kbd>Ctrl</kbd>+<kbd>Enter</kbd>.
+3. The Comments tab says **Saved to** and the collection's name, with a button that opens the thread there. Picking turns off after each saved comment (on the canvas, comment mode stays on). The new thread is open in the list.
+
+While picking, the story does not get presses or keys, and its marks are hidden. <kbd>Esc</kbd>, <kbd>C</kbd> or the Comment tool again stops picking. A draft with text stays with its story when you go to another story: the Comments tab shows **Unsent comment on …** with **Continue** and **Discard** when you come back. Drafts are kept in memory only, so a reload loses them without a warning, as on the canvas.
+
+**Where a comment is saved.** A thread belongs to a collection that contains the story:
+
+- **One collection:** the box says **Saves to** and the collection's name.
+- **Several collections:** the box has a **Save to** menu. It starts on the first collection by name. Your choice is remembered for this browser tab and used for later comments on stories in that collection.
+- **No collection:** the box says the comment goes to the **Inbox**. When you send it, the addon creates a collection with the id `inbox` (named Inbox) if there is none, adds the story to it and saves the thread there. It is an ordinary collection and shows in the sidebar. Cancelling creates nothing.
+
+A collection that has threads about the story but no longer contains it is listed in the tab, but not offered for new comments. If a story is in a collection twice, a new thread goes to its first item.
+
+If the dev server does not confirm a save in time, the box says so. The comment may still be saved: the box closes when it is. Until then its text cannot be changed; you can only cancel it.
+
+**Marks.** While the Comments tab is the one showing, each open thread on an element has a numbered mark on that element in the story, drawn with Storybook's highlight API. The number matches the one beside the thread in the list. Threads on the same element share one mark. Click a mark to open its menu, then **Open thread** and its number to open the thread in the tab. Choosing a thread in the list scrolls the story to its mark.
+
+A marked element does not get clicks while its mark is there; the mark takes them. To use the story, turn off **Show marks** in the Comments tab, or switch to another panel tab. Show marks is on again after a reload. With it off, choosing a thread does not scroll the story.
+
+A thread whose element is not on the page is listed as **Not found on this page** and has no mark. See [How comment pins find their element](#how-comment-pins-find-their-element-and-when-they-dont): the story page uses the same rules as the canvas. A thread on an element on the story page has its pin on the same element on the canvas.
+
+**Between the canvas and the story page.** Both read the same collection files. A reply, resolve, reopen or new thread made on one shows on the other without a reload, also when the change comes from an agent or another tab.
+
+**In a static build** (`storybook build`, Chromatic), the Comments tab shows the threads from the published collections, read-only. It says **Read-only**, and there is no Comment tool, no <kbd>C</kbd> shortcut, no New comment, and no reply box, Resolve or Reopen. With `publishCollections: false` there are no published collections, so the tab has no threads.
+
+#### Known limits of story-page comments
+
+- Starting and answering threads only works in the dev server. In a published Storybook the Comments tab is there, read-only (see above). There is no Comments tab on docs pages.
+- Stories from a composed Storybook (refs) show no threads and cannot be commented on. Their Comments tab says so.
+- An element can only be picked with the pointer. From the keyboard you can only comment on the whole story.
+- Marks cannot be reached with <kbd>Tab</kbd>. Open threads from the list instead.
+- A marked element does not take clicks while its mark shows (see Marks above).
+- Elements in a dialog that is rendered outside the story's root are **Not found on this page**.
+- A native modal dialog or popover inside the story's root can show a mark whose menu cannot be used.
+- Marks can be in the wrong place, or missing, for elements in a scroll box under a `scale()` transform and in a `contain: paint` box that does not scroll.
+- A row scrolled under a sticky header keeps its mark over the header, and the mark takes clicks there.
+- While the story scrolls, a mark lags for about 0.12 seconds, and a click in that time lands on the mark.
+- The new comment's box can cover about 20 to 30 px of an element at the right or bottom edge of the story (the same placement as on the canvas).
+- If the same text is sent from another tab while this tab's save is not confirmed yet, this tab's box closes for the other tab's thread, and its own save may later land as a second thread without a notice.
+- While picking, a story that is still loading does not get presses. Keys sent to it then are stopped in the story's window, but a key listener the story added before the addon's can still see one key.
+- After you cancel a comment while picking, the first <kbd>Esc</kbd> closes the toolbar's tooltip; a second one stops picking.
+- Not tested: Firefox, Safari, screen readers. Story-page comments were checked in Chrome only, and on a composed Storybook only by hand, with one ref.
 
 ## Connect a coding agent
 

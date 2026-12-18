@@ -1007,11 +1007,14 @@ function LoadedPage({
       return false;
     }
   });
+  const jumpToThread = useRef<((threadId: string) => void) | null>(null);
   const selectedNow = useRef(selected);
   selectedNow.current = selected;
   useEffect(() => {
-    const onSelection = ({ collectionId, itemId, guided }: FrameSelectionAnswer) => {
+    const onSelection = ({ collectionId, itemId, guided, threadId }: FrameSelectionAnswer) => {
       if (collectionId !== collection.id || isCollectionParked(collection.id)) return;
+      // Opening a thread moves the canvas to it, so no frame is brought into view as well.
+      if (threadId) jumpToThread.current?.(threadId);
       if (!itemId) {
         // Nothing to restore. A page shown again (below) still has its own selection: put it back
         // in the URL, which lost it when the story was opened.
@@ -1746,6 +1749,9 @@ function LoadedPage({
   const showError = useCallback((message: string) => setNotice({ tone: 'error', message }), []);
   const threadState = useThreads({ collection: shown, channel, onError: showError, readOnly });
   const { mode: commentMode, setMode: setCommentMode, draft, openId, byItem, reveal, revealed } = threadState;
+  useLayoutEffect(() => {
+    jumpToThread.current = threadState.jump;
+  }, [threadState.jump]);
   useEffect(() => {
     if (inspection && (parked || commentMode || !byId.has(inspection))) setInspection(null);
   }, [inspection, parked, commentMode, byId]);

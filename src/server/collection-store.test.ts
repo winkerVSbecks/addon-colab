@@ -768,6 +768,187 @@ describe('threads', () => {
   });
 });
 
+describe('findStory', () => {
+  const storyId = 'example-header--logged-out';
+  const storyThread = (itemId: string, body: string, id = storyId) => ({
+    author: 'user' as const,
+    body,
+    anchor: { type: 'story' as const, itemId, storyId: id },
+  });
+
+  it('returns nothing for a story in no collection, or when there is no directory', async () => {
+    await store.create({ name: 'Board' });
+    await store.addItems({ collectionId: 'board', items: [{ storyId: 'other--story' }] });
+    expect(await store.findStory({ storyId })).toEqual({ collections: [] });
+    const missing = createCollectionStore({ dir: join(dir, 'nope') });
+    expect(await missing.findStory({ storyId })).toEqual({ collections: [] });
+  });
+
+  it('returns element and whole-story threads, not collection-wide ones or those of other stories', async () => {
+    await store.create({ name: 'Board' });
+    const { items } = await store.addItems({
+      collectionId: 'board',
+      items: [{ storyId }, { storyId: 'other--story' }],
+    });
+    const add = async (thread: Parameters<typeof store.addThread>[0]['thread']) =>
+      (await store.addThread({ collectionId: 'board', thread })).thread;
+    const onElement = await add({
+      author: 'agent',
+      body: 'Element',
+      anchor: { ...elementAnchor, itemId: items[0]!.id },
+    });
+    const onStory = await add(storyThread(items[0]!.id, 'Story'));
+    await add({ author: 'user', body: 'Everything', anchor: { type: 'collection' } });
+    await add(storyThread(items[1]!.id, 'Other', 'other--story'));
+    const { thread: resolved } = await store.resolveThread({ collectionId: 'board', threadId: onStory.id });
+
+    const before = await readCollectionText('board');
+    expect(await store.findStory({ storyId })).toEqual({
+      collections: [{ id: 'board', name: 'Board', itemIds: [items[0]!.id], threads: [onElement, resolved] }],
+    });
+    expect(await readCollectionText('board')).toBe(before);
+  });
+
+  it('returns every collection with the story, sorted like the list, keeping threads apart', async () => {
+    for (const name of ['Zeta', 'Alpha', 'Middle']) await store.create({ name });
+    const zeta = await store.addItems({ collectionId: 'zeta', items: [{ storyId }] });
+    const alpha = await store.addItems({ collectionId: 'alpha', items: [{ storyId }] });
+    await store.addThread({ collectionId: 'zeta', thread: storyThread(zeta.items[0]!.id, 'In zeta') });
+    const { collections } = await store.findStory({ storyId });
+    expect(collections.map((c) => [c.id, c.itemIds, c.threads.map((t) => t.body)])).toEqual([
+      ['alpha', [alpha.items[0]!.id], []],
+      ['zeta', [zeta.items[0]!.id], ['In zeta']],
+    ]);
+  });
+
+  it('returns a collection once when it has the story twice, with both item ids in list order', async () => {
+    await store.create({ name: 'Board' });
+    const { items } = await store.addItems({ collectionId: 'board', items: [{ storyId }, { storyId }] });
+    await store.addThread({ collectionId: 'board', thread: storyThread(items[1]!.id, 'Second') });
+    const { collections } = await store.findStory({ storyId });
+    expect(collections).toHaveLength(1);
+    expect(collections[0]!.itemIds).toEqual(items.map((item) => item.id));
+    expect(collections[0]!.threads.map((t) => t.body)).toEqual(['Second']);
+  });
+
+  it('still finds threads whose item was removed, by story id', async () => {
+    await store.create({ name: 'Board' });
+    const { items } = await store.addItems({ collectionId: 'board', items: [{ storyId }] });
+    const { thread } = await store.addThread({ collectionId: 'board', thread: storyThread(items[0]!.id, 'Kept') });
+    await store.removeItem({ collectionId: 'board', itemId: items[0]!.id });
+    expect(await store.findStory({ storyId })).toEqual({
+      collections: [{ id: 'board', name: 'Board', itemIds: [], threads: [thread] }],
+    });
+  });
+
+  it('skips invalid files', async () => {
+    await store.create({ name: 'Board' });
+    await store.addItems({ collectionId: 'board', items: [{ storyId }] });
+    await writeFile(fileOf('broken'), '{');
+    expect((await store.findStory({ storyId })).collections.map((c) => c.id)).toEqual(['board']);
+  });
+
+  it('rejects a missing or empty story id', async () => {
+    await expectStoreError(store.findStory({ storyId: '' }), 'INVALID_INPUT');
+    await expectStoreError(store.findStory({} as never), 'INVALID_INPUT');
+  });
+});
+
+describe('addInboxThread', () => {
+  const storyId = elementAnchor.target.storyId;
+  const onStory = (body: string, id = storyId) => ({
+    thread: { author: 'user' as const, body, anchor: { type: 'story' as const, storyId: id } },
+  });
+
+  it('creates the Inbox, adds the story and the thread in one write and one event', async () => {
+    const { events } = recorder(store);
+    const { type, target } = elementAnchor;
+    const point = { u: 0.5, v: 0.5, x: 10, y: 20 };
+    const { collection, item, thread } = await store.addInboxThread({
+      thread: { author: 'user', body: ' Too big ', anchor: { type, target, point } },
+    });
+    expect(collection).toMatchObject({ id: 'inbox', name: 'Inbox', items: [{ id: item.id, storyId }] });
+    expect(thread).toMatchObject({
+      body: 'Too big',
+      status: 'open',
+      anchor: { type: 'element', itemId: item.id, target, point },
+    });
+    expect(collection.threads).toEqual([thread]);
+    expect(await store.get({ id: 'inbox' })).toEqual(collection);
+    expect(events).toEqual([{ type: 'changed', id: 'inbox', collection, source: 'store' }]);
+    expect(await readdir(dir)).toEqual(['inbox.json']);
+  });
+
+  it('adds a story missing from an existing Inbox, and reuses the first item of one already in it', async () => {
+    await store.create({ name: 'Inbox' });
+    const { items } = await store.addItems({
+      collectionId: 'inbox',
+      items: [{ storyId: 'a--b' }, { storyId }, { storyId }],
+    });
+    const reused = await store.addInboxThread(onStory('Again'));
+    expect(reused.item).toEqual(items[1]);
+    expect(reused.thread.anchor).toEqual({ type: 'story', itemId: items[1]!.id, storyId });
+    expect(reused.collection.items).toEqual(items);
+    const added = await store.addInboxThread(onStory('New', 'c--d'));
+    expect(added.collection.items).toEqual([...items, added.item]);
+    expect(added.collection.threads.map((t) => t.body)).toEqual(['Again', 'New']);
+  });
+
+  it('makes one Inbox with one item per story when requests race', async () => {
+    await Promise.all(Array.from({ length: 8 }, (_, i) => store.addInboxThread(onStory(`c${i}`))));
+    expect((await store.list()).collections.map((c) => c.id)).toEqual(['inbox']);
+    const inbox = await store.get({ id: 'inbox' });
+    expect(inbox.items).toHaveLength(1);
+    expect(inbox.threads.map((t) => t.body)).toEqual(Array.from({ length: 8 }, (_, i) => `c${i}`));
+  });
+
+  it('keeps both threads when something else creates the Inbox just before the write', async () => {
+    let raced = false;
+    const racing = createCollectionStore({
+      dir,
+      now,
+      beforeCommit: async () => {
+        if (raced) return;
+        raced = true;
+        await store.addInboxThread(onStory('Theirs'));
+      },
+    });
+    const { collection } = await racing.addInboxThread(onStory('Mine'));
+    expect(collection.threads.map((t) => t.body)).toEqual(['Theirs', 'Mine']);
+    expect(collection.items).toHaveLength(1);
+    expect(await readdir(dir)).toEqual(['inbox.json']);
+  });
+
+  it('finds a renamed Inbox by id, and creates it again after it is deleted', async () => {
+    await store.addInboxThread(onStory('One'));
+    await store.rename({ id: 'inbox', name: 'Triage' });
+    const renamed = await store.addInboxThread(onStory('Two'));
+    expect(renamed.collection).toMatchObject({ id: 'inbox', name: 'Triage' });
+    expect(renamed.collection.threads).toHaveLength(2);
+    await store.delete({ id: 'inbox' });
+    const again = await store.addInboxThread(onStory('Three'));
+    expect(again.collection.name).toBe('Inbox');
+    expect(again.collection.threads.map((t) => t.body)).toEqual(['Three']);
+  });
+
+  it('refuses when inbox.json is invalid, leaving it alone and making no other collection', async () => {
+    await writeFile(fileOf('inbox'), '{ "half": ');
+    const error = await expectStoreError(store.addInboxThread(onStory('Lost?')), 'INVALID_FILE');
+    expect(error.message).toContain('inbox.json is invalid and was not changed');
+    expect(await readCollectionText('inbox')).toBe('{ "half": ');
+    expect(await readdir(dir)).toEqual(['inbox.json']);
+  });
+
+  it('creates nothing when the thread is not valid', async () => {
+    await expectStoreError(store.addInboxThread(onStory('  ')), 'INVALID_INPUT');
+    await expectStoreError(store.addInboxThread(onStory('No story', '')), 'INVALID_INPUT');
+    const wide = { author: 'user', body: 'Wide', anchor: { type: 'collection' } };
+    await expectStoreError(store.addInboxThread({ thread: wide } as never), 'INVALID_INPUT');
+    await expectStoreError(store.addInboxThread({} as never), 'INVALID_INPUT');
+    expect(await readdir(dir)).toEqual([]);
+  });
+});
+
 describe('invalid files', () => {
   it('reports corrupt and mismatched files in the list and never overwrites them', async () => {
     await store.create({ name: 'Good' });

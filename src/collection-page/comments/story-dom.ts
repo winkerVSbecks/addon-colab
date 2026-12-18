@@ -77,13 +77,18 @@ export function measureFrame(iframe: HTMLIFrameElement, layer: Element): FrameMe
   };
 }
 
+/** Where Storybook draws highlights (any addon's); one with a menu takes the pointer over its element. */
+const HIGHLIGHTS = '#storybook-highlights-root';
+
 /** The topmost story element at a point in the story's client pixels, `inert` or not. */
 export function elementAtStoryPoint(doc: Document, point: Point): Element | null {
   const { body } = doc;
   const inert = body.getAttribute('inert');
   if (inert !== null) body.removeAttribute('inert');
   try {
-    return doc.elementFromPoint(point.x, point.y);
+    const hit = doc.elementFromPoint(point.x, point.y);
+    if (!hit?.closest(HIGHLIGHTS)) return hit;
+    return doc.elementsFromPoint(point.x, point.y).find((element) => !element.closest(HIGHLIGHTS)) ?? null;
   } finally {
     if (inert !== null) body.setAttribute('inert', inert);
   }
@@ -218,30 +223,132 @@ export function wheelScroller(doc: Document, hit: Element | null, dx: number, dy
 
 /**
  * The part of the story's viewport where `element` can be seen past the boxes inside the story that
- * clip it (overflow other than visible), in story client pixels; null when no box clips it.
+ * clip it (overflow other than visible), in story client pixels; null when no box clips it. A box around
+ * the element's containing block does not (a fixed or absolute element is drawn outside it), nor does an
+ * inline one.
  */
 export function storyClipRect(element: Element): Rect | null {
   const doc = element.ownerDocument;
   const win = doc.defaultView;
   if (!win) return null;
   let clip: Rect | null = null;
+  let { position } = win.getComputedStyle(element);
   for (
     let box = element.parentElement;
     box && box !== doc.body && box !== doc.documentElement;
     box = box.parentElement
   ) {
     const style = win.getComputedStyle(box);
-    if (!clipsContent(style.overflowX, style.overflowY)) continue;
-    const r = box.getBoundingClientRect();
-    const inner: Rect = {
-      left: r.left + box.clientLeft,
-      top: r.top + box.clientTop,
-      width: box.clientWidth,
-      height: box.clientHeight,
-    };
+    // Has no box of its own, so it neither clips nor holds anything.
+    if (style.display === 'contents') continue;
+    // An svg holds everything in it, and clips like a box also when it is inline. Its groups do not clip.
+    const inSvg = box.namespaceURI === SVG_NAMESPACE;
+    if (!inSvg && !holds(style, position)) continue;
+    position = style.position;
+    if (inSvg ? !SVG_VIEWPORTS.has(box.localName) : style.display === 'inline') continue;
+    const [clipsX, clipsY] = [clipsContent(style.overflowX), clipsContent(style.overflowY)];
+    if (!clipsX && !clipsY) continue;
+    const inner = insideOf(box);
+    if (!clipsX) Object.assign(inner, { left: -FAR, width: 2 * FAR });
+    if (!clipsY) Object.assign(inner, { top: -FAR, height: 2 * FAR });
     clip = clip ? intersectRects(clip, inner) : inner;
   }
   return clip;
+}
+
+/** Past any story, in px: where a clip ends on an axis that does not clip. Finite, so it can be scaled. */
+const FAR = 1e6;
+
+const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
+const SVG_VIEWPORTS = new Set(['svg', 'foreignObject']);
+
+/** The area a box shows its content in, in story client pixels. */
+function insideOf(box: Element): Rect {
+  const parent = box.parentElement;
+  const nested =
+    box.localName === 'svg' && parent?.namespaceURI === SVG_NAMESPACE && parent.localName !== 'foreignObject';
+  const matrix = nested && (parent as Element as SVGGraphicsElement).getScreenCTM();
+  if (matrix) {
+    // An svg in an svg has no client size, and its bounding rect is that of its shapes.
+    const svg = box as SVGSVGElement;
+    const [x, y, width, height] = [svg.x, svg.y, svg.width, svg.height].map(({ baseVal }) => baseVal.value);
+    return {
+      left: matrix.e + matrix.a * x!,
+      top: matrix.f + matrix.d * y!,
+      width: matrix.a * width!,
+      height: matrix.d * height!,
+    };
+  }
+  const r = box.getBoundingClientRect();
+  return {
+    left: r.left + box.clientLeft,
+    top: r.top + box.clientTop,
+    width: box.clientWidth,
+    height: box.clientHeight,
+  };
+}
+
+/** Whether a box with this style moves and clips an element in it that has `position`. */
+function holds(style: CSSStyleDeclaration, position: string): boolean {
+  if (position !== 'fixed' && position !== 'absolute') return true;
+  if (containsFixed(style)) return true;
+  if (position === 'fixed') return false;
+  return (style.position !== 'static' && style.position !== '') || willChange(style).includes('position');
+}
+
+/** The properties that make an inline box the containing block of the fixed elements in it. */
+const CONTAINS_FIXED_INLINE = ['filter', 'backdrop-filter'];
+/** And those that do so for other boxes, which is also what `will-change` does when it names one. */
+const CONTAINS_FIXED = [
+  ...CONTAINS_FIXED_INLINE,
+  'transform',
+  'translate',
+  'scale',
+  'rotate',
+  'offset-path',
+  'transform-style',
+  'perspective',
+  'contain',
+];
+
+/**
+ * Whether a box with this style is the containing block of the fixed elements in it (and so of the absolute
+ * ones). A container (`container-type`) is not, nor is one with `contain: size` or `style`.
+ */
+function containsFixed(style: CSSStyleDeclaration): boolean {
+  const set = (value: string | undefined) => !!value && value !== 'none';
+  const inline = style.display === 'inline';
+  const names = inline ? CONTAINS_FIXED_INLINE : CONTAINS_FIXED;
+  if (willChange(style).some((name) => names.includes(name))) return true;
+  if (set(style.filter) || set(style.backdropFilter)) return true;
+  // Transforms and containment do not apply to an inline box.
+  if (inline) return false;
+  return (
+    set(style.transform) ||
+    set(style.translate) ||
+    set(style.scale) ||
+    set(style.rotate) ||
+    set(style.offsetPath) ||
+    set(style.perspective) ||
+    style.transformStyle === 'preserve-3d' ||
+    /paint|layout|strict|content/.test(style.contain ?? '') ||
+    /auto|hidden/.test(style.contentVisibility ?? '')
+  );
+}
+
+/** The properties `will-change` names, without a vendor prefix. */
+function willChange(style: CSSStyleDeclaration): string[] {
+  return (style.willChange ?? '').split(',').map((name) => name.trim().replace(/^-webkit-/, ''));
+}
+
+/** Whether none of `element` can be seen past the boxes inside the story that clip it. */
+export function isClippedAway(element: Element): boolean {
+  const clip = storyClipRect(element);
+  if (!clip) return false;
+  const rect = rectOf(element);
+  const { width, height } = intersectRects(rect, clip);
+  // Less than a pixel is rounding, unless the element itself is that thin.
+  return width < Math.min(1, rect.width) || height < Math.min(1, rect.height);
 }
 
 /** The boxes inside the story that scroll `element` (nearest first), for bringing it into view. */

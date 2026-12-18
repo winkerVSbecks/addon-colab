@@ -35,6 +35,8 @@ export interface FrameSelection {
 /** An already-validated guidance anchor owns the camera during its selection. */
 export interface FrameSelectionAnswer extends FrameSelection {
   guided?: true;
+  /** A thread to open and bring into view instead of a frame ("Open in collection" in the Comments panel). */
+  threadId?: string;
 }
 
 export interface OpenFromCollection extends FrameSelection {
