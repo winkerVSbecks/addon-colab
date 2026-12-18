@@ -19,8 +19,7 @@ export interface LoadHandle {
 
 export interface LoadQueue {
   enqueue: (start: () => void, yieldPassive?: () => void) => LoadHandle;
-  hold: (ms: number, onSettled?: () => void) => void;
-  cancelSettled: (callback: () => void) => void;
+  hold: (ms: number) => void;
   stats: () => { active: number; queued: number };
 }
 
@@ -40,7 +39,6 @@ export function createLoadQueue({
   const active = new Set<Task>();
   const queue: Task[] = [];
   let holdTimer: unknown;
-  const settling = new Set<() => void>();
   let pending: unknown;
 
   function drain() {
@@ -90,18 +88,13 @@ export function createLoadQueue({
         },
       };
     },
-    hold(ms, onSettled) {
-      if (onSettled) settling.add(onSettled);
+    hold(ms) {
       if (holdTimer !== undefined) clearTimer(holdTimer);
       holdTimer = setTimer(() => {
         holdTimer = undefined;
-        const callbacks = [...settling];
-        settling.clear();
-        for (const settle of callbacks) settle();
         drain();
       }, ms);
     },
-    cancelSettled: (callback) => void settling.delete(callback),
     stats: () => ({ active: active.size, queued: queue.length }),
   };
 }

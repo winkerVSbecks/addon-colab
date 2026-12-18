@@ -114,10 +114,8 @@ export interface FrameCommentsProps {
   renderKey?: string;
   /** This frame's threads (open and resolved). */
   threads: readonly Thread[] | undefined;
-  /** Normal thread marks are hidden until Comments is requested. */
-  showAnnotations?: boolean;
   mode: boolean;
-  /** An explicitly paused story can select its frame; inspection is chosen explicitly. */
+  /** A frozen story is selectable until a double click enables its comment surface. */
   inspection?: 'select' | 'inspect';
   /** The draft, when it is on this frame. */
   draft: Draft | null;
@@ -561,7 +559,6 @@ export const FrameComments = memo(function FrameComments({
   still = false,
   renderKey,
   threads,
-  showAnnotations = true,
   mode,
   inspection,
   draft,
@@ -603,11 +600,11 @@ export const FrameComments = memo(function FrameComments({
     }
   };
 
-  const shown = (showAnnotations ? (threads ?? []) : []).filter(
+  const shown = (threads ?? []).filter(
     (thread) => thread.anchor.type !== 'collection' && (thread.status === 'open' || thread.id === openId),
   );
   // Only frames with pins follow their story's changes (an animated live story changes every frame).
-  useStoryChanges(showAnnotations && (shown.length > 0 || draft) ? iframe : null, layer, changed);
+  useStoryChanges(shown.length > 0 || draft ? iframe : null, layer, changed);
   useStoryKeys(iframe, actions);
 
   // Every pin, measured after each render (the story or the frame may have moved).
@@ -655,7 +652,7 @@ export const FrameComments = memo(function FrameComments({
         if (root) actions.current?.fillTarget(thread.id, identityFacts(placement.element, root));
       }
     }
-    if (showAnnotations && draft) {
+    if (draft) {
       const actual = ready && !still ? placeAnchor(draft.anchor, iframe, layer) : null;
       const placement: Placement | null =
         actual ??
@@ -725,7 +722,7 @@ export const FrameComments = memo(function FrameComments({
   const nudges = draft?.nudges ?? 0;
   const [draftFlash, setDraftFlash] = useState(0);
   useEffect(() => {
-    if (!showAnnotations || !nudges || !layer) return;
+    if (!nudges || !layer) return;
     setDraftFlash(nudges);
     let frame = 0;
     // After the press is done, so the press doesn't take the focus back.
@@ -754,7 +751,7 @@ export const FrameComments = memo(function FrameComments({
       cancelAnimationFrame(frame);
       clearTimeout(timer);
     };
-  }, [nudges, layer, showAnnotations]);
+  }, [nudges, layer]);
 
   // Local guidance asks the pin owner to confirm the exact recorded anchor.
   // No selector or note body goes across the server transport.
@@ -900,8 +897,32 @@ export const FrameComments = memo(function FrameComments({
             Math.hypot(event.clientX - press.x, event.clientY - press.y) > 4
           )
             return;
-          if (live || event.detail !== 1) return;
-          actions.current?.pressPreview?.(itemId, event.shiftKey, false);
+          // Live controls and text editing keep their normal activation and selection gestures.
+          if (
+            live &&
+            (event.detail !== 2 ||
+              event.shiftKey ||
+              event.defaultPrevented ||
+              (event.target as Element | null)?.closest?.(
+                'a,button,input,select,textarea,label,summary,[contenteditable],[role="button"],[role="textbox"],[role="link"],[tabindex]',
+              ))
+          )
+            return;
+          const inspect = event.detail === 2 && !event.shiftKey;
+          if (!live && inspect) {
+            // This exact paused document already contains the target. Keep its
+            // pixels and focus the draft without a second navigation to Live.
+            const { iframeRect, scale } = measureFrame(iframe, layer);
+            beginRenderedDraft({
+              x: iframeRect.left + event.clientX * scale,
+              y: iframeRect.top + event.clientY * scale,
+            });
+            event.preventDefault();
+            event.stopPropagation();
+            actions.current?.pressPreview?.(itemId, false, true, true);
+            return;
+          }
+          actions.current?.pressPreview?.(itemId, event.shiftKey, inspect);
         },
         options,
       );
@@ -933,7 +954,7 @@ export const FrameComments = memo(function FrameComments({
         window.parent.addEventListener('keydown', exit, options);
     }
     return () => life.abort();
-  }, [inspection, ready, iframe, parked, still, itemId, actions, live, layer]);
+  }, [inspection, ready, iframe, parked, still, itemId, actions, live, layer, beginRenderedDraft]);
 
   // An image is only enough to choose a position. Start writing there immediately;
   // only the exact, real story document can turn that draft into an element anchor.
@@ -960,6 +981,14 @@ export const FrameComments = memo(function FrameComments({
     },
     [actions, layer, still, renderKey, parked, openId, itemId, storyId, storyName],
   );
+  useLayoutEffect(() => {
+    if (!layer || !inspection) return;
+    const pick = (event: Event) => {
+      if (beginImageDraft((event as CustomEvent<Point>).detail)) event.preventDefault();
+    };
+    layer.addEventListener('colab-image-draft', pick);
+    return () => layer.removeEventListener('colab-image-draft', pick);
+  }, [layer, inspection, beginImageDraft]);
   useLayoutEffect(() => {
     const point = pending.current;
     if (!point) return;
@@ -1167,7 +1196,6 @@ export const FrameComments = memo(function FrameComments({
     return () => cancelAnimationFrame(frame);
   }, [reveal, openId, layer, ready, placed, anchor, iframe, actions]);
 
-  const visiblePins = showAnnotations ? pins : [];
   const threadById = new Map(shown.map((thread) => [thread.id, thread]));
   const highlightLabelInside = hover ? hover.top < 20 : false;
 
@@ -1214,7 +1242,7 @@ export const FrameComments = memo(function FrameComments({
           onBlur={() => setHover(null)}
         />
       )}
-      {showAnnotations && hover && !draft && (
+      {hover && !draft && (
         <Highlight
           data-colab-hover={hover.kind}
           data-kind={hover.kind}
@@ -1224,7 +1252,7 @@ export const FrameComments = memo(function FrameComments({
           <HighlightLabel>{hover.label}</HighlightLabel>
         </Highlight>
       )}
-      {visiblePins.map((pin) => {
+      {pins.map((pin) => {
         const style = pickedStyle(pin) ?? {
           left: `calc(clamp(10px * var(--colab-unzoom,1), ${pin.left}px - ${pin.below ? 10 : 0}px * var(--colab-unzoom,1), 100% - 10px * var(--colab-unzoom,1)) - 10px)`,
           top: `calc(clamp(24px * var(--colab-unzoom,1), ${pin.below && pin.rect ? pin.rect.top + pin.rect.height : pin.top}px + ${pin.below ? 24 : 0}px * var(--colab-unzoom,1), 100%) - 24px)`,

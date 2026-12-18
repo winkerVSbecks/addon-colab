@@ -12,14 +12,12 @@ import { refreshFrozenFrames, requestFrozenUpdate, updateGeneration } from './co
 import { rememberLiveFocus } from './collection-page/frame/live-focus';
 import { confirmLiveUpdate, expectLiveUpdate } from './collection-page/frame/live-update';
 import { installEntryReady } from './collection-page/entry-ready';
-import { installPreviewChromeShortcut } from './preview-chrome-shortcut';
 
 // Collection entries open without Storybook's error page while the preview's map of story files catches
 // up (src/entry-ready.ts). Only adds retries. Waits for the real channel: before one is installed,
 // `getChannel()` returns a mock that would never receive anything.
 const install = (channel: unknown) => {
   installEntryReady(channel as ChannelLike);
-  installPreviewChromeShortcut(channel as ChannelLike);
   installCollectionHandoff(channel as ChannelLike);
   // A static build has no collection server: the Comments panel reads the published collections from here.
   if ((globalThis as { CONFIG_TYPE?: string }).CONFIG_TYPE === 'PRODUCTION')

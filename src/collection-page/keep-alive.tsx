@@ -324,9 +324,7 @@ function protect(host: Host) {
   // unmounted. Protect the owning React state across further evictions.
   return (
     !!document.querySelector('meta[name="colab-park-live"]') &&
-    !!host.container.querySelector(
-      '[data-story-frame-live]:not([data-colab-auto-live]), [data-colab-draft], [data-colab-has-draft]',
-    )
+    !!host.container.querySelector('[data-story-frame-live], [data-colab-draft], [data-colab-has-draft]')
   );
 }
 function render(host: Host) {
