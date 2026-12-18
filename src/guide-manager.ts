@@ -154,8 +154,7 @@ function install(api: API) {
       const parked = Array.from(outer.querySelectorAll<HTMLElement>('[data-colab-parked]')).find(
         (host) => host.dataset.colabKept === collectionId,
       );
-      if (parked?.querySelector('[data-story-frame-live]:not([data-colab-auto-live])'))
-        throw Error('frame unavailable');
+      if (parked?.querySelector('[data-story-frame-live]')) throw Error('frame unavailable');
     }
     clear();
     const url = new URL(outer.URL);
@@ -270,33 +269,13 @@ function install(api: API) {
         const holder = item.querySelector<HTMLElement>('[data-story-frame]');
         if (!holder) throw Error('frame unavailable');
         if (Number(holder.dataset.storyFrameWidth) !== frame.width) throw Error('wrong viewport');
-        // Agent-guided picking requires a paused source. Auto retains no
-        // playback override after this bounded guide lease ends.
-        const automatic = holder.hasAttribute('data-colab-auto-live');
-        if (automatic) {
-          if (
-            holder.querySelector('iframe:focus') ||
-            item.hasAttribute('data-colab-has-draft') ||
-            item.hasAttribute('data-inspecting')
-          )
-            throw Error('frame unavailable');
-          const lease = new AbortController();
-          clear = () => {
-            lease.abort();
-            clear = () => {};
-          };
-          holder.dispatchEvent(new CustomEvent('colab-tour-wake', { bubbles: true, detail: lease.signal }));
-        }
-        // Focusing an evicted explicitly Live frame could replay its script.
+        // Focusing an evicted live frame would run its play function on remount.
         if (!holder.querySelector('iframe')) {
-          if (!automatic && holder.hasAttribute('data-story-frame-live')) throw Error('frame unavailable');
+          if (holder.hasAttribute('data-story-frame-live')) throw Error('frame unavailable');
           focus(holder.getBoundingClientRect());
           holder.dispatchEvent(new Event('colab-wake', { bubbles: true }));
         }
-        while (
-          holder.dataset.storyFrameStatus !== 'ready' ||
-          (automatic && holder.hasAttribute('data-story-frame-live'))
-        ) {
+        while (holder.dataset.storyFrameStatus !== 'ready') {
           await wait();
           stillSelected();
           if (!holder.isConnected || ['missing', 'error'].includes(holder.dataset.storyFrameStatus!))
@@ -366,16 +345,14 @@ function install(api: API) {
       const offset = element.style.outlineOffset;
       element.style.outline = '3px solid #087bea';
       element.style.outlineOffset = '4px';
-      const release = clear;
       const timer = setTimeout(() => clear(), 3000);
       clear = () => {
         clearTimeout(timer);
-        release();
         element.style.outline = original;
         element.style.outlineOffset = offset;
         clear = () => {};
       };
-    } else clear();
+    }
     stillSelected();
     return {
       ok: true,
@@ -412,7 +389,6 @@ function install(api: API) {
     active = id;
     const response = await guide(id, expires, target).catch((error) => {
       if (transferring === id) tour.close();
-      if (active === id) clear();
       return { ok: false, error: error.message };
     });
     if (transferring === id) transferring = undefined;

@@ -37,18 +37,13 @@ interface ConfigApi {
 }
 
 /** Hides the panel and the toolbar on collection pages, keeping other layout customisations. */
-export function installCollectionLayout(addons: ConfigApi, chromeHidden?: () => boolean): void {
+export function installCollectionLayout(addons: ConfigApi): void {
   const current = addons.getConfig().layoutCustomisations ?? {};
-  const chromeRule =
-    (rule?: ShowRule): ShowRule =>
-    (state, defaultValue) =>
-      chromeHidden?.() ? false : rule?.(state, defaultValue);
   addons.setConfig({
     layoutCustomisations: {
       ...current,
-      ...(chromeHidden ? { showSidebar: chromeRule(current.showSidebar) } : {}),
-      showPanel: chromeRule(hideOnCollections(current.showPanel)),
-      showToolbar: chromeRule(hideOnCollections(current.showToolbar)),
+      showPanel: hideOnCollections(current.showPanel),
+      showToolbar: hideOnCollections(current.showToolbar),
     },
   });
 }
