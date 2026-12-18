@@ -89,11 +89,6 @@ addons.register(ADDON_ID, (api) => {
     render: () => <BackToCollectionTool selection={selection} />,
   });
 
-  // Keep the chrome shortcut available in static previews; only the collection dialogs need a server.
-  addons.add(COLLECTION_PREVIEW_ID, {
-    type: types.PREVIEW,
-    render: WithCollectionManager,
-  });
 
   // The story's threads, in a panel next to Controls. In a static build they are read from the published
   // collections (`src/published-collections.ts`) and cannot be changed.
@@ -132,28 +127,37 @@ addons.register(ADDON_ID, (api) => {
     ),
   });
 
-  if (!commenting) return;
+  if (commenting) {
 
-  addons.add(COMMENT_TOOL_ID, {
-    type: types.TOOL,
-    title: 'Comment',
-    match: ({ viewMode }) => viewMode === 'story',
-    render: () => <CommentTool commenting={commenting} />,
-  });
-  addons.add(COMMENTING_ID, {
+    addons.add(COMMENT_TOOL_ID, {
+      type: types.TOOL,
+      title: 'Comment',
+      match: ({ viewMode }) => viewMode === 'story',
+      render: () => <CommentTool commenting={commenting} />,
+    });
+    addons.add(COMMENTING_ID, {
+      type: types.PREVIEW,
+      render: ({ children }: { children?: React.ReactNode }) => (
+        <>
+          {children}
+          <StoryCommentingHost
+            commenting={commenting}
+            threads={storyThreads}
+            rendered={renderedStory}
+            getIframe={previewIframe}
+          />
+        </>
+      ),
+    });
+  }
+
+  // Keep the chrome shortcut available in static previews; only the collection dialogs need a server.
+  addons.add(COLLECTION_PREVIEW_ID, {
     type: types.PREVIEW,
-    render: ({ children }: { children?: React.ReactNode }) => (
-      <>
-        {children}
-        <StoryCommentingHost
-          commenting={commenting}
-          threads={storyThreads}
-          rendered={renderedStory}
-          getIframe={previewIframe}
-        />
-      </>
-    ),
+    render: WithCollectionManager,
   });
+
+  if (!commenting) return;
 
   // Collections toolbar menu: new, rename, delete, and the list of collections.
   addons.add(COLLECTION_TOOL_ID, {
