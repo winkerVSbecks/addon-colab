@@ -18,9 +18,11 @@ import {
   COLLECTION_URL,
   done,
   launch,
+  offScreenWaiting,
   readCollection,
   STORIES,
   waitForCollection,
+  waitForOnScreenReady,
 } from './collection-lib.mjs';
 
 const GAP = 40;
@@ -72,17 +74,8 @@ const overlapping = (list) =>
       .map((b) => `${a.id}/${b.id}`),
   );
 const gaps = (list) => list.slice(1).map((box, index) => box.x - (list[index].x + list[index].width));
-const allReady = () =>
-  page.waitForFunction(
-    () => {
-      const doc = document.querySelector('#storybook-preview-iframe').contentDocument;
-      return [...doc.querySelectorAll('[data-story-frame]')].every(
-        (frame) => frame.getAttribute('data-story-frame-status') === 'ready',
-      );
-    },
-    undefined,
-    { timeout: 30000 },
-  );
+/** Every story on screen has rendered (#65: since #63 one off screen never loads, so not every story). */
+const allReady = () => waitForOnScreenReady(page);
 const openMenu = async (itemId) => {
   // From the keyboard: a frame that just grew may cover the next story's header for a moment.
   await preview.locator(`[data-colab-item="${itemId}"] [data-colab-viewport-menu="item"]`).focus();
@@ -120,8 +113,9 @@ check(
 await openMenu('item-0');
 await preview.locator('[data-colab-viewport-panel] [data-colab-viewport-apply-all]').click();
 await page.waitForTimeout(1500);
-await allReady();
+const offScreen = await allReady();
 await page.waitForTimeout(1000);
+check('the stories moved off screen are only waiting to load, none failed', offScreenWaiting(offScreen), offScreen);
 const all = await boxes();
 check(
   '"Apply to all stories" makes every story 836px wide',

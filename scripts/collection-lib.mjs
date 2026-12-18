@@ -144,6 +144,52 @@ export async function waitForCollection(page, count) {
   await page.waitForTimeout(300);
 }
 
+/**
+ * Waits until every story frame on screen has rendered, and at least one frame is on screen; returns
+ * the status of each frame off screen, by item id. Since #63 a canvas frame loads only once it is on
+ * screen (use-near-viewport.ts observes it with no margin inside its `data-story-frame-root`), so a
+ * frame off screen stays idle, and waiting for every frame never ends (#65). On screen means the
+ * frame's box overlaps its `data-story-frame-root` (the canvas), within the preview's viewport, by
+ * more than zero pixels, as the page's own observer counts it.
+ */
+export async function waitForOnScreenReady(page, timeout = 30000) {
+  const handle = await page.waitForFunction(
+    () => {
+      const doc = document.querySelector('#storybook-preview-iframe')?.contentDocument;
+      if (!doc?.defaultView) return false;
+      const { innerWidth, innerHeight } = doc.defaultView;
+      const onScreen = (frame) => {
+        const box = frame.getBoundingClientRect();
+        const root = frame.closest('[data-story-frame-root]')?.getBoundingClientRect();
+        const left = Math.max(box.left, root?.left ?? 0, 0);
+        const top = Math.max(box.top, root?.top ?? 0, 0);
+        const right = Math.min(box.right, root?.right ?? innerWidth, innerWidth);
+        const bottom = Math.min(box.bottom, root?.bottom ?? innerHeight, innerHeight);
+        return right > left && bottom > top;
+      };
+      const frames = [...doc.querySelectorAll('[data-story-frame]')];
+      const shown = frames.filter(onScreen);
+      if (shown.length === 0 || shown.some((frame) => frame.getAttribute('data-story-frame-status') !== 'ready'))
+        return false;
+      return Object.fromEntries(
+        frames
+          .filter((frame) => !shown.includes(frame))
+          .map((frame) => [
+            frame.closest('[data-colab-item]')?.getAttribute('data-colab-item') ?? '',
+            frame.getAttribute('data-story-frame-status'),
+          ]),
+      );
+    },
+    undefined,
+    { timeout },
+  );
+  return handle.jsonValue();
+}
+
+/** Whether every frame off screen (from waitForOnScreenReady) is only waiting to load, not failed. */
+export const offScreenWaiting = (offScreen) =>
+  Object.values(offScreen).every((status) => ['idle', 'queued', 'loading', 'ready'].includes(status));
+
 /** Page coordinates (manager window) of a box inside the preview iframe, from its client rect there. */
 export async function boxInPage(page, selector) {
   const iframe = await (await page.$('#storybook-preview-iframe')).boundingBox();
