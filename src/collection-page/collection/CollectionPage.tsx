@@ -27,7 +27,7 @@
  * stories" in any frame's menu), else `STORY_WIDTH`. A frame loads with the matching viewport global
  * in its URL, so only frames whose viewport changes reload.
  *
- * Pins are shown by default. Double-click a paused preview to comment, or press I on its title for Live inspection.
+ * Pins are hidden until Comments is on, or until an explicit story inspection (I on its title).
  * On, the thread sidebar on the right (`ThreadSidebar`) is shown and a press on any story starts a
  * thread on the element under the pointer, or on the story as a whole; off, both go (the sidebar's
  * close button does the same). Each frame shows its open threads as pins and their count in its
@@ -64,6 +64,7 @@ import { EmptyTabContent } from 'storybook/internal/components';
 import { DragIcon } from '@storybook/icons';
 import { styled, useTheme } from 'storybook/theming/emotion';
 
+import { CHROME_HIDDEN_ATTRIBUTE, COLLECTION_CHROME } from '../../chrome-shortcut';
 import { STORY_DRAG_EVENT, STORY_DRAG_TYPE } from '../../constants';
 import {
   DEFAULT_VIEWPORT_OPTIONS,
@@ -99,6 +100,7 @@ import {
   type OpenFromCollection,
 } from '../../frame-selection';
 import { type CanvasHandle, CanvasSurface } from '../canvas/CanvasSurface';
+import { ControlScaleContext } from '../canvas/control-scale';
 import { CanvasBackgroundMenu } from '../canvas/CanvasBackgroundMenu';
 import { CanvasZoomControls } from '../canvas/CanvasZoomControls';
 import { useCanvasBackground } from '../canvas/canvas-background';
@@ -195,6 +197,8 @@ const Page = styled.div({
   inset: 0,
   display: 'flex',
   flexDirection: 'column',
+  // Keep menus, drafts and story documents mounted. The mode only removes presentation controls.
+  ['[' + CHROME_HIDDEN_ATTRIBUTE + '] & :is(' + COLLECTION_CHROME + ')']: { display: 'none' },
 });
 
 /** Anchor the loading line to the toolbar, independently of the canvas or sidebar. */
@@ -547,7 +551,7 @@ interface CollectionItemProps extends ReturnType<typeof resizeSpace> {
   /** Stories at a temporary width, in this collection. */
   temporaryCount: number;
   options: readonly ViewportOption[];
-  live: boolean;
+  live?: boolean;
   /** The page's globals for the frame's URL (`frameGlobalsParam`). */
   globals: string;
   actions: { readonly current: ItemActions | null };
@@ -608,16 +612,41 @@ const CollectionItem = memo(function CollectionItem({
   const [previewHeight, setPreviewHeight] = useState<number | null>(null);
   const [natural, setNatural] = useState<number | undefined>(undefined);
   const height = storyBodyHeight(item.height, natural ?? frame.estimatedHeight);
+  const controlScale = React.useContext(ControlScaleContext);
+  const protectScale =
+    live === true ||
+    selected ||
+    moving ||
+    inspecting ||
+    !!draft ||
+    !!openThread ||
+    previewWidth !== null ||
+    previewHeight !== null;
+  const scaleState = useRef({ position, protectScale });
+  const measured = useRef<Size>();
+  useLayoutEffect(() => {
+    scaleState.current = { position, protectScale };
+    if (ref.current && measured.current)
+      controlScale?.set(ref.current, { ...position, ...measured.current }, protectScale);
+  }, [controlScale, position, protectScale]);
   useLayoutEffect(() => {
     const element = ref.current;
     if (!element) return;
-    const report = () =>
-      actions.current?.measure(frame.sizeKey, { width: element.offsetWidth, height: element.offsetHeight });
+    const report = () => {
+      const size = { width: element.offsetWidth, height: element.offsetHeight };
+      measured.current = size;
+      const { position, protectScale } = scaleState.current;
+      controlScale?.set(element, { ...position, ...size }, protectScale);
+      actions.current?.measure(frame.sizeKey, size);
+    };
     report();
     const observer = new ResizeObserver(report);
     observer.observe(element);
-    return () => observer.disconnect();
-  }, [frame.sizeKey, actions]);
+    return () => {
+      observer.disconnect();
+      controlScale?.remove(element);
+    };
+  }, [frame.sizeKey, actions, controlScale]);
   const belowTab = right === 0 ? RESIZE_TAB : 0;
   const cornerTab = belowTab + (below === 0 ? RESIZE_TAB : 0);
   return (
@@ -665,6 +694,7 @@ const CollectionItem = memo(function CollectionItem({
         const el = event.target as Element;
         if (
           !readOnly &&
+          !commentMode &&
           event.button === 0 &&
           !event.metaKey &&
           !event.ctrlKey &&
@@ -673,20 +703,8 @@ const CollectionItem = memo(function CollectionItem({
           currentPhoto(el) &&
           !el.closest('[data-colab-canvas]')?.matches('[data-panning],[data-space],[data-interacting]')
         ) {
-          if (event.detail === 2 && !event.shiftKey) {
-            const draft = new CustomEvent('colab-image-draft', {
-              cancelable: true,
-              detail: { x: event.clientX, y: event.clientY },
-            });
-            // A photo double-click is only a comment request. A rejected point
-            // (including a second draft) must never fall through to Live inspection.
-            event.preventDefault();
-            event.stopPropagation();
-            const layer = el.closest('[data-status]')?.querySelector('[data-colab-comment-layer]');
-            if (layer?.dispatchEvent(draft) === false)
-              commentActions.current?.pressPreview?.(item.id, false, true, true);
-            return;
-          }
+          // A visible cover previews pending navigation. It cannot opt into comments or
+          // synthesize an activation on the coming iframe.
           commentActions.current?.pressPreview?.(item.id, event.shiftKey, false);
           return;
         }
@@ -717,16 +735,18 @@ const CollectionItem = memo(function CollectionItem({
         width={previewWidth ?? width}
         height={previewHeight ?? item.height}
         estimatedHeight={frame.estimatedHeight}
-        onMeasure={(height) => {
+        onMeasure={(height, restorable) => {
           setNatural(height);
-          if (!parked && !live && frame.hintKey && previewWidth === null && temporaryWidth === undefined)
+          if (!parked && restorable && frame.hintKey && previewWidth === null && temporaryWidth === undefined)
             rememberFrameSize(frame.hintKey, width, height);
         }}
         viewport={frame.global}
         globals={globals}
         hold={frame.pending}
         inspecting={inspecting}
-        requireReal={openCount > 0 || !!openThread || moving || !!draft}
+        commenting={commentMode && !readOnly}
+        autoPlay={live === undefined}
+        requireReal={(commentMode && openCount > 0) || !!openThread || moving || !!draft}
         activeComment={!!openThread || !!draft || moving}
         parkOverview={parked && !!document.querySelector('meta[name="colab-fit"]')}
         overlay={(frame) => (
@@ -739,10 +759,13 @@ const CollectionItem = memo(function CollectionItem({
             renderKey={frame.renderKey}
             iframe={parked ? null : frame.iframe}
             status={frame.status}
-            live={live}
+            live={frame.live}
             threads={threads}
+            showAnnotations={commentMode || inspecting || frame.guided || !!draft?.agent}
             mode={(commentMode || inspecting) && !readOnly}
-            inspection={readOnly || commentMode ? undefined : inspecting ? 'inspect' : 'select'}
+            inspection={
+              readOnly || commentMode ? undefined : inspecting ? 'inspect' : frame.live ? undefined : 'select'
+            }
             draft={draft}
             openId={openThread}
             reveal={reveal}
@@ -879,6 +902,32 @@ const CollectionItem = memo(function CollectionItem({
   );
 });
 
+// Explicit playback choices belong to this tab, just like the camera. Absence is Auto.
+const playbackKey = (collectionId: string) => 'addon-colab/collection-playback/' + collectionId;
+function readPlayback(collectionId: string): Map<string, boolean> {
+  try {
+    const value: unknown = JSON.parse(sessionStorage.getItem(playbackKey(collectionId)) ?? '[]');
+    if (Array.isArray(value)) {
+      return new Map(
+        value.filter(
+          (entry): entry is [string, boolean] =>
+            Array.isArray(entry) && typeof entry[0] === 'string' && typeof entry[1] === 'boolean',
+        ),
+      );
+    }
+  } catch {
+    // Private browsing and blocked storage should never prevent review.
+  }
+  return new Map();
+}
+function writePlayback(collectionId: string, choices: ReadonlyMap<string, boolean>) {
+  try {
+    if (choices.size) sessionStorage.setItem(playbackKey(collectionId), JSON.stringify([...choices]));
+    else sessionStorage.removeItem(playbackKey(collectionId));
+  } catch {
+    // Playback still responds in this document.
+  }
+}
 export function CollectionPage(props: CollectionPageProps) {
   const wait = useOverview();
   return (
@@ -901,7 +950,10 @@ function LoadedPage({
   const parked = useParked(collection.id);
   const resumed = useRef(false);
   const shown = optimistic && optimistic.base === collection ? optimistic.collection : collection;
-  const [live, setLive] = useState<Record<string, boolean>>({});
+  const [live, setLive] = useState(() => readPlayback(collection.id));
+  useEffect(() => {
+    writePlayback(collection.id, live);
+  }, [collection.id, live]);
   const [notice, setNotice] = useState<PageNoticeContent | null>(null);
   const [dropActive, setDropActive] = useState(false);
   // A story drag from the sidebar is under way (the manager says so as it starts, before it reaches
@@ -1464,7 +1516,8 @@ function LoadedPage({
         (error) => fail("Couldn't remove the story", error),
       );
     },
-    setLive: (itemId, next) => setLive((current) => ({ ...current, [itemId]: next })),
+    setLive: (itemId, next) =>
+      setLive((current) => (current.get(itemId) === next ? current : new Map(current).set(itemId, next))),
     setViewport: (itemId, choice) => {
       startReflow();
       const before = layoutNow();
@@ -1733,7 +1786,11 @@ function LoadedPage({
     pressPreview: (id, toggle, inspect, frozen) => {
       actions.current?.select(id, toggle);
       if (inspect) {
-        if (!frozen) setLive((current) => (current[id] ? current : { ...current, [id]: true }));
+        // The explicit I shortcut can inspect an already interactive Auto frame
+        // without replacing its document or running an authored play function.
+        const alreadyLive = storyFor(id)?.querySelector('[data-story-frame-live]');
+        if (!frozen && !alreadyLive)
+          setLive((current) => (current.get(id) === true ? current : new Map(current).set(id, true)));
         setInspection(id);
         setAnnouncement(
           frozen
@@ -1905,7 +1962,7 @@ function LoadedPage({
         temporaryWidth={temporary.widths.get(id)}
         temporaryCount={temporary.widths.size}
         options={options}
-        live={live[id] ?? false}
+        live={live.get(id)}
         globals={frameGlobals}
         actions={actions}
         threads={byItem.get(id)}

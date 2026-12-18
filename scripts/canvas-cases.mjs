@@ -6,6 +6,9 @@ export const cases = [
   ['KEY-02-GUTTER', 'resize-gutters'],
   ['PAN-03_KEY-02-EDGE', 'gestures'],
   ['PAN-03', 'live-zoom'],
+  ['LIVE-02_PIN-DEFAULT', 'auto-live'],
+  ['LIVE-02_SIGNED', 'auto-cover'],
+  ['PAN-03-STYLE', 'control-scale'],
   ['PIX-04', 'frame-scrollbars'],
   ['PIN-01', 'comment-handoff'],
   ['PIN-02-POINT', 'pin-still'],
@@ -56,4 +59,8 @@ cases.push(
     name: 'verify-visual-continuity.mjs',
     args: ['fixed', '990', '0.94', 'dark', '--generated', 'high-returns'],
   },
+);
+cases.push(
+  { id: 'KEY-03-CHROME', name: 'check-collection-manager-chrome.mjs' },
+  { id: 'KEY-04-MANAGER-FOCUS', name: 'check-collection-shortcut-focus.mjs' },
 );

@@ -41,6 +41,7 @@ import { canvasInputs } from './frame-input';
 import { isTyping } from '../comments/use-threads';
 import { storyFrameQueue } from '../frame/load-queue';
 import { isCollectionParked, useParked } from '../parked';
+import { ControlScaleContext, createCanvasControlScale } from './control-scale';
 import { type CanvasBackground, DEFAULT_CANVAS_BACKGROUND, canvasColors, canvasScheme } from './canvas-background';
 import {
   type Point,
@@ -165,6 +166,12 @@ const Root = styled.div(({ theme }) => ({
   '&[data-selecting] iframe, &[data-interacting] iframe, &[data-panning] iframe, &[data-space] iframe': {
     pointerEvents: 'none',
   },
+  // Never propagate the per-frame inverse zoom into story headers or fixed controls.
+  // They don't counter-scale. Pins, resize handles and overlays still inherit it.
+  [`& [data-story-frame] > header, & ${CONTROLS}`]: { '--colab-unzoom': '1' },
+  // Don't propagate inverse zoom through every retained frame. The camera
+  // sets it locally on near and protected owners before the same paint.
+  '&[data-colab-scoped-inverse] [data-colab-item]': { '--colab-unzoom': '1' },
   [`& ${CONTROLS}[data-colab-covered]`]: { opacity: 0, pointerEvents: 'none' },
 }));
 
@@ -236,6 +243,7 @@ export const CanvasSurface = forwardRef<CanvasHandle, CanvasSurfaceProps>(functi
   const contentTheme = useMemo(() => (scheme && scheme !== theme.base ? resolveTheme(scheme) : theme), [scheme, theme]);
   const rootRef = useRef<HTMLDivElement>(null);
   const surfaceRef = useRef<HTMLDivElement>(null);
+  const [controlScale] = useState(createCanvasControlScale);
   const [stored] = useState(() => readStoredViewport(collectionId));
   const initial = stored ?? START_VIEWPORT;
   const viewRef = useRef<Viewport>(initial);
@@ -295,6 +303,14 @@ export const CanvasSurface = forwardRef<CanvasHandle, CanvasSurfaceProps>(functi
   useLayoutEffect(() => paintGrid(viewRef.current), [background.dots, paintGrid]);
 
   const painted = useRef(initial);
+  useLayoutEffect(() => {
+    const root = rootRef.current;
+    if (root) return controlScale.attach(root, painted.current);
+  }, [controlScale]);
+  // The existing boot hold defines the same moving/settled boundary for passive Live
+  // previews. Keep the marker on the single canvas root, not one React write per frame.
+  const canParkLive = useMemo(() => !!document.querySelector('meta[name="colab-park-live"]'), []);
+  const settlePreviewMotion = useCallback(() => rootRef.current?.removeAttribute('data-colab-camera-moving'), []);
   const paint = useCallback(
     (inGesture = false) => {
       paintFrame.current = null;
@@ -307,13 +323,18 @@ export const CanvasSurface = forwardRef<CanvasHandle, CanvasSurfaceProps>(functi
         setLevel(next.zoom);
       }
       painted.current = next;
+      controlScale.move(next);
       paintGrid(next);
       root.dispatchEvent(new Event(CANVAS_MOVED_EVENT, { bubbles: true }));
-      if (!isCollectionParked(collectionId)) storyFrameQueue.hold(MOVE_SETTLE_MS);
+      if (!isCollectionParked(collectionId)) {
+        if (canParkLive && !root.hasAttribute('data-colab-camera-moving'))
+          root.setAttribute('data-colab-camera-moving', '');
+        storyFrameQueue.hold(MOVE_SETTLE_MS, canParkLive ? settlePreviewMotion : undefined);
+      }
       if (inGesture) scheduleSave();
       else flushSave();
     },
-    [collectionId, flushSave, paintGrid, scheduleSave],
+    [canParkLive, collectionId, controlScale, flushSave, paintGrid, scheduleSave, settlePreviewMotion],
   );
   const applyView = useCallback(
     (next: Viewport, defer = false) => {
@@ -348,12 +369,14 @@ export const CanvasSurface = forwardRef<CanvasHandle, CanvasSurfaceProps>(functi
     return () => {
       host?.removeEventListener('colab-before-park', flush);
       window.removeEventListener('pagehide', flush);
+      storyFrameQueue.cancelSettled(settlePreviewMotion);
+      settlePreviewMotion();
       flush();
       if (move.current) cancelAnimationFrame(move.current.frame);
       if (paintFrame.current !== null) cancelAnimationFrame(paintFrame.current);
       paintFrame.current = null;
     };
-  }, [flushSave]);
+  }, [flushSave, settlePreviewMotion]);
 
   const size = useCallback((): Size => {
     const root = rootRef.current;
@@ -886,7 +909,13 @@ export const CanvasSurface = forwardRef<CanvasHandle, CanvasSurfaceProps>(functi
     };
     document.addEventListener('keydown', onKeyDown, true);
     document.addEventListener('pointerdown', onPointerDown, true);
+    const pressStory = () => {
+      pressedAt.current = performance.now();
+    };
+    const root = rootRef.current;
+    root?.addEventListener('colab-frame-press', pressStory);
     return () => {
+      root?.removeEventListener('colab-frame-press', pressStory);
       document.removeEventListener('keydown', onKeyDown, true);
       document.removeEventListener('pointerdown', onPointerDown, true);
     };
@@ -949,7 +978,7 @@ export const CanvasSurface = forwardRef<CanvasHandle, CanvasSurfaceProps>(functi
     >
       <ThemeProvider theme={contentTheme}>
         <Surface ref={surfaceRef} data-view="canvas" style={{ transform: transformOf(initial) }}>
-          {children}
+          <ControlScaleContext.Provider value={controlScale}>{children}</ControlScaleContext.Provider>
         </Surface>
         {controls?.(level)}
       </ThemeProvider>
