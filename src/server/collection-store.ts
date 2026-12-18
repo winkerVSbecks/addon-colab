@@ -35,6 +35,8 @@ import {
   createCollectionFile,
   createId,
   fillThreadTarget,
+  repinSchema,
+  repinThread,
   INBOX_COLLECTION_ID,
   INBOX_COLLECTION_NAME,
   isCollectionId,
@@ -116,7 +118,7 @@ export interface CollectionStore extends CollectionStoreOperations {
    */
   viewportOptions(): { options: readonly ViewportOption[]; known: boolean };
   /**
-   * What a collection page last reported its element thread's target matched (`reportThreadMatch`), or
+   * What a collection or story page last reported an element thread's target matched (`reportThreadMatch`), or
    * `undefined` when no page has placed its pin since the dev server started. In memory only.
    */
   threadMatch(collectionId: string, threadId: string): ThreadMatch | undefined;
@@ -893,6 +895,23 @@ export function createCollectionStore(options: CollectionStoreOptions): Collecti
         return { collection: { ...current, threads: current.threads.with(index, updated) }, result: updated };
       });
       return { collection: collection, thread: result };
+    },
+
+    async repinThread({ collectionId, threadId, pin }) {
+      const input = parseInput(repinSchema, pin, 'pin');
+      const { collection, result } = await mutate(collectionId, (current) => {
+        const index = findIndex(current.threads, threadId, 'thread', collectionId);
+        const updated = repinThread(current.threads[index]!, input);
+        if (!updated)
+          throw new CollectionStoreError(
+            'INVALID_INPUT',
+            `Thread "${threadId}" can't be re-pinned there: only a thread about an element can be, to an element of the same story`,
+          );
+        return { collection: { ...current, threads: current.threads.with(index, updated) }, result: updated };
+      });
+      // What the old target matched says nothing about the new one.
+      threadMatches.delete(matchKey(collectionId, threadId));
+      return { collection, thread: result };
     },
 
     async resolveThread({ collectionId, threadId }) {

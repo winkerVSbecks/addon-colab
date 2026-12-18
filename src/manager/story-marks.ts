@@ -19,6 +19,9 @@
  *
  * The API shows one highlight per element, the one with the highest priority. Threads on the same element
  * therefore share a mark, with a menu item each.
+ *
+ * With `reportMatches` (a dev server), what each open thread's target matched is reported as the canvas does
+ * (`reportThreadMatch`), whether or not the panel is showing, so the agent tools can say a pin is detached.
  */
 import {
   HIGHLIGHT,
@@ -29,10 +32,10 @@ import {
   SCROLL_INTO_VIEW,
 } from 'storybook/highlight';
 
-import type { ChannelLike } from '../channel';
-import type { ElementTarget, Thread } from '../collection-file';
+import { type ChannelLike, requestCollection } from '../channel';
+import type { ElementTarget, Thread, ThreadMatch } from '../collection-file';
 import { sortComments } from '../collection-page/comments/comment-pins';
-import { resolveTarget, selectorFor } from '../collection-page/comments/element-target';
+import { resolveTarget, selectorFor, targetMatch } from '../collection-page/comments/element-target';
 import { isClippedAway, storyRoot } from '../collection-page/comments/story-dom';
 import { spokenExcerpt } from '../collection-page/comments/thread-list';
 import { type AtEdge, isOnDark, markStyles, storyEdges } from './mark-style';
@@ -117,12 +120,15 @@ export function createStoryMarks({
   channel,
   rendered,
   openPanel,
+  reportMatches = false,
 }: {
   threads: Pick<StoryThreads, 'getState' | 'subscribe' | 'select'>;
   channel: ChannelLike;
   rendered: Pick<RenderedStory, 'documentOf' | 'subscribe'>;
   /** Shows the Comments panel. */
   openPanel: () => void;
+  /** Tell the dev server what each open thread's target matched (`reportThreadMatch`). */
+  reportMatches?: boolean;
 }): StoryMarks {
   let state: StoryMarksState = { show: true, places: new Map() };
   let active = false;
@@ -138,6 +144,20 @@ export function createStoryMarks({
   let timer: ReturnType<typeof setTimeout> | undefined;
   let cost = 0;
   const listeners = new Set<() => void>();
+  /** The match last sent per thread on this story, so only a change is reported. */
+  let reported = new Map<string, string>();
+  const report = (ref: ThreadRef, match: ThreadMatch) => {
+    if (!reportMatches) return;
+    const key = threadKey(ref);
+    const value = JSON.stringify(match);
+    if (reported.get(key) === value) return;
+    const sent = reported;
+    sent.set(key, value);
+    void requestCollection(channel, 'reportThreadMatch', { ...ref, match }).catch(() => {
+      // Not reported: the next update tries again.
+      if (sent.get(key) === value) sent.delete(key);
+    });
+  };
 
   const set = (next: Partial<StoryMarksState>) => {
     state = { ...state, ...next };
@@ -167,6 +187,8 @@ export function createStoryMarks({
     observer.observe(doc.documentElement, { attributes: true });
     doc.addEventListener('scroll', onChange, { capture: true, passive: true });
     const checks = setInterval(() => {
+      // The boxes only matter to the marks.
+      if (!active) return;
       for (const [element, geometry] of elements) if (geometryOf(element).key !== geometry.key) return schedule(0);
     }, CHECK_EVERY);
     stopWatching = () => {
@@ -204,6 +226,8 @@ export function createStoryMarks({
         dark = geometry.dark;
         if (found) byElement.set(element, [...(byElement.get(element) ?? []), entry]);
       }
+      // An element that takes no space (display: none) is not where the pin can be: detached, as on the canvas.
+      report(entry.ref, target.kind === 'found' && !found ? { state: 'missing' } : targetMatch(target));
       places.set(threadKey(entry.ref), { number: entry.number, found, dark });
     }
     if (JSON.stringify([...places]) !== JSON.stringify([...state.places])) set({ places });
@@ -271,9 +295,17 @@ export function createStoryMarks({
     clearTimeout(timer);
     timer = undefined;
     const started = performance.now();
-    const viewed = active ? threads.getState().storyId : undefined;
+    // Followed for the marks while the panel shows, and for the reports while there are threads to report on.
+    const { storyId, collections } = threads.getState();
+    const reporting =
+      reportMatches &&
+      collections.some(({ threads: list }) =>
+        list.some((thread) => thread.status === 'open' && thread.anchor.type === 'element'),
+      );
+    const viewed = active || reporting ? storyId : undefined;
     if (viewed !== owner) {
       owner = viewed;
+      reported = new Map();
       elements = new Map();
       draw([]);
       if (state.places.size) set({ places: new Map() });
@@ -286,7 +318,7 @@ export function createStoryMarks({
     // Otherwise Storybook shows an error in the story's place.
     if (doc.body.classList.contains('sb-show-main')) {
       const next = place(root);
-      draw(state.show ? next : []);
+      draw(active && state.show ? next : []);
     } else draw([]);
     cost = performance.now() - started;
   }

@@ -10,6 +10,7 @@ import {
 import { STORY_RENDER_PHASE_CHANGED } from 'storybook/internal/core-events';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { COLLECTION_REQUEST, type CollectionRequestBody, decodeCollectionMessage } from '../channel';
 import type { ElementTarget, StoryInCollection, Thread } from '../collection-file';
 import { MARK_COLORS } from './mark-style';
 import { createRenderedStory } from './rendered-story';
@@ -56,7 +57,7 @@ let dispose = () => {};
 let box = { left: 10, top: 20, width: 80, height: 30 };
 
 /** The marks, with the highlight API's own state: what it would be showing. */
-function setup(collections: StoryInCollection[], storyId = A) {
+function setup(collections: StoryInCollection[], storyId = A, { reportMatches = false } = {}) {
   const handlers = new Map<string, Set<(...args: never[]) => void>>();
   const highlights = new Map<string, HighlightOptions>();
   const log: [string, unknown][] = [];
@@ -93,6 +94,7 @@ function setup(collections: StoryInCollection[], storyId = A) {
     channel: channel as never,
     rendered: createRenderedStory(channel as never, () => document),
     openPanel,
+    reportMatches,
   });
   dispose = marks.dispose;
   const phase = (newPhase: string, id = storyId) => channel.emit(STORY_RENDER_PHASE_CHANGED, { newPhase, storyId: id });
@@ -102,7 +104,26 @@ function setup(collections: StoryInCollection[], storyId = A) {
     phase('completed', id);
   };
   const count = (event: string) => log.filter(([name]) => name === event).length;
-  return { marks, channel, highlights, log, update, openPanel, phase, render, count, selected: () => state.selected };
+  /** The `reportThreadMatch` requests sent, in order. */
+  const reports = () =>
+    log.flatMap(([name, request]) => {
+      if (name !== COLLECTION_REQUEST) return [];
+      const body = decodeCollectionMessage<CollectionRequestBody>((request as { payload: string }).payload)!;
+      return body.op === 'reportThreadMatch' ? [body.args] : [];
+    });
+  return {
+    marks,
+    channel,
+    reports,
+    highlights,
+    log,
+    update,
+    openPanel,
+    phase,
+    render,
+    count,
+    selected: () => state.selected,
+  };
 }
 
 beforeEach(() => {
@@ -358,5 +379,57 @@ describe('story marks', () => {
     document.body.className = 'sb-show-errordisplay';
     await settle();
     expect(highlights.size).toBe(0);
+  });
+});
+
+describe('telling the agent tools whether a pin found its element', () => {
+  it('reports each open element thread’s match, with the panel hidden, and only when it changes', async () => {
+    const { reports, render, highlights } = setup(
+      [
+        entry('one', [
+          thread('save', 'Save'),
+          thread('gone', 'Cancel'),
+          thread('done', 'Save', { status: 'resolved' }),
+        ]),
+        entry('two', [thread('whole', null)]),
+      ],
+      A,
+      { reportMatches: true },
+    );
+    render(SAVE);
+    expect(highlights.size).toBe(0);
+    expect(reports()).toEqual([
+      { collectionId: 'one', threadId: 'save', match: { state: 'matched' } },
+      { collectionId: 'one', threadId: 'gone', match: { state: 'missing' } },
+    ]);
+    document.querySelector('p')!.textContent = 'Hi';
+    await settle();
+    expect(reports()).toHaveLength(2);
+    // The agent renamed the button: its pin is detached.
+    document.querySelector('button')!.textContent = 'Store';
+    await settle();
+    expect(reports().at(-1)).toEqual({ collectionId: 'one', threadId: 'save', match: { state: 'missing' } });
+  });
+
+  it('reports an element that takes no space as detached, as the panel lists it', async () => {
+    const { marks, reports, render } = setup([entry('one', [thread('save', 'Save')])], A, { reportMatches: true });
+    render(SAVE);
+    expect(reports()).toEqual([{ collectionId: 'one', threadId: 'save', match: { state: 'matched' } }]);
+    // display: none: found by its identity, with nowhere to be.
+    box = { ...box, width: 0, height: 0 };
+    document.querySelector('p')!.textContent = 'Hi';
+    await settle();
+    expect(reports().at(-1)).toEqual({ collectionId: 'one', threadId: 'save', match: { state: 'missing' } });
+    expect(marks.getState().places.get(threadKey(ref('save')))).toMatchObject({ found: false });
+    box = { ...box, width: 80, height: 30 };
+    document.querySelector('p')!.textContent = 'Hello';
+    await settle();
+    expect(reports().at(-1)).toEqual({ collectionId: 'one', threadId: 'save', match: { state: 'matched' } });
+  });
+
+  it('reports nothing without a dev server', () => {
+    const { reports, render } = setup([entry('one', [thread('save', 'Save')])]);
+    render(SAVE);
+    expect(reports()).toEqual([]);
   });
 });

@@ -481,6 +481,8 @@ interface RowProps {
   leadLabel?: string;
   /** After it: something to know about the element. */
   note?: string;
+  /** Shown first in the expanded thread, such as what to do about `note`. */
+  extra?: React.ReactNode;
   expanded: boolean;
   pin?: HTMLElement | null;
   readOnly: boolean;
@@ -495,6 +497,7 @@ export function ThreadRow({
   lead,
   leadLabel,
   note,
+  extra,
   expanded,
   pin,
   readOnly,
@@ -605,6 +608,7 @@ export function ThreadRow({
       {status}
       {expanded && (
         <div id={region} style={{ display: 'contents' }}>
+          {extra}
           <Replies thread={thread} showAll={showAll} toggle={() => setShowAll((v) => !v)} />
           {!readOnly && <Reply {...reply} />}
           {pin && (

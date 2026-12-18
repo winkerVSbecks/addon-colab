@@ -606,7 +606,8 @@ export function isBareTarget(
  * - `ambiguous`: a selector-only target (see `isBareTarget`) whose selector matches `matches`
  *   elements. The pin is never put on one of them; it shows on its story.
  * - `missing`: no element can be confirmed as the target (nothing matches the selector, its role
- *   differs, or the element is gone). The pin shows on its story.
+ *   differs, or the element is gone), or the element takes no space (`display: none`). The pin shows
+ *   on its story.
  */
 export const threadMatchSchema = z.discriminatedUnion('state', [
   z.strictObject({ state: z.literal('matched') }),
@@ -630,6 +631,26 @@ export function fillThreadTarget(thread: Thread, facts: TargetIdentityFacts): Th
   if (facts.context !== undefined) filled.context = facts.context;
   if (facts.lookAlikes !== undefined) filled.lookAlikes = facts.lookAlikes;
   return { ...thread, anchor: { ...thread.anchor, target: filled } };
+}
+
+/**
+ * Where a re-pinned element thread now points (`repinThread`): a new target in the same story, and
+ * the point picked on it. Its item, author, text, replies and status are kept.
+ */
+export const repinSchema = elementAnchorSchema.pick({ target: true, point: true });
+export type RepinInput = z.infer<typeof repinSchema>;
+
+/**
+ * A copy of an element thread pinned to another element of its story (a detached pin put back on
+ * the element it is about now), or `null` when the thread is not an element thread or `pin` is in
+ * another story. The old point goes with the old target.
+ */
+export function repinThread(thread: Thread, pin: RepinInput): Thread | null {
+  const { anchor } = thread;
+  if (anchor.type !== 'element' || anchor.target.storyId !== pin.target.storyId) return null;
+  const repinned: ElementAnchor = { type: 'element', itemId: anchor.itemId, target: pin.target };
+  if (pin.point) repinned.point = pin.point;
+  return { ...thread, anchor: repinned };
 }
 
 /** The story item a thread's anchor refers to, if it is still in the collection. */

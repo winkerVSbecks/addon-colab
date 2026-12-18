@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { CollectionRequestError } from '../channel';
 import type { StoryInCollection } from '../collection-file';
 import { UNPLACED_ITEM, commentingOf, createStoryCommenting, destinationOf } from './story-commenting';
-import type { SavedThread, StoryAnchor, StoryThreadsState } from './story-threads';
+import type { SavedThread, StoryAnchor, StoryThreads, StoryThreadsState } from './story-threads';
 
 const A = 'example-a--one';
 const B = 'example-b--one';
@@ -29,6 +29,7 @@ function setup(collections: StoryInCollection[] = [entry('one')]) {
   const saves: { args: unknown[]; resolve: (saved: SavedThread) => void; reject: (reason: Error) => void }[] = [];
   const openPanel = vi.fn();
   const select = vi.fn();
+  const repin = vi.fn<StoryThreads['repin']>(() => Promise.resolve());
   const commenting = createStoryCommenting({
     threads: {
       getState: () => state,
@@ -38,6 +39,7 @@ function setup(collections: StoryInCollection[] = [entry('one')]) {
       },
       start: (...args) => new Promise((resolve, reject) => saves.push({ args, resolve, reject })),
       select,
+      repin,
     },
     openPanel,
   });
@@ -47,7 +49,7 @@ function setup(collections: StoryInCollection[] = [entry('one')]) {
     actions.setDraftText(text);
     return actions;
   };
-  return { commenting, openPanel, saves, select, update, write };
+  return { commenting, openPanel, repin, saves, select, update, write };
 }
 const SAVED: SavedThread = { collectionId: 'one', threadId: 't1', collectionName: 'one' };
 
@@ -294,5 +296,64 @@ describe('saving', () => {
     expect(commenting.getState()).toMatchObject({ draft: { text: 'About B' }, saved: null });
     update({ storyId: A });
     expect(commenting.getState().draft).toBeNull();
+  });
+});
+
+describe('re-pinning', () => {
+  const REF = { collectionId: 'one', threadId: 't1' };
+  const target = {
+    storyId: A,
+    title: 'Example/A',
+    importPath: './A.stories.tsx',
+    selector: ':scope > button',
+    html: '<button>Save draft</button>',
+    text: 'Save draft',
+  };
+  const point = { u: 0.5, v: 0.5, x: 10, y: 10 };
+  const element = { type: 'element' as const, itemId: UNPLACED_ITEM, target, point };
+
+  it('picks an element for the thread instead of starting a comment', async () => {
+    const { commenting, openPanel, repin, select } = setup();
+    commenting.repin(REF);
+    expect(commenting.getState()).toMatchObject({ picking: true, repinning: REF });
+    expect(openPanel).toHaveBeenCalled();
+    const actions = commenting.actionsFor(A).current;
+    // Empty space is not an element: nothing happens, and picking goes on.
+    expect(actions.startDraft(anchor(), 'the story')).toBe(false);
+    expect(repin).not.toHaveBeenCalled();
+    expect(commenting.getState()).toMatchObject({ picking: true, repinning: REF, draft: null });
+
+    expect(actions.startDraft(element, 'Save draft')).toBe(false);
+    expect(repin).toHaveBeenCalledWith(REF, { target, point });
+    expect(commenting.getState()).toMatchObject({ picking: false, repinning: null, draft: null });
+    await Promise.resolve();
+    expect(select).toHaveBeenCalledWith(REF);
+  });
+
+  it('gives up when picking ends, and the next pick starts a comment again', () => {
+    const { commenting, repin } = setup();
+    commenting.repin(REF);
+    commenting.setPicking(false);
+    expect(commenting.getState().repinning).toBeNull();
+    commenting.setPicking(true);
+    expect(commenting.actionsFor(A).current.startDraft(element, 'Save draft')).toBe(true);
+    expect(repin).not.toHaveBeenCalled();
+  });
+
+  it('says why a re-pin was not saved', async () => {
+    const { commenting, repin } = setup();
+    repin.mockRejectedValueOnce(new Error('Couldn’t re-pin the comment: Gone'));
+    commenting.repin(REF);
+    commenting.actionsFor(A).current.startDraft(element, 'Save draft');
+    await vi.waitFor(() => expect(commenting.getState().repinError).toMatch(/Gone/));
+    commenting.dismissRepinError();
+    expect(commenting.getState().repinError).toBeNull();
+  });
+
+  it('forgets the re-pin when the story is left', () => {
+    const { commenting, update } = setup();
+    commenting.repin(REF);
+    update({ storyId: B });
+    expect(commenting.getState()).toMatchObject({ picking: false, repinning: null });
   });
 });

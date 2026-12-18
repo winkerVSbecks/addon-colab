@@ -106,6 +106,8 @@ addons.register(ADDON_ID, (api) => {
     channel: channel as ChannelLike,
     rendered: renderedStory,
     openPanel: () => api.setSelectedPanel(COMMENTS_PANEL_ID),
+    // So the agent tools can say whether a thread's pin found its element, as on the canvas.
+    reportMatches: hasCollectionServer,
   });
   // And starting one from the story. Comments are saved by the dev server.
   const commenting = hasCollectionServer
