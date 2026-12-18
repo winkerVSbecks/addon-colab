@@ -19,6 +19,7 @@ import { FrameComments } from '../collection-page/comments/FrameComments';
 import { storyDocument, storyRoot } from '../collection-page/comments/story-dom';
 import { measureStoryHeight } from '../collection-page/frame/frame-url';
 import { isTyping } from '../collection-page/comments/use-threads';
+import { claimAddonShortcut } from './addon-shortcut';
 import { CommentDestination } from './CommentDestination';
 import type { RenderedStory } from './rendered-story';
 import { type StoryCommenting, UNPLACED_ITEM, commentingOf } from './story-commenting';
@@ -120,16 +121,19 @@ export function StoryCommentingHost(props: HostProps) {
   const { storyId, picking, draft } = useCommenting(commenting);
 
   // Storybook's own shortcuts: they work with the focus in the manager and in the story, never while typing,
-  // and can be changed or turned off in its settings.
+  // and can be changed or turned off in its settings. Only while a story is viewed: Storybook takes every key
+  // that matches a shortcut, so on a collection page this one would keep C from the canvas's comment mode.
+  const commentable = Boolean(storyId);
   useEffect(() => {
-    void api.setAddonShortcut(ADDON_ID, {
+    if (!commentable) return;
+    return claimAddonShortcut(api, ADDON_ID, {
       label: 'Comment on the story',
       defaultShortcut: SHORTCUT,
       actionName: SHORTCUT_ACTION,
       showInMenu: false,
       action: commenting.toggle,
     });
-  }, [api, commenting]);
+  }, [api, commenting, commentable]);
 
   // Escape with the focus in the manager. In the story, the layer listens.
   useEffect(() => {
