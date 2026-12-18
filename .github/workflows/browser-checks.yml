@@ -4,6 +4,8 @@
 # during the 0.6.0 release, about two minutes of checks. Add a script to CHECKS once it passes
 # reliably; the rest still run locally with `pnpm check:browser`.
 #
+# undo and viewport-reflow joined once they stopped waiting for stories off screen (#65).
+#
 # Each entry is matched against the script names as `collection-<name>.mjs`, so it picks exactly one
 # script (a bare word such as `inspect` would also pick live-inspect and title-inspection).
 #
@@ -33,7 +35,7 @@ jobs:
       CHECKS: >-
         add clip-cases comment-handoff edit external frame-geometry frame-links gestures guidance
         inspect layout live-inspect live-zoom new-from-story paused return shortcut-focus sidebar-count
-        sidebar-icon story-comments story-marks story-start tour
+        sidebar-icon story-comments story-marks story-start tour undo viewport-reflow
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

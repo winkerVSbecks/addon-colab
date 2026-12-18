@@ -16,9 +16,11 @@ import {
   COLLECTION_URL,
   done,
   launch,
+  offScreenWaiting,
   readCollection,
   STORIES,
   waitForCollection,
+  waitForOnScreenReady,
 } from './collection-lib.mjs';
 
 const GAP = 40;
@@ -75,15 +77,8 @@ const boxes = () =>
       }),
     );
   });
-const allReady = () =>
-  page.waitForFunction(
-    () =>
-      [
-        ...document.querySelector('#storybook-preview-iframe').contentDocument.querySelectorAll('[data-story-frame]'),
-      ].every((frame) => frame.getAttribute('data-story-frame-status') === 'ready'),
-    undefined,
-    { timeout: 30000 },
-  );
+/** Every story on screen has rendered (#65: since #63 one off screen never loads, so not every story). */
+const allReady = () => waitForOnScreenReady(page);
 /** Waits until the file satisfies `test` (the store has the undone or redone layout). */
 async function fileHas(test, timeout = 8000) {
   const started = Date.now();
@@ -165,7 +160,7 @@ await page.keyboard.press(UNDO);
 await fileHas(() => savedOf('item-1').height !== second);
 const first = savedOf('item-1').height;
 check(
-  'two quick height drags: one undo puts back the first drag\'s height, not the original',
+  "two quick height drags: one undo puts back the first drag's height, not the original",
   typeof first === 'number' && typeof second === 'number' && first < second && quickMs < 1000,
   { first, second, quickMs },
 );
@@ -239,8 +234,13 @@ check(
 await openMenu('item-0');
 await preview.locator('[data-colab-viewport-panel] [data-colab-viewport-apply-all]').click();
 await page.waitForTimeout(1500);
-await allReady();
+const offScreen = await allReady();
 await page.waitForTimeout(1200);
+check(
+  '… the stories it moved off screen are only waiting to load, none failed',
+  offScreenWaiting(offScreen),
+  offScreen,
+);
 const reflowed = positions();
 const reflowedShown = await boxes();
 check(
