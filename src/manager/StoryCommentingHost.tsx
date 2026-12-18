@@ -179,7 +179,7 @@ function useStoryKeptOut(picking: boolean, commenting: StoryCommenting, getIfram
     const before = document.activeElement;
     const storyBefore = before === iframe ? (storyDocument(iframe)?.activeElement ?? null) : null;
 
-    // Skips the story's content in the tab order (Chrome, Firefox and Safari).
+    // Skips the story's content in the tab order (checked in Chrome).
     const tabIndex = iframe.getAttribute('tabindex');
     iframe.setAttribute('tabindex', '-1');
 
