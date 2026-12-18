@@ -62,6 +62,9 @@ jobs:
           "$chrome" --version
           echo "CHROME=$chrome" >> "$GITHUB_ENV"
 
+      - name: Test setting collections aside
+        run: node scripts/test-collections-aside.mjs
+
       - name: Run browser checks
         env:
           COLAB_GUIDANCE: '1'
