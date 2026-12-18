@@ -4,7 +4,8 @@
 // - the expanded thread offers Re-pin; picking an element replaces its target in the collection file, and
 //   keeps its text and replies;
 // - a press on empty space while re-pinning changes nothing, and Escape gives up;
-// - once re-pinned, the agent tools say `matched`, and the thread has its mark again.
+// - once re-pinned, the agent tools say `matched`, and the thread has its mark again;
+// - an element hidden with display: none is listed as not found and reported `missing`.
 // Writes screenshots to $OUT. Run with `pnpm check:browser story-repin`.
 import { check, COLLECTION_ID, done, launch, readCollection, SB } from './collection-lib.mjs';
 import { writeCommentCollection } from './comments-lib.mjs';
@@ -155,6 +156,17 @@ check('the row no longer says not found', true);
 check('Re-pin is gone', (await panel.locator('[data-colab-repin]').count()) === 0);
 check('the thread has its mark again', (await panel.locator('[data-colab-mark-number]').count()) === 1);
 await page.screenshot({ path: `${OUT}/story-repin-done.png` });
+
+// An element that takes no space is listed as not found, and the agent hears the same.
+const setDisplay = (display) =>
+  preview.locator('#storybook-root button').evaluate((element, value) => (element.style.display = value), display);
+await setDisplay('none');
+const hiddenMatch = await waitForAgentMatch('missing');
+check('a button hidden with display: none is detached for the agent', hiddenMatch?.state === 'missing', hiddenMatch);
+check('and listed as not found', (await row.textContent()).includes('Not found on this page'));
+await setDisplay('');
+const shownMatch = await waitForAgentMatch('matched');
+check('shown again, it is matched', shownMatch?.state === 'matched', shownMatch);
 
 check('no page errors', errors.length === 0, errors);
 await browser.close();

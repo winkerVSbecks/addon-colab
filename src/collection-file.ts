@@ -606,7 +606,8 @@ export function isBareTarget(
  * - `ambiguous`: a selector-only target (see `isBareTarget`) whose selector matches `matches`
  *   elements. The pin is never put on one of them; it shows on its story.
  * - `missing`: no element can be confirmed as the target (nothing matches the selector, its role
- *   differs, or the element is gone). The pin shows on its story.
+ *   differs, or the element is gone), or the element takes no space (`display: none`). The pin shows
+ *   on its story.
  */
 export const threadMatchSchema = z.discriminatedUnion('state', [
   z.strictObject({ state: z.literal('matched') }),

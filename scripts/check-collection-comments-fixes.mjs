@@ -247,6 +247,27 @@ try {
       reported['thread-one-row']?.state === 'matched',
     reported,
   );
+  // An element that takes no space (display: none) is found, but its pin has nowhere to be: detached, and the
+  // agent is told so.
+  const hide = (display) =>
+    page.evaluate((display) => {
+      const outer = document.querySelector('#storybook-preview-iframe').contentDocument;
+      const story = outer.querySelector('[data-colab-item="button"] iframe[data-story-frame-iframe]').contentDocument;
+      story.querySelector('#storybook-root button').style.display = display;
+    }, display);
+  await hide('none');
+  await waitForPinState(page, 'thread-unique', 'detached').catch(() => undefined);
+  const [hidden] = await pins(page, 'thread-unique');
+  const hiddenMatch = (await waitForAgentMatch('thread-unique', 'missing'))['thread-unique'];
+  check(
+    'an element hidden with display: none detaches its pin, and the agent is told missing',
+    hidden?.state === 'detached' && hiddenMatch?.state === 'missing',
+    { hidden, hiddenMatch },
+  );
+  await hide('');
+  const shownMatch = (await waitForAgentMatch('thread-unique', 'matched'))['thread-unique'];
+  check('shown again, it is matched', shownMatch?.state === 'matched', shownMatch);
+
   const details = await mcp('get_collection', { collectionId: COLLECTION_ID });
   const inDetails = details.threads.find((entry) => entry.threadId === 'thread-several')?.location.match;
   check('get_collection reports the same', inDetails?.state === 'ambiguous' && inDetails.matches === 30, inDetails);

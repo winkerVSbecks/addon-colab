@@ -62,8 +62,9 @@ export type MatchLookup = (collectionId: string, threadId: string) => ThreadMatc
 /**
  * Whether an element thread's pin is on its element, as a collection page or story page last saw it:
  * `matched`; `ambiguous` (its selector matches `matches` elements, so it is not pinned to any); `missing`
- * (no element matches, or the one that does has another role, or the element is gone); `unchecked` (no
- * page has looked for the element since Storybook started: the story is not open or not loaded yet).
+ * (no element matches, or the one that does has another role, or the element is gone or takes no
+ * space); `unchecked` (no page has looked for the element since Storybook started: the story is not
+ * open or not loaded yet).
  */
 export type PinMatch = ThreadMatch | { state: 'unchecked' };
 

@@ -482,9 +482,9 @@ function placeAnchor(anchor: Draft['anchor'], iframe: HTMLIFrameElement | null, 
   }
   const resolved = resolveTarget(storyRoot(doc)!, anchor.target);
   const match = targetMatch(resolved);
-  const detached = (): Placement => ({
+  const detached = (why: ThreadMatch = match): Placement => ({
     state: 'detached',
-    match,
+    match: why,
     exact: !!anchor.point,
     point: anchor.point
       ? storyPinPoint(
@@ -499,8 +499,9 @@ function placeAnchor(anchor: Draft['anchor'], iframe: HTMLIFrameElement | null, 
   });
   if (resolved.kind === 'detached') return detached();
   const rect = elementLayerRect(resolved.element, measure);
-  // An element that takes no space (display: none) has nowhere to be: its thread is detached.
-  if (rect.width === 0 || rect.height === 0) return detached();
+  // An element that takes no space (display: none) has nowhere to be: its thread is detached, and the agent
+  // tools say so.
+  if (rect.width === 0 || rect.height === 0) return detached({ state: 'missing' });
   const storyClip = storyClipRect(resolved.element);
   const clip =
     storyClip && storyRectToLayer(storyClip, measure.iframeRect, measure.layerRect, measure.scale, measure.layerScale);

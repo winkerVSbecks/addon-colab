@@ -216,7 +216,6 @@ export function createStoryMarks({
     const byElement = new Map<Element, OpenElementThread[]>();
     for (const entry of open) {
       const target = resolveTarget(root, entry.target);
-      report(entry.ref, targetMatch(target));
       let found = false;
       let dark = false;
       if (target.kind === 'found') {
@@ -227,6 +226,8 @@ export function createStoryMarks({
         dark = geometry.dark;
         if (found) byElement.set(element, [...(byElement.get(element) ?? []), entry]);
       }
+      // An element that takes no space (display: none) is not where the pin can be: detached, as on the canvas.
+      report(entry.ref, target.kind === 'found' && !found ? { state: 'missing' } : targetMatch(target));
       places.set(threadKey(entry.ref), { number: entry.number, found, dark });
     }
     if (JSON.stringify([...places]) !== JSON.stringify([...state.places])) set({ places });

@@ -302,7 +302,7 @@ Also:
 
 - A pin whose element is scrolled out of view inside the story (in a scrolling list, say) is dimmed on the edge of that list. Opening its thread scrolls the list to it.
 - A thread an agent starts with only a CSS selector attaches when the selector matches exactly one element; the page then fills in the element's HTML, text, role and name in the file, so from then on it is matched like any other. When the selector matches several elements, the pin is put on none of them: it shows on its story and says how many elements the selector matches.
-- The agent tools report what the open collection page last found for each element thread (`location.match`), but only after a collection page has shown the pin since Storybook started, and only in the dev server's memory.
+- The agent tools report what a collection page or story page last found for each element thread (`location.match`), but only after one of them has looked for the element since Storybook started, and only in the dev server's memory.
 
 ### Comments on a story page
 
@@ -463,7 +463,7 @@ Every thread returned by the tools has a `location`. For a thread on an element:
 - `role` and `name` are the element's accessible role and name, when it has them.
 - `context` is added when the story has several elements that look the same (each row's "Delete"): it is the text of the nearest ancestor that tells this one apart, such as its row.
 - `inCollection` is `false` when the story has since been removed from the collection; the location still names the story.
-- `match` is what a collection page found for the element when it last showed the pin: `matched` (the pin is on it), `ambiguous` with `matches` (the selector matches that many elements, so the pin is on none of them; start a new thread with a more specific selector), `missing` (no element matches, the one that does has another role, or the element is gone), or `unchecked` (no collection page has shown the pin since Storybook started).
+- `match` is what a collection page or story page last found for the element: `matched` (the pin is on it), `ambiguous` with `matches` (the selector matches that many elements, so the pin is on none of them; start a new thread with a more specific selector), `missing` (no element matches, the one that does has another role, or the element is gone or takes no space, as with `display: none`), or `unchecked` (no page has looked for it since Storybook started). `ambiguous` and `missing` mean the pin is detached: the user can re-pin it from the story page.
 
 A thread on a whole story has `type: "story"`, `itemId`, `inCollection`, `storyId`, `title`, `storyFile` and, if it was pinned at a spot, `offset: { x, y }` from the story's top-left corner. A thread in the collection has `type: "collection"` and nothing else.
 
