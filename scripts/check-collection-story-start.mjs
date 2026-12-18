@@ -471,6 +471,18 @@ await page.evaluate(() => {
       log.push([at(), phase ? 'esc-capture' : 'esc-bubble', e.defaultPrevented, toolState(), keep(), document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.tagName]);
       if (!phase) setTimeout(() => log.push([at(), 'esc-after', toolState(), keep()]), 50);
     }, phase);
+  for (const name of ['stopPropagation', 'stopImmediatePropagation', 'preventDefault']) {
+    const orig = Event.prototype[name];
+    Event.prototype[name] = function (...args) {
+      if (this.type === 'keydown' && this.key === 'Escape')
+        log.push([at(), name, this.eventPhase, this.currentTarget?.nodeName ?? String(this.currentTarget), (new Error().stack || '').split('\n').slice(2, 6).join(' | ')]);
+      return orig.apply(this, args);
+    };
+  }
+  for (const phase of [true, false])
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') log.push([at(), phase ? 'doc-capture' : 'doc-bubble', e.defaultPrevented, toolState()]);
+    }, phase);
   new MutationObserver(() => log.push([at(), 'mut', toolState(), keep()])).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['aria-checked', 'data-colab-story-keep-out'] });
 });
 for (const id of [BUTTON, HEADER, BUTTON]) {
@@ -495,8 +507,10 @@ for (const id of [BUTTON, HEADER, BUTTON]) {
   );
   await page.waitForTimeout(500);
   await page.keyboard.press('Escape');
+  await page.evaluate(() => window.__tl.push(['after-esc-1', document.querySelector('[data-colab-comment-tool]')?.getAttribute('aria-checked'), document.querySelectorAll('[data-colab-popover]').length]));
   await page.keyboard.press('Escape');
   await page.waitForTimeout(300);
+  await page.evaluate(() => window.__tl.push(['after-esc-2+300', document.querySelector('[data-colab-comment-tool]')?.getAttribute('aria-checked'), document.querySelectorAll('[data-colab-popover]').length]));
 }
 check(
   'a press before a new story renders reaches neither it nor its focus',
