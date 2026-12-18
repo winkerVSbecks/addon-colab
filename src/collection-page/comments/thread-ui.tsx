@@ -115,6 +115,7 @@ export function Composer({
   autoFocus,
   maxRows = 8,
   blocked = false,
+  readOnly = false,
   onSubmit,
   onCancel,
   onTextChange,
@@ -127,6 +128,8 @@ export function Composer({
   maxRows?: number;
   /** Cannot be sent now; the text can still be written. */
   blocked?: boolean;
+  /** The text cannot be changed now, as while what it says is being saved. */
+  readOnly?: boolean;
   onSubmit: (body: string) => Promise<boolean>;
   onCancel?: () => void;
   onTextChange?: (text: string) => void;
@@ -159,6 +162,7 @@ export function Composer({
         maxRows={maxRows}
         autoFocus={autoFocus}
         data-colab-composer={name}
+        readOnly={readOnly || undefined}
         aria-invalid={tooLong || undefined}
         aria-describedby={hint ? hintId : undefined}
         onChange={(event) => setText(event.target.value)}

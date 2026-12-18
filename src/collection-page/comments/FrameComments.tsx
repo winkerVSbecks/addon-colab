@@ -130,6 +130,8 @@ export interface FrameCommentsProps {
   composerNote?: React.ReactNode;
   /** The new thread cannot be sent now (its text can still be written). */
   composerBlocked?: boolean;
+  /** The new thread's text cannot be changed now: the story page, while it is being saved. */
+  composerReadOnly?: boolean;
 }
 
 type PinState = 'attached' | 'detached' | 'hidden';
@@ -566,6 +568,7 @@ export const FrameComments = memo(function FrameComments({
   facts: knownFacts,
   composerNote,
   composerBlocked,
+  composerReadOnly,
 }: FrameCommentsProps) {
   const [layer, setLayer] = useState<HTMLDivElement | null>(null);
   const [tick, bump] = useReducer((n: number) => n + 1, 0);
@@ -1283,6 +1286,7 @@ export const FrameComments = memo(function FrameComments({
                   draft={draft}
                   note={composerNote}
                   blocked={composerBlocked}
+                  readOnly={composerReadOnly}
                   onClose={closeComposer}
                   onTextChange={(text) => actions.current?.setDraftText(text)}
                   onSubmit={submit}

@@ -29,7 +29,10 @@ export interface StoryCommentingState {
   picking: boolean;
   draft: Draft | null;
   destination: Destination;
-  /** A save is in flight, or timed out and its thread has not shown up yet: Comment is off. */
+  /**
+   * A save is in flight, or timed out and its thread has not shown up yet: Comment is off and the text cannot be
+   * changed, since the box closes when the save lands.
+   */
   saving: boolean;
   /** Why the last save was not confirmed. */
   error: string | null;
@@ -222,7 +225,7 @@ export function createStoryCommenting({
       if (state.storyId === storyId)
         set({
           error: unsure
-            ? 'The dev server has not confirmed the comment yet. It may still be saved: this box closes when it is. To give up, cancel the comment.'
+            ? 'The dev server has not confirmed the comment yet. It may still be saved: this box closes when it is, and its text cannot be changed until then. To give up, cancel the comment.'
             : `Couldn’t save the comment: ${message}`,
         });
       // Its change event can come before the timeout.
@@ -260,7 +263,9 @@ export function createStoryCommenting({
         },
         nudgeDraft: () => here() && nudge(),
         setDraftText: (text) => {
-          if (here() && state.draft && state.draft.text !== text) set({ draft: { ...state.draft, text } });
+          // While it is being saved, the text is what was sent (the box is read-only then).
+          if (here() && state.draft && !state.saving && state.draft.text !== text)
+            set({ draft: { ...state.draft, text } });
         },
         updateDraftAnchor: (from, to) => {
           if (here() && state.draft?.anchor === from) set({ draft: { ...state.draft, anchor: to } });

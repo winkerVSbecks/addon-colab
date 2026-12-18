@@ -307,6 +307,8 @@ function StoryLayer({ storyId, commenting, threads, rendered, getIframe }: HostP
             actions={actions}
             facts={facts}
             composerBlocked={saving || destination.status !== 'ready'}
+            // What is being saved is what the box shows: an edit made now would be dropped when the save lands.
+            composerReadOnly={saving}
             composerNote={
               <CommentDestination
                 destination={destination}

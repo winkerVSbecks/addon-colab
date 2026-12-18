@@ -15,6 +15,8 @@ export interface DraftComposerProps {
   note?: React.ReactNode;
   /** It cannot be sent now; the text can still be written. */
   blocked?: boolean;
+  /** The text cannot be changed now. */
+  readOnly?: boolean;
   onClose: (reason: CloseReason, target?: Element) => void;
   onTextChange: (text: string) => void;
   onSubmit: (body: string) => Promise<boolean>;
@@ -27,6 +29,7 @@ export function DraftComposer({
   draft,
   note,
   blocked,
+  readOnly,
   onClose,
   onTextChange,
   onSubmit,
@@ -44,6 +47,7 @@ export function DraftComposer({
           initial={draft.text}
           autoFocus={!draft.agent}
           blocked={blocked}
+          readOnly={readOnly}
           onTextChange={onTextChange}
           onSubmit={onSubmit}
           onCancel={onCancel}

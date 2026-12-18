@@ -250,6 +250,40 @@ describe('saving', () => {
     expect(select).toHaveBeenCalledTimes(1);
   });
 
+  it('keeps the text as sent while it is being saved, so a timed-out save that lands loses no edit', async () => {
+    const { commenting, saves, update, write } = setup();
+    const actions = write('Text');
+    const lost = actions.submitDraft('Text');
+    actions.setDraftText('Text PLUS MORE WORDS');
+    expect(commenting.getState()).toMatchObject({ saving: true, draft: { text: 'Text' } });
+    saves[0]!.reject(new CollectionRequestError('Timed out', 'TIMEOUT'));
+    await lost;
+    expect(commenting.getState().error).toMatch(/cannot be changed/);
+    actions.setDraftText('Text PLUS MORE WORDS');
+    expect(commenting.getState()).toMatchObject({ saving: true, draft: { text: 'Text' } });
+    const mine = {
+      id: 'mine',
+      author: 'user',
+      body: 'Text',
+      status: 'open',
+      createdAt: '',
+      anchor: anchor(),
+      replies: [],
+    };
+    update({ collections: [{ ...entry('one'), threads: [mine] as never }] });
+    expect(commenting.getState()).toMatchObject({ saving: false, draft: null, saved: { threadId: 'mine' } });
+  });
+
+  it('lets the text be edited again after a save that failed for sure', async () => {
+    const { commenting, saves, write } = setup();
+    const actions = write('Text');
+    const failed = actions.submitDraft('Text');
+    saves[0]!.reject(new Error('The disk is full'));
+    await failed;
+    actions.setDraftText('Text, edited');
+    expect(commenting.getState()).toMatchObject({ saving: false, draft: { text: 'Text, edited' } });
+  });
+
   it('clears the draft of a story left while it was being saved, and nothing on the new one', async () => {
     const { commenting, saves, update, write } = setup();
     const save = write('About A').submitDraft('About A');

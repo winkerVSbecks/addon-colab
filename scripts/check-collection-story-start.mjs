@@ -437,10 +437,16 @@ check(
 check('and Comment stays off', await send.evaluate((b) => b.disabled || b.ariaDisabled === 'true'));
 await text.press('ControlOrMeta+Enter');
 check('so it cannot be sent twice', (await page.evaluate(() => __requests.length)) === 1);
+// The box closes when the save lands, so an edit made now would be lost: the text cannot be changed.
+await text.press('End');
+await page.keyboard.type(' PLUS MORE WORDS');
+check('its text cannot be changed', (await text.inputValue()) === 'Will not save', await text.inputValue());
+check('and says so', /cannot be changed/.test(await box.textContent()));
 await page.evaluate(() => window.__release());
 check('when it is saved after all, the box closes', await gone(box));
 check('once', read(SECOND_FILE).threads.length === threadsBefore + 1, read(SECOND_FILE).threads.length);
 const late = read(SECOND_FILE).threads.at(-1);
+check('with the text it showed', late.body === 'Will not save', late.body);
 check(
   'and its thread is selected',
   await until(
