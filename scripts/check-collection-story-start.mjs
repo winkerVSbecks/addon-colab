@@ -71,7 +71,7 @@ const hover = page.locator('[data-colab-hover]');
 const box = page.locator('[data-colab-draft]');
 const text = box.locator('textarea');
 const send = box.locator('[data-colab-submit="thread"]');
-const rows = panel.locator('[data-colab-thread-row]');
+const hint = panel.locator('[data-colab-picking-hint]');
 const inStory = (fn, arg) => preview.locator('body').evaluate(fn, arg);
 const gone = (locator, timeout = 5000) =>
   locator.waitFor({ state: 'detached', timeout }).then(
@@ -341,11 +341,14 @@ for (const [name, start, close, back] of [
 ]) {
   await start();
   await layer.waitFor();
+  check(`${name}: the panel says what to do`, await there(hint));
   await page.mouse.click(signUp.x, signUp.y);
   await text.waitFor();
+  check(`${name}: not while the box is open`, await gone(hint));
   await close();
   await gone(box);
   check(`${name}: picking goes on`, (await layer.count()) === 1);
+  check(`${name}: and the panel says so again`, await there(hint));
   check(`${name}: the focus goes back`, await focusIs(back));
   await tool.click();
   await gone(layer);

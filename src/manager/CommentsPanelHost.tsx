@@ -67,6 +67,7 @@ export function CommentsPanelHost({
               ? {
                   picking,
                   draft: draft?.text.trim() ? draft : null,
+                  writing: !!draft,
                   saved,
                   toggle: commenting.toggle,
                   resumeDraft: commenting.resumeDraft,

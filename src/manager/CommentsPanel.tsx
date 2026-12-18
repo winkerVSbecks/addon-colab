@@ -150,6 +150,8 @@ export interface CommentsPanelProps extends Pick<StoryThreads, 'select' | 'reply
   commenting?: Pick<StoryCommentingState, 'picking' | 'saved'> & {
     /** An unsent comment, kept with its pin on the story. */
     draft: { label: string } | null;
+    /** A comment is being written over the story (its box is open, or its pin is there): no hint to pick. */
+    writing?: boolean;
   } & Pick<StoryCommenting, 'toggle' | 'resumeDraft' | 'discardDraft' | 'dismissSaved'>;
   /** Unsent replies, per collection. */
   draftsFor?: typeof replyDraftsFor;
@@ -383,7 +385,7 @@ export function CommentsPanel({ state, reload, setStatus, commenting, ...props }
           )}
         </Header>
       )}
-      {commenting?.picking && !commenting.draft && (
+      {commenting?.picking && !commenting.draft && !commenting.writing && (
         <Note role="status" data-colab-picking-hint="">
           Click an element in the story to comment on it, or empty space for the whole story. Esc stops.
         </Note>
