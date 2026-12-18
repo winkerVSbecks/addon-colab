@@ -1,8 +1,40 @@
 // @vitest-environment happy-dom
+import { type ComponentType, type ReactNode, act, createElement } from 'react';
+import { createRoot } from 'react-dom/client';
 import { describe, expect, it } from 'vitest';
 
 import { MAX_MESSAGE_LENGTH } from '../../collection-file';
-import { lengthHint } from './thread-ui';
+import { StorybookThemeProvider } from '../../ui-theme';
+import { Composer, lengthHint } from './thread-ui';
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const LightTheme = ({ children }: { children?: ReactNode }) =>
+  createElement(StorybookThemeProvider as ComponentType<{ theme: 'light' }>, { theme: 'light' }, children);
+
+describe('Composer', () => {
+  const field = (readOnly?: boolean) => {
+    const host = document.createElement('div');
+    document.body.append(host);
+    const root = createRoot(host);
+    const props = { name: 'thread', placeholder: 'Add a comment…', submitLabel: 'Comment', initial: 'Text' };
+    act(() =>
+      root.render(
+        createElement(LightTheme, null, createElement(Composer, { ...props, readOnly, onSubmit: async () => true })),
+      ),
+    );
+    const textarea = host.querySelector('textarea')!;
+    const { readOnly: shown, value } = textarea;
+    act(() => root.unmount());
+    host.remove();
+    return { readOnly: shown, value };
+  };
+
+  it('can make the text read-only, and leaves it editable otherwise (as on the canvas)', () => {
+    expect(field(true)).toEqual({ readOnly: true, value: 'Text' });
+    expect(field()).toEqual({ readOnly: false, value: 'Text' });
+  });
+});
 
 describe('lengthHint', () => {
   it('says nothing well under the limit', () => {

@@ -15,6 +15,7 @@
 import { execFileSync, spawn } from 'node:child_process';
 import { redact } from './canvas-evidence.mjs';
 import { cases } from './canvas-cases.mjs';
+import { putBackAll } from './collections-aside.mjs';
 import { appendFileSync, writeFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -208,6 +209,9 @@ try {
         running = undefined;
         clearTimeout(timer);
         restoreFixtures();
+        // A check killed before it could put back the collections it set aside.
+        const back = putBackAll(COLLECTION_DIR);
+        if (back.length) console.log(`Put back ${back.join(', ')}`);
         const guide = name === 'check-collection-tour.mjs' || name === 'check-collection-guidance.mjs';
         if (gate && (skipped || (guide && !completed))) console.error('Skipped check or missing guide receipt', name);
         resolve(gate && (skipped || (guide && !completed)) ? 1 : (exitCode ?? 1));

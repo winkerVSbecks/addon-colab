@@ -2,13 +2,14 @@
  * Pieces shared by the new-thread composer on a pin (`FrameComments`) and the thread sidebar
  * (`ThreadSidebar`): who wrote a message, and a text box with its send button.
  */
-import React, { useId, useState } from 'react';
+import React, { useEffect, useId, useState } from 'react';
 
 import { Button, Form } from 'storybook/internal/components';
-import { SparkleIcon, UserIcon } from '@storybook/icons';
+import { UserIcon } from '@storybook/icons';
 import { styled } from 'storybook/theming/emotion';
 
 import { type Author, MAX_MESSAGE_LENGTH } from '../../collection-file';
+import { SparkleIcon } from './SparkleIcon';
 
 export function authorLabel(author: Author): string {
   return author === 'agent' ? 'Agent' : 'You';
@@ -16,6 +17,25 @@ export function authorLabel(author: Author): string {
 
 export function AuthorIcon({ author }: { author: Author }) {
   return author === 'agent' ? <SparkleIcon aria-hidden /> : <UserIcon aria-hidden />;
+}
+
+/** Re-renders every minute, so "5 min ago" stays true. */
+export function useMinuteTick() {
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    const timer = setInterval(() => setTick((n) => n + 1), 60_000);
+    return () => clearInterval(timer);
+  }, []);
+}
+
+/** Scrolls only the thread list, and only as far as the card needs to clear the sticky group title. */
+export function revealInList(card: Element, list: HTMLElement) {
+  const rect = card.getBoundingClientRect();
+  const view = list.getBoundingClientRect();
+  const scale = view.height / list.offsetHeight || 1;
+  const top = view.top + 28 * scale;
+  if (rect.top < top || rect.bottom > view.bottom)
+    list.scrollTop += (rect.top < top ? rect.top - top : Math.min(rect.top - top, rect.bottom - view.bottom)) / scale;
 }
 
 /** The agent's colour, readable as text on the theme's content background. */
@@ -94,6 +114,8 @@ export function Composer({
   initial = '',
   autoFocus,
   maxRows = 8,
+  blocked = false,
+  readOnly = false,
   onSubmit,
   onCancel,
   onTextChange,
@@ -104,6 +126,10 @@ export function Composer({
   initial?: string;
   autoFocus?: boolean;
   maxRows?: number;
+  /** Cannot be sent now; the text can still be written. */
+  blocked?: boolean;
+  /** The text cannot be changed now, as while what it says is being saved. */
+  readOnly?: boolean;
   onSubmit: (body: string) => Promise<boolean>;
   onCancel?: () => void;
   onTextChange?: (text: string) => void;
@@ -119,7 +145,7 @@ export function Composer({
   const tooLong = !!hint?.over;
   const hintId = useId();
   const submit = () => {
-    if (empty || tooLong || busy) return;
+    if (empty || tooLong || busy || blocked) return;
     setBusy(true);
     void onSubmit(text).then((ok) => {
       setBusy(false);
@@ -136,6 +162,7 @@ export function Composer({
         maxRows={maxRows}
         autoFocus={autoFocus}
         data-colab-composer={name}
+        readOnly={readOnly || undefined}
         aria-invalid={tooLong || undefined}
         aria-describedby={hint ? hintId : undefined}
         onChange={(event) => setText(event.target.value)}
@@ -161,7 +188,7 @@ export function Composer({
           variant="solid"
           size="small"
           ariaLabel={false}
-          disabled={empty || tooLong || busy}
+          disabled={empty || tooLong || busy || blocked}
           data-colab-submit={name}
           onClick={submit}
         >

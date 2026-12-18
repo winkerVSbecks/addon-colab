@@ -18,7 +18,7 @@ import {
   openCountLabel,
   threadGroups,
 } from './thread-list';
-import { Muted } from './thread-ui';
+import { Muted, revealInList, useMinuteTick } from './thread-ui';
 import { ThreadRow } from './ThreadRow';
 import { replyDraftsFor, type ReplyDrafts } from './reply-drafts';
 import { isTyping } from './use-threads';
@@ -190,15 +190,6 @@ function useFrameZoom(): number {
     };
   }, []);
   return zoom;
-}
-
-/** Re-renders every minute, so "5 min ago" stays true. */
-function useMinuteTick() {
-  const [, setTick] = useState(0);
-  useEffect(() => {
-    const timer = setInterval(() => setTick((n) => n + 1), 60_000);
-    return () => clearInterval(timer);
-  }, []);
 }
 
 const defaultStoryName = (storyId: string) => storyFrameTitles(storyId).short;
@@ -381,14 +372,7 @@ export function ThreadSidebar({
     const selected = openId ?? (prior && row(prior) === list.ownerDocument.activeElement ? prior : null);
     if (!selected) return;
     const card = row(selected)?.parentElement;
-    if (!card) return;
-    const rect = card.getBoundingClientRect();
-    const view = list.getBoundingClientRect();
-    const scale = view.height / list.offsetHeight || 1;
-    const top = view.top + 28 * scale;
-    // Scroll only the rail, and only the distance needed to clear the sticky group title.
-    if (rect.top < top || rect.bottom > view.bottom)
-      list.scrollTop += (rect.top < top ? rect.top - top : Math.min(rect.top - top, rect.bottom - view.bottom)) / scale;
+    if (card) revealInList(card, list);
   }, [visible, openId, index, open, filter, onClose]);
   return (
     <Aside

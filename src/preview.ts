@@ -4,6 +4,7 @@ import type { ProjectAnnotations, Renderer } from 'storybook/internal/types';
 
 import type { ChannelLike } from './channel';
 import { COLLECTION_PARAMETER } from './collection-entry';
+import { servePublishedCollections } from './published-collections';
 import { withCollectionRoute } from './collection-page/decorator';
 import { installCollectionHandoff, trackCollectionRender } from './collection-page/keep-alive';
 import { prepareOverview, expire } from './collection-page/frame/atlas';
@@ -18,6 +19,9 @@ import { installEntryReady } from './collection-page/entry-ready';
 const install = (channel: unknown) => {
   installEntryReady(channel as ChannelLike);
   installCollectionHandoff(channel as ChannelLike);
+  // A static build has no collection server: the Comments panel reads the published collections from here.
+  if ((globalThis as { CONFIG_TYPE?: string }).CONFIG_TYPE === 'PRODUCTION')
+    servePublishedCollections(channel as ChannelLike);
   if (
     typeof window !== 'undefined' &&
     window.frameElement?.id === 'storybook-preview-iframe' &&

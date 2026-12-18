@@ -1,10 +1,11 @@
 /** A single conversation owns the controlled draft in both the list and the pin card. */
 import React, { useId, useLayoutEffect, useRef, useState } from 'react';
-import { ArrowUpIcon, CheckIcon, CrossIcon, SparkleIcon } from '@storybook/icons';
+import { ArrowUpIcon, CheckIcon, CrossIcon } from '@storybook/icons';
 import { styled } from 'storybook/theming/emotion';
 import type { Author, Thread } from '../../collection-file';
 import { newReplyId, type ReplyDrafts } from './reply-drafts';
 import { NonModalPopover } from './NonModalPopover';
+import { SparkleIcon } from './SparkleIcon';
 import { describeTarget, timeAgo } from './comment-pins';
 import { repliesLabel, spokenExcerpt, waitingBadge } from './thread-list';
 import { authorLabel, lengthHint } from './thread-ui';
@@ -408,7 +409,11 @@ function Reply({ text, busy, error, onChange, onSend, popup = false }: ReplyProp
           title="Reply (Enter)"
           data-colab-submit={name}
           disabled={disabled}
-          onClick={onSend}
+          onClick={() => {
+            // Sending disables this button, and a disabled button drops the focus to the page.
+            field.current?.focus({ preventScroll: true });
+            onSend();
+          }}
         >
           <ArrowUpIcon
             size={18}
@@ -470,6 +475,12 @@ function useReply(thread: Thread, drafts: ReplyDrafts, onReply: RowProps['onRepl
 interface RowProps {
   thread: Thread;
   about: string;
+  /** Before what the thread is about. */
+  lead?: React.ReactNode;
+  /** `lead` in words, first in the row's spoken label. */
+  leadLabel?: string;
+  /** After it: something to know about the element. */
+  note?: string;
   expanded: boolean;
   pin?: HTMLElement | null;
   readOnly: boolean;
@@ -478,7 +489,20 @@ interface RowProps {
   drafts: ReplyDrafts;
   onReply: (id: string, text: string, replyId: string) => Promise<boolean>;
 }
-export function ThreadRow({ thread, about, expanded, pin, readOnly, onToggle, onStatus, drafts, onReply }: RowProps) {
+export function ThreadRow({
+  thread,
+  about,
+  lead,
+  leadLabel,
+  note,
+  expanded,
+  pin,
+  readOnly,
+  onToggle,
+  onStatus,
+  drafts,
+  onReply,
+}: RowProps) {
   const reply = useReply(thread, drafts, onReply);
   const [saving, setSaving] = useState(false);
   const [showAll, setShowAll] = useState(false);
@@ -538,11 +562,13 @@ export function ThreadRow({ thread, about, expanded, pin, readOnly, onToggle, on
         aria-expanded={expanded}
         aria-controls={expanded ? region : undefined}
         aria-label={
+          (leadLabel ? leadLabel + '. ' : '') +
           authorLabel(thread.author) +
           ': ' +
           spokenExcerpt(thread.body) +
           '. ' +
           about +
+          (note ? ', ' + note.toLowerCase() : '') +
           '. ' +
           (count ? repliesLabel(count) : 'No replies') +
           (badge ? ', waiting on you' : '') +
@@ -564,10 +590,12 @@ export function ThreadRow({ thread, about, expanded, pin, readOnly, onToggle, on
           data-context={resolved || thread.anchor.type === 'element' ? '' : undefined}
           title={about}
         >
+          {lead}
           {[
             count && !expanded ? repliesLabel(count) : null,
             expanded ? null : badge,
             thread.anchor.type === 'element' ? describeTarget(thread.anchor.target) : null,
+            note,
             resolved ? 'Resolved' : null,
           ]
             .filter(Boolean)

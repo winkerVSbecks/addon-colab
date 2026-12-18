@@ -240,10 +240,9 @@ export function canScrollBy(box: ScrollBox, dx: number, dy: number, root = false
   return vertical || horizontal;
 }
 
-/** Whether a box with this computed overflow clips what is inside it (so can hide an element). */
-export function clipsContent(overflowX: string, overflowY: string): boolean {
-  const clips = (overflow: string) => overflow !== '' && overflow !== 'visible';
-  return clips(overflowX) || clips(overflowY);
+/** Whether a computed overflow clips on its axis. Only `clip` leaves the other axis open (`visible`). */
+export function clipsContent(overflow: string): boolean {
+  return overflow !== '' && overflow !== 'visible';
 }
 
 /** The overlap of two rects (zero-sized when they do not overlap). */

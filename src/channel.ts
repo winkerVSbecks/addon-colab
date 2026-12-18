@@ -13,9 +13,11 @@
 import type { Channel } from 'storybook/internal/channels';
 
 import type {
+  Anchor,
   CollectionFile,
   CollectionView,
   Reply,
+  StoryInCollection,
   StoryItem,
   TargetIdentityFacts,
   Thread,
@@ -73,6 +75,10 @@ export type CollectionChangeEvent =
 /** A story to add. The store gives it an id. */
 type StoryItemInput = Omit<StoryItem, 'id'>;
 type ThreadInput = Pick<Thread, 'author' | 'body' | 'anchor'>;
+/** An anchor to a story or an element in it, before the story has an item to name. */
+export type UnplacedAnchor =
+  | Omit<Extract<Anchor, { type: 'element' }>, 'itemId'>
+  | Omit<Extract<Anchor, { type: 'story' }>, 'itemId'>;
 type ReplyInput = Pick<Reply, 'author' | 'body'>;
 
 /**
@@ -87,6 +93,12 @@ export interface CollectionOperations {
   list: { args: void; result: CollectionListing };
   /** Reads version 3 only: a file from an older version fails with `INVALID_FILE` and is never upgraded or rewritten. */
   get: { args: { id: string }; result: CollectionFile };
+  /**
+   * Every collection that contains the story or has threads about it, sorted like `list`, with those
+   * threads. Invalid files are skipped (`list` reports them). To stay current, apply
+   * `storyInCollection` to the collection each change event carries, or ask again.
+   */
+  findStory: { args: { storyId: string }; result: { collections: StoryInCollection[] } };
   /**
    * `id` defaults to a slug of `name`, with `-2`, `-3`… appended if taken. An explicit `id` that is
    * taken fails. `view` defaults to `grid`.
@@ -176,6 +188,15 @@ export interface CollectionOperations {
     args: { collectionId: string; thread: ThreadInput };
     result: { collection: CollectionFile; thread: Thread };
   };
+  /**
+   * Starts a thread about a story in the Inbox, in one write: creates the collection with id `inbox`
+   * if there is none, adds the anchor's story if it is not in it, and ties the thread to the story's
+   * first item. Fails with `INVALID_FILE`, changing nothing, when `inbox.json` does not validate.
+   */
+  addInboxThread: {
+    args: { thread: Pick<Thread, 'author' | 'body'> & { anchor: UnplacedAnchor } };
+    result: { collection: CollectionFile; item: StoryItem; thread: Thread };
+  };
   addReply: {
     args: { collectionId: string; threadId: string; replyId?: string; reply: ReplyInput };
     result: { collection: CollectionFile; thread: Thread; reply: Reply };
@@ -231,6 +252,7 @@ export type CollectionOperationResult<Op extends CollectionOperation> = Collecti
 export const COLLECTION_OPERATIONS = [
   'list',
   'get',
+  'findStory',
   'create',
   'rename',
   'setDescription',
@@ -246,6 +268,7 @@ export const COLLECTION_OPERATIONS = [
   'setItemHeight',
   'setItemPositions',
   'addThread',
+  'addInboxThread',
   'addReply',
   'fillThreadTarget',
   'reportThreadMatch',
