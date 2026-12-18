@@ -14,7 +14,13 @@ import { CollectionRequestError } from '../channel';
 import type { StoryInCollection } from '../collection-file';
 import type { FrameCommentActions } from '../collection-page/comments/FrameComments';
 import type { Draft } from '../collection-page/comments/use-threads';
-import { type SavedThread, type StoryThreads, type StoryThreadsState, threadKey } from './story-threads';
+import {
+  type SavedThread,
+  type StoryThreads,
+  type StoryThreadsState,
+  type ThreadRef,
+  threadKey,
+} from './story-threads';
 
 /** Where a new thread will be saved. */
 export type Destination =
@@ -38,6 +44,13 @@ export interface StoryCommentingState {
   error: string | null;
   /** The thread last saved from this story page, while it is worth saying where it went. */
   saved: SavedThread | null;
+  /**
+   * The thread being re-pinned (`repin`): picking is on, and the element picked becomes its target instead of
+   * starting a comment.
+   */
+  repinning: ThreadRef | null;
+  /** Why the last re-pin was not saved. */
+  repinError: string | null;
 }
 
 export interface StoryCommenting {
@@ -51,6 +64,12 @@ export interface StoryCommenting {
   resumeDraft: () => void;
   discardDraft: () => void;
   dismissSaved: () => void;
+  /**
+   * Re-pins a thread about an element of this story (one whose pin is detached): turns picking on, and the
+   * element picked next becomes the thread's target. Picking ending (Escape, the toolbar) gives up.
+   */
+  repin: (thread: ThreadRef) => void;
+  dismissRepinError: () => void;
   /**
    * What the comment layer calls for one story. Calls for a story that was left do nothing. `inContent` says
    * whether a point of the story's document is on its rendered content (see `startDraft`).
@@ -97,6 +116,8 @@ export function commentingOf(state: StoryCommentingState, storyId: string | unde
     saving: false,
     error: null,
     saved: null,
+    repinning: null,
+    repinError: null,
   };
 }
 
@@ -108,7 +129,7 @@ export function createStoryCommenting({
   threads,
   openPanel,
 }: {
-  threads: Pick<StoryThreads, 'getState' | 'subscribe' | 'start' | 'select'>;
+  threads: Pick<StoryThreads, 'getState' | 'subscribe' | 'start' | 'select' | 'repin'>;
   /** Shows the Comments panel. */
   openPanel: () => void;
 }): StoryCommenting {
@@ -192,11 +213,27 @@ export function createStoryCommenting({
     if (picking === state.picking || (picking && !state.storyId)) return;
     set({
       picking,
+      repinning: picking ? state.repinning : null,
       saved: picking ? null : state.saved,
       // As on the canvas: an empty draft goes with the mode, one with text stays.
       draft: picking || hasText(state.draft) ? state.draft : null,
     });
     if (picking) openPanel();
+  };
+
+  /** Picking ends with the pick: the comment's new place is the element it is about now. */
+  const savePin = async (storyId: string, ref: ThreadRef, picked: Draft['anchor']): Promise<void> => {
+    if (picked.type !== 'element') return;
+    set({ picking: false, repinning: null, repinError: null });
+    try {
+      await threads.repin(
+        ref,
+        picked.point ? { target: picked.target, point: picked.point } : { target: picked.target },
+      );
+      if (state.storyId === storyId) threads.select(ref);
+    } catch (reason) {
+      if (state.storyId === storyId) set({ repinError: reason instanceof Error ? reason.message : String(reason) });
+    }
   };
 
   /** Saves the draft; false, with the text kept, when that is not confirmed. */
@@ -243,6 +280,11 @@ export function createStoryCommenting({
         },
         startDraft: (picked, label, _caption, imagePoint) => {
           if (!here()) return false;
+          // Re-pinning: only an element can be what the comment is about; a press elsewhere changes nothing.
+          if (state.repinning) {
+            void savePin(storyId, state.repinning, picked);
+            return false;
+          }
           // A story page is mostly empty space below the story, which a canvas frame (the story's height) does
           // not have. A whole-story comment there gets no point, as one started from the keyboard on the canvas:
           // its pin is at the frame's corner, not outside the frame.
@@ -307,6 +349,12 @@ export function createStoryCommenting({
     resumeDraft: nudge,
     discardDraft: () => set({ draft: null, error: null }),
     dismissSaved: () => set({ saved: null }),
+    repin: (ref) => {
+      if (!state.storyId) return;
+      set({ repinning: ref, repinError: null });
+      setPicking(true);
+    },
+    dismissRepinError: () => set({ repinError: null }),
     actionsFor,
     dispose: () => {
       unsubscribe();

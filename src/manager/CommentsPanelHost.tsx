@@ -48,7 +48,7 @@ export function CommentsPanelHost({
   const { viewMode, refId } = useStorybookState();
   const { show, places } = useSyncExternalStore(marks.subscribe, marks.getState);
   const latest = useSyncExternalStore(commenting?.subscribe ?? never, commenting?.getState ?? (() => NOT_COMMENTING));
-  const { picking, draft, saved } = commentingOf(latest, state.storyId);
+  const { picking, draft, saved, repinning, repinError } = commentingOf(latest, state.storyId);
   // Not `active`: Storybook keeps every panel mounted with `active` true, whichever is selected.
   const api = useStorybookApi();
   const showing = api.getIsPanelShown() && api.getSelectedPanel() === COMMENTS_PANEL_ID;
@@ -74,6 +74,10 @@ export function CommentsPanelHost({
                   resumeDraft: commenting.resumeDraft,
                   discardDraft: commenting.discardDraft,
                   dismissSaved: commenting.dismissSaved,
+                  repinning,
+                  repinError,
+                  repin: commenting.repin,
+                  dismissRepinError: commenting.dismissRepinError,
                 }
               : undefined
           }

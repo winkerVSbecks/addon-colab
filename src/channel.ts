@@ -17,6 +17,7 @@ import type {
   CollectionFile,
   CollectionView,
   Reply,
+  RepinInput,
   StoryInCollection,
   StoryItem,
   TargetIdentityFacts,
@@ -211,6 +212,16 @@ export interface CollectionOperations {
     result: { collection: CollectionFile; thread: Thread };
   };
   /**
+   * Pins an element thread to another element of its story: a detached pin (its element can no longer
+   * be identified, say after its text changed) put back on the element it is about now. Keeps the
+   * thread's item, text, replies and status. Fails with `INVALID_INPUT` for a thread that is not about
+   * an element, or a target in another story. The page that pinned it reports its match afresh.
+   */
+  repinThread: {
+    args: { collectionId: string; threadId: string; pin: RepinInput };
+    result: { collection: CollectionFile; thread: Thread };
+  };
+  /**
    * The page says what an element thread's target matched when it placed the pin (see
    * `ThreadMatch`), so the agent tools can tell an agent its selector matched several elements or
    * none. Kept in the dev server's memory only; the latest report wins. Writes nothing to the file.
@@ -271,6 +282,7 @@ export const COLLECTION_OPERATIONS = [
   'addInboxThread',
   'addReply',
   'fillThreadTarget',
+  'repinThread',
   'reportThreadMatch',
   'resolveThread',
   'reopenThread',

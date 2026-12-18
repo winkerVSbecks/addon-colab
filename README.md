@@ -334,6 +334,8 @@ A marked element does not get clicks while its mark is there; the mark takes the
 
 A thread whose element is not on the page is listed as **Not found on this page** and has no mark. See [How comment pins find their element](#how-comment-pins-find-their-element-and-when-they-dont): the story page uses the same rules as the canvas. A thread on an element on the story page has its pin on the same element on the canvas.
 
+To put such a thread back on its element, expand it and choose **Re-pin**, then click the element the comment is about now. The thread keeps its text, replies and status; only what it points at changes. <kbd>Esc</kbd> gives up. The story page also tells the dev server whether each open thread's element is found, so an agent sees the thread as detached (`location.match` is `missing` or `ambiguous`) without a collection page being open.
+
 **Between the canvas and the story page.** Both read the same collection files. A reply, resolve, reopen or new thread made on one shows on the other without a reload, also when the change comes from an agent or another tab.
 
 **In a static build** (`storybook build`, Chromatic), the Comments tab shows the threads from the published collections, read-only. It says **Read-only**, and there is no Comment tool, no <kbd>C</kbd> shortcut, no New comment, and no reply box, Resolve or Reopen. With `publishCollections: false` there are no published collections, so the tab has no threads.

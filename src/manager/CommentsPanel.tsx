@@ -18,7 +18,7 @@ import type { FrameSelectionAnswer } from '../frame-selection';
 import { MARK_COLORS } from './mark-style';
 import type { StoryCommenting, StoryCommentingState } from './story-commenting';
 import type { StoryMarks, StoryMarksState } from './story-marks';
-import { type StoryThreads, type StoryThreadsState, openThreadCount, threadKey } from './story-threads';
+import { type StoryThreads, type StoryThreadsState, type ThreadRef, openThreadCount, threadKey } from './story-threads';
 
 const Root = styled.div(({ theme }) => ({
   display: 'flex',
@@ -121,6 +121,20 @@ const Removed = styled.p(({ theme }) => ({
   color: theme.textMutedColor,
 }));
 
+/** What a detached thread's element is now, and the way to tell it. */
+const Detached = styled.div(({ theme }) => ({
+  display: 'flex',
+  flexWrap: 'wrap',
+  alignItems: 'center',
+  justifyContent: 'space-between',
+  gap: 6,
+  // In line with the message, as the replies are.
+  padding: '2px 8px 8px 36px',
+  fontSize: theme.typography.size.s1,
+  lineHeight: '16px',
+  color: theme.textMutedColor,
+}));
+
 const Threads = styled.ul({
   listStyle: 'none',
   margin: 0,
@@ -154,7 +168,11 @@ export interface CommentsPanelProps extends Pick<StoryThreads, 'select' | 'reply
     draft: { label: string } | null;
     /** A comment is being written over the story (its box is open, or its pin is there): no hint to pick. */
     writing?: boolean;
-  } & Pick<StoryCommenting, 'toggle' | 'resumeDraft' | 'discardDraft' | 'dismissSaved'>;
+  } & Pick<StoryCommenting, 'toggle' | 'resumeDraft' | 'discardDraft' | 'dismissSaved'> &
+    /** Re-pinning a thread whose element is not found. Without `repin`, no Re-pin. */
+    Partial<
+      Pick<StoryCommentingState, 'repinning' | 'repinError'> & Pick<StoryCommenting, 'repin' | 'dismissRepinError'>
+    >;
   /** Unsent replies, per collection. */
   draftsFor?: typeof replyDraftsFor;
 }
@@ -165,6 +183,8 @@ const aboutThread = ({ anchor }: Thread) =>
 type GroupProps = Omit<CommentsPanelProps, 'state' | 'reload' | 'commenting'> & {
   collection: StoryInCollection;
   selectedId: string | null;
+  /** Re-pins a thread whose element is not found (see `StoryCommenting.repin`). Without it, no Re-pin. */
+  onRepin?: (thread: ThreadRef) => void;
 };
 
 function CollectionThreads({
@@ -176,6 +196,7 @@ function CollectionThreads({
   setStatus,
   onOpenCollection,
   marks,
+  onRepin,
   draftsFor = replyDraftsFor,
 }: GroupProps) {
   const { id: collectionId, name, itemIds } = collection;
@@ -195,6 +216,7 @@ function CollectionThreads({
           const expanded = thread.id === selectedId;
           const place = marks?.places.get(threadKey(ref));
           const mark = marks?.show && place?.found ? place : null;
+          const detached = !!place && !place.found && thread.anchor.type === 'element';
           return (
             <ThreadRow
               key={thread.id}
@@ -210,6 +232,25 @@ function CollectionThreads({
               // As the mark's menu says it: "Open thread 3".
               leadLabel={mark ? `Thread ${mark.number}` : undefined}
               note={place && !place.found ? 'Not found on this page' : undefined}
+              extra={
+                detached &&
+                onRepin &&
+                !readOnly &&
+                thread.status === 'open' && (
+                  <Detached data-colab-detached="">
+                    <span>Its element isn’t on the story as it is now. Re-pin it to the element it’s about.</span>
+                    <Button
+                      variant="outline"
+                      size="small"
+                      ariaLabel={false}
+                      data-colab-repin=""
+                      onClick={() => onRepin(ref)}
+                    >
+                      Re-pin
+                    </Button>
+                  </Detached>
+                )
+              }
               expanded={expanded}
               readOnly={readOnly}
               drafts={drafts}
@@ -396,7 +437,20 @@ export function CommentsPanel({ state, reload, setStatus, commenting, ...props }
           )}
         </Header>
       )}
-      {commenting?.picking && !commenting.draft && !commenting.writing && (
+      {commenting?.picking && commenting.repinning && (
+        <Note role="status" data-colab-repin-hint="">
+          Click the element this comment is about to re-pin it. Esc stops.
+        </Note>
+      )}
+      {commenting?.repinError && (
+        <Note role="alert">
+          {commenting.repinError}
+          <Button variant="ghost" size="small" ariaLabel={false} onClick={commenting.dismissRepinError}>
+            Dismiss
+          </Button>
+        </Note>
+      )}
+      {commenting?.picking && !commenting.repinning && !commenting.draft && !commenting.writing && (
         <Note role="status" data-colab-picking-hint="">
           Click an element in the story to comment on it, or empty space for the whole story. Esc stops.
         </Note>
@@ -443,6 +497,8 @@ export function CommentsPanel({ state, reload, setStatus, commenting, ...props }
         tabIndex={-1}
         onKeyDown={(event) => {
           if (event.key !== 'Escape' || event.defaultPrevented || event.nativeEvent.isComposing || !selected) return;
+          // While picking (Re-pin starts it from here), Escape ends picking first.
+          if (commenting?.picking) return;
           event.preventDefault();
           event.stopPropagation();
           listRef.current
@@ -458,6 +514,7 @@ export function CommentsPanel({ state, reload, setStatus, commenting, ...props }
           <CollectionThreads
             key={collection.id}
             {...props}
+            onRepin={commenting?.repin}
             setStatus={saveStatus}
             collection={collection}
             selectedId={selected?.collectionId === collection.id ? selected.threadId : null}

@@ -600,6 +600,64 @@ describe('threads', () => {
     );
   });
 
+  it('re-pins an element thread to another element of its story, and forgets what the old one matched', async () => {
+    const { thread } = await store.addThread({
+      collectionId: 'board',
+      thread: {
+        author: 'user',
+        body: 'Rename this',
+        anchor: { ...elementAnchor, point: { u: 0.1, v: 0.2, x: 3, y: 4 } },
+      },
+    });
+    await store.reportThreadMatch({ collectionId: 'board', threadId: thread.id, match: { state: 'missing' } });
+    await store.addReply({ collectionId: 'board', threadId: thread.id, reply: { author: 'agent', body: 'Done' } });
+    tick();
+    const target = { ...elementAnchor.target, selector: ':scope > button', html: '<button>Sign in</button>' };
+    const pin = { target: { ...target, text: 'Sign in', name: 'Sign in' } };
+    const { thread: repinned, collection } = await store.repinThread({
+      collectionId: 'board',
+      threadId: thread.id,
+      pin,
+    });
+    // The old point goes with the old element; the item, text and replies stay.
+    expect(repinned.anchor).toEqual({ type: 'element', itemId: elementAnchor.itemId, target: pin.target });
+    expect(repinned).toMatchObject({ body: 'Rename this', status: 'open', replies: [{ body: 'Done' }] });
+    expect(collection.updatedAt).toBe(clock.toISOString());
+    expect(store.threadMatch('board', thread.id)).toBeUndefined();
+
+    const point = { u: 0.5, v: 0.5, x: 9, y: 9 };
+    const again = await store.repinThread({ collectionId: 'board', threadId: thread.id, pin: { ...pin, point } });
+    expect(again.thread.anchor).toMatchObject({ point });
+
+    const otherStory = { target: { ...pin.target, storyId: 'other--story' } };
+    await expectStoreError(
+      store.repinThread({ collectionId: 'board', threadId: thread.id, pin: otherStory }),
+      'INVALID_INPUT',
+    );
+    await expectStoreError(
+      store.repinThread({ collectionId: 'board', threadId: thread.id, pin: { target: { selector: 'b' } } as never }),
+      'INVALID_INPUT',
+    );
+    await expectStoreError(store.repinThread({ collectionId: 'board', threadId: 'thread-x', pin }), 'NOT_FOUND');
+  });
+
+  it('re-pins only threads about an element', async () => {
+    const item = (await store.addItems({ collectionId: 'board', items: [{ storyId: elementAnchor.target.storyId }] }))
+      .items[0]!;
+    const { thread } = await store.addThread({
+      collectionId: 'board',
+      thread: {
+        author: 'user',
+        body: 'Whole story',
+        anchor: { type: 'story', itemId: item.id, storyId: item.storyId },
+      },
+    });
+    await expectStoreError(
+      store.repinThread({ collectionId: 'board', threadId: thread.id, pin: { target: elementAnchor.target } }),
+      'INVALID_INPUT',
+    );
+  });
+
   it('retries only the submitted reply id, even when another message has the same text', async () => {
     const { thread } = await store.addThread({
       collectionId: 'board',

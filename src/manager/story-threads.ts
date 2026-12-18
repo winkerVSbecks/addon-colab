@@ -12,7 +12,13 @@ import type { API } from 'storybook/manager-api';
 
 import { type ChannelLike, type UnplacedAnchor, onCollectionChanged, requestCollection } from '../channel';
 import { isCollectionStoryId } from '../collection-entry';
-import { type Anchor, type CollectionFile, type StoryInCollection, storyInCollection } from '../collection-file';
+import {
+  type Anchor,
+  type CollectionFile,
+  type RepinInput,
+  type StoryInCollection,
+  storyInCollection,
+} from '../collection-file';
 import { saveReply, saveThreadStatus } from '../collection-page/comments/thread-actions';
 
 /** A thread, by the collection it is in: a copied collection file repeats its thread ids. */
@@ -57,6 +63,11 @@ export interface StoryThreads {
   start: (collectionId: string | null, anchor: StoryAnchor, body: string) => Promise<SavedThread>;
   /** Saves a reply; rejects when not confirmed. Retry with the same `replyId` (see `saveReply`). */
   reply: (thread: ThreadRef, body: string, replyId: string) => Promise<true>;
+  /**
+   * Pins an element thread to another element of its story (a detached pin put back on its element). Rejects
+   * with a message to show.
+   */
+  repin: (thread: ThreadRef, pin: RepinInput) => Promise<void>;
   /** Resolves or reopens; rejects with a message to show. */
   setStatus: (thread: ThreadRef, op: 'resolveThread' | 'reopenThread') => Promise<void>;
   dispose: () => void;
@@ -222,6 +233,13 @@ export function createStoryThreads(channel: ChannelLike): StoryThreads {
     },
     start,
     reply: ({ collectionId, threadId }, body, replyId) => saveReply(channel, collectionId, threadId, body, replyId),
+    repin: async ({ collectionId, threadId }, pin) => {
+      try {
+        await requestCollection(channel, 'repinThread', { collectionId, threadId, pin });
+      } catch (error) {
+        throw new Error(`Couldn’t re-pin the comment: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    },
     setStatus: ({ collectionId, threadId }, op) => saveThreadStatus(channel, collectionId, threadId, op),
     dispose: () => {
       request++;

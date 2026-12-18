@@ -632,6 +632,26 @@ export function fillThreadTarget(thread: Thread, facts: TargetIdentityFacts): Th
   return { ...thread, anchor: { ...thread.anchor, target: filled } };
 }
 
+/**
+ * Where a re-pinned element thread now points (`repinThread`): a new target in the same story, and
+ * the point picked on it. Its item, author, text, replies and status are kept.
+ */
+export const repinSchema = elementAnchorSchema.pick({ target: true, point: true });
+export type RepinInput = z.infer<typeof repinSchema>;
+
+/**
+ * A copy of an element thread pinned to another element of its story (a detached pin put back on
+ * the element it is about now), or `null` when the thread is not an element thread or `pin` is in
+ * another story. The old point goes with the old target.
+ */
+export function repinThread(thread: Thread, pin: RepinInput): Thread | null {
+  const { anchor } = thread;
+  if (anchor.type !== 'element' || anchor.target.storyId !== pin.target.storyId) return null;
+  const repinned: ElementAnchor = { type: 'element', itemId: anchor.itemId, target: pin.target };
+  if (pin.point) repinned.point = pin.point;
+  return { ...thread, anchor: repinned };
+}
+
 /** The story item a thread's anchor refers to, if it is still in the collection. */
 export function anchoredItem(collection: CollectionFile, anchor: Anchor): StoryItem | undefined {
   return anchor.type === 'collection' ? undefined : collection.items.find((item) => item.id === anchor.itemId);
