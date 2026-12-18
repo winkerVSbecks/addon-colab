@@ -45,6 +45,7 @@ export function CommentsPanelHost({
   commenting: StoryCommenting | null;
 } & Pick<CommentsPanelProps, 'onOpenCollection'>) {
   const state = useViewedThreads(threads);
+  const { viewMode, refId } = useStorybookState();
   const { show, places } = useSyncExternalStore(marks.subscribe, marks.getState);
   const latest = useSyncExternalStore(commenting?.subscribe ?? never, commenting?.getState ?? (() => NOT_COMMENTING));
   const { picking, draft, saved } = commentingOf(latest, state.storyId);
@@ -77,6 +78,7 @@ export function CommentsPanelHost({
               : undefined
           }
           readOnly={!commenting}
+          composed={viewMode === 'story' && !!refId}
           onOpenCollection={onOpenCollection}
           {...threads}
         />

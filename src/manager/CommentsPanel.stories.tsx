@@ -165,6 +165,7 @@ interface PanelStoryProps {
   collections: CollectionFile[];
   selected?: ThreadRef;
   readOnly?: boolean;
+  composed?: boolean;
   /** Operations the server refuses. */
   failing?: string[];
   /** Where the threads' elements are on the story; without it, the panel has no marks to switch. */
@@ -179,6 +180,7 @@ function PanelStory({
   collections,
   selected,
   readOnly,
+  composed,
   failing = [],
   places,
   commenting,
@@ -206,6 +208,7 @@ function PanelStory({
           {...threads}
           state={state}
           readOnly={readOnly}
+          composed={composed}
           onOpenCollection={onOpenCollection}
           marks={places && { show, places, setShow }}
           commenting={commenting}
@@ -434,6 +437,17 @@ export const NoCollection: Story = {
     const [light] = await panes(canvasElement);
     await expect(within(light!).getByText(/saved to the Inbox collection/)).toBeVisible();
     await expect(light!.querySelector('[data-colab-comments-count]')).toBeNull();
+  },
+};
+
+/** A story from a composed Storybook (a ref): nothing to show, and no comment can be started on it. */
+export const Composed: Story = {
+  args: { collections: [], composed: true },
+  parameters: { paneHeight: 240 },
+  play: async ({ canvasElement }) => {
+    const [light] = await panes(canvasElement);
+    await expect(within(light!).getByText(/Commenting is not available/)).toBeVisible();
+    await expect(within(light!).queryByText(/Inbox/)).toBeNull();
   },
 };
 

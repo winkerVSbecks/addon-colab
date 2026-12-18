@@ -142,6 +142,8 @@ export interface CommentsPanelProps extends Pick<StoryThreads, 'select' | 'reply
   state: StoryThreadsState;
   /** Threads can be read, not answered, resolved or reopened (a static build). */
   readOnly?: boolean;
+  /** The story is from a composed Storybook (a ref): no collection here has it, and none can get a comment on it. */
+  composed?: boolean;
   /** Opens a collection on a thread, or with the story's frame selected. */
   onOpenCollection: (target: FrameSelectionAnswer) => void;
   /** The threads' marks on the story, with the switch that shows them. Without it, no switch. */
@@ -257,12 +259,21 @@ function OpenInCollection({
 function NoThreads({
   collections,
   readOnly,
+  composed,
   onOpen,
 }: {
   collections: readonly StoryInCollection[];
   readOnly: boolean;
+  composed: boolean;
   onOpen: CommentsPanelProps['onOpenCollection'];
 }) {
+  if (composed)
+    return (
+      <Empty data-colab-comments-empty="composed">
+        <strong>No comments on this story</strong>
+        This story is from a composed Storybook. Commenting is not available on it here.
+      </Empty>
+    );
   if (!collections.length)
     return (
       <Empty data-colab-comments-empty="no-collection">
@@ -289,7 +300,7 @@ function NoThreads({
 
 export function CommentsPanel({ state, reload, setStatus, commenting, ...props }: CommentsPanelProps) {
   const { storyId, status, error, collections, selected } = state;
-  const { readOnly = false, select, onOpenCollection, marks } = props;
+  const { readOnly = false, composed = false, select, onOpenCollection, marks } = props;
   const saved = commenting?.saved;
   const hasMarks = !!marks && marks.places.size > 0;
   useMinuteTick();
@@ -441,7 +452,7 @@ export function CommentsPanel({ state, reload, setStatus, commenting, ...props }
         }}
       >
         {status === 'ready' && withThreads.length === 0 && (
-          <NoThreads collections={collections} readOnly={readOnly} onOpen={onOpenCollection} />
+          <NoThreads collections={collections} readOnly={readOnly} composed={composed} onOpen={onOpenCollection} />
         )}
         {withThreads.map((collection) => (
           <CollectionThreads
