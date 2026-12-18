@@ -459,7 +459,22 @@ await page.keyboard.press('Escape');
 
 // A press right after picking starts on a story that is still loading lands on the layer's cover, not the story.
 const early = [];
+await page.evaluate(() => {
+  const t0 = performance.now();
+  const log = (window.__tl = []);
+  const at = () => Math.round(performance.now() - t0);
+  const toolState = () => document.querySelector('[data-colab-comment-tool]')?.getAttribute('aria-checked');
+  const keep = () => document.querySelectorAll('[data-colab-story-keep-out]').length;
+  for (const phase of [true, false])
+    window.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape') return;
+      log.push([at(), phase ? 'esc-capture' : 'esc-bubble', e.defaultPrevented, toolState(), keep(), document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.tagName]);
+      if (!phase) setTimeout(() => log.push([at(), 'esc-after', toolState(), keep()]), 50);
+    }, phase);
+  new MutationObserver(() => log.push([at(), 'mut', toolState(), keep()])).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['aria-checked', 'data-colab-story-keep-out'] });
+});
 for (const id of [BUTTON, HEADER, BUTTON]) {
+  await page.evaluate((id) => window.__tl.push(['iter', id]), id);
   await page.evaluate(() => {
     const win = document.querySelector('#storybook-preview-iframe').contentWindow;
     if (!win.__presses) {
@@ -488,6 +503,7 @@ check(
   early.every(({ presses, focusIn }) => presses === 0 && !focusIn),
   JSON.stringify(early),
 );
+console.log('DEBUG timeline', JSON.stringify(await page.evaluate(() => { const seen = new Set(); return window.__tl.filter((e) => { const k = e.slice(1).join(); if (e[1]==='mut' && seen.has(k)) return false; seen.add(k); return true; }); })));
 console.log('DEBUG keep-out count', await page.locator('[data-colab-story-keep-out]').count(), 'active', await page.evaluate(() => document.activeElement?.outerHTML?.slice(0, 200)));
 await page.waitForTimeout(2000);
 console.log('DEBUG keep-out count after 2s', await page.locator('[data-colab-story-keep-out]').count());
