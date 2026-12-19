@@ -13,6 +13,7 @@ import { describeTarget, sortComments } from '../collection-page/comments/commen
 import { replyDraftsFor } from '../collection-page/comments/reply-drafts';
 import { openCountLabel } from '../collection-page/comments/thread-list';
 import { revealInList, useMinuteTick } from '../collection-page/comments/thread-ui';
+import { RepinPrompt } from '../collection-page/comments/RepinPrompt';
 import { ThreadRow } from '../collection-page/comments/ThreadRow';
 import type { FrameSelectionAnswer } from '../frame-selection';
 import { MARK_COLORS } from './mark-style';
@@ -121,20 +122,6 @@ const Removed = styled.p(({ theme }) => ({
   color: theme.textMutedColor,
 }));
 
-/** What a detached thread's element is now, and the way to tell it. */
-const Detached = styled.div(({ theme }) => ({
-  display: 'flex',
-  flexWrap: 'wrap',
-  alignItems: 'center',
-  justifyContent: 'space-between',
-  gap: 6,
-  // In line with the message, as the replies are.
-  padding: '2px 8px 8px 36px',
-  fontSize: theme.typography.size.s1,
-  lineHeight: '16px',
-  color: theme.textMutedColor,
-}));
-
 const Threads = styled.ul({
   listStyle: 'none',
   margin: 0,
@@ -236,20 +223,7 @@ function CollectionThreads({
                 detached &&
                 onRepin &&
                 !readOnly &&
-                thread.status === 'open' && (
-                  <Detached data-colab-detached="">
-                    <span>Its element isn’t on the story as it is now. Re-pin it to the element it’s about.</span>
-                    <Button
-                      variant="outline"
-                      size="small"
-                      ariaLabel={false}
-                      data-colab-repin=""
-                      onClick={() => onRepin(ref)}
-                    >
-                      Re-pin
-                    </Button>
-                  </Detached>
-                )
+                thread.status === 'open' && <RepinPrompt onRepin={() => onRepin(ref)} />
               }
               expanded={expanded}
               readOnly={readOnly}

@@ -305,6 +305,40 @@ export const InlineThreads: Story = {
 };
 export const ReadOnly: Story = { args: { readOnly: true, openId: 't-logout' } };
 
+/** A thread whose element can no longer be identified: the row says so, and the open thread offers Re-pin. */
+export const Detached: Story = {
+  args: {
+    openId: 't-logout',
+    matches: new Map([['t-logout', { state: 'missing' as const }]]),
+    onRepin: fn(),
+  },
+  play: async ({ canvasElement, args }) => {
+    const [light] = sidebars(canvasElement);
+    const ui = within(light!);
+    await expect(ui.getAllByText(/Not found in its story/).length).toBeGreaterThan(0);
+    await userEvent.click(ui.getByRole('button', { name: 'Re-pin' }));
+    await expect(args.onRepin).toHaveBeenCalledWith('t-logout');
+  },
+};
+
+/** While re-pinning: what to do, and Cancel. The thread's Re-pin is not offered again. */
+export const Repinning: Story = {
+  args: {
+    openId: 't-logout',
+    matches: new Map([['t-logout', { state: 'missing' as const }]]),
+    onRepin: fn(),
+    repinning: 't-logout',
+    onCancelRepin: fn(),
+  },
+  play: async ({ canvasElement, args }) => {
+    const [light] = sidebars(canvasElement);
+    const ui = within(light!);
+    await expect(ui.queryByRole('button', { name: 'Re-pin' })).toBeNull();
+    await userEvent.click(ui.getByRole('button', { name: 'Cancel' }));
+    await expect(args.onCancelRepin).toHaveBeenCalled();
+  },
+};
+
 /** A conversation open, with Resolve, the agent's messages set apart, and the reply box. */
 export const Conversation: Story = { args: { openId: 't-logout' } };
 

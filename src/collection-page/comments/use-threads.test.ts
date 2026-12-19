@@ -4,7 +4,15 @@ import { type Root, createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { type CollectionFile, type Thread, createCollectionFile } from '../../collection-file';
-import type { ChannelLike } from '../../channel';
+import {
+  COLLECTION_REQUEST,
+  COLLECTION_RESPONSE,
+  type ChannelLike,
+  type CollectionRequest,
+  type CollectionRequestBody,
+  decodeCollectionMessage,
+  encodeCollectionMessage,
+} from '../../channel';
 import { type ThreadState, useThreads } from './use-threads';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -13,12 +21,38 @@ let root: Root;
 let state: ThreadState;
 let collection: CollectionFile = createCollectionFile({ id: 'c', name: 'C' });
 
+/** Requests sent, and what the fake server answers each one with (success by default). */
+let requests: CollectionRequestBody[] = [];
+let answer: (body: CollectionRequestBody) => { success: boolean; error?: string } = () => ({ success: true });
+let errors: string[] = [];
+const listeners = new Map<string, Set<(payload: never) => void>>();
+const channel: ChannelLike = {
+  on: (event: string, listener: (payload: never) => void) =>
+    void listeners.set(event, (listeners.get(event) ?? new Set()).add(listener)),
+  off: (event: string, listener: (payload: never) => void) => void listeners.get(event)?.delete(listener),
+  emit: (event: string, request: CollectionRequest) => {
+    if (event !== COLLECTION_REQUEST) return;
+    const body = decodeCollectionMessage<CollectionRequestBody>(request.payload)!;
+    requests.push(body);
+    const result = answer(body);
+    const payload = encodeCollectionMessage(
+      result.success ? { success: true, result: {} } : { success: false, error: result.error, code: 'INVALID_INPUT' },
+    );
+    queueMicrotask(() => {
+      for (const listener of listeners.get(COLLECTION_RESPONSE) ?? []) listener({ id: request.id, payload } as never);
+    });
+  },
+} as ChannelLike;
+
 function Probe() {
-  state = useThreads({ collection, channel: {} as ChannelLike, onError: () => undefined });
+  state = useThreads({ collection, channel, onError: (message) => void errors.push(message) });
   return null;
 }
 
 beforeEach(() => {
+  requests = [];
+  errors = [];
+  answer = () => ({ success: true });
   root = createRoot(document.createElement('div'));
   act(() => root.render(createElement(Probe)));
 });
@@ -131,5 +165,103 @@ describe('useThreads: commenting (the sidebar and comment mode together)', () =>
     act(() => state.setDraftText('Keep me'));
     act(() => state.setMode(false));
     expect(state.draft?.text).toBe('Keep me');
+  });
+});
+
+describe('useThreads: re-pinning a detached thread', () => {
+  const target = (storyId: string, text: string) => ({
+    storyId,
+    title: 'Example',
+    importPath: './example.stories.ts',
+    selector: 'button',
+    html: `<button>${text}</button>`,
+    text,
+  });
+  const detached: Thread = {
+    id: 't1',
+    author: 'user',
+    body: 'Rename this',
+    status: 'open',
+    createdAt: '2026-12-01T10:00:00.000Z',
+    replies: [],
+    anchor: { type: 'element', itemId: 'a', target: target('s-a', 'Publish') },
+  };
+  const picked = (storyId = 's-a') => ({
+    type: 'element' as const,
+    itemId: 'a',
+    target: target(storyId, 'Save draft'),
+    point: { u: 0.5, v: 0.5, x: 4, y: 4 },
+  });
+  const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+  const repins = () => requests.filter(({ op }) => op === 'repinThread');
+
+  beforeEach(() => {
+    collection = { ...createCollectionFile({ id: 'c', name: 'C' }), threads: [detached] };
+    act(() => root.render(createElement(Probe)));
+  });
+
+  it('keeps what each pin last matched, for the sidebar', () => {
+    act(() => state.reportMatch('t1', { state: 'missing' }));
+    expect(state.matches.get('t1')).toEqual({ state: 'missing' });
+  });
+
+  it('turns comment mode on, and the element picked next becomes the target', async () => {
+    act(() => state.reportMatch('t1', { state: 'missing' }));
+    act(() => state.repin('t1'));
+    expect(state).toMatchObject({ mode: true, repinning: 't1' });
+
+    // A whole story is not an element: nothing is sent, and re-pinning goes on.
+    let started = true;
+    act(() => void (started = state.startDraft(storyA, 'A')));
+    expect(started).toBe(false);
+    expect(state.draft).toBeNull();
+    expect(state.repinning).toBe('t1');
+
+    act(() => void (started = state.startDraft(picked(), 'Save draft')));
+    expect(started).toBe(false);
+    expect(state.draft).toBeNull();
+    await settle();
+    expect(repins()).toEqual([
+      {
+        op: 'repinThread',
+        args: { collectionId: 'c', threadId: 't1', pin: { target: picked().target, point: picked().point } },
+      },
+    ]);
+    // Opened and brought into view; the old match is forgotten until its pin reports again.
+    expect(state).toMatchObject({ repinning: null, openId: 't1', reveal: { id: 't1' } });
+    expect(state.matches.has('t1')).toBe(false);
+  });
+
+  it('refuses an element of another story, and goes on', async () => {
+    act(() => state.repin('t1'));
+    act(() => void state.startDraft(picked('s-b'), 'Save draft'));
+    await settle();
+    expect(repins()).toEqual([]);
+    expect(errors).toEqual(['Pick an element in the story the comment is about to re-pin it.']);
+    expect(state.repinning).toBe('t1');
+  });
+
+  it('says why a re-pin was not saved', async () => {
+    answer = ({ op }) => (op === 'repinThread' ? { success: false, error: 'Gone' } : { success: true });
+    act(() => state.repin('t1'));
+    act(() => void state.startDraft(picked(), 'Save draft'));
+    await settle();
+    expect(errors).toEqual(["Couldn't re-pin the comment: Gone"]);
+  });
+
+  it('stops with Escape, or when comment mode ends, and the next pick starts a thread', () => {
+    act(() => state.open('t1'));
+    act(() => state.repin('t1'));
+    act(() => state.escape());
+    // Escape stops re-pinning first; the thread stays open.
+    expect(state).toMatchObject({ repinning: null, openId: 't1', mode: true });
+    act(() => state.repin('t1'));
+    act(() => state.setMode(false));
+    expect(state.repinning).toBeNull();
+    act(() => state.setMode(true));
+    let started = false;
+    act(() => void (started = state.startDraft(picked(), 'Save draft')));
+    expect(started).toBe(true);
+    expect(repins()).toEqual([]);
   });
 });

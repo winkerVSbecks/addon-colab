@@ -66,6 +66,14 @@ export function useThreads({ collection, channel, onError, readOnly = false }: U
   const [reveal, setReveal] = useState<{ id: string; n: number } | null>(null);
   // Threads started here, shown until the store's change event brings them in the file.
   const [pending, setPending] = useState<readonly Thread[]>([]);
+  // What each element thread's target matched where its pin was last placed (`reportMatch`), by thread id.
+  const [matches, setMatches] = useState<ReadonlyMap<string, ThreadMatch>>(() => new Map());
+  // The thread being re-pinned: the next element picked becomes its target instead of starting a thread.
+  const [repinning, setRepinning] = useState<string | null>(null);
+  const repinningRef = useRef(repinning);
+  repinningRef.current = repinning;
+  // `savePin` (below), as of the last render.
+  const savePinRef = useRef<(threadId: string, picked: Draft['anchor']) => Promise<void>>(async () => {});
 
   const threads = useMemo(() => {
     const ids = new Set(collection.threads.map((thread) => thread.id));
@@ -120,6 +128,10 @@ export function useThreads({ collection, channel, onError, readOnly = false }: U
    */
   const startDraft = useCallback(
     (anchor: Draft['anchor'], label: string, caption?: string, imagePoint?: Draft['imagePoint']) => {
+      if (repinningRef.current && !caption) {
+        void savePinRef.current(repinningRef.current, anchor);
+        return false;
+      }
       if (caption && (readOnly || draftRef.current)) return false;
       if (draftRef.current?.text.trim()) {
         nudgeDraft();
@@ -195,6 +207,11 @@ export function useThreads({ collection, channel, onError, readOnly = false }: U
    */
   const reportMatch = useCallback(
     (threadId: string, match: ThreadMatch) => {
+      setMatches((now) => {
+        const before = now.get(threadId);
+        if (before && JSON.stringify(before) === JSON.stringify(match)) return now;
+        return new Map(now).set(threadId, match);
+      });
       if (readOnly) return;
       const key = JSON.stringify(match);
       if (reportedMatches.current.get(threadId) === key) return;
@@ -206,6 +223,57 @@ export function useThreads({ collection, channel, onError, readOnly = false }: U
     },
     [collectionId, channel, readOnly],
   );
+
+  const threadsRef = useRef(threads);
+  threadsRef.current = threads;
+  /**
+   * The pick made while re-pinning: an element of the thread's own story becomes its target (`repinThread`).
+   * A press on a whole story, or on another story, changes nothing and re-pinning goes on.
+   */
+  async function savePin(threadId: string, picked: Draft['anchor']) {
+    const thread = threadsRef.current.find((t) => t.id === threadId);
+    if (!thread || thread.anchor.type !== 'element') return setRepinning(null);
+    if (picked.type !== 'element') return;
+    if (picked.target.storyId !== thread.anchor.target.storyId) {
+      onError('Pick an element in the story the comment is about to re-pin it.');
+      return;
+    }
+    setRepinning(null);
+    try {
+      await requestCollection(channel, 'repinThread', {
+        collectionId,
+        threadId,
+        pin: picked.point ? { target: picked.target, point: picked.point } : { target: picked.target },
+      });
+      // What the old target matched says nothing about the new one: its pin reports afresh.
+      reportedMatches.current.delete(threadId);
+      setMatches((now) => {
+        if (!now.has(threadId)) return now;
+        const next = new Map(now);
+        next.delete(threadId);
+        return next;
+      });
+      setMode(true);
+      setOpenId(threadId);
+      setReveal({ id: threadId, n: ++sequence.current });
+    } catch (error) {
+      onError(`Couldn't re-pin the comment: ${describe(error)}`);
+    }
+  }
+
+  savePinRef.current = savePin;
+
+  /** Re-pins a thread about an element: comment mode comes on, and the element picked next is its target. */
+  const repin = useCallback(
+    (threadId: string) => {
+      if (readOnly) return;
+      setMode(true);
+      setRepinning(threadId);
+      if (draftRef.current && !draftRef.current.text.trim()) setDraft(null);
+    },
+    [readOnly],
+  );
+  const cancelRepin = useCallback(() => setRepinning(null), []);
 
   const setStatus = useCallback(
     async (threadId: string, op: 'resolveThread' | 'reopenThread') => {
@@ -243,6 +311,7 @@ export function useThreads({ collection, channel, onError, readOnly = false }: U
   useEffect(() => {
     if (mode) return;
     setOpenId(null);
+    setRepinning(null);
     if (draftRef.current && !draftRef.current.text.trim()) setDraft(null);
   }, [mode]);
 
@@ -250,7 +319,8 @@ export function useThreads({ collection, channel, onError, readOnly = false }: U
   openIdRef.current = openId;
   /** Escape: closes the open conversation first; with none open, leaves commenting. */
   const escape = useCallback(() => {
-    if (openIdRef.current) setOpenId(null);
+    if (repinningRef.current) setRepinning(null);
+    else if (openIdRef.current) setOpenId(null);
     else setMode(false);
   }, []);
 
@@ -283,6 +353,12 @@ export function useThreads({ collection, channel, onError, readOnly = false }: U
     reopen,
     fillTarget,
     reportMatch,
+    /** What each element thread's target matched where its pin was last placed, by thread id. */
+    matches,
+    /** The thread being re-pinned (`repin`), or null. */
+    repinning,
+    repin,
+    cancelRepin,
   };
 }
 
