@@ -457,6 +457,43 @@ const byText = (root: Element, selector: string, text: string) =>
   [...root.querySelectorAll(selector)].find((element) => element.textContent === text) ?? null;
 
 const ROWS = rows(['Row A', 'Row B', 'Row C', 'Row D']);
+/** Rows whose Delete has an index-based test id or id (`data-testid={`delete-${i}`}`). */
+const indexedRows = (names: string[], attribute: 'data-testid' | 'id') =>
+  `<ul class="rows">${names
+    .map((name, index) => `<li><span>${name}</span><button ${attribute}="delete-${index}">Delete</button></li>`)
+    .join('')}</ul>`;
+/** Re-renders indexed rows without `label`, so every row below it takes the next index down. */
+const removeIndexedRow = (attribute: 'data-testid' | 'id', label: string) => (root: Element) => {
+  const labels = [...root.querySelectorAll('li > span')].map((span) => span.textContent ?? '');
+  root.innerHTML = indexedRows(
+    labels.filter((name) => name !== label),
+    attribute,
+  );
+};
+const LABELS = ['Row A', 'Row B', 'Row C', 'Row D'];
+const INDEXED_CASES: Case[] = (['data-testid', 'id'] as const).flatMap((attribute) => [
+  {
+    name: `Row C Delete (index-based ${attribute}), Row A removed → Row C, not Row D`,
+    html: indexedRows(LABELS, attribute),
+    pick: (r) => rowDelete(r, 'Row C'),
+    change: removeIndexedRow(attribute, 'Row A'),
+    expected: (r) => rowDelete(r, 'Row C'),
+  },
+  {
+    name: `Row C Delete (index-based ${attribute}), Row C removed → detached, not Row D`,
+    html: indexedRows(LABELS, attribute),
+    pick: (r) => rowDelete(r, 'Row C'),
+    change: removeIndexedRow(attribute, 'Row C'),
+    expected: () => null,
+  },
+  {
+    name: `Row C Delete (index-based ${attribute}), Row D removed → Row C`,
+    html: indexedRows(LABELS, attribute),
+    pick: (r) => rowDelete(r, 'Row C'),
+    change: removeIndexedRow(attribute, 'Row D'),
+    expected: (r) => rowDelete(r, 'Row C'),
+  },
+]);
 const CARDS = ['Alpha', 'Beta']
   .map(
     (name) => `<div class="card"><h3>${name}</h3><button class="icon"><svg aria-label="Close"></svg>×</button></div>`,
@@ -761,6 +798,8 @@ const CASES: Case[] = [
     change: (r) => q(r, 'footer').insertAdjacentHTML('beforeend', '<button>Save</button>'),
     expected: (_r, pinned) => pinned,
   },
+  // Index-based test ids and ids: the stored row context overrules an id that moved to another row.
+  ...INDEXED_CASES,
 ];
 
 describe('resolveTarget: the rule, case by case', () => {
