@@ -51,7 +51,12 @@ export async function direct(browser, fixture, profile, colorScheme, index = 0) 
       };
     }, index);
     await item.getByRole('button', { name: 'Live', exact: true }).click();
-    await page.waitForTimeout(480);
+    const clicked = Date.now();
+    // The live request can take a few hundred ms to start after the click, so wait for it, then
+    // hold it at least 480 ms like a slow first load before letting it through.
+    while (live === 0 && Date.now() - clicked < 5000) await page.waitForTimeout(10);
+    assert.equal(live, 1);
+    await page.waitForTimeout(Math.max(0, 480 - (Date.now() - clicked)));
     assert.equal(live, 1);
     hold.resolve();
     const button = item
