@@ -633,7 +633,12 @@ export const UndoLayout: Story = {
     await waitFor(() => expect(marker()).toBeNull());
     handle.blur();
 
-    // A height set with the keys (saved once they stop), undone and redone.
+    // A height set with the keys (saved once they stop), undone and redone. Wait for the story to
+    // be measured first: until then the handle starts from an estimated height, so the height the
+    // keys set (and the snapshot) would depend on how fast the story loaded.
+    await waitFor(() => expect(item('item_2').querySelector('[data-colab-paint="ready"]')).not.toBeNull(), {
+      timeout: 5000,
+    });
     const heightHandle = item('item_2').querySelector<HTMLElement>('[data-colab-height-handle]')!;
     heightHandle.focus();
     await userEvent.keyboard('{Shift>}{ArrowDown}{/Shift}');

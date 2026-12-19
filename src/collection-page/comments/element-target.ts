@@ -707,7 +707,9 @@ type ResolvedTarget =
  *   is removed or added, the position may now hold a different one. A class, attribute or id
  *   selector names the element itself and counts as long as it matches it.
  * - **Author id**: a test-id or hand-written `#id` selector names the element on purpose, so its
- *   element is accepted even when renamed (by design, also if the id is reused).
+ *   element is accepted even when renamed (by design, also if the id is reused), unless it has the
+ *   identity and is outside the stored context: then the id is index-based (`delete-${i}`) and
+ *   now names another row's look-alike, and the element is searched for instead.
  *
  * A bare target (a selector and nothing else, as an agent may write it) is found by its selector
  * alone when it matches exactly one element (and that element has the target's role, if any).
@@ -743,7 +745,17 @@ export function resolveTarget(root: Element, target: TargetIdentity): ResolvedTa
   };
 
   if (bySelector && hasEvidence(bySelector, true)) return { kind: 'found', element: bySelector, by: 'selector' };
-  if (bySelector && isIdentitySelector(target.selector)) return { kind: 'found', element: bySelector, by: 'id' };
+  // An author id names the element on purpose, so it is followed even after a rename, unless its
+  // element is a look-alike that the stored context rules out: an index-based id
+  // (`data-testid={`delete-${i}`}`) now on another row. Then the search below decides.
+  const idContradicted =
+    bySelector !== null &&
+    context !== undefined &&
+    lookAlikes.includes(bySelector) &&
+    !inContext(bySelector, root, context, memo);
+  if (bySelector && isIdentitySelector(target.selector) && !idContradicted) {
+    return { kind: 'found', element: bySelector, by: 'id' };
+  }
 
   // With neither a name, text nor context, a look-alike elsewhere is no evidence: only the selector counts.
   if (!target.name && !target.text && context === undefined) return { kind: 'detached' };
