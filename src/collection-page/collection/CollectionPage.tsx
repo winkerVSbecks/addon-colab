@@ -2065,6 +2065,10 @@ function LoadedPage({
             onResolve={threadState.resolve}
             onReopen={threadState.reopen}
             readOnly={readOnly}
+            matches={threadState.matches}
+            onRepin={threadState.repin}
+            repinning={threadState.repinning}
+            onCancelRepin={threadState.cancelRepin}
             onCollapse={() => setCommentMode(false)}
           />
         )}

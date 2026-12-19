@@ -279,7 +279,7 @@ Inside a live story you can type and use its controls. Space-drag and middle-dra
 
 ### How comment pins find their element, and when they don't
 
-Stories re-render, so a pin has to find its element again each time. A pin stays attached only when there is evidence that it is the same element: the same role and accessible name, or else the same tag and text, and, for elements that have look-alikes in the story, the same row or ancestor text. A stable `data-testid` or hand-written `id` also counts. Otherwise the pin detaches: it moves to its story's top-left corner and is drawn with a dashed outline. It usually re-attaches by itself when the element comes back.
+Stories re-render, so a pin has to find its element again each time. A pin stays attached only when there is evidence that it is the same element: the same role and accessible name, or else the same tag and text, and, for elements that have look-alikes in the story, the same row or ancestor text. A stable `data-testid` or hand-written `id` also counts. Otherwise the pin detaches: it moves to its story's top-left corner and is drawn with a dashed outline. It usually re-attaches by itself when the element comes back. If it won't (the element changed for good, say its text), the thread's row in the sidebar says **Not found in its story**: expand it, choose **Re-pin** and click the element the comment is about now. <kbd>Esc</kbd> gives up.
 
 **For reliable pins, give important elements a stable `data-testid` or `id`.**
 

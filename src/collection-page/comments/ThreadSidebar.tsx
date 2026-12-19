@@ -6,7 +6,7 @@ import { ChevronDownIcon, ChevronUpIcon, CommentIcon, SidebarAltIcon } from '@st
 import { styled } from 'storybook/theming/emotion';
 
 import { describeTarget } from './comment-pins';
-import type { StoryItem, Thread } from '../../collection-file';
+import type { StoryItem, Thread, ThreadMatch } from '../../collection-file';
 import { storyFrameTitles } from '../frame/StoryFrame';
 import {
   FILTER_LABELS,
@@ -19,6 +19,7 @@ import {
   threadGroups,
 } from './thread-list';
 import { Muted, revealInList, useMinuteTick } from './thread-ui';
+import { RepinPrompt } from './RepinPrompt';
 import { ThreadRow } from './ThreadRow';
 import { replyDraftsFor, type ReplyDrafts } from './reply-drafts';
 import { isTyping } from './use-threads';
@@ -50,7 +51,35 @@ export interface ThreadSidebarProps {
   storyName?: (storyId: string) => string;
   /** Storybook's toolbar zoom of the page the sidebar is in; measured when absent. */
   zoom?: number;
+  /** What each element thread's target matched where its pin was last placed, by thread id. */
+  matches?: ReadonlyMap<string, ThreadMatch>;
+  /** Re-pins a thread whose pin is detached. Without it, no Re-pin. */
+  onRepin?: (threadId: string) => void;
+  /** The thread being re-pinned, while the user picks its element. */
+  repinning?: string | null;
+  onCancelRepin?: () => void;
 }
+
+/** Why a thread's pin is detached, for its row; undefined when it is not. */
+export function detachedNote(match: ThreadMatch | undefined): string | undefined {
+  if (match?.state === 'missing') return 'Not found in its story';
+  if (match?.state === 'ambiguous') return `Its selector matches ${match.matches} elements`;
+  return undefined;
+}
+
+/** While re-pinning: what to do, and how to stop. */
+const RepinHint = styled.div(({ theme }) => ({
+  flex: 'none',
+  display: 'flex',
+  alignItems: 'center',
+  justifyContent: 'space-between',
+  gap: 8,
+  padding: '8px 12px',
+  borderBottom: `1px solid ${theme.appBorderColor}`,
+  fontSize: theme.typography.size.s2 - 1,
+  color: theme.textMutedColor,
+  boxShadow: `inset 3px 0 ${theme.color.secondary}`,
+}));
 
 const Aside = styled.aside(({ theme }) => ({
   position: 'relative',
@@ -285,6 +314,10 @@ export function ThreadSidebar({
   pin,
   drafts,
   navigation,
+  matches,
+  onRepin,
+  repinning,
+  onCancelRepin,
 }: ThreadSidebarProps) {
   useMinuteTick();
   const measuredZoom = useFrameZoom();
@@ -319,6 +352,13 @@ export function ThreadSidebar({
   };
   const onKeyDown = (event: React.KeyboardEvent) => {
     if (event.defaultPrevented || event.nativeEvent.isComposing) return;
+    // While re-pinning (started from here), Escape stops that first and keeps the thread open.
+    if (event.key === 'Escape' && repinning) {
+      event.preventDefault();
+      event.stopPropagation();
+      onCancelRepin?.();
+      return;
+    }
     if (event.key === 'Escape' && open) {
       event.preventDefault();
       event.stopPropagation();
@@ -429,6 +469,14 @@ export function ThreadSidebar({
           </Button>
         )}
       </Head>
+      {repinning && (
+        <RepinHint role="status" data-colab-repin-hint="">
+          <span>Click the element this comment is about to re-pin it. Esc stops.</span>
+          <Button variant="ghost" size="small" ariaLabel={false} onClick={onCancelRepin}>
+            Cancel
+          </Button>
+        </RepinHint>
+      )}
       <FilterBar
         filter={filter}
         counts={counts}
@@ -459,20 +507,32 @@ export function ThreadSidebar({
                   </GroupCount>
                 </GroupHead>
                 <ThreadList>
-                  {group.threads.map((thread) => (
-                    <ThreadRow
-                      key={thread.id}
-                      thread={thread}
-                      about={threadAbout(thread, items, storyName)}
-                      expanded={thread.id === openId}
-                      pin={pin?.dataset.colabPin === thread.id ? pin : null}
-                      readOnly={readOnly}
-                      onToggle={() => (thread.id === openId ? onClose() : activate(thread.id))}
-                      onStatus={() => (thread.status === 'resolved' ? onReopen(thread.id) : onResolve(thread.id))}
-                      drafts={replyDrafts}
-                      onReply={onReply}
-                    />
-                  ))}
+                  {group.threads.map((thread) => {
+                    const note = thread.anchor.type === 'element' ? detachedNote(matches?.get(thread.id)) : undefined;
+                    return (
+                      <ThreadRow
+                        key={thread.id}
+                        thread={thread}
+                        about={threadAbout(thread, items, storyName)}
+                        note={note}
+                        extra={
+                          note &&
+                          onRepin &&
+                          !readOnly &&
+                          thread.status === 'open' &&
+                          repinning !== thread.id && <RepinPrompt onRepin={() => onRepin(thread.id)} />
+                        }
+                        expanded={thread.id === openId}
+                        // While re-pinning, its card would cover the story the element is picked in.
+                        pin={pin?.dataset.colabPin === thread.id && !repinning ? pin : null}
+                        readOnly={readOnly}
+                        onToggle={() => (thread.id === openId ? onClose() : activate(thread.id))}
+                        onStatus={() => (thread.status === 'resolved' ? onReopen(thread.id) : onResolve(thread.id))}
+                        drafts={replyDrafts}
+                        onReply={onReply}
+                      />
+                    );
+                  })}
                 </ThreadList>
               </div>
             );
