@@ -72,8 +72,9 @@ async function mcp(name, args) {
   return JSON.parse(body.result.content.map((part) => part.text ?? '').join('\n'));
 }
 const agentMatch = async () =>
-  (await mcp('list_threads', { collectionId: COLLECTION_ID })).threads.find(({ threadId }) => threadId === 'canvas-renamed')
-    ?.location.match;
+  (await mcp('list_threads', { collectionId: COLLECTION_ID })).threads.find(
+    ({ threadId }) => threadId === 'canvas-renamed',
+  )?.location.match;
 const waitForAgentMatch = async (state, timeout = 10000) => {
   const end = Date.now() + timeout;
   let match = await agentMatch();
