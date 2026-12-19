@@ -18,6 +18,7 @@ import {
   sidebarGrab,
   waitForCollection,
   COLLECTION_URL,
+  COLLECTION_ID,
 } from './collection-lib.mjs';
 import { startThread, storyElement, writeCommentCollection } from './comments-lib.mjs';
 
@@ -127,6 +128,46 @@ check('… and Ctrl+wheel over it zooms the canvas', afterZoom.width > afterWhee
   afterWheel,
   afterZoom,
 });
+
+// A native picker adds the child rect to the iframe origin. Check that point
+// with Chrome's own hit test, including after a pan, against the real frame clip.
+const reduced = await context.newPage();
+await reduced.addInitScript((id) => {
+  sessionStorage.setItem(`addon-colab/canvas-viewport/${id}`, JSON.stringify({ x: 120, y: 120, zoom: 0.15 }));
+}, COLLECTION_ID);
+page = await open(reduced);
+const picker = await context.newCDPSession(page);
+await picker.send('DOM.enable');
+await picker.send('DOM.getDocument', { depth: 0 });
+const reducedView = await canvasView();
+for (const pan of [0, 60]) {
+  if (pan) {
+    await page.mouse.wheel(0, -pan);
+    await page.waitForTimeout(300);
+  }
+  const view = await canvasView();
+  check(
+    'the paused canvas stays at 15% and pans by the wheel delta',
+    view.zoom === 0.15 && Math.abs(view.top - reducedView.top - pan) < 1,
+    view,
+  );
+  for (const [id, selector] of [
+    ['b', 'h1'],
+    ['a', 'button'],
+  ]) {
+    const { frame, body, element } = await storyElement(page, id, { selector: `#storybook-root ${selector}` });
+    check(
+      'the iframe origin stays at the clip and its client pixels match the page',
+      Math.abs(frame.left - body.left) < 1 && Math.abs(frame.top - body.top) < 1 && Math.abs(frame.scale - 1) < 0.001,
+      { frame, body },
+    );
+    const point = { x: Math.round(element.x), y: Math.round(element.y) };
+    await page.mouse.move(point.x, point.y);
+    const { backendNodeId } = await picker.send('DOM.getNodeForLocation', point);
+    const { node } = await picker.send('DOM.describeNode', { backendNodeId });
+    check(`a picker hits the ${selector} at 15% after a ${pan}px pan`, node.localName === selector, node.nodeName);
+  }
+}
 
 page = await open(await context.newPage());
 

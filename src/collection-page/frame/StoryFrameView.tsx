@@ -191,6 +191,9 @@ const Stage = styled.div(({ theme }) => ({
   top: 0,
   left: 0,
   transformOrigin: '0 0',
+  // An inverse-scaled iframe must not give the surrounding body a scroll range.
+  // Otherwise the browser can scroll the story out of view when focusing it.
+  '&:has(> iframe[data-story-frame-scaled])': { overflow: 'clip' },
   // Fitted into a larger body: the story's own area keeps the preview background, the rest is the app's.
   '&[data-fitted]': { background: theme.background.preview ?? '#ffffff' },
 }));

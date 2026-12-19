@@ -37,6 +37,7 @@ import {
 import { type Thread, type ThreadMatch, isBareTarget } from '../../collection-file';
 import type { DraftDetail, StopDetail } from '../../guidance/tour';
 import type { FrameStatus } from '../frame/frame-status';
+import { withoutPickerScale } from '../frame/picker-scale';
 import {
   PIN_SIZE,
   type Point,
@@ -59,6 +60,7 @@ import {
   hitStory,
   loadStoryFacts,
   measureFrame,
+  rectOf,
   scrollAncestors,
   storyClipRect,
   storyDocument,
@@ -833,9 +835,7 @@ export const FrameComments = memo(function FrameComments({
       const rect = hit.measure.layerRect;
       const draftPoint = { x: (point.x - rect.left) / rect.width, y: (point.y - rect.top) / rect.height };
       const picked =
-        hit.element &&
-        hit.storyPoint &&
-        elementOffset(hit.storyPoint, hit.measure.scroll, hit.element.getBoundingClientRect());
+        hit.element && hit.storyPoint && elementOffset(hit.storyPoint, hit.measure.scroll, rectOf(hit.element));
       if (!hit.element || !picked) {
         const offset = hit.storyPoint ? storyOffset(hit.storyPoint, hit.measure.scroll) : undefined;
         return act.startDraft({ type: 'story', itemId, storyId, ...offset }, storyName, undefined, draftPoint);
@@ -1006,7 +1006,7 @@ export const FrameComments = memo(function FrameComments({
       { exact: false },
     );
     if (!hit?.element || !hit.storyPoint) return;
-    const picked = elementOffset(hit.storyPoint, hit.measure.scroll, hit.element.getBoundingClientRect());
+    const picked = elementOffset(hit.storyPoint, hit.measure.scroll, rectOf(hit.element));
     if (!picked) return;
     const facts = storyFacts(storyId);
     const target = describeElement(hit.element, hit.root, facts ?? { storyId, title: storyId, importPath: 'unknown' });
@@ -1137,9 +1137,11 @@ export const FrameComments = memo(function FrameComments({
       const element = placeAnchor(anchor, iframe, layer)?.element;
       const root = element?.ownerDocument.scrollingElement;
       if (element && root) {
-        for (const box of [...scrollAncestors(element), root]) {
-          scrollIntoScroller(box, element.getBoundingClientRect(), 16);
-        }
+        withoutPickerScale(element.ownerDocument, () => {
+          for (const box of [...scrollAncestors(element), root]) {
+            scrollIntoScroller(box, element.getBoundingClientRect(), 16);
+          }
+        });
         // Remeasure all pins, including any stack offsets, before reading the committed button.
         bump();
       }

@@ -3,6 +3,7 @@
  * opens, and the height of the story rendered in it.
  */
 import { viewportGlobalsParam } from '../../viewports';
+import { withoutPickerScale } from './picker-scale';
 
 /**
  * The preview URL for one story, relative to `base` (the page the frame is on; defaults to the
@@ -125,7 +126,7 @@ export function measureNaturalStoryHeight(doc: ScrollableDocument, iframe: Resiz
   try {
     html?.style.setProperty('scrollbar-width', 'none', 'important');
     iframe.style.height = '0px';
-    return measureStoryHeight(doc);
+    return withoutPickerScale(doc.body.ownerDocument, () => measureStoryHeight(doc));
   } finally {
     iframe.style.height = previous;
     if (previousStyle == null) html?.removeAttribute('style');

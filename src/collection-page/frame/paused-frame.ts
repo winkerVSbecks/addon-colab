@@ -24,6 +24,7 @@
  * on the frame window before the freezer (see canvas/frame-input.ts).
  */
 
+import { syncPickerScale } from './picker-scale';
 import { framePointInPage } from './zoom-wheel';
 
 const FREEZE_STYLE_ID = 'storybook-freeze-after-finished';
@@ -110,6 +111,7 @@ export function openPausedFrame(iframe: HTMLIFrameElement, doc: Document): () =>
       doc.head.appendChild(style);
     }
     iframe.setAttribute(OPEN_ATTRIBUTE, '');
+    cleanups.push(syncPickerScale(iframe, doc));
   };
 
   if (doc.getElementById(FREEZE_STYLE_ID)) open();
