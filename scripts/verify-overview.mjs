@@ -1,4 +1,8 @@
-// Run after pnpm build with CHROME pointing at a Chromium executable.
+// Checks image overviews (COLAB_OVERVIEW) end to end against its own Storybook, started from a
+// temporary copy of the project with an overview provider (examples/overview.mjs). Not part of
+// `pnpm check:browser`, which runs every check against one shared Storybook.
+//
+//   pnpm build && CHROME=/path/to/chromium pnpm verify:overview
 // Only the temporary copy is edited. Never import a developer's collections.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -134,8 +138,14 @@ try {
     await delay(350);
   }
   await page.addInitScript(() => {
-    for (const id of ['one', 'two', 'three'])
+    if (window !== top) return;
+    for (const id of ['one', 'two', 'three']) {
       sessionStorage.setItem('addon-colab/canvas-viewport/' + id, JSON.stringify({ zoom: 0.25, x: 70, y: 60 }));
+      // A deliberate Pause, as `savedPaused` in collection-lib.mjs: stories otherwise become interactive
+      // (Auto) once the canvas settles, and this check is about the overviews of paused stories.
+      const key = 'addon-colab/collection-playback/' + id;
+      if (sessionStorage.getItem(key) === null) sessionStorage.setItem(key, JSON.stringify([['sample-' + id, false]]));
+    }
   });
   const root = page
     .frameLocator('#storybook-preview-iframe')
@@ -147,11 +157,19 @@ try {
     assert.deepEqual(await photo.evaluate((i) => [i.naturalWidth, i.naturalHeight]), [100, 10]);
     return photo.getAttribute('data-colab-asset');
   };
-  // Hold only the first image. At 0%, a transparent track made progress invisible.
+  // Hold the first image and the story behind it. At 0%, a transparent track made progress invisible.
+  // When the image is late, the page swaps in the real story after 180ms (atlas.tsx) and the bar ends
+  // as it loads, so the story is held too: the bar stays until one of them arrives.
   const pixels = Promise.withResolvers();
   const endpoint = origin + '/__colab_fit';
+  const isFirstStory = (u) =>
+    u.origin === origin && u.pathname === '/iframe.html' && u.searchParams.get('id') === frame.storyId;
   await page.route(endpoint, async (route) => {
     if (route.request().headers()['x-colab-fit'] !== 'manifest') await pixels.promise;
+    await route.fallback();
+  });
+  await page.route(isFirstStory, async (route) => {
+    await pixels.promise;
     await route.fallback();
   });
   const preview = page.frameLocator('#storybook-preview-iframe');
@@ -168,10 +186,30 @@ try {
     } finally {
       pixels.resolve();
       await page.unroute(endpoint);
+      await page.unroute(isFirstStory);
     }
   };
-  const [key] = await Promise.all([visit('one'), checkTrack()]);
-  await line.waitFor({ state: 'hidden', timeout: 3000 });
+  // The bar on its own page load: once the page gives up on the held image it never shows that
+  // image, so the overview itself is checked on a fresh load with nothing held.
+  await page.goto(origin + '/?path=/story/colab-collection-one--collection');
+  await checkTrack();
+  await line.waitFor({ state: 'hidden', timeout: 8000 });
+  // Render every overview image once before relying on it. A cold render can take longer than the
+  // 180ms the page waits for an image, and then the page shows the story instead, by design.
+  await page.evaluate(async () => {
+    const post = (headers) => fetch('/__colab_fit', { method: 'POST', headers, cache: 'no-store' });
+    const manifest = await (await post({ 'x-colab-fit': 'manifest' })).json();
+    for (const row of manifest.rows)
+      for (const level of row.levels) {
+        const image = await post({
+          'x-colab-fit': level.key,
+          'x-colab-revision': manifest.sig,
+          'x-colab-scheme': manifest.scheme,
+        });
+        if (!image.ok) throw Error('Overview ' + level.key + ' failed: ' + image.status);
+      }
+  });
+  const key = await visit('one');
   assert.ok(key);
   assert.equal(await visit('two'), key);
   const switchTo = (id) =>
@@ -251,7 +289,7 @@ try {
   // visits so retaining only the previous root cannot hide a lost draft.
   await root.focus();
   await page.keyboard.press('c');
-  // At 25%, place a seven-pixel marker against the corner grip.
+  // At 25%, place a seven-pixel marker at the story's top-right corner, next to its resize handle.
   const edgeSurface = root.locator('[data-colab-comment-surface]');
   const edge = await edgeSurface.boundingBox();
   assert.ok(edge);
@@ -270,13 +308,13 @@ try {
   await draft.waitFor({ state: 'visible', timeout: 6000 });
   const marker = await draft.boundingBox();
   assert.ok(marker);
-  // Use a real pointer at the overlapping edge. A locator retry could
-  // scroll or change the hit point, hiding a resize stealing the click.
+  // Use a real pointer at the pin's outer edge. A locator retry could scroll or change the hit point,
+  // hiding a resize handle stealing the click. The handle sits outside the story since #63, so the
+  // pin need not overlap it any more; it must be what the pointer hits.
   assert.ok(
     await draft.evaluate((pin) => {
       const b = pin.getBoundingClientRect();
-      const targets = pin.ownerDocument.elementsFromPoint(b.right - 1, b.y + b.height / 2);
-      return pin.contains(targets[0]) && targets.some((el) => el.hasAttribute('data-colab-corner-handle'));
+      return pin.contains(pin.ownerDocument.elementFromPoint(b.right - 1, b.y + b.height / 2));
     }),
   );
   await page.mouse.click(marker.x + marker.width - 1, marker.y + marker.height / 2);
@@ -324,16 +362,15 @@ try {
     await route.continue();
   });
   const cover = await photo.getAttribute('src');
-  const body = root.locator('[data-status]');
-  await body.dblclick({ timeout: 5000 });
-  const surface = root.locator('[data-colab-comment-surface]');
-  await surface.waitFor({ timeout: 3000 });
+  // Go Live explicitly: I on a story's title makes it Live and inspects it. (Since #84 a double-click on
+  // a paused story opens a comment draft and keeps it paused; check-collection-inspect.mjs covers that.)
+  await root.locator('[data-story-frame-title]').focus();
+  await page.keyboard.press('i');
   try {
     await root.locator('[data-story-frame-live] iframe').waitFor({ state: 'attached', timeout: 5000 });
+    // The overview stays, at the same size, until the Live document is ready.
     assert.equal(await photo.getAttribute('src', { timeout: 1000 }), cover);
     assert.equal(await photo.evaluate((i) => i.closest('[data-status]').clientHeight), 40);
-    await surface.click({ timeout: 3000 });
-    assert.equal(await root.locator('[data-colab-draft-pin]').count(), 0);
   } finally {
     release();
   }
@@ -341,14 +378,9 @@ try {
   await live.waitFor({ timeout: 8000 });
   assert.equal(await photo.count(), 0);
   assert.equal(await live.evaluate((f) => f.clientHeight), 40);
-  const pin = root.locator('[data-colab-draft-pin]');
-  await pin.waitFor({ timeout: 4000 });
-  assert.equal(await pin.count(), 1);
-  const x = await pin.evaluate((el) => el.offsetLeft);
-  assert.ok(Math.abs(x - 200) < 5, 'pin must land on the original image point');
+  // End inspection; the story stays Live.
   await page.keyboard.press('Escape');
-  await pin.waitFor({ state: 'detached', timeout: 3000 });
-  await page.keyboard.press('Escape');
+  await root.locator('[data-inspecting]').waitFor({ state: 'detached', timeout: 3000 });
   const handle = await live.elementHandle();
   await handle.evaluate((f) => {
     const w = f.contentWindow,
