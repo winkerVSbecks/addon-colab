@@ -1,4 +1,5 @@
 import type { ToolsetCtx } from 'storybook/open-service';
+import * as v from 'valibot';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import { createGuideToolset } from './toolset';
@@ -114,4 +115,19 @@ it('confirms only the requested tour pin and never treats a navigation acknowled
       cli,
     ),
   ).toMatchObject({ ok: false });
+});
+
+it('describes every argument in valibot, the only schema library `storybook tools --help` renders', () => {
+  const { methods } = createGuideToolset(vi.fn());
+  for (const [name, method] of Object.entries(methods)) {
+    // Storybook 11 turns only valibot schemas into the help's argument list (see toolset.ts).
+    expect(method.input['~standard'].vendor, name).toBe('valibot');
+    expect(method.output['~standard'].vendor, name).toBe('valibot');
+    const input = method.input as unknown as v.StrictObjectSchema<v.ObjectEntries, undefined>;
+    for (const [key, entry] of Object.entries(input.entries)) {
+      const schema =
+        entry.type === 'optional' ? (entry as v.OptionalSchema<v.GenericSchema, undefined>).wrapped : entry;
+      expect(v.getDescription(schema), `${name} --${key}`).toBeTruthy();
+    }
+  }
 });

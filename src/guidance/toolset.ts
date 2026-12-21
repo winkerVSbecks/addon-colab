@@ -1,4 +1,5 @@
 import { defineToolset, registerToolset, type ToolsetCtx } from 'storybook/open-service';
+import * as v from 'valibot';
 import { z } from 'zod';
 
 import { collectionStoryId } from '../collection-entry';
@@ -18,22 +19,47 @@ const elementId = z
   .string()
   .max(100)
   .regex(/^[A-Za-z][\w-]*$/);
-const anchorKind = z.enum(['heading', 'id']);
 const anchor = z.union([z.tuple([z.literal('heading'), heading]), z.tuple([z.literal('id'), elementId])]);
 
+/*
+ * What the CLI takes and returns, in valibot: Storybook renders a toolset's arguments in
+ * `storybook tools <toolset> --help` only from valibot schemas (Storybook 11.0), so with zod every
+ * command showed "this schema could not be rendered". The broker's replies are still read with zod.
+ */
+const noControl = (s: string) => !/\p{Cc}/u.test(s);
+const keyArg = (description: string, max = 250) =>
+  v.pipe(v.string(), v.maxLength(max), v.regex(/^[\w-]+$/), v.description(description));
+const collectionIdArg = v.pipe(
+  v.string(),
+  v.maxLength(100),
+  v.regex(COLLECTION_ID_PATTERN),
+  v.description('The exact collection ID, e.g. "design-review".'),
+);
+const widthArg = v.pipe(
+  v.number(),
+  v.integer(),
+  v.minValue(MIN_VIEWPORT_WIDTH),
+  v.maxValue(MAX_VIEWPORT_WIDTH),
+  v.description('The exact rendered frame width in CSS pixels.'),
+);
+const anchorKindArg = v.pipe(
+  v.picklist(['heading', 'id']),
+  v.description('"heading" (anchor is an exact heading) or "id" (anchor is a stable HTML ID), not a selector.'),
+);
 const anchorOptions = {
-  anchorKind: anchorKind.optional().describe('Use an exact heading name or stable HTML ID, not a selector.'),
-  anchor: z.string().max(160).optional().describe('The exact heading text or HTML ID.'),
+  anchorKind: v.optional(anchorKindArg),
+  anchor: v.optional(v.pipe(v.string(), v.maxLength(160), v.description('The exact heading text or HTML ID.'))),
 };
-const output = z.strictObject({
-  confirmed: z.boolean(),
-  pinId: key.optional(),
-  staged: z.boolean().optional(),
-  storyId: key.optional(),
-  collectionId: key.optional(),
-  itemId: key.optional(),
-  viewport: width.optional(),
-  reason: z.string().optional(),
+const outputKey = v.optional(v.pipe(v.string(), v.maxLength(250), v.regex(/^[\w-]+$/)));
+const output = v.strictObject({
+  confirmed: v.boolean(),
+  pinId: outputKey,
+  staged: v.optional(v.boolean()),
+  storyId: outputKey,
+  collectionId: outputKey,
+  itemId: outputKey,
+  viewport: v.optional(v.pipe(v.number(), v.integer(), v.minValue(MIN_VIEWPORT_WIDTH), v.maxValue(MAX_VIEWPORT_WIDTH))),
+  reason: v.optional(v.string()),
 });
 const ack = z.object({
   ok: z.literal(true),
@@ -158,11 +184,19 @@ export function createGuideToolset(send: typeof requestGuide = requestGuide) {
         description:
           'Use an ordered comma-separated list of element pin IDs. Relative moves skip resolved pins. Show a specific pin to start, then move next or previous in that same order.',
         requiresDevServer: true,
-        input: z.strictObject({
-          collectionId: z.string().max(100).regex(COLLECTION_ID_PATTERN),
-          pinIds: z.string().min(1).max(650),
-          action: z.enum(['show', 'next', 'previous']),
-          pinId: key.max(100).optional(),
+        input: v.strictObject({
+          collectionId: collectionIdArg,
+          pinIds: v.pipe(
+            v.string(),
+            v.minLength(1),
+            v.maxLength(650),
+            v.description('The tour: up to 20 element pin IDs, comma-separated, in order.'),
+          ),
+          action: v.pipe(
+            v.picklist(['show', 'next', 'previous']),
+            v.description('"show" one pin (give pinId), or move to the "next" or "previous" open pin.'),
+          ),
+          pinId: v.optional(keyArg('With action "show": the pin to show, one of pinIds.', 100)),
         }),
         output,
         handler({ collectionId, pinIds, action, pinId }, ctx) {
@@ -186,18 +220,25 @@ export function createGuideToolset(send: typeof requestGuide = requestGuide) {
         title: 'Prepare an agent pin for review',
         description: 'Stage one short, unsent note on a specific heading or HTML ID. Only a person can submit it.',
         requiresDevServer: true,
-        input: z.strictObject({
-          collectionId: z.string().max(100).regex(COLLECTION_ID_PATTERN),
-          itemId: key,
-          viewport: width,
-          anchorKind,
-          anchor: heading,
-          caption: z
-            .string()
-            .trim()
-            .min(1)
-            .max(180)
-            .refine((s) => !/[\p{Cc}]/u.test(s)),
+        input: v.strictObject({
+          collectionId: collectionIdArg,
+          itemId: keyArg('The exact frame item ID.'),
+          viewport: widthArg,
+          anchorKind: anchorKindArg,
+          anchor: v.pipe(
+            v.string(),
+            v.maxLength(160),
+            v.check((s) => !!s.trim() && noControl(s)),
+            v.description('The exact heading text or HTML ID.'),
+          ),
+          caption: v.pipe(
+            v.string(),
+            v.trim(),
+            v.minLength(1),
+            v.maxLength(180),
+            v.check(noControl),
+            v.description('The note, at most 180 characters. It is staged, not posted.'),
+          ),
         }),
         output,
         handler({ collectionId, itemId, viewport, anchorKind, anchor, caption }, ctx) {
@@ -216,7 +257,10 @@ export function createGuideToolset(send: typeof requestGuide = requestGuide) {
         title: 'Show an indexed story',
         description: 'Open an exact story ID; optionally scroll to and briefly outline an exact heading or HTML ID.',
         requiresDevServer: true,
-        input: z.strictObject({ storyId: key, ...anchorOptions }),
+        input: v.strictObject({
+          storyId: keyArg('The exact story ID, e.g. "example-button--primary".'),
+          ...anchorOptions,
+        }),
         output,
         handler(data, ctx) {
           const a = readAnchor(data);
@@ -228,10 +272,10 @@ export function createGuideToolset(send: typeof requestGuide = requestGuide) {
         description:
           'Open an exact collection ID; optionally scroll to and briefly outline an anchor in its exact frame.',
         requiresDevServer: true,
-        input: z.strictObject({
-          collectionId: z.string().max(100).regex(COLLECTION_ID_PATTERN),
-          itemId: key.optional().describe('The exact frame item ID.'),
-          viewport: width.optional().describe('The exact rendered frame width in CSS pixels.'),
+        input: v.strictObject({
+          collectionId: collectionIdArg,
+          itemId: v.optional(keyArg('The exact frame item ID.')),
+          viewport: v.optional(widthArg),
           ...anchorOptions,
         }),
         output,
