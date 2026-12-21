@@ -24,6 +24,9 @@ import { type LoadHandle, type LoadQueue, storyFrameQueue } from './load-queue';
 import { createFrozenUpdateGate, FROZEN_UPDATE } from './frozen-update';
 import { watchLiveUpdates } from './live-update';
 import { rememberPlaybackScroll } from './playback-scroll';
+import { nativePicking } from './native-picker';
+import { syncPickerScale } from './picker-scale';
+import { usePickerHover } from './picker-hover';
 import { openPausedFrame } from './paused-frame';
 import { overviewFrame, regionalOverview, PhotoLayer, usePhoto, useProfileCover } from './atlas';
 import { TourSlot, LiveOnly, ReturnFrames } from '../keep-alive';
@@ -279,6 +282,19 @@ export function StoryFrame({
   const keep = readyForTour && retainedTour?.key === key && !retainedTour.signal.aborted;
   const frozenSrc = live ? storyFrameUrl(storyId, { base: document.baseURI, viewport, globals }) : src;
   const pinnedLive = live && !autoLive;
+  const signedGeometry = itemId || overlay ? overviewFrame(frozenSrc, width) : undefined;
+  const pickerHover = usePickerHover(
+    rootRef,
+    !!signedGeometry?.levels.length &&
+      visible &&
+      !live &&
+      !hold &&
+      !slot &&
+      !parkOverview &&
+      !liveOnly &&
+      (!!commenting || nativePicking(document)),
+    key,
+  );
   const photo = usePhoto(
     rootRef,
     // Keep an existing frozen layer strictly as a noninteractive cover
@@ -289,7 +305,7 @@ export function StoryFrame({
     // Auto loads the real story passively but still lets a cold signed
     // cover decode while it queues or boots. Only explicit work wakes
     // the atlas, which can bypass a missing still.
-    pinnedLive || !!selected || requireReal || !!inspecting || touring,
+    pinnedLive || !!selected || requireReal || !!inspecting || touring || pickerHover,
     !protectedOnly && !slot && !hold && !fit && !boot && !(live && load.key === key && load.status.kind === 'ready'),
     visible,
   );
@@ -309,7 +325,6 @@ export function StoryFrame({
   // Reversing a pan must not enqueue the same frozen story again. Keep a
   // bounded set of measured rows without a compatible image. Closer zooms
   // also keep the ordinary spatial margin and the existing return allowance.
-  const signedGeometry = itemId || overlay ? overviewFrame(frozenSrc, width) : undefined;
   const [recent, setRecent] = useState<false | 'detail' | 'ordinary'>(false);
   const regional = !!signedGeometry?.levels.length && regionalOverview();
   const canRemember =
@@ -439,7 +454,7 @@ export function StoryFrame({
     let mutations: MutationObserver | undefined;
     let sizes: ResizeObserver | undefined;
     let unforward: (() => void) | undefined;
-    let closePaused: (() => void) | undefined;
+    let closePreview: (() => void) | undefined;
     let disposeMeasurement: (() => void) | undefined;
     let observed: Document | undefined;
 
@@ -476,10 +491,10 @@ export function StoryFrame({
         input?.();
         wheel();
       };
-      closePaused?.();
-      closePaused = undefined;
+      closePreview?.();
+      closePreview = undefined;
       const previewDoc = doc;
-      if (!live) closePaused = openPausedFrame(iframe, doc);
+      if (!live) closePreview = openPausedFrame(iframe, doc);
       if (fixedHeight && !doc.getElementById(SCROLL_STYLE_ID)) {
         // The story scrolls inside a fixed-height frame; reaching its end must not scroll the page.
         const style = doc.createElement('style');
@@ -522,6 +537,11 @@ export function StoryFrame({
           const firstAutoMeasure = autoLive && !measuredAutoDocuments.has(previewDoc);
           if (firstAutoMeasure) measuredAutoDocuments.add(previewDoc);
           onMeasureRef.current?.(next, !live || firstAutoMeasure);
+          // Live stories need the same coordinate conversion once their styles
+          // and layout have settled. Leave their input and playback untouched.
+          if (live && !closePreview && nativePicking(iframe.ownerDocument)) {
+            closePreview = syncPickerScale(iframe, previewDoc);
+          }
           publish({ kind: 'ready' });
         },
       );
@@ -590,7 +610,7 @@ export function StoryFrame({
       mutations?.disconnect();
       sizes?.disconnect();
       unforward?.();
-      closePaused?.();
+      closePreview?.();
       iframe.removeEventListener('load', attach);
     };
   }, [mounted, iframeElement, key, fixedHeight, live, autoLive, src, storyId, width, size, measuredAutoDocuments]);

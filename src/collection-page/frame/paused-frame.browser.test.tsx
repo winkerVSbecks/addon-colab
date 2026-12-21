@@ -8,8 +8,10 @@ import { openPausedFrame } from './paused-frame';
 function story(canvas: HTMLElement, left: number) {
   const body = canvas.appendChild(document.createElement('div'));
   body.style.cssText = `position:absolute;left:${left}px;width:480px;height:240px;overflow:hidden`;
+  canvas.appendChild(document.createElement('style')).textContent =
+    '[data-colab-canvas] iframe { width:100%;height:100% }';
   const iframe = body.appendChild(document.createElement('iframe'));
-  iframe.style.cssText = 'display:block;border:0;width:100%;height:100%';
+  iframe.style.cssText = 'display:block;border:0';
   const doc = iframe.contentDocument!;
   doc.open();
   doc.write(`<!doctype html><style id="storybook-freeze-after-finished">
@@ -129,5 +131,48 @@ test('leaves a transformed document root under author control', () => {
   } finally {
     close();
     canvas.remove();
+  }
+});
+
+test('opted-in enlarged previews expose the right and bottom edges without rewrapping', async () => {
+  const meta = document.head.appendChild(document.createElement('meta'));
+  meta.name = 'colab-native-picker';
+  const canvas = document.body.appendChild(document.createElement('div'));
+  canvas.dataset.colabCanvas = '';
+  canvas.style.cssText = 'position:fixed;inset:0;transform-origin:0 0';
+  const { doc, iframe, close, body } = story(canvas, 0);
+  try {
+    const before = measureNaturalStoryHeight(doc, iframe);
+    const heading = doc.querySelector('h1')!;
+    const original = heading.getBoundingClientRect();
+    for (const zoom of [1.146, 1.542, 1.5, 2, 0.5, 1.15, 1]) {
+      canvas.style.transform = `scale(${zoom})`;
+      canvas.style.setProperty('--colab-unzoom', String(1 / zoom));
+      canvas.dispatchEvent(new Event(CANVAS_MOVED_EVENT));
+      await new Promise(requestAnimationFrame);
+      expect(measureNaturalStoryHeight(doc, iframe)).toBe(before);
+      const rect = heading.getBoundingClientRect();
+      expect(rect.right).toBeCloseTo(original.right * zoom, 2);
+      expect(rect.bottom).toBeCloseTo(original.bottom * zoom, 2);
+      expect(heading.offsetHeight).toBe(80);
+      expect(document.elementFromPoint(rect.right - 4, rect.bottom - 4)).toBe(iframe);
+      expect(doc.elementFromPoint(rect.right - 4, rect.bottom - 4)).toBe(heading);
+      const fixed = doc.querySelector('aside')!.getBoundingClientRect();
+      expect(Math.abs(fixed.bottom - 230 * zoom)).toBeLessThan(1);
+      const hit = hitStory(iframe, body, { x: rect.right - 4, y: rect.bottom - 4 });
+      expect(hit?.element).toBe(heading);
+      expect(hit?.measure.viewport).toEqual({ width: 480, height: 240 });
+      expect(hit?.storyPoint?.x).toBeCloseTo(original.right - 4 / zoom, 1);
+    }
+    const responsive = doc.head.appendChild(doc.createElement('style'));
+    responsive.textContent = '@media (min-width:500px) { h1 {display:none} }';
+    canvas.style.setProperty('--colab-unzoom', '0.5');
+    canvas.dispatchEvent(new Event(CANVAS_MOVED_EVENT));
+    expect(heading.offsetHeight).toBe(80);
+    expect(doc.defaultView!.innerWidth).toBe(480);
+  } finally {
+    close();
+    canvas.remove();
+    meta.remove();
   }
 });

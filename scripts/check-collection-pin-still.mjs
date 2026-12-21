@@ -13,7 +13,8 @@ try {
   await source.goto(SB + path);
   const pixels = await source.locator('#chart').screenshot({ timeout: 10000 });
   const key = 'a'.repeat(64) + '.png';
-  for (const postFirst of [true, false]) {
+  for (const scenario of ['native', 'comments', 'post-first', 'child-first']) {
+    const postFirst = scenario === 'post-first';
     await writeCommentCollection({ view: 'canvas', items: [item] });
     const page = await browser.newPage({ viewport: { width: 1520, height: 960 }, deviceScaleFactor: 2 });
     await recordPage(page);
@@ -55,11 +56,16 @@ try {
         async (route) => {
           const frame = route.request().frame();
           if (new URL(frame.url()).searchParams.get('id')?.startsWith('colab-collection-'))
-            await frame.evaluate(() => {
+            await frame.evaluate((native) => {
               const meta = document.createElement('meta');
               meta.name = 'colab-fit';
               document.head.append(meta);
-            });
+              if (native) {
+                const picker = document.createElement('meta');
+                picker.name = 'colab-native-picker';
+                document.head.append(picker);
+              }
+            }, scenario === 'native');
           await route.continue();
         },
       );
@@ -88,6 +94,41 @@ try {
         assert.ok(Math.abs(xy[0] - 200) < 0.1 && Math.abs(xy[1] - 450) < 0.1);
       };
       await photo.waitFor();
+      if (scenario === 'comments' || scenario === 'native') {
+        const rect = await photo.boundingBox();
+        if (scenario === 'comments') {
+          await page.mouse.move(rect.x + 100, rect.y + 225);
+          await page.waitForTimeout(350);
+          assert.equal(await f.locator('iframe[data-story-frame-iframe]').count(), 0);
+          await f.locator('[data-colab-comments-toggle]').click();
+        }
+        await page.mouse.move(rect.x + 100, rect.y + 225);
+        await page.mouse.move(rect.x - 15, rect.y);
+        await page.waitForTimeout(350);
+        assert.equal(await f.locator('iframe[data-story-frame-iframe]').count(), 0);
+        await page.mouse.move(rect.x + 100, rect.y + 225);
+        await f.locator('iframe[data-story-frame-iframe]').waitFor({ state: 'attached' });
+        assert.ok(await photo.isVisible());
+        hold.resolve();
+        await child.waitFor();
+        await photo.waitFor({ state: 'detached' });
+        assert.equal(await child.getAttribute('data-story-frame-open'), '');
+        if (scenario === 'native') {
+          const cdp = await page.context().newCDPSession(page);
+          await cdp.send('DOM.enable');
+          await cdp.send('DOM.getDocument', { depth: 0 });
+          const point = { x: Math.round(rect.x + 100), y: Math.round(rect.y + 225) };
+          await page.mouse.move(point.x, point.y);
+          const hit = await cdp.send('DOM.getNodeForLocation', point);
+          const { node } = await cdp.send('DOM.describeNode', { backendNodeId: hit.backendNodeId });
+          assert.ok(node.attributes?.includes('chart'), node.nodeName);
+        }
+        await page.mouse.move(rect.x - 15, rect.y);
+        await photo.waitFor();
+        await child.waitFor({ state: 'detached' });
+        console.log('Hover loads only a paused document and releases it on leave');
+        continue;
+      }
       await f.locator('[data-colab-comments-toggle]').click();
       const rect = await photo.boundingBox();
       assert.equal(rect.width, 400);

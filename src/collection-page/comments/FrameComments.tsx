@@ -37,7 +37,7 @@ import {
 import { type Thread, type ThreadMatch, isBareTarget } from '../../collection-file';
 import type { DraftDetail, StopDetail } from '../../guidance/tour';
 import type { FrameStatus } from '../frame/frame-status';
-import { withoutPickerScale } from '../frame/picker-scale';
+import { storyViewport, withoutPickerScale } from '../frame/picker-scale';
 import {
   PIN_SIZE,
   type Point,
@@ -983,6 +983,7 @@ export const FrameComments = memo(function FrameComments({
     pending.current = null;
     const doc = storyDocument(iframe);
     const win = doc?.defaultView;
+    const viewport = storyViewport(iframe);
     if (
       live ||
       !doc ||
@@ -990,8 +991,8 @@ export const FrameComments = memo(function FrameComments({
       !iframe.isConnected ||
       iframe.src !== doc.URL ||
       new URL(doc.URL).searchParams.get('id') !== storyId ||
-      win.innerWidth !== point.width ||
-      win.innerHeight !== point.height ||
+      viewport.width !== point.width ||
+      viewport.height !== point.height ||
       win.scrollX ||
       win.scrollY ||
       !storyRoot(doc)?.hasChildNodes() ||

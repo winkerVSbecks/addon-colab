@@ -8,7 +8,7 @@
  * `elementAtStoryPoint` lifts `inert` for the duration of the call (synchronously, so nothing renders
  * or can be focused in between) and puts it back as it was.
  */
-import { pickerScale } from '../frame/picker-scale';
+import { pickerScale, storyViewport } from '../frame/picker-scale';
 import type { TargetStory } from './element-target';
 import { pickTarget } from './element-target';
 import {
@@ -66,7 +66,12 @@ export function rectOf(element: Element): Rect {
 
 export function measureFrame(iframe: HTMLIFrameElement, layer: Element): FrameMeasure {
   const iframeRect = rectOf(iframe);
-  const scale = frameScale(iframeRect, iframe.offsetWidth) * pickerScale(iframe.contentDocument);
+  const viewport = storyViewport(iframe);
+  const innerScale = pickerScale(iframe.contentDocument);
+  // An enlarged iframe already spans the painted story. Its offsetWidth
+  // rounds fractional zoom to a whole pixel, shifting picks near the far edge.
+  const scale =
+    innerScale > 1 ? frameScale(iframeRect, viewport.width) : frameScale(iframeRect, iframe.offsetWidth) * innerScale;
   const win = iframe.contentWindow;
   const layerRect = rectOf(layer);
   return {
@@ -74,7 +79,7 @@ export function measureFrame(iframe: HTMLIFrameElement, layer: Element): FrameMe
     layerRect,
     scale,
     layerScale: frameScale(layerRect, (layer as HTMLElement).offsetWidth ?? 0),
-    viewport: { width: iframe.clientWidth, height: iframe.clientHeight },
+    viewport,
     scroll: { x: win?.scrollX ?? 0, y: win?.scrollY ?? 0 },
   };
 }

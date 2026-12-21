@@ -169,6 +169,56 @@ for (const pan of [0, 60]) {
   }
 }
 
+// The native picker uses the same iframe-relative coordinates through playback changes.
+for (const zoom of [0.15, 1.204]) {
+  const tab = await context.newPage();
+  await tab.addInitScript(
+    ({ id, zoom }) => {
+      sessionStorage.setItem(`addon-colab/canvas-viewport/${id}`, JSON.stringify({ x: 50, y: 18, zoom }));
+    },
+    { id: COLLECTION_ID, zoom },
+  );
+  page = await open(tab);
+  const preview = page.frameLocator('#storybook-preview-iframe');
+  await preview.locator('body').evaluate((body) => {
+    const meta = body.ownerDocument.createElement('meta');
+    meta.name = 'colab-native-picker';
+    body.ownerDocument.head.append(meta);
+  });
+  const item = preview.locator('[data-colab-item="b"]');
+  const before = await canvasView();
+  for (const live of [true, false]) {
+    await item.locator('[data-story-frame-live-toggle]').evaluate((button) => button.click());
+    const state = live ? '[data-story-frame-live]' : ':not([data-story-frame-live])';
+    const frame = item.locator(`[data-story-frame-status="ready"]${state} iframe[data-story-frame-scaled]`);
+    await frame.waitFor({ timeout: 15000 });
+    const bounds = await frame.evaluate((iframe) => {
+      const header = iframe.contentDocument.querySelector('header');
+      const rect = header.getBoundingClientRect();
+      const stage = iframe.parentElement.getBoundingClientRect();
+      return { width: rect.width, height: rect.height, layoutHeight: header.offsetHeight, stageWidth: stage.width };
+    });
+    check(
+      `header matches the painted bounds at ${zoom} (live=${live})`,
+      Math.abs(bounds.width - bounds.stageWidth) < 1 && Math.abs(bounds.height - bounds.layoutHeight * zoom) < 1,
+      bounds,
+    );
+    const { frame: origin, element } = await storyElement(page, 'b', { selector: 'header button' });
+    check('the picker can use child coordinates directly', Math.abs(origin.scale - 1) < 0.001, origin);
+    await frame.evaluate((iframe) => {
+      const button = iframe.contentDocument.querySelector('header button');
+      button.addEventListener('click', () => (button.dataset.clicked = 'yes'));
+    });
+    await page.mouse.click(element.x, element.y);
+    const clicked = await frame.evaluate(
+      (iframe) => iframe.contentDocument.querySelector('header button').dataset.clicked,
+    );
+    check('only Live delivers the click to the button', (clicked === 'yes') === live, { live, clicked });
+    check('playback keeps the camera', JSON.stringify(before) === JSON.stringify(await canvasView()));
+  }
+  await tab.close();
+}
+
 page = await open(await context.newPage());
 
 // A story from the sidebar dropped on a paused story is added.

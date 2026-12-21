@@ -1,23 +1,40 @@
+import { nativePicking, watchPickerBreakpoints } from './native-picker';
 import { CANVAS_MOVED_EVENT } from '../comments/frame-geometry';
 
 // A native picker adds a child client rect to the iframe origin without applying
-// the canvas transform. Keep the viewport at story size and move the scale across
-// that boundary. The stage clips the enlarged iframe to its painted area.
-const scales = new WeakMap<Document, { scale: number; style: HTMLStyleElement }>();
+// the canvas transform. Move the scale across that boundary and keep the story
+// at its layout width. The stage clips the iframe to its painted area.
+const scales = new WeakMap<Document, { scale: number; style: HTMLStyleElement; iframe: HTMLIFrameElement }>();
 
 /** CoLab stores points in story pixels, independent of how the preview is drawn. */
 export function pickerScale(doc: Document | null): number {
   return (doc && scales.get(doc)?.scale) ?? 1;
 }
 
+/** The stage retains the story's CSS dimensions even when the paint area grows. */
+export function storyViewport(iframe: HTMLIFrameElement) {
+  const box = pickerScale(iframe.contentDocument) > 1 ? (iframe.parentElement ?? iframe) : iframe;
+  return { width: box.clientWidth, height: box.clientHeight };
+}
+
 /** Measure or reveal content in layout pixels, restoring the scale before paint. */
 export function withoutPickerScale<T>(doc: Document, measure: () => T): T {
-  const style = scales.get(doc)?.style;
-  if (!style || style.disabled) return measure();
+  const state = scales.get(doc);
+  if (!state || state.style.disabled) return measure();
+  const { style, iframe, scale } = state;
+  const { width, height } = iframe.style;
+  if (scale > 1) {
+    iframe.style.width = '';
+    if (height !== '0px') iframe.style.height = '';
+  }
   style.disabled = true;
   try {
     return measure();
   } finally {
+    if (scale > 1) {
+      iframe.style.width = width;
+      iframe.style.height = height;
+    }
     style.disabled = false;
   }
 }
@@ -29,6 +46,14 @@ export function syncPickerScale(iframe: HTMLIFrameElement, doc: Document): () =>
 
   const style = doc.createElement('style');
   const html = doc.documentElement;
+  const enlarge = nativePicking(iframe.ownerDocument);
+  let unchanged: (() => boolean) | undefined;
+  let previousInverse = 0;
+  let layoutWidth = 0;
+  const restoreSize = () => {
+    iframe.style.removeProperty('width');
+    iframe.style.removeProperty('height');
+  };
   let rootStyle: CSSStyleDeclaration;
   let fixedStyle: CSSStyleDeclaration;
   let fixed: HTMLElement[] | undefined;
@@ -52,6 +77,8 @@ export function syncPickerScale(iframe: HTMLIFrameElement, doc: Document): () =>
   };
 
   const reset = () => {
+    if (pickerScale(doc) > 1) restoreSize();
+    unchanged = undefined;
     if (!scales.delete(doc)) return;
     iframe.removeAttribute('data-story-frame-scaled');
     win.removeEventListener('scroll', position);
@@ -64,9 +91,16 @@ export function syncPickerScale(iframe: HTMLIFrameElement, doc: Document): () =>
 
   const sync = () => {
     const inverse = Number(canvas.style.getPropertyValue('--colab-unzoom'));
-    if (!Number.isFinite(inverse) || inverse <= 1) return reset();
+    if (previousInverse === inverse) return;
+    previousInverse = inverse;
+    if (!Number.isFinite(inverse) || inverse <= 0 || inverse === 1 || (inverse < 1 && !enlarge)) return reset();
     const scale = 1 / inverse;
-    if (pickerScale(doc) === scale) return;
+    if (scale > 1 && pickerScale(doc) <= 1) {
+      if (iframe.style.width || iframe.style.height || win.scrollX || win.scrollY) return reset();
+      layoutWidth = iframe.clientWidth;
+      unchanged = watchPickerBreakpoints(doc);
+      if (!unchanged || !layoutWidth) return reset();
+    }
     if (!scales.has(doc)) {
       // Changing the origin would also move an author's transform.
       if (iframe.style.scale || iframe.style.transformOrigin || iframe.style.transform) return;
@@ -93,8 +127,21 @@ export function syncPickerScale(iframe: HTMLIFrameElement, doc: Document): () =>
     } else {
       rootStyle.scale = String(scale);
     }
-    scales.set(doc, { scale, style });
+    if (pickerScale(doc) > 1 && scale < 1) {
+      restoreSize();
+      unchanged = undefined;
+      rootStyle.width = '';
+      rootStyle.height = '100%';
+    }
+    scales.set(doc, { scale, style, iframe });
     iframe.style.scale = String(inverse);
+    if (scale > 1) {
+      // Keep line lengths independent of fractional viewport rounding.
+      rootStyle.width = layoutWidth + 'px';
+      rootStyle.height = inverse * 100 + '%';
+      iframe.style.width = iframe.style.height = scale * 100 + '%';
+      if (!unchanged?.()) reset();
+    }
   };
   sync();
   canvas.addEventListener(CANVAS_MOVED_EVENT, sync);
