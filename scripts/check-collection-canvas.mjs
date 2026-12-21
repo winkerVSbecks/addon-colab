@@ -632,13 +632,37 @@ const loaded = s.items.filter((item) => item.iframe).length;
 check('with 30 stories at 100% only stories near the view have an iframe', loaded > 0 && loaded < 30, loaded);
 await preview.locator('[data-colab-canvas]').focus();
 for (let i = 0; i < 30; i += 1) await page.keyboard.press('Shift+ArrowUp');
-await page.waitForTimeout(1500);
-s = await state(page);
-check(
-  'panned far away, every story unloads',
-  s.items.every((item) => !item.iframe),
-  s.items.filter((i) => i.iframe).length,
-);
+// Unloading is not instant (observers, queue), so poll rather than wait a fixed time (#79). A paused
+// story with no overview image may stay loaded on purpose as a bounded "paused return"
+// (paused-return.ts: 6 ordinary, 14 detail), marked data-colab-paused-return; anything else must go.
+const leftovers = () =>
+  inPage(page, (doc) =>
+    [...doc.querySelectorAll('[data-colab-item]')]
+      .filter((el) => el.querySelector('iframe'))
+      .map((el) => {
+        const frame = el.querySelector('[data-colab-paint]');
+        const view = el.querySelector('[data-story-frame-status]');
+        return {
+          id: el.getAttribute('data-colab-item'),
+          pausedReturn: frame?.getAttribute('data-colab-paused-return') ?? null,
+          paint: frame?.getAttribute('data-colab-paint') ?? null,
+          inView: frame?.hasAttribute('data-colab-in-view') ?? false,
+          status: view?.getAttribute('data-story-frame-status') ?? null,
+          live: view?.getAttribute('data-story-frame-live') ?? null,
+        };
+      }),
+  );
+const unloaded = (list) => {
+  const ordinary = list.filter((f) => f.pausedReturn === '').length;
+  const detail = list.filter((f) => f.pausedReturn === 'detail').length;
+  return list.every((f) => f.pausedReturn !== null) && ordinary <= 6 && detail <= 14;
+};
+let left = await leftovers();
+for (const deadline = Date.now() + 15000; !unloaded(left) && Date.now() < deadline; ) {
+  await page.waitForTimeout(250);
+  left = await leftovers();
+}
+check('panned far away, every story unloads (bar bounded paused returns)', unloaded(left), left);
 const t0 = Date.now();
 await page.keyboard.press('Shift+Digit1');
 await page.waitForTimeout(250);
