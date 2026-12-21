@@ -596,7 +596,7 @@ export const CanvasSurface = forwardRef<CanvasHandle, CanvasSurfaceProps>(functi
 
   const stopPan = useRef<(() => void) | null>(null);
   const beginPan = useCallback(
-    (event: PointerEvent, anywhere: boolean, onBackground: boolean, child?: Window) => {
+    (event: PointerEvent, anywhere: boolean, onBackground: boolean, child?: Window, onTap?: () => void) => {
       const root = rootRef.current!;
       if (stopPan.current) return;
       // Pointer deselection is not keyboard navigation. Leave the tab stop in
@@ -636,7 +636,10 @@ export const CanvasSurface = forwardRef<CanvasHandle, CanvasSurfaceProps>(functi
         setPanning(false);
       };
       const onEnd = (end: PointerEvent) => {
-        if (end.pointerId === pointerId) stop();
+        if (end.pointerId !== pointerId) return;
+        stop();
+        // A press that ended without moving is a tap, not a pan.
+        if (end.type === 'pointerup' && !moving) onTap?.();
       };
       stopPan.current = stop;
       const options = { capture: true, signal: life.signal };
@@ -791,7 +794,10 @@ export const CanvasSurface = forwardRef<CanvasHandle, CanvasSurfaceProps>(functi
       });
       return;
     }
-    beginPan(event.nativeEvent, anywhere, onBackground);
+    // Touch on the background pans instead of drawing a selection rectangle, so a tap there clears the
+    // selection the way a mouse click does (#72).
+    const tap = !anywhere && onMarquee && event.pointerType === 'touch' ? () => onMarquee([], false) : undefined;
+    beginPan(event.nativeEvent, anywhere, onBackground, undefined, tap);
   };
 
   // Keys: arrows pan while the canvas itself has focus; + − 0 Shift+1 zoom anywhere on it outside text boxes.
