@@ -6,12 +6,14 @@
 //   Putting the label back attaches both pins to the button again;
 // - a frame far from view unloads (no iframe), its header still shows its thread count, and when it
 //   is scrolled back and loads again its pin is back on the element.
+// Stories start paused (as a deliberate Pause) and Comments is turned on, so pins show.
 // Rewrites the fixture and puts it back, also when the check fails.
 // Run with `pnpm check:browser collection-comments-reload`.
 import { readFileSync, writeFileSync } from 'node:fs';
 
-import { COLLECTION_URL, check, done, launch, waitForCollection } from './collection-lib.mjs';
+import { COLLECTION_URL, check, done, launch, savedPaused, waitForCollection } from './collection-lib.mjs';
 import {
+  commentMode,
   elementPinCheck,
   pins,
   showItem,
@@ -77,6 +79,55 @@ await writeCommentCollection({
 });
 
 const { browser, page, errors } = await launch({ dpr: 1, width: 1440, height: 900 });
+// Every story starts paused (a deliberate Pause): without it stories become interactive (Auto) once
+// the canvas settles, and the check needs a frozen frame next to the one it makes Live.
+await savedPaused(page);
+// Two kinds of console noise come with a hot update, both from Storybook rather than CoLab (#67):
+// - It reloads every paused frame (frozen-update.ts) while Storybook's preview in the outgoing
+//   document is fetching index.json for the same update. Storybook logs the aborted fetch as
+//   "Error loading story index:" then "TypeError: Failed to fetch" (with or without a stack). Each
+//   aborted index.json fetch in a paused frame excuses one such pair.
+// - Storybook's React renderer re-renders the collection story inside an async act(), which sets
+//   IS_REACT_ACT_ENVIRONMENT for the whole document (about a second, starting a second or more after
+//   the write), so a comment layer updating from a frame's load event meanwhile gets React's "not
+//   wrapped in act(...)" warning. Excused for FrameComments within 8 seconds of a write.
+// Any other error, or the same ones at another time, still fails the check.
+let abortedIndexFetches = 0;
+page.on('requestfailed', (request) => {
+  const frame = request.frame().url();
+  if (new URL(request.url()).pathname === '/index.json' && new URL(frame).searchParams.get('freeze') === 'finished')
+    abortedIndexFetches += 1;
+});
+const writes = [];
+const writeFixture = (text) => {
+  writes.push(Date.now());
+  writeFileSync(FIXTURE, text);
+};
+const isActWarning = (text) => text.includes('not wrapped in act(') && text.includes('FrameComments');
+let actWarningsNearWrites = 0;
+page.on('console', (message) => {
+  const now = Date.now();
+  if (
+    message.type() === 'error' &&
+    isActWarning(message.text()) &&
+    writes.some((at) => now - at >= 0 && now - at < 8000)
+  )
+    actWarningsNearWrites += 1;
+});
+const unexcused = () => {
+  let headers = abortedIndexFetches,
+    causes = abortedIndexFetches,
+    acts = actWarningsNearWrites;
+  return errors.list().filter((text) => {
+    if (headers > 0 && text === 'Error loading story index:') return ((headers -= 1), false);
+    const fetchFailed =
+      text === 'TypeError: Failed to fetch' ||
+      (text.startsWith('TypeError: Failed to fetch\n') && text.includes('getStoryIndexFromServer'));
+    if (causes > 0 && fetchFailed) return ((causes -= 1), false);
+    if (acts > 0 && isActWarning(text)) return ((acts -= 1), false);
+    return true;
+  });
+};
 const preview = page.frameLocator('#storybook-preview-iframe');
 const SAVE = { selector: 'button', text: 'Save draft' };
 
@@ -109,6 +160,8 @@ try {
     return frame.hasAttribute('data-story-frame-live') && frame.getAttribute('data-story-frame-status') === 'ready';
   });
   await page.waitForTimeout(500);
+  // Pins show only while Comments is on.
+  if (!(await commentMode(page))) await preview.locator('[data-colab-comments-toggle]').click();
 
   for (const id of ['frozen', 'live', 'button']) {
     await showItem(page, id);
@@ -125,7 +178,7 @@ try {
   await showItem(page, 'frozen');
   await mark('frozen');
   await mark('live');
-  writeFileSync(FIXTURE, ORIGINAL.replace(LABEL_LINE, "const HOT_LABEL = 'Publish now';"));
+  writeFixture(ORIGINAL.replace(LABEL_LINE, "const HOT_LABEL = 'Publish now';"));
   await page.waitForFunction(
     () => {
       const doc = document.querySelector('#storybook-preview-iframe').contentDocument;
@@ -155,7 +208,7 @@ try {
     );
   }
 
-  writeFileSync(FIXTURE, ORIGINAL);
+  writeFixture(ORIGINAL);
   await page.waitForFunction(
     () => {
       const doc = document.querySelector('#storybook-preview-iframe').contentDocument;
@@ -201,7 +254,7 @@ try {
   const back = await elementPinCheck(page, 'thread-button', 'button', { selector: 'button', text: 'Button' });
   check('loaded again, its pin is back on the element', back.ok, back);
 
-  check('no page errors', errors.length === 0, errors.list?.() ?? errors);
+  check('no page errors', unexcused().length === 0, unexcused());
 } finally {
   writeFileSync(FIXTURE, ORIGINAL);
   await browser.close();
