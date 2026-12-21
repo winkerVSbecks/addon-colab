@@ -285,7 +285,7 @@ Stories re-render, so a pin has to find its element again each time. A pin stays
 
 A pin can attach to the wrong element when:
 
-- Numbered repeated groups ("Passenger 1", "Passenger 2", "Passenger 3") renumber after one is removed: pins on the groups below shift by one group.
+- Numbered repeated groups ("Passenger 1", "Passenger 2", "Passenger 3") are removed and added in the same render, so the count stays the same while the numbers move. When the count changes, pins on numbered groups detach rather than shift to the next group.
 - A unique element is replaced by another with the same role and name elsewhere: the next tab's "Save", the next wizard step's "Next", another row's open-menu "Delete", or a dialog's "Close" after a banner's "Close" is dismissed. The pin follows it.
 - Identical look-alikes have nothing to tell them apart, and one is removed while another is added in the same render.
 - The pinned element goes away and a look-alike takes over its exact class.

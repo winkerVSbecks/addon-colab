@@ -610,6 +610,30 @@ function distinguishingContext(element: Element, root: Element, lookAlikes: Elem
   return undefined;
 }
 
+/**
+ * Whether `context` is a group's number rather than what it is: "Passenger 2" among "Passenger 1",
+ * "Passenger 3"… Each look-alike is inside an ancestor whose text is `context` but for one run of
+ * digits, and those numbers count up from 0 or 1. Such a context names a position, which the
+ * groups below a removed one take over when they renumber, so it only tells look-alikes apart
+ * while none is added or removed. Real labels that hold digits ("Order 1234") do not count up.
+ */
+function isNumberedContext(context: string, lookAlikes: Element[], root: Element, memo: Map<Element, string>): boolean {
+  if (!/\d/.test(context) || lookAlikes.length < 2) return false;
+  const shape = (text: string) => text.replace(/\d+/g, '#');
+  const want = shape(context);
+  const runs = lookAlikes.map((element) =>
+    ancestorTexts(element, root, memo)
+      .find((text) => shape(text) === want)
+      ?.match(/\d+/g),
+  );
+  if (runs.some((run) => !run)) return false;
+  const columns = runs[0]!.map((_, column) => runs.map((run) => run![column]!));
+  const differing = columns.filter((column) => new Set(column).size > 1);
+  if (differing.length !== 1) return false;
+  const numbers = differing[0]!.map(Number).sort((a, b) => a - b);
+  return (numbers[0] === 0 || numbers[0] === 1) && numbers.every((n, i) => n === numbers[0]! + i);
+}
+
 function elementsWithIdentity(root: Element, target: Omit<TargetIdentity, 'selector'>): Element[] {
   return [...root.querySelectorAll('*')].filter((element) => hasIdentity(element, target));
 }
@@ -700,7 +724,9 @@ type ResolvedTarget =
  *   enough on its own only when the element had no look-alikes when pinned (no `lookAlikes`).
  * - **Context**: when look-alikes existed and an ancestor's text told the element apart, the
  *   element must still be inside an ancestor with that text, however many look-alikes are left
- *   (filtering a list down to Row D does not make Row D's "Delete" Row C's).
+ *   (filtering a list down to Row D does not make Row D's "Delete" Row C's). A context that is a
+ *   group's number (`isNumberedContext`: "Passenger 2" among "Passenger 1", "Passenger 3") is a
+ *   position, so it only counts while the number of look-alikes is what it was.
  * - **Selector**: when look-alikes existed and nothing but the selector told them apart, only the
  *   selector's element can be the one, never one found by searching. A positional selector
  *   (`button:nth-of-type(1)`) only counts while the number of look-alikes is what it was: once one
@@ -734,10 +760,16 @@ export function resolveTarget(root: Element, target: TargetIdentity): ResolvedTa
   const lookAlikes = elementsWithIdentity(root, target);
   const { context } = target;
   const hadLookAlikes = context !== undefined || (target.lookAlikes ?? 1) > 1;
+  // A group number ("Passenger 2") is a position: once a group is added or removed, the others renumber.
+  const contextMoved =
+    context !== undefined &&
+    target.lookAlikes !== undefined &&
+    lookAlikes.length !== target.lookAlikes &&
+    isNumberedContext(context, lookAlikes, root, memo);
 
   const hasEvidence = (element: Element, viaSelector: boolean): boolean => {
     if (!lookAlikes.includes(element)) return false;
-    if (context !== undefined) return inContext(element, root, context, memo);
+    if (context !== undefined) return !contextMoved && inContext(element, root, context, memo);
     if (!hadLookAlikes) return true;
     // Look-alikes and no context: only the selector's own element, and a position only while the set is unchanged.
     if (!viaSelector) return false;
