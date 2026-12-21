@@ -18,6 +18,7 @@ import {
   MIN_VIEWPORT_WIDTH,
   type Position,
   type ViewportChoice,
+  anchoredStoryId,
   authorSchema,
   collectionDescriptionSchema,
   collectionNameSchema,
@@ -29,6 +30,7 @@ import {
   threadStatusSchema,
 } from '../../collection-file';
 import { collectionStoryId } from '../../collection-entry';
+import type { UnplacedAnchor } from '../../channel';
 import { parseViewportInput, viewportSize } from '../../viewports';
 import { readingOrder } from '../../collection-page/canvas/canvas-geometry';
 import { CollectionStoreError, type CollectionStore } from '../collection-store';
@@ -85,6 +87,7 @@ Layout: update_collection { view: "grid" | "rows" | "columns" } arranges the sto
 Viewports: stories render at their own Storybook viewport when they set one. update_collection { viewport } sets one for every other story (a viewport name from the project's Storybook viewport list, or a width in pixels; null = the default, 480px wide), and set_story_viewport sets one for a single story, ahead of its own. update_collection { viewport, applyToAll: true } also clears every story's set_story_viewport choice in the same write, so the viewport reaches every story except those whose story file sets one (this is what the collection toolbar's viewport menu does). Use them when the user wants stories at a device size or a breakpoint.
 
 Ask the user something about a story or an element: start_thread anchored to the story ({ type: "story", itemId }) or an element ({ type: "element", itemId, target: { selector, ... } }). The user answers in the thread on the collection page. An element thread is pinned only to the one element its selector matches: check location.match with list_threads once the collection is open (matched, ambiguous with the number of matches, missing, or unchecked), and if it is not "matched", start a new thread with a more specific selector.
+Comment on any story, in a collection or not: give the anchor a storyId in place of itemId ({ type: "story", storyId } or { type: "element", storyId, target: { selector } }). Without collectionId the thread goes to the one collection that contains the story, or to the Inbox collection (id "inbox") when none does; a story in several collections needs collectionId. list_threads { storyId } lists one story's threads from every collection.
 
 Work through feedback: list_threads with waitingOn "agent" (open threads whose last message is from the user) → find the code from each thread's location (storyFile, storyId, selector, html, text, role/name, context) → fix it → reply_to_thread to say what changed → resolve_thread when done. waitingOn "user" lists the threads where you are waiting for an answer.
 
@@ -96,6 +99,13 @@ const collectionId = z
   .describe('Collection id from list_collections or create_collection, e.g. "design-review".');
 const shortId = z.string().min(1).max(100);
 const itemIdInput = shortId.describe('Item id of a story in this collection (stories[].itemId from get_collection).');
+const anchorStoryIdInput = z
+  .string()
+  .min(1)
+  .max(500)
+  .describe(
+    'Story id, e.g. "example-button--primary" (from find_stories), in place of itemId: comment on any story, in a collection or not. With collectionId, the thread goes on the story\'s first item there. Without it, the thread goes to the one collection that contains the story, or, when none does, to the Inbox collection (id "inbox"), which is created and given the story as needed. A story in several collections needs collectionId.',
+  );
 const threadIdInput = shortId.describe('Thread id from list_threads or get_collection.');
 const body = messageBodySchema;
 const viewportInput = z
@@ -132,7 +142,8 @@ type StoryInput = z.infer<typeof storyInput>;
 const elementAnchorInput = z
   .object({
     type: z.literal('element'),
-    itemId: itemIdInput,
+    itemId: itemIdInput.optional(),
+    storyId: anchorStoryIdInput.optional(),
     target: elementTargetSchema
       .extend({
         storyId: z.string().min(1).optional(),
@@ -146,15 +157,18 @@ const elementAnchorInput = z
         'The element: a CSS selector relative to the story root that matches exactly it, plus what you know of its html, text, role and accessible name. A selector alone is enough when it matches exactly one element: the collection page pins the thread there and fills in the rest. With several matches (or none) the thread is pinned to no element and shows on its story. The collection page cannot be checked from here: once the collection is open, check the thread\'s location.match with list_threads or get_collection, and if it is "ambiguous" (location.match.matches elements) or "missing", start a new thread with a selector that matches only the element you mean (add a class, attribute, :nth-child or a parent). Copy the whole location of an existing element thread to pin to the same element. storyId, title and importPath default to the item\'s story.',
       ),
   })
-  .describe('Pin to one DOM element inside a story.');
+  .describe('Pin to one DOM element inside a story. Give itemId (with collectionId) or storyId.');
 const storyAnchorInput = z
   .object({
     type: z.literal('story'),
-    itemId: itemIdInput,
+    itemId: itemIdInput.optional(),
+    storyId: anchorStoryIdInput.optional(),
     x: z.number().nonnegative().optional().describe("Offset from the story's left edge; give with y."),
     y: z.number().nonnegative().optional().describe("Offset from the story's top edge; give with x."),
   })
-  .describe('Pin to a whole story (a question or remark about the story, not one element).');
+  .describe(
+    'Pin to a whole story (a question or remark about the story, not one element). Give itemId (with collectionId) or storyId.',
+  );
 const collectionAnchorInput = z
   .object({ type: z.literal('collection') })
   .describe('About the collection as a whole, not one story (e.g. what the collection is missing).');
@@ -169,6 +183,8 @@ const anchorInput = z.discriminatedUnion('type', [
   sameAsAnchorInput,
 ]);
 type AnchorInput = z.infer<typeof anchorInput>;
+type StoryAnchorInput = Extract<AnchorInput, { type: 'element' | 'story' }>;
+type StoryAnchor = Extract<Anchor, { type: 'element' | 'story' }>;
 
 class ToolInputError extends Error {}
 
@@ -238,6 +254,55 @@ export function createColabMcpServer({
         ? "This is the project's Storybook viewport list; viewports without a pixel width (such as 100%) are left out."
         : "This is Storybook's default list: no collection page has reported this project's own list since Storybook started (open any collection to report it)."
     }`;
+  };
+  /**
+   * Which collection a start_thread anchor goes to, with the item it names. An anchor with an itemId
+   * stays in `collectionId`. One with only a story id goes on the story's first item in `collectionId`,
+   * or without one in the only collection that contains the story; `collectionId: null` is the Inbox,
+   * for a story in no collection. A story in several collections needs `collectionId`.
+   */
+  const placeAnchor = async (
+    anchor: AnchorInput,
+    id: string | undefined,
+  ): Promise<{ collectionId: string; anchor: AnchorInput } | { collectionId: null; storyId: string }> => {
+    if ((anchor.type === 'story' || anchor.type === 'element') && anchor.itemId === undefined) {
+      const targetStoryId = anchor.type === 'element' ? anchor.target.storyId : undefined;
+      const storyId = anchor.storyId ?? targetStoryId;
+      if (storyId === undefined) {
+        throw new ToolInputError(
+          'give anchor.itemId (a story item in collectionId) or anchor.storyId (any story in Storybook)',
+        );
+      }
+      if (targetStoryId !== undefined && targetStoryId !== storyId) {
+        throw new ToolInputError(`anchor.target.storyId "${targetStoryId}" does not match anchor.storyId "${storyId}"`);
+      }
+      if (id !== undefined) {
+        const item = (await store.get({ id })).items.find((candidate) => candidate.storyId === storyId);
+        if (!item) {
+          throw new ToolInputError(
+            `story "${storyId}" is not in collection "${id}"; add it with add_stories, or leave out collectionId to use the collection that contains it or the Inbox`,
+          );
+        }
+        return { collectionId: id, anchor: { ...anchor, itemId: item.id } };
+      }
+      const containing = (await store.findStory({ storyId })).collections.filter(({ itemIds }) => itemIds.length);
+      if (containing.length === 0) return { collectionId: null, storyId };
+      if (containing.length > 1) {
+        throw new ToolInputError(
+          `story "${storyId}" is in ${containing.length} collections: ${containing.map(({ id: cid, name }) => `${cid} (${name})`).join(', ')}; give collectionId to choose one`,
+        );
+      }
+      const [only] = containing;
+      return { collectionId: only!.id, anchor: { ...anchor, itemId: only!.itemIds[0]! } };
+    }
+    if (id === undefined) {
+      throw new ToolInputError(
+        anchor.type === 'story' || anchor.type === 'element'
+          ? 'give collectionId with anchor.itemId, or give anchor.storyId in place of anchor.itemId to comment on a story without naming a collection'
+          : `give collectionId: a "${anchor.type}" anchor is about a collection; only a story or element anchor with a storyId can go without one`,
+      );
+    }
+    return { collectionId: id, anchor };
   };
   const threadResult = async (thread: CollectionFile['threads'][number], collection: CollectionFile) => ({
     ...summarizeThread(thread, collection, (await readIndex()).lookup, matchOf),
@@ -587,9 +652,17 @@ export function createColabMcpServer({
     {
       title: 'List threads',
       description:
-        'Lists discussion threads, oldest first, in one collection or in all collections. Each thread says who started it, who spoke last (lastAuthor) and, when open, who is expected to answer (waitingOn: the other side). Its location says what it is about: for an element, the story id, story file (storyFile), CSS selector relative to the story root, HTML snippet, text, role/name and, for an element in a repeated row or list, context (the text of its row), which is enough to find the code, plus match: whether a collection page or story page found its element (matched; ambiguous with matches = how many elements the selector matches, so the pin is on none of them; missing = no element matches, its role differs, or it is gone or hidden (takes no space); unchecked = no page has looked for the element since Storybook started); for a story, the story id and story file; type "collection" for a thread about the collection as a whole. A missing or ambiguous match means the pin is detached: its target no longer identifies an element (often because its text changed), so find the element in the code before acting on the selector, and say so in a reply; the user can re-pin the thread from the story page. Replies are included.',
+        'Lists discussion threads, oldest first, in one collection or in all collections, optionally only those about one story (storyId). Each thread says who started it, who spoke last (lastAuthor) and, when open, who is expected to answer (waitingOn: the other side). Its location says what it is about: for an element, the story id, story file (storyFile), CSS selector relative to the story root, HTML snippet, text, role/name and, for an element in a repeated row or list, context (the text of its row), which is enough to find the code, plus match: whether a collection page or story page found its element (matched; ambiguous with matches = how many elements the selector matches, so the pin is on none of them; missing = no element matches, its role differs, or it is gone or hidden (takes no space); unchecked = no page has looked for the element since Storybook started); for a story, the story id and story file; type "collection" for a thread about the collection as a whole. A missing or ambiguous match means the pin is detached: its target no longer identifies an element (often because its text changed), so find the element in the code before acting on the selector, and say so in a reply; the user can re-pin the thread from the story page. Replies are included.',
       inputSchema: {
         collectionId: collectionId.optional().describe('Only this collection. Omit for all collections.'),
+        storyId: z
+          .string()
+          .min(1)
+          .max(500)
+          .optional()
+          .describe(
+            'Only threads about this story or an element in it, e.g. "example-button--primary", in every collection (or in collectionId), including threads whose story was taken out of its collection. Omit for every story; collection-wide threads are left out when given.',
+          ),
         status: threadStatusSchema.optional().describe('"open" or "resolved". Omit for both.'),
         author: authorSchema
           .optional()
@@ -602,7 +675,7 @@ export function createColabMcpServer({
       },
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
-    ({ collectionId: id, status, author, waitingOn }) =>
+    ({ collectionId: id, storyId, status, author, waitingOn }) =>
       run(async () => {
         const ids = id ? [id] : (await store.list()).collections.map((collection) => collection.id);
         const { lookup } = await readIndex();
@@ -617,6 +690,7 @@ export function createColabMcpServer({
             throw error;
           }
           for (const thread of collection.threads) {
+            if (storyId !== undefined && anchoredStoryId(thread.anchor) !== storyId) continue;
             if (status && thread.status !== status) continue;
             if (author && thread.author !== author) continue;
             if (waitingOn && (thread.status !== 'open' || lastMessage(thread).author === waitingOn)) continue;
@@ -636,9 +710,13 @@ export function createColabMcpServer({
     {
       title: 'Start a thread',
       description:
-        'Starts an open thread, written by the agent, in a collection: a question for the user or a remark. It appears on an open collection page immediately and waits on the user. Anchor it to a whole story ({ type: "story", itemId, optional x/y offset }), an element inside a story ({ type: "element", itemId, target: { selector, html, text, role, name } }), the collection as a whole ({ type: "collection" }) or the same place as an existing thread ({ type: "sameAs", threadId }). Returns the thread and the collection link (url). An element thread pins only to the one element its selector matches, never to one of several: its location.match is "unchecked" until a collection page shows the story, then "matched", "ambiguous" (with matches) or "missing"; check it with list_threads and re-anchor with a more specific selector if it is not "matched".',
+        'Starts an open thread, written by the agent, in a collection: a question for the user or a remark. It appears on an open collection page and the story\'s page immediately and waits on the user. Anchor it to a whole story ({ type: "story", itemId, optional x/y offset }), an element inside a story ({ type: "element", itemId, target: { selector, html, text, role, name } }), the collection as a whole ({ type: "collection" }) or the same place as an existing thread ({ type: "sameAs", threadId }). To comment on any story, in a collection or not, give the story anchor or element anchor a storyId in place of itemId: with collectionId the thread goes on that collection\'s item for the story; without it, it goes to the one collection that contains the story, or to the Inbox collection (id "inbox", created and given the story as needed) when none does; a story in several collections needs collectionId. Returns the thread, its collectionId and the collection link (url). An element thread pins only to the one element its selector matches, never to one of several: its location.match is "unchecked" until a collection page shows the story, then "matched", "ambiguous" (with matches) or "missing"; check it with list_threads and re-anchor with a more specific selector if it is not "matched".',
       inputSchema: {
-        collectionId,
+        collectionId: collectionId
+          .optional()
+          .describe(
+            'Collection id from list_collections or create_collection, e.g. "design-review". Required, except with an anchor that names a storyId (see anchor).',
+          ),
         body: body.describe(
           `The message, e.g. a question for the user. At most ${MAX_MESSAGE_LENGTH.toLocaleString('en-US')} characters.`,
         ),
@@ -648,14 +726,32 @@ export function createColabMcpServer({
     },
     ({ collectionId: id, body: text, anchor }) =>
       run(async () => {
-        const collection = await store.get({ id });
+        const index = await readIndex();
+        const placed = await placeAnchor(anchor, id);
+        if (placed.collectionId === null) {
+          const { storyId } = placed;
+          if (!index.available) throw indexUnavailable();
+          if (!index.lookup(storyId)) {
+            throw new ToolInputError(
+              `story "${storyId}" is in no collection and not in Storybook's index, so it can't be added to the Inbox; find the story id with find_stories`,
+            );
+          }
+          // The store adds the story to the Inbox and names its item under the collection's lock.
+          const unplaced: Partial<StoryAnchor> = anchorOnStory(
+            anchor as StoryAnchorInput,
+            { id: 'pending', storyId },
+            index.lookup,
+          );
+          delete unplaced.itemId;
+          const { thread, collection } = await store.addInboxThread({
+            thread: { author: 'agent', body: text, anchor: unplaced as UnplacedAnchor },
+          });
+          return threadResult(thread, collection);
+        }
+        const collection = await store.get({ id: placed.collectionId });
         const { thread, collection: updated } = await store.addThread({
-          collectionId: id,
-          thread: {
-            author: 'agent',
-            body: text,
-            anchor: resolveAnchor(anchor, collection, (await readIndex()).lookup),
-          },
+          collectionId: placed.collectionId,
+          thread: { author: 'agent', body: text, anchor: resolveAnchor(placed.anchor, collection, index.lookup) },
         });
         return threadResult(thread, updated);
       }),
@@ -775,8 +871,40 @@ function checkStories(
 /** Turns the agent's anchor input into a stored anchor, checking it against the collection. */
 function resolveAnchor(input: AnchorInput, collection: CollectionFile, lookup: StoryLookup): Anchor {
   switch (input.type) {
+    case 'element':
+    case 'story': {
+      if (input.itemId === undefined) throw new ToolInputError('give anchor.itemId or anchor.storyId');
+      return anchorOnStory(input, findItem(collection, input.itemId), lookup);
+    }
+    case 'collection':
+      return { type: 'collection' };
+    case 'sameAs': {
+      const existing = collection.threads.find((thread) => thread.id === input.threadId);
+      if (!existing) {
+        throw new ToolInputError(`no thread "${input.threadId}" in collection "${collection.id}"`);
+      }
+      return existing.anchor;
+    }
+  }
+}
+
+/**
+ * A story or element anchor on `item` (a story item, or a stand-in for one before a story is added
+ * to the Inbox), checking that any story id it names is the item's and filling in the element's story
+ * details from the index.
+ */
+function anchorOnStory(
+  input: StoryAnchorInput,
+  item: { id: string; storyId: string },
+  lookup: StoryLookup,
+): StoryAnchor {
+  if (input.storyId !== undefined && input.storyId !== item.storyId) {
+    throw new ToolInputError(
+      `anchor.storyId "${input.storyId}" does not match item "${item.id}", which shows "${item.storyId}"`,
+    );
+  }
+  switch (input.type) {
     case 'element': {
-      const item = findItem(collection, input.itemId);
       const { storyId = item.storyId, title, importPath, html = '', text = '', ...rest } = input.target;
       if (storyId !== item.storyId) {
         throw new ToolInputError(
@@ -798,7 +926,6 @@ function resolveAnchor(input: AnchorInput, collection: CollectionFile, lookup: S
       };
     }
     case 'story': {
-      const item = findItem(collection, input.itemId);
       if ((input.x === undefined) !== (input.y === undefined)) {
         throw new ToolInputError('anchor.x and anchor.y must be given together');
       }
@@ -808,15 +935,6 @@ function resolveAnchor(input: AnchorInput, collection: CollectionFile, lookup: S
         storyId: item.storyId,
         ...(input.x !== undefined && input.y !== undefined ? { x: input.x, y: input.y } : {}),
       };
-    }
-    case 'collection':
-      return { type: 'collection' };
-    case 'sameAs': {
-      const existing = collection.threads.find((thread) => thread.id === input.threadId);
-      if (!existing) {
-        throw new ToolInputError(`no thread "${input.threadId}" in collection "${collection.id}"`);
-      }
-      return existing.anchor;
     }
   }
 }
