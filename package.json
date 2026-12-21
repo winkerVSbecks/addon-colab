@@ -59,7 +59,8 @@
     "test": "vitest run",
     "test:stories": "vitest run --config vitest.stories.config.ts",
     "test:watch": "vitest",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "verify:overview": "node scripts/verify-overview.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^9.36.0",
