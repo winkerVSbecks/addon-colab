@@ -1,6 +1,7 @@
 // Going from a collection to a story and back (issue #38):
 // - the page comes back without reloading: the collection shows at once, the story frames that had
-//   rendered are the same documents (not booted again), and the pan and zoom are where they were;
+//   rendered are the same documents (not booted again), and the pan and zoom are where they were, also
+//   when they were changed on the tab's first visit (#69);
 // - while a story is shown, the kept page is hidden and inert: nothing of it shows or takes the
 //   pointer, and its keys (C, J, K, Space) do nothing on the story's page;
 // - a change to the collection file while a story is shown is on the page when you come back;
@@ -153,10 +154,18 @@ try {
     { timeout: 30000, polling: 16 },
   );
   const firstVisit = Date.now() - started;
+  // Move the camera away from the first-visit fit, so coming back has a view of its own to keep
+  // (#69: Back used to return at 100% on a tab's first visit).
+  const preview = page.frameLocator('#storybook-preview-iframe');
+  const fitted = (await pageState(page)).transform;
+  await preview.locator('[data-colab-zoom="out"]').click();
+  await preview.locator('[data-colab-canvas]').focus();
+  for (let i = 0; i < 2; i += 1) await page.keyboard.press('Shift+ArrowLeft');
   await page.waitForTimeout(500);
   const before = await pageState(page);
   const marked = await markFrames(page);
   console.log(`  first visit: ${firstVisit} ms (${before.ready} frames rendered)`);
+  check('the camera moved off the first-visit fit', before.transform !== fitted, { fitted, moved: before.transform });
   check('the first visit renders the stories in view', before.ready > 0 && marked >= before.ready, { before, marked });
 
   // To a story: the kept page is hidden and inert.
