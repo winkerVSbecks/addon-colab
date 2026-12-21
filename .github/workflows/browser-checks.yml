@@ -34,7 +34,7 @@ jobs:
     env:
       CHECKS: >-
         add clip-cases comment-handoff edit external frame-geometry frame-links gestures guidance
-        inspect layout live-inspect live-zoom new-from-story paused return shortcut-focus sidebar-count
+        inspect layout live-inspect live-zoom new-from-story paused return select shortcut-focus sidebar-count
         sidebar-icon story-comments story-marks story-start tour undo viewport-reflow
     steps:
       - name: Checkout
