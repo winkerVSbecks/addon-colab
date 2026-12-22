@@ -2,6 +2,20 @@ import { setMaxListeners } from 'node:events';
 import { expect, it } from 'vitest';
 import { sharePreviewSockets } from './dev-sockets';
 
+// Node 22.12 does not expose the browser's CloseEvent.
+class CloseEvent extends Event {
+  readonly code: number;
+  readonly reason: string;
+  readonly wasClean: boolean;
+
+  constructor(type: string, init: CloseEventInit = {}) {
+    super(type, init);
+    this.code = init.code ?? 0;
+    this.reason = init.reason ?? '';
+    this.wasClean = init.wasClean ?? false;
+  }
+}
+
 class Socket extends EventTarget {
   static CONNECTING = 0;
   static OPEN = 1;
