@@ -304,7 +304,7 @@ interface ReplyProps {
   busy: boolean;
   error?: string;
   onChange: (text: string) => void;
-  onSend: () => Promise<boolean> | undefined;
+  onSend: () => Promise<boolean | undefined> | undefined;
 }
 function Reply({
   text,
@@ -339,13 +339,18 @@ function Reply({
     const messages = field.current
       ?.closest('[data-colab-discussion]')
       ?.querySelector<HTMLElement>('[data-pin-messages]');
-    (popup ? messages : row.current)?.focus({ preventScroll: true });
+    const target = popup ? messages : row.current;
+    target?.focus({ preventScroll: true });
+    return target;
   };
-  const send = () => {
-    if (disabled) return;
+  const send = (retryFocusFrom?: HTMLElement | null) => {
     const editor = field.current;
+    if (disabled || !editor) return;
     void onSend()?.then((ok) => {
-      if (ok && editor && editor.ownerDocument.activeElement === editor) focusThread();
+      const active = editor.ownerDocument.activeElement;
+      if (ok && active === editor) focusThread();
+      // Keep a failed draft ready to edit if the user is still at the focus target we chose.
+      if (ok === false && active === retryFocusFrom) editor.focus({ preventScroll: true });
     });
   };
   return (
@@ -384,8 +389,8 @@ function Reply({
           disabled={disabled}
           onClick={(event) => {
             // The button becomes disabled while saving. Keep keyboard focus in the conversation.
-            if (event.currentTarget.ownerDocument.activeElement === event.currentTarget) focusThread();
-            send();
+            const button = event.currentTarget;
+            send(button.ownerDocument.activeElement === button ? focusThread() : undefined);
           }}
         >
           <ArrowUpIcon
@@ -430,14 +435,17 @@ function useReply(thread: Thread, drafts: ReplyDrafts, onReply: RowProps['onRepl
       draft.replyId ??= newReplyId();
       draft.pending = onReply(thread.id, draft.text, draft.replyId)
         .then((ok) => {
-          if (ok && drafts.get(thread) === draft) drafts.delete(thread);
-          else if (!ok) draft.error = 'Reply not saved';
-          return ok && !drafts.get(thread);
+          if (!ok) {
+            draft.error = 'Reply not saved';
+            return drafts.get(thread) === draft ? false : undefined;
+          }
+          if (drafts.get(thread) === draft) drafts.delete(thread);
+          return drafts.get(thread) ? undefined : true;
         })
         .catch((error: unknown) => {
           // This feedback belongs to the submitted buffer, even after leaving the page.
           draft.error = error instanceof Error ? error.message : 'Reply not saved';
-          return false;
+          return drafts.get(thread) === draft ? false : undefined;
         })
         .finally(() => {
           delete draft.pending;
