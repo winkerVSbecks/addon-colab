@@ -48,7 +48,23 @@ try {
     const card = f.locator('[data-colab-discussion="logout"]');
     const focused = (target) => target.evaluate((el) => el.ownerDocument.activeElement === el);
     await pin.waitFor();
-    await page.waitForTimeout(350);
+    // Stories that finish loading resize their frames and move the pin, which decides whether the card
+    // fits. Press only once every story in view has loaded and the pin has held still for 350 ms.
+    await pin.evaluate(async (el) => {
+      const doc = el.ownerDocument;
+      const deadline = Date.now() + 15000;
+      let last = '',
+        since = Date.now();
+      while (Date.now() - since < 350) {
+        if (Date.now() > deadline) throw new Error('The stories did not settle: ' + last);
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        const { left, top } = el.getBoundingClientRect();
+        const pending = doc.querySelectorAll('[data-status="loading"], [data-status="queued"]').length;
+        const now = [left, top, pending].join();
+        if (now !== last || pending) since = Date.now();
+        last = now;
+      }
+    });
     await pin.press('Enter');
     await f.locator('[data-colab-thread="logout"]').waitFor();
     // Sample after the 240 ms canvas animation, not when the card first appears.
