@@ -24,7 +24,8 @@ export async function direct(browser, fixture, profile, colorScheme, index = 0) 
     const item = page.frameLocator('#storybook-preview-iframe').locator('[data-colab-item="' + id + '"]');
     const source = item.locator(profile === 'match' ? 'img[data-colab-photo]' : 'iframe[data-story-frame-open]');
     await source.waitFor();
-    const box = await source.boundingBox();
+    // A zoomed-out paused iframe keeps its layout width and is clipped by its stage, so measure the stage.
+    const box = await (profile === 'match' ? source : source.locator('..')).boundingBox();
     assert(Math.abs(box.width - width * zoom) < 1);
     const clip = { x: Math.round(box.x + 24), y: Math.round(box.y + 125), width: 140, height: 80 };
     const finish = await film(page, 'LIVE-01-' + width + '-' + profile + '-' + colorScheme, clip);

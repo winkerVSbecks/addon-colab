@@ -24,20 +24,28 @@ async function geometry(item, live = false) {
     const root = doc.documentElement;
     const panel = doc.querySelector('[data-scroll-panel]');
     const bottom = doc.querySelector('[data-bottom]');
+    // A zoomed-out paused story carries the canvas zoom on its root, so rects inside it are in
+    // screen pixels. Convert them to the story's CSS pixels, which the client sizes already use.
+    const zoom = Number(doc.defaultView.getComputedStyle(root).scale) || 1;
+    // The stage has the painted size of the story whichever side of the iframe carries the zoom.
+    const stage = iframe.parentElement;
     panel.scrollTop = panel.scrollHeight;
     root.scrollTop = root.scrollHeight;
     return {
       width: root.clientWidth,
       // A stable gutter reduces the content box even when the root clientWidth includes it.
-      content: bottom.getBoundingClientRect().width,
+      content: Math.round((bottom.getBoundingClientRect().width / zoom) * 1000) / 1000,
       height: root.clientHeight,
-      expected: Math.ceil(bottom.getBoundingClientRect().bottom + root.scrollTop),
+      // Rounded first, so dividing by the zoom cannot leave a sliver that ceil turns into a pixel.
+      expected: Math.ceil(Math.round((bottom.getBoundingClientRect().bottom / zoom) * 1000) / 1000 + root.scrollTop),
       scroll: root.scrollTop,
       inner: panel.scrollTop,
       overflow: root.scrollHeight - root.clientHeight,
       horizontal: root.scrollWidth - root.clientWidth,
       scrollbar: doc.defaultView.getComputedStyle(root).scrollbarWidth,
-      scale: iframe.getBoundingClientRect().width / iframe.offsetWidth,
+      scale: stage.getBoundingClientRect().width / stage.offsetWidth,
+      // What a person sees of the root: the zoom on the iframe times the zoom inside it.
+      painted: (iframe.getBoundingClientRect().width / iframe.offsetWidth) * zoom,
     };
   });
 }
@@ -107,7 +115,8 @@ try {
           s.horizontal === 0 &&
           s.scrollbar === 'auto' &&
           s.inner === 180 &&
-          Math.abs(s.scale - zoom) < 0.001,
+          Math.abs(s.scale - zoom) < 0.001 &&
+          Math.abs(s.painted - zoom) < 0.001,
         s,
       );
     }
