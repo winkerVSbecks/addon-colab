@@ -153,6 +153,7 @@ import { type CollectionGlobals, frameGlobalsParam, toolbarGlobals } from './glo
 import {
   type LayoutSnapshot,
   applyLayoutChange,
+  layoutChangeRequests,
   layoutRequests,
   mergeLayoutChange,
   snapshotLayout,
@@ -1282,7 +1283,7 @@ function LoadedPage({
       if (current.widths.get(itemId) !== width) temporary.set(itemId, width ?? null);
     }
     apply(() => next.collection);
-    const requests = layoutRequests(current.collection, next.collection);
+    const requests = layoutChangeRequests(current, from, to);
     keepWidths.current = next.widths.size && requests.length ? { widths: next.widths, target: next.collection } : null;
     (async () => {
       for (const request of requests) await send(channel, request.op, request.args);

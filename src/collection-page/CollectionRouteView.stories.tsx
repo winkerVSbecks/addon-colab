@@ -6,7 +6,8 @@ import { expect, userEvent, waitFor, within } from 'storybook/test';
 import { COLLECTION_REQUEST, COLLECTION_RESPONSE, decodeCollectionMessage, encodeCollectionMessage } from '../channel';
 import { type CollectionFile, type CollectionView as View, createCollectionFile } from '../collection-file';
 import { FRAME_SELECTED, type FrameSelection } from '../frame-selection';
-import { withLightAndDark } from '../stories-support';
+import { MediaQuery, OwnMobile } from '../../scripts/fixtures/Viewports.stories';
+import { ownViewportsFrom, withLightAndDark } from '../stories-support';
 import { CANVAS_BACKGROUND_STORAGE_KEY, resetCanvasBackgroundCache } from './canvas/canvas-background';
 import { CollectionRouteView } from './CollectionRouteView';
 import { CollectionPage } from './collection/CollectionPage';
@@ -113,6 +114,30 @@ async function expectPlacedApart(root: HTMLElement, count: number) {
   return items;
 }
 
+/** Frames load through a queue, so on a slow machine (Chromatic) they can take longer than waitFor's default 1s. */
+const LOADS = { timeout: 10000 };
+
+/** Waits until a story has rendered in its frame. */
+const expectRendered = (item: HTMLElement) =>
+  waitFor(() => {
+    expect(item.querySelector('[data-story-frame]')).toHaveAttribute('data-story-frame-status', 'ready');
+    expect(item.querySelector('iframe')?.contentDocument?.querySelector('#storybook-root > *')).toBeTruthy();
+  }, LOADS);
+
+/** Presses a handle. `by` moves the pointer this far from the press, in screen px; `release` ends the drag. */
+async function pressHandle(handle: HTMLElement) {
+  const box = handle.getBoundingClientRect();
+  const from = { clientX: box.left + box.width / 2, clientY: box.top + box.height / 2 };
+  const user = userEvent.setup();
+  await user.pointer({ target: handle, coords: from, keys: '[MouseLeft>]' });
+  return {
+    user,
+    by: (dx: number, dy: number) =>
+      user.pointer({ target: handle, coords: { clientX: from.clientX + dx, clientY: from.clientY + dy } }),
+    release: () => user.pointer({ target: handle, keys: '[/MouseLeft]' }),
+  };
+}
+
 const positionOf = (item: HTMLElement) => item.dataset.colabPosition!.split(',').map(Number) as [number, number];
 
 /**
@@ -156,6 +181,71 @@ export const Grid: Story = {
     await expect(zoom.closest('[data-view="canvas"]')).toBeNull();
     const items = await expectPlacedApart(root, STORIES.length);
     await expect(positionOf(items[0]!)[1]).toBe(positionOf(items[1]!)[1]);
+    // 480px wide plus the frame's border, whatever the zoom: never scaled into cards.
+    await expect(items.map((item) => item.offsetWidth)).toEqual(items.map(() => 482));
+  },
+};
+
+/**
+ * The zoom panel floats in the canvas's bottom-right corner. It keeps its place and size as the canvas
+ * zooms and pans, and the toolbar's buttons keep theirs. It fades out only while the label of a story
+ * being resized is under it.
+ */
+export const ZoomPanel: Story = {
+  name: 'Zoom panel',
+  args: { state: { kind: 'ready', collection: collectionWith('grid') } },
+  parameters: { paneHeight: 560 },
+  play: async ({ canvasElement }) => {
+    const root = canvasElement.querySelector<HTMLElement>('[data-colab-canvas]')!;
+    const toolbar = root.closest('[data-colab-collection]')!.querySelector('[data-colab-collection-toolbar]')!;
+    const panel = within(root).getByRole('group', { name: 'Canvas zoom' });
+    const zoom = (name: string) => panel.querySelector<HTMLElement>(`[data-colab-zoom="${name}"]`)!;
+    const places = () =>
+      JSON.stringify([panel, ...toolbar.querySelectorAll('button')].map((el) => el.getBoundingClientRect()));
+
+    // Loaded first: a story takes its own height once it has, which moves its handle and so the label below.
+    for (const item of root.querySelectorAll<HTMLElement>('[data-colab-item]')) await expectRendered(item);
+
+    const area = root.getBoundingClientRect();
+    const corner = panel.getBoundingClientRect();
+    await expect(Math.abs(area.right - corner.right - 8)).toBeLessThanOrEqual(1);
+    await expect(Math.abs(area.bottom - corner.bottom - 8)).toBeLessThanOrEqual(1);
+
+    const before = places();
+    for (const name of ['reset', 'in', 'out', 'out']) await userEvent.click(zoom(name));
+    root.focus();
+    await userEvent.keyboard('{ArrowDown}{ArrowRight}');
+    await expect(places()).toBe(before);
+
+    // A width label away from the panel leaves it shown. Held drags, not keys: the label then stays
+    // until the release, where a key's label goes by itself after a moment.
+    await userEvent.click(zoom('reset'));
+    const handle = root.querySelector<HTMLElement>('[data-colab-item="item_0"] [data-colab-width-handle]')!;
+    const label = () => root.querySelector('[data-colab-width-label]');
+    const away = await pressHandle(handle);
+    await away.by(10, 0);
+    await waitFor(() => expect(label()).not.toBeNull());
+    await expect(panel).not.toHaveAttribute('data-colab-covered');
+    await away.release();
+    await waitFor(() => expect(label()).toBeNull());
+
+    // Panned so that the handle, and so its label, is at the panel, which makes way until the label goes.
+    const from = handle.getBoundingClientRect();
+    const detail = {
+      dx: from.right + 4 - (corner.left + 20),
+      dy: from.top + from.height / 2 - (corner.top + corner.height / 2),
+    };
+    root.dispatchEvent(new CustomEvent('colab-pan-by', { detail }));
+    const under = await pressHandle(handle);
+    await under.by(-10, 0);
+    await waitFor(() => expect(label()).not.toBeNull());
+    await waitFor(() => expect(panel).toHaveAttribute('data-colab-covered'));
+    await under.release();
+    await waitFor(() => expect(label()).toBeNull());
+    await waitFor(() => expect(panel).not.toHaveAttribute('data-colab-covered'));
+    handle.blur();
+    await userEvent.click(zoom('fit'));
+    await userEvent.unhover(zoom('fit'));
   },
 };
 
@@ -234,8 +324,9 @@ export const Columns: Story = {
  * Arrange: the toolbar's menu moves every story into Grid, Rows or Columns once, in their current
  * reading order, in one write that reorders the list, saves the arrangement and removes every
  * position, and zooms to fit. It is an action, not a mode: nothing in it is checked. The stories are
- * placed bottom-up (last added on top); the play function opens the menu from the keyboard, chooses
- * Rows, and the stories keep that reading order.
+ * placed bottom-up (last added on top) in a file that says Columns: they open where they were placed.
+ * The play function opens the menu from the keyboard, chooses Rows, and the stories keep that reading
+ * order. Choosing Rows again asks for that same order.
  */
 export const Arrange: Story = {
   beforeEach: () => {
@@ -246,8 +337,8 @@ export const Arrange: Story = {
     state: {
       kind: 'ready',
       collection: {
-        ...collectionWith('canvas'),
-        items: collectionWith('canvas').items.map((item, index) => ({
+        ...collectionWith('columns'),
+        items: collectionWith('columns').items.map((item, index) => ({
           ...item,
           position: { x: (index % 2) * 700, y: (STORIES.length - 1 - index) * 200 },
         })),
@@ -258,6 +349,11 @@ export const Arrange: Story = {
   play: async ({ canvasElement }) => {
     const root = canvasElement.querySelector<HTMLElement>('[data-colab-canvas]')!;
     const page = within(root.closest('[data-colab-collection]') as HTMLElement);
+    // Placed stories keep their positions, whatever the file's arrangement.
+    const placed = [...root.querySelectorAll<HTMLElement>('[data-colab-item]')];
+    await waitFor(() =>
+      expect(placed.map((item) => item.dataset.colabPosition)).toEqual(['0,800', '700,600', '0,400', '700,200', '0,0']),
+    );
     const button = page.getByRole('button', { name: 'Arrange stories' });
     button.focus();
     await userEvent.keyboard('{ArrowDown}');
@@ -288,6 +384,28 @@ export const Arrange: Story = {
           .map((item) => item.getAttribute('data-colab-item')),
       ).toEqual(readingOrder),
     );
+    // Zoomed to fit: every story is in view, at most at 100%.
+    await waitFor(() => {
+      const area = root.getBoundingClientRect();
+      for (const item of items) {
+        const box = item.getBoundingClientRect();
+        expect(box.left >= area.left - 1 && box.right <= area.right + 1).toBe(true);
+        expect(box.top >= area.top - 1 && box.bottom <= area.bottom + 1).toBe(true);
+      }
+    }, LOADS);
+    await expect(
+      Number(root.querySelector<HTMLElement>('[data-colab-zoom-level]')!.dataset.colabZoomLevel),
+    ).toBeLessThanOrEqual(1);
+
+    // Arranging again asks for the same order, which the server saves without writing (collection-store.test.ts).
+    await waitFor(() => expect(button).toHaveFocus());
+    await userEvent.keyboard('{ArrowDown}');
+    await userEvent.click(await body.findByRole('menuitem', { name: /Rows/ }));
+    await waitFor(() => expect(sent.filter((request) => request.op === 'setView')).toHaveLength(2));
+    const [first, again] = sent.filter((request) => request.op === 'setView');
+    await expect(again).toEqual(first);
+    await waitFor(() => expect(body.queryByRole('menu', { name: 'Arrange' })).toBeNull());
+
     // Enter returns focus to the button from the keyboard, which opens its tooltip. Leave the story at rest.
     await waitFor(() => expect(button).toHaveFocus());
     button.blur();
@@ -327,6 +445,82 @@ export const Viewports: Story = {
     await expect(item('item_0').querySelector('[data-colab-viewport-menu="item"]')).toHaveAccessibleName(
       /Small mobile/,
     );
+  },
+};
+
+/**
+ * Which viewport wins: a story's own in the collection, then the one its story file sets, then the
+ * collection's. A story that follows the collection sees its viewport too, and media queries follow the
+ * width. Choosing a viewport for one story does not reload the others.
+ */
+export const ViewportPrecedence: Story = {
+  name: 'Viewport precedence',
+  beforeEach: () =>
+    ownViewportsFrom({ 'checks-viewports--own-mobile': OwnMobile, 'checks-viewports--media-query': MediaQuery }),
+  args: {
+    renderCollection: (collection) => <CollectionPage collection={collection} channel={answering} />,
+    state: {
+      kind: 'ready',
+      collection: {
+        ...collectionWith('grid'),
+        viewport: { name: 'tablet' },
+        items: [
+          { id: 'own', storyId: 'checks-viewports--own-mobile' },
+          { id: 'own_overridden', storyId: 'checks-viewports--own-mobile', viewport: { name: 'mobile2' } },
+          { id: 'follows', storyId: 'checks-viewports--media-query' },
+        ],
+      },
+    },
+  },
+  parameters: { paneHeight: 560 },
+  play: async ({ canvasElement }) => {
+    const item = (id: string) => canvasElement.querySelector<HTMLElement>(`[data-colab-item="${id}"]`)!;
+    const menu = (id: string) => item(id).querySelector<HTMLElement>('[data-colab-viewport-menu="item"]')!;
+    await waitFor(() => expect(menu('own')).not.toBeNull());
+
+    /** The width a story is laid out at, and the viewport global and media query it sees. */
+    const seen = (id: string) => {
+      const frame = item(id).querySelector('iframe')?.contentWindow;
+      const query = frame?.document.querySelector('[data-mq]');
+      return {
+        width: frame?.innerWidth,
+        viewport: frame?.document.querySelector('[data-viewport-global]')?.textContent,
+        query: query && frame!.getComputedStyle(query, '::after').content.replaceAll('"', ''),
+      };
+    };
+    const own = { width: 320, viewport: 'mobile1', query: 'narrow' };
+    await waitFor(() => expect(seen('own')).toEqual(own), LOADS);
+    // Its story file's `globals` still decide the global it sees (Storybook's rule); the width is the collection's.
+    await waitFor(() => expect(seen('own_overridden')).toMatchObject({ width: 414, query: 'narrow' }), LOADS);
+    await waitFor(() => expect(seen('follows')).toEqual({ width: 834, viewport: 'tablet', query: 'wide' }), LOADS);
+
+    // A custom width for one story: only that story reloads.
+    const others = ['own', 'own_overridden'].map((id) => item(id).querySelector('iframe')!.contentDocument);
+    const body = within(canvasElement.ownerDocument.body);
+    await userEvent.click(menu('follows'));
+    const width = await waitFor(() => {
+      const field = canvasElement.ownerDocument.querySelector<HTMLInputElement>('[data-colab-viewport-width]');
+      expect(field).not.toBeNull();
+      return field!;
+    });
+    await userEvent.clear(width);
+    await userEvent.type(width, '390{Enter}');
+    await waitFor(
+      () => expect(seen('follows')).toEqual({ width: 390, viewport: '390-100pct', query: 'narrow' }),
+      LOADS,
+    );
+    await expect(menu('follows')).toHaveAttribute('data-colab-viewport-label', '390px');
+    await expect(['own', 'own_overridden'].map((id) => item(id).querySelector('iframe')!.contentDocument)).toEqual(
+      others,
+    );
+
+    // "Use story's viewport" goes back to the one the story file sets.
+    await userEvent.click(menu('own_overridden'));
+    await userEvent.click(await body.findByRole('menuitemradio', { name: /Use story.s viewport/ }));
+    await waitFor(() => expect(seen('own_overridden')).toEqual(own), LOADS);
+    await waitFor(() => expect(body.queryByRole('menu', { name: 'Viewports' })).toBeNull());
+    (canvasElement.ownerDocument.activeElement as HTMLElement | null)?.blur();
+    await waitFor(() => expect(body.queryByTestId('tooltip')).toBeNull());
   },
 };
 
@@ -408,7 +602,46 @@ export const CanvasPlaced: Story = {
     await userEvent.click(body.getByRole('menuitem', { name: /Reset temporary widths/ }));
     await waitFor(() => expect(marker()).toBeNull());
     await expect(handle.getAttribute('aria-valuetext')).toContain('414 pixels');
+
+    // Dragging the handle at 50% zoom changes the width by twice the drag, and shows it beside the handle.
+    // Near a viewport's width it snaps to it and names it; Alt turns that off.
+    const zoomLevel = () => Number(root.querySelector<HTMLElement>('[data-colab-zoom-level]')!.dataset.colabZoomLevel);
+    await userEvent.click(root.querySelector<HTMLElement>('[data-colab-zoom="reset"]')!);
+    for (let i = 0; i < 3; i += 1) await userEvent.click(root.querySelector<HTMLElement>('[data-colab-zoom="out"]')!);
+    await expect(zoomLevel()).toBe(0.5);
+    const label = () => item('item_1').querySelector('[data-colab-width-label]')?.textContent;
+    const position = item('item_1').dataset.colabPosition;
+    let drag = await pressHandle(handle);
+    await drag.by(50, 10);
+    await waitFor(() => expect(label()).toBe('514 px'));
+    await drag.by(-45, 0);
+    await waitFor(() => expect(label()).toBe('320 pxSmall mobile'));
+    await drag.user.keyboard('{Alt>}');
+    await waitFor(() => expect(label()).toBe('324 px'));
+    await drag.user.keyboard('{/Alt}');
+    await waitFor(() => expect(label()).toBe('320 pxSmall mobile'));
+    await drag.release();
+    await waitFor(() => expect(marker()).toHaveAttribute('data-colab-temporary-width', '320'));
+    await expect(item('item_1').dataset.colabPosition).toBe(position);
+    // At 320px the marker leaves the viewport's name out, and nothing sticks out of the title bar.
+    await expect(marker()!.textContent).toBe('320 px');
+    const titleBar = item('item_1').querySelector<HTMLElement>('[data-story-frame] > header')!;
+    const right = Math.max(...[...titleBar.querySelectorAll('*')].map((el) => el.getBoundingClientRect().right));
+    await expect(right).toBeLessThanOrEqual(titleBar.getBoundingClientRect().right + 1);
+
+    // Escape puts back the width from before the drag.
+    drag = await pressHandle(handle);
+    await drag.by(100, 0);
+    await waitFor(() => expect(handle).toHaveAttribute('aria-valuenow', '520'));
+    await drag.user.keyboard('{Escape}');
+    await drag.release();
+    await waitFor(() => expect(handle).toHaveAttribute('aria-valuenow', '320'));
     await expect(writes().length).toBe(before);
+    handle.blur();
+    const fitButton = root.querySelector<HTMLElement>('[data-colab-zoom="fit"]')!;
+    await userEvent.click(fitButton);
+    await userEvent.unhover(fitButton);
+    fitButton.blur();
   },
 };
 
@@ -556,6 +789,70 @@ export const CanvasHeights: Story = {
       expect(heightWrites().at(-1)).toEqual({ collectionId: 'checkout-review', itemId: 'item_0', height: null }),
     );
     await waitFor(() => expect(handle('item_0').getAttribute('aria-valuetext')).toContain('fits the story'));
+
+    // Dragging the bottom edge at 100% zoom. The drags start from the stories' own heights.
+    await userEvent.click(root.querySelector<HTMLElement>('[data-colab-zoom="reset"]')!);
+    await expectRendered(item('item_0'));
+    await expectRendered(item('item_1'));
+    const now = (id: string) => Number(handle(id).getAttribute('aria-valuenow'));
+    const label = (id: string) => item(id).querySelector('[data-colab-height-label]')?.textContent;
+    const guides = () =>
+      [...root.querySelectorAll<HTMLElement>('[data-colab-snap-guide="y"]')].map((guide) =>
+        Number(guide.dataset.colabSnapPosition),
+      );
+    const fit = now('item_1');
+    let saves = heightWrites().length;
+    let drag = await pressHandle(handle('item_1'));
+    await drag.by(0, 60);
+    await waitFor(() => expect(label('item_1')).toBe(`${fit + 60} px`));
+    await expect(heightWrites()).toHaveLength(saves);
+    await drag.release();
+    await waitFor(() => expect(heightWrites()).toHaveLength(saves + 1));
+    await expect(heightWrites().at(-1)).toMatchObject({ itemId: 'item_1', height: fit + 60 });
+    await expect(item('item_1').dataset.colabPosition).toBe('560,0');
+
+    // Near the other story's bottom edge it snaps to it, with a guide there; Alt turns that off. Escape
+    // puts the height back and saves nothing.
+    const bottom = item('item_0').offsetHeight;
+    const aligned = bottom - (item('item_1').offsetHeight - now('item_1'));
+    saves = heightWrites().length;
+    drag = await pressHandle(handle('item_1'));
+    await drag.by(0, aligned - now('item_1') + 4);
+    await waitFor(() => expect(now('item_1')).toBe(aligned));
+    await expect(guides()).toContain(bottom);
+    await drag.user.keyboard('{Alt>}');
+    await waitFor(() => expect(now('item_1')).toBe(aligned + 4));
+    await expect(guides()).toEqual([]);
+    await drag.user.keyboard('{/Alt}');
+    await waitFor(() => expect(now('item_1')).toBe(aligned));
+    await drag.user.keyboard('{Escape}');
+    await drag.release();
+    await waitFor(() => expect(now('item_1')).toBe(fit + 60));
+    await expect(heightWrites()).toHaveLength(saves);
+
+    // Near its own height it snaps to that, labelled Fit, and released there no height is saved.
+    drag = await pressHandle(handle('item_1'));
+    await drag.by(0, -57);
+    await waitFor(() => expect(label('item_1')).toMatch(/Fit/));
+    await drag.release();
+    await waitFor(() => expect(heightWrites().at(-1)).toMatchObject({ itemId: 'item_1', height: null }));
+
+    // The corner changes both: the height is saved, the width is temporary.
+    const corner = item('item_1').querySelector<HTMLElement>('[data-colab-corner-handle]')!;
+    drag = await pressHandle(corner);
+    await drag.by(60, 50);
+    await drag.release();
+    await waitFor(() => expect(heightWrites().at(-1)).toMatchObject({ itemId: 'item_1', height: fit + 50 }));
+    await expect(item('item_1').querySelector('[data-colab-temporary-width]')).toHaveAttribute(
+      'data-colab-temporary-width',
+      '540',
+    );
+    await expect(sent.some((request) => request.op === 'setItemViewport')).toBe(false);
+    corner.blur();
+    const fitButton = root.querySelector<HTMLElement>('[data-colab-zoom="fit"]')!;
+    await userEvent.click(fitButton);
+    await userEvent.unhover(fitButton);
+    fitButton.blur();
   },
 };
 

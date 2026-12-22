@@ -8,8 +8,8 @@ import { StorybookThemeProvider } from './ui-theme';
 
 const Row = styled.div({ display: 'flex', flexWrap: 'wrap', gap: 16, padding: 16 });
 
-const Pane = styled.div<{ height?: number }>(({ theme, height }) => ({
-  flex: '1 1 320px',
+const Pane = styled.div<{ height?: number; stacked?: boolean }>(({ theme, height, stacked }) => ({
+  flex: stacked ? '1 1 100%' : '1 1 320px',
   // A transform makes position: fixed children (the collection page) fill this pane instead of the window.
   transform: 'translateZ(0)',
   position: 'relative',
@@ -22,14 +22,18 @@ const Pane = styled.div<{ height?: number }>(({ theme, height }) => ({
   borderRadius: theme.appBorderRadius,
 }));
 
-/** Renders the story twice, light and dark. `parameters.paneHeight` sets the pane height. */
+/**
+ * Renders the story twice, light and dark. `parameters.paneHeight` sets the pane height;
+ * `parameters.paneStacked` puts one pane under the other, each as wide as the window.
+ */
 export const withLightAndDark: Decorator = (Story, context) => {
   const height = context.parameters.paneHeight as number | undefined;
+  const stacked = context.parameters.paneStacked === true;
   return (
     <Row>
       {(['light', 'dark'] as const).map((theme) => (
         <StorybookThemeProvider key={theme} theme={theme}>
-          <Pane height={height} data-theme={theme}>
+          <Pane height={height} stacked={stacked} data-theme={theme}>
             <Story />
           </Pane>
         </StorybookThemeProvider>
@@ -48,3 +52,19 @@ export const withUiTheme: Decorator = (Story, context) => (
     <Story />
   </StorybookThemeProvider>
 );
+
+/**
+ * The page reads a story's own viewport from Storybook's preview, which Vitest does not have. There, for
+ * a story's `beforeEach`: a stand-in preview that answers from these stories' own `globals`, by story id.
+ * In Storybook and Chromatic the real preview answers.
+ */
+export function ownViewportsFrom(stories: Record<string, { globals?: Record<string, unknown> }>) {
+  const scope = globalThis as { __STORYBOOK_PREVIEW__?: unknown };
+  if (scope.__STORYBOOK_PREVIEW__) return () => {};
+  scope.__STORYBOOK_PREVIEW__ = {
+    loadStory: async ({ storyId }: { storyId: string }) => ({ storyGlobals: stories[storyId]?.globals ?? {} }),
+  };
+  return () => {
+    delete scope.__STORYBOOK_PREVIEW__;
+  };
+}

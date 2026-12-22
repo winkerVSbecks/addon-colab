@@ -7,9 +7,8 @@
 // - New collection creates one and opens it; picking a collection in the list opens it;
 // - Delete removes the collection and leaves its page;
 // - Storybook's Alt+= / Alt+- zoom shortcuts do nothing on a collection page;
-// - in a 300px toolbar (the InANarrowToolbar story) the name keeps several characters and nothing overflows;
-// - with a long name at 480px and 720px (WithALongName) the description keeps a few characters and an ellipsis;
 // - a light screenshot with the menu open, and one of the Add stories dialog.
+// Toolbar widths are in the InANarrowToolbar and WithALongName stories.
 // Run with `pnpm check:browser collection-menu`.
 import { existsSync } from 'node:fs';
 
@@ -161,59 +160,6 @@ try {
     ),
     page.url(),
   );
-
-  // ---- A 300px toolbar: the name keeps several characters; nothing overflows ---------------------
-  await page.goto(`${SB}/iframe.html?id=addon-collection-page-collection-menu--in-a-narrow-toolbar&viewMode=story`);
-  await page.locator('[data-colab-collection-menu]').first().waitFor();
-  const narrow = await page.evaluate(() => {
-    const bar = document.querySelector('[data-colab-collection-toolbar]');
-    const name = document.querySelector('[data-colab-collection-menu] span');
-    const count = document.querySelector('[data-colab-collection-count]');
-    const right = bar.getBoundingClientRect().right;
-    const buttons = [...bar.querySelectorAll('button')].map((b) => b.getBoundingClientRect());
-    return {
-      bar: bar.getBoundingClientRect().width,
-      overflow: bar.scrollWidth - bar.clientWidth,
-      name: Math.round(name.getBoundingClientRect().width),
-      cut: name.scrollWidth > name.clientWidth,
-      count: count.getBoundingClientRect().width,
-      countText: count.textContent,
-      buttons: buttons.length,
-      reachable: buttons.every((box) => box.width > 0 && box.right <= right),
-    };
-  });
-  check('a 300px toolbar does not overflow', narrow.bar === 300 && narrow.overflow <= 0, narrow);
-  check('… the name keeps at least 80px and ends in an ellipsis', narrow.name >= 80 && narrow.cut, narrow);
-  check(
-    '… the story count is hidden but still in the page',
-    narrow.count <= 1 && narrow.countText === '6 stories',
-    narrow,
-  );
-  check('… every button is inside the bar', narrow.buttons >= 3 && narrow.reachable, narrow);
-
-  // ---- A long name at 480px and 720px: the description keeps a few characters -----------------
-  await page.goto(`${SB}/iframe.html?id=addon-collection-page-collection-menu--with-a-long-name&viewMode=story`);
-  await page.locator('[data-colab-collection-menu]').first().waitFor();
-  const long = await page.evaluate(() =>
-    [...document.querySelectorAll('[data-colab-collection-toolbar]')].map((bar) => {
-      const description = bar.querySelector('[data-colab-collection-description]');
-      return {
-        bar: bar.getBoundingClientRect().width,
-        overflow: bar.scrollWidth - bar.clientWidth,
-        description: Math.round(description.getBoundingClientRect().width),
-        cut: description.scrollWidth > description.clientWidth,
-        ellipsis: getComputedStyle(description).textOverflow,
-      };
-    }),
-  );
-  for (const width of [480, 720]) {
-    const facts = long.find((bar) => bar.bar === width);
-    check(
-      `a long name in a ${width}px toolbar leaves the description a few characters and an ellipsis`,
-      facts && facts.overflow <= 0 && facts.description >= 40 && facts.cut && facts.ellipsis === 'ellipsis',
-      facts ?? long,
-    );
-  }
 
   check('no page errors', errors.length === 0, errors.list());
 } catch (error) {
