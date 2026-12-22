@@ -4,7 +4,7 @@ import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 import { styled } from 'storybook/theming/emotion';
 
-import type { Anchor, Author, StoryItem, Thread } from '../../collection-file';
+import { type Anchor, type Author, MAX_MESSAGE_LENGTH, type StoryItem, type Thread } from '../../collection-file';
 import { withLightAndDark } from '../../stories-support';
 import { LONG_AGENT_REPLY, LONG_DRAFT, LONG_URL, LONG_USER_COMMENT, URL_COMMENT } from './long-comment-text';
 import { ThreadSidebar, type ThreadSidebarProps } from './ThreadSidebar';
@@ -440,5 +440,37 @@ export const LongReplyDraft: Story = {
       field.scrollTop = 0;
       field.blur();
     }
+  },
+};
+
+/**
+ * A reply past the 10,000-character limit: the box says by how much, and Reply is off, for a press and
+ * for Ctrl+Enter. The text is kept, and the message and the button stay inside the box.
+ */
+export const ReplyOverLimit: Story = {
+  args: { threads: longThreads, openId: 't-long-user' },
+  play: async ({ canvasElement, args }) => {
+    for (const sidebar of sidebars(canvasElement)) {
+      const box = sidebar.querySelector<HTMLElement>('[data-colab-reply-box]')!;
+      const field = within(box).getByRole<HTMLTextAreaElement>('textbox');
+      const draft = 'y'.repeat(MAX_MESSAGE_LENGTH + 50);
+      await userEvent.click(field);
+      await userEvent.paste(draft);
+      const message = await within(box).findByText('50 characters over the 10,000 limit');
+      const button = within(box).getByRole<HTMLButtonElement>('button', { name: 'Reply' });
+      await expect(button.disabled || button.getAttribute('aria-disabled') === 'true').toBe(true);
+      await userEvent.keyboard('{Control>}{Enter}{/Control}');
+      button.click();
+      await expect(field.value).toBe(draft);
+      const area = box.getBoundingClientRect();
+      for (const element of [message, button]) {
+        const inner = element.getBoundingClientRect();
+        await expect(inner.left >= area.left && inner.right <= area.right + 1).toBe(true);
+        await expect(inner.top >= area.top && inner.bottom <= area.bottom + 1).toBe(true);
+      }
+      field.scrollTop = 0;
+      field.blur();
+    }
+    await expect(args.onReply).not.toHaveBeenCalled();
   },
 };

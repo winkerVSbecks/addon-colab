@@ -1,4 +1,5 @@
-// Check-only stories (not in the addon's example stories) for scripts/check-collection-comments*.mjs:
+// Check-only stories (not in the addon's example stories) for scripts/check-collection-comments*.mjs
+// and src/collection-page/CollectionComments.stories.tsx:
 // - Tall: 30 rows, each with its own button, so the story scrolls inside a fixed-height grid card;
 // - Hot: a button whose label a check rewrites in this file (HOT_LABEL) to see a pin detach on hot
 //   reload and attach again when it is put back. Keep the line `const HOT_LABEL = '…';` as it is;
@@ -98,7 +99,11 @@ function LabelTargets() {
   );
 }
 
-const meta = { title: 'Checks/Comment targets', component: Tall } satisfies Meta<typeof Tall>;
+const meta = {
+  title: 'Checks/Comment targets',
+  component: Tall,
+  parameters: { chromatic: { disableSnapshot: true } },
+} satisfies Meta<typeof Tall>;
 export default meta;
 
 type Story = StoryObj<typeof meta>;

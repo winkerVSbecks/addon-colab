@@ -1,4 +1,5 @@
-// Check-only stories (not in the addon's example stories) for scripts/check-collection-viewports.mjs.
+// Check-only stories (not in the addon's example stories) for the collection page's
+// Viewports story (src/collection-page/CollectionRouteView.stories.tsx).
 // Each shows the width its document is laid out at, whether a CSS media query (max-width: 599px)
 // matches, and the value of Storybook's `viewport` global the story sees, so a check can tell that
 // the frame, the layout and the story's own tooling agree.
@@ -39,6 +40,7 @@ const meta = {
   title: 'Checks/Viewports',
   component: ViewportProbe,
   args: { global: '' },
+  parameters: { chromatic: { disableSnapshot: true } },
   // What `globals.viewport` says inside the story: the story's own tooling reads it.
   render: (_args, { globals }) => {
     const viewport = globals.viewport as { value?: string } | string | undefined;
