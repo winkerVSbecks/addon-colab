@@ -6,6 +6,9 @@
 #
 # undo and viewport-reflow joined once they stopped waiting for stories off screen (#65).
 #
+# canvas, canvas-width, comments and menu hold only what needs a real page or real input; the rest of what
+# they checked is in stories (#104). canvas-repin, comments-reload and story-repin joined with them.
+#
 # Each entry is matched against the script names as `collection-<name>.mjs`, so it picks exactly one
 # script (a bare word such as `inspect` would also pick live-inspect and title-inspection).
 #
@@ -33,9 +36,10 @@ jobs:
       contents: read
     env:
       CHECKS: >-
-        add clip-cases comment-handoff edit external frame-geometry frame-links gestures guidance
-        inspect layout live-inspect live-zoom new-from-story paused return select shortcut-focus sidebar-count
-        sidebar-icon story-comments story-marks story-start tour undo viewport-reflow
+        add canvas canvas-repin canvas-width clip-cases comment-handoff comments comments-reload edit external
+        frame-geometry frame-links gestures guidance inspect layout live-inspect live-zoom menu new-from-story
+        paused return select shortcut-focus sidebar-count sidebar-icon story-comments story-marks story-repin
+        story-start tour undo viewport-reflow
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

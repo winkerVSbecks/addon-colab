@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
 import type { CollectionFile, StoryItem } from '../../collection-file';
-import { applyLayoutChange, layoutRequests, mergeLayoutChange, snapshotLayout } from './layout-undo';
+import {
+  applyLayoutChange,
+  layoutChangeRequests,
+  layoutRequests,
+  mergeLayoutChange,
+  snapshotLayout,
+} from './layout-undo';
 
 const item = (id: string, extra: Partial<StoryItem> = {}): StoryItem =>
   ({ id, storyId: `story-${id}`, ...extra }) as StoryItem;
@@ -155,6 +161,33 @@ describe('heights', () => {
       { op: 'setItemHeight', args: { collectionId: 'c', itemId: 'a', height: null } },
       { op: 'setItemHeight', args: { collectionId: 'c', itemId: 'b', height: 300 } },
     ]);
+  });
+});
+
+describe('layoutChangeRequests', () => {
+  const fit = collection([item('a'), item('b')]);
+  const tall = collection([item('a', { height: 301 }), item('b')]);
+  const removeHeight = [{ op: 'setItemHeight', args: { collectionId: 'c', itemId: 'a', height: null } }];
+
+  it('sends only what the change touches', () => {
+    const now = collection([item('a', { height: 301 }), item('b', { height: 90 })]);
+    const requests = layoutChangeRequests(
+      { collection: now, widths: none },
+      snapshotLayout(tall, none),
+      snapshotLayout(fit, none),
+    );
+    expect(requests).toEqual(removeHeight);
+  });
+
+  it('sends an undo even when the page shows an older collection that looks undone already', () => {
+    // Undo, redo, undo: the first undo's event arrived after the redo, so the page shows no height,
+    // while the file has it.
+    const requests = layoutChangeRequests(
+      { collection: fit, widths: none },
+      snapshotLayout(tall, none),
+      snapshotLayout(fit, none),
+    );
+    expect(requests).toEqual(removeHeight);
   });
 });
 

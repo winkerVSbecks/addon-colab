@@ -3,7 +3,7 @@
 // iframes' rects), and the steps a user takes (comment mode, hover, press, write, send).
 import { writeFileSync } from 'node:fs';
 
-import { arrange, COLLECTION_FILE, readCollection } from './collection-lib.mjs';
+import { COLLECTION_FILE, readCollection } from './collection-lib.mjs';
 
 /** Writes the test collection with `items` ({ id, storyId, viewport? }), `view` and `threads`. */
 export async function writeCommentCollection({ items, view = 'grid', threads = [] }) {
@@ -257,14 +257,6 @@ export function hoverBox(page) {
   });
 }
 
-export const sameBox = (a, b, tolerance = 1.5) =>
-  !!a &&
-  !!b &&
-  Math.abs(a.left - b.left) <= tolerance &&
-  Math.abs(a.top - b.top) <= tolerance &&
-  Math.abs(a.width - b.width) <= tolerance &&
-  Math.abs(a.height - b.height) <= tolerance;
-
 /** Waits until the collection file has `count` threads; returns them. */
 export async function waitForThreads(count, timeout = 10000) {
   const started = Date.now();
@@ -295,20 +287,6 @@ export async function startThread(page, point, body) {
   await preview.locator('[data-colab-draft]').waitFor({ state: 'detached', timeout: 5000 });
   await page.waitForTimeout(250);
   return { thread: threads[threads.length - 1], label };
-}
-
-/** Arranges the stories (grid, rows or columns) from the toolbar's Arrange menu and waits for the frames to settle. */
-export async function arrangeStories(page, arrangement) {
-  const preview = page.frameLocator('#storybook-preview-iframe');
-  await arrange(preview, arrangement);
-  await page.waitForFunction(
-    (arrangement) =>
-      document
-        .querySelector('#storybook-preview-iframe')
-        ?.contentDocument?.querySelector(`[data-colab-collection-arrangement="${arrangement}"]`),
-    arrangement,
-  );
-  await page.waitForTimeout(500);
 }
 
 /** Whether comment mode is on. */

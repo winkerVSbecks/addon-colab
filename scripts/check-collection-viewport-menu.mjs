@@ -10,7 +10,7 @@
 // - a story's own menu marks its own viewport and "Use collection viewport" puts it back;
 // - a story that sets a viewport in its story file is named in the menu as keeping it, and does; the
 //   note never ends with "it." alone on its last line.
-// The viewport check (check-collection-viewports) covers widths in detail.
+// The "Viewport precedence" story (CollectionRouteView.stories.tsx) covers widths in detail.
 // Run with `pnpm check:browser collection-viewport-menu`.
 import { writeFileSync } from 'node:fs';
 

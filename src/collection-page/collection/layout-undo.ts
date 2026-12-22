@@ -113,6 +113,23 @@ export function applyLayoutChange(
 }
 
 /**
+ * The writes that take a change from `from` to `to`, on top of `current`. Every part the change
+ * touches is sent, even one `current` already has as it is in `to`: the page can briefly show an older
+ * collection (the event of an earlier write arrives after a later one was made), and comparing with
+ * that would drop the write and lose the undo. The store ignores a write that changes nothing.
+ */
+export function layoutChangeRequests(
+  current: { collection: CollectionFile; widths: TemporaryWidths },
+  from: LayoutSnapshot,
+  to: LayoutSnapshot,
+): LayoutRequest[] {
+  return layoutRequests(
+    applyLayoutChange(current, to, from).collection,
+    applyLayoutChange(current, from, to).collection,
+  );
+}
+
+/**
  * `base` (an entry's "after" layout) with a later change folded in: each part that differs between
  * `from` and `to` is set as it is in `to`; everything else stays as it is in `base`.
  */
