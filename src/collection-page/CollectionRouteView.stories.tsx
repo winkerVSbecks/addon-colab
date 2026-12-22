@@ -203,6 +203,9 @@ export const ZoomPanel: Story = {
     const places = () =>
       JSON.stringify([panel, ...toolbar.querySelectorAll('button')].map((el) => el.getBoundingClientRect()));
 
+    // Loaded first: a story takes its own height once it has, which moves its handle and so the label below.
+    for (const item of root.querySelectorAll<HTMLElement>('[data-colab-item]')) await expectRendered(item);
+
     const area = root.getBoundingClientRect();
     const corner = panel.getBoundingClientRect();
     await expect(Math.abs(area.right - corner.right - 8)).toBeLessThanOrEqual(1);
@@ -214,15 +217,17 @@ export const ZoomPanel: Story = {
     await userEvent.keyboard('{ArrowDown}{ArrowRight}');
     await expect(places()).toBe(before);
 
-    // A width label away from the panel leaves it shown.
+    // A width label away from the panel leaves it shown. Held drags, not keys: the label then stays
+    // until the release, where a key's label goes by itself after a moment.
     await userEvent.click(zoom('reset'));
     const handle = root.querySelector<HTMLElement>('[data-colab-item="item_0"] [data-colab-width-handle]')!;
     const label = () => root.querySelector('[data-colab-width-label]');
-    handle.focus();
-    await userEvent.keyboard('{ArrowRight}');
+    const away = await pressHandle(handle);
+    await away.by(10, 0);
     await waitFor(() => expect(label()).not.toBeNull());
     await expect(panel).not.toHaveAttribute('data-colab-covered');
-    await waitFor(() => expect(label()).toBeNull(), { timeout: 5000 });
+    await away.release();
+    await waitFor(() => expect(label()).toBeNull());
 
     // Panned so that the handle, and so its label, is at the panel, which makes way until the label goes.
     const from = handle.getBoundingClientRect();
@@ -231,9 +236,12 @@ export const ZoomPanel: Story = {
       dy: from.top + from.height / 2 - (corner.top + corner.height / 2),
     };
     root.dispatchEvent(new CustomEvent('colab-pan-by', { detail }));
-    await userEvent.keyboard('{ArrowLeft}');
+    const under = await pressHandle(handle);
+    await under.by(-10, 0);
+    await waitFor(() => expect(label()).not.toBeNull());
     await waitFor(() => expect(panel).toHaveAttribute('data-colab-covered'));
-    await waitFor(() => expect(label()).toBeNull(), { timeout: 5000 });
+    await under.release();
+    await waitFor(() => expect(label()).toBeNull());
     await waitFor(() => expect(panel).not.toHaveAttribute('data-colab-covered'));
     handle.blur();
     await userEvent.click(zoom('fit'));
