@@ -146,7 +146,11 @@ check(
 await page.keyboard.press(REDO);
 check('redo saves the height again', await fileHas(() => savedOf('item-1').height === tall), savedOf('item-1'));
 await page.keyboard.press(UNDO);
-await fileHas(() => savedOf('item-1').height === undefined);
+check(
+  '… and undo right after the redo removes it again',
+  await fileHas(() => savedOf('item-1').height === undefined),
+  savedOf('item-1'),
+);
 
 // Two separate drags well within a second of each other: each is its own step.
 const quick = Date.now();
