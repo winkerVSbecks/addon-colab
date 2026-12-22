@@ -584,6 +584,7 @@ export const FrameComments = memo(function FrameComments({
   const [composerOpen, setComposerOpen] = useState(!draft?.tucked);
   const ready = status.kind === 'ready' && !!iframe;
   const pending = useRef<ImageDraft | null>(null);
+  const lastDraftPlacement = useRef<{ anchor: Draft['anchor']; placement: Placement } | null>(null);
 
   // The store can echo a new thread a frame before the addThread reply.
   // Keep the draft and its focused composer until confirmation, without
@@ -667,8 +668,13 @@ export const FrameComments = memo(function FrameComments({
               exact: true,
             }
           : null);
-      if (placement) placed.push({ id: DRAFT_PIN, placement });
-    }
+      const anchor = draft.initialAnchor ?? draft.anchor;
+      // The story root can be briefly empty during HMR. Keep the same pin
+      // and composer anchored while its document rerenders.
+      if (placement) lastDraftPlacement.current = { anchor, placement: { ...placement, element: undefined } };
+      const last = lastDraftPlacement.current;
+      if (last?.anchor === anchor) placed.push({ id: DRAFT_PIN, placement: last.placement });
+    } else lastDraftPlacement.current = null;
     const stacks = stackIndexes(placed.map(({ id, placement }) => ({ id, point: placement.point })));
     const next = placed.map(({ id, placement }) => {
       const box = pinBox(placement.point, size, PIN_SIZE, placement.rect);
