@@ -221,6 +221,24 @@ function fillStyle(background: CanvasBackground, theme: { background: { app: str
   return { ['--colab-canvas-fill' as string]: colors.color, ['--colab-canvas-dot' as string]: colors.dot };
 }
 
+/**
+ * The guided tour's card and target outline (`src/guidance/tour.ts`) are drawn from the manager, without
+ * React, so they take their look from these: the theme that reads on the canvas's background.
+ */
+function tourStyle(theme: ReturnType<typeof resolveTheme>) {
+  return {
+    ['--colab-tour-accent' as string]: theme.color.secondary,
+    ['--colab-tour-background' as string]: theme.background.content,
+    ['--colab-tour-text' as string]: theme.color.defaultText,
+    ['--colab-tour-muted' as string]: theme.textMutedColor,
+    ['--colab-tour-border' as string]: theme.appBorderColor,
+    ['--colab-tour-radius' as string]: `${theme.appBorderRadius + 2}px`,
+    ['--colab-tour-shadow' as string]:
+      theme.base === 'dark' ? '0 3px 18px rgba(0, 0, 0, 0.5)' : '0 3px 18px rgba(0, 0, 0, 0.15)',
+    ['--colab-tour-font' as string]: theme.typography.fonts.base,
+  };
+}
+
 export const CanvasSurface = forwardRef<CanvasHandle, CanvasSurfaceProps>(function CanvasSurface(
   {
     collectionId,
@@ -976,6 +994,7 @@ export const CanvasSurface = forwardRef<CanvasHandle, CanvasSurfaceProps>(functi
         ['--colab-unzoom' as string]: String(1 / initial.zoom),
         ...gridStyle(initial),
         ...fillStyle(background, theme),
+        ...tourStyle(contentTheme),
       }}
       onPointerDownCapture={onPointerDownCapture}
       onKeyDown={onKeyDown}

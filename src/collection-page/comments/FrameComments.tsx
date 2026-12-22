@@ -297,7 +297,7 @@ const Marker = styled.button({
   '&[data-flash]': { borderRadius: '50%', animation: `${pulse} 0.6s ease-out 2` },
   '&[data-state="hidden"]': { opacity: 0.55 },
   '&[data-state="detached"] > svg': { strokeDasharray: '3 2' },
-  '&[data-colab-tour-active]': { outline: '4px solid #087bea', outlineOffset: 4 },
+  '&[data-colab-tour-active]': { outline: '4px solid var(--colab-tour-accent)', outlineOffset: 4 },
   '@media (prefers-reduced-motion: reduce)': {
     '& > *': { transition: 'none' },
     '&[data-flash]': { animation: 'none' },

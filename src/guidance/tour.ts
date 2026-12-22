@@ -1,7 +1,13 @@
+import { type Box, placeCard } from './card-place';
 import { priority } from './priority';
 import type { Tour } from './target';
 import { scrollAncestors, storyDocument, storyRendered } from '../collection-page/comments/story-dom';
-import { frameScale, storyRectToLayer, scrollIntoScroller } from '../collection-page/comments/frame-geometry';
+import {
+  CANVAS_MOVED_EVENT,
+  frameScale,
+  storyRectToLayer,
+  scrollIntoScroller,
+} from '../collection-page/comments/frame-geometry';
 
 export interface StopDetail {
   pinId: string;
@@ -13,6 +19,9 @@ export interface DraftDetail {
   caption: string;
   staged?: boolean;
 }
+
+/** After the view moves, the card waits this long before it checks that it is still out of the way. */
+const CARD_SETTLE_MS = 150;
 
 /** A tour exists only while its collection is in the foreground. Relative moves
  * are valid only for the exact same ordered list in this manager. */
@@ -120,14 +129,14 @@ export function createTour(
     const outline = doc.createElement('div');
     outline.dataset.colabTourTarget = stop.pinId;
     outline.style.cssText =
-      'position:absolute;pointer-events:none;outline:3px solid #087bea;outline-offset:2px;box-sizing:border-box;border-radius:3px';
+      'position:absolute;pointer-events:none;outline:3px solid var(--colab-tour-accent);outline-offset:2px;box-sizing:border-box;border-radius:3px';
     const panel = doc.createElement('div');
     panel.setAttribute('role', 'status');
     panel.dataset.colabTour = stop.pinId;
     panel.style.cssText =
-      'position:absolute;top:14px;left:50%;transform:translateX(-50%);max-width:min(480px,70%);border-radius:10px;padding:12px 18px;box-shadow:0 3px 18px #0003;background:#172338;color:#fff;pointer-events:none;z-index:10;font:14px/1.45 system-ui;overflow-wrap:anywhere';
+      'position:absolute;top:0;left:0;width:max-content;box-sizing:border-box;max-width:min(480px,70%);border:1px solid var(--colab-tour-border);border-radius:var(--colab-tour-radius);padding:12px 18px;box-shadow:var(--colab-tour-shadow);background:var(--colab-tour-background);color:var(--colab-tour-text);pointer-events:none;z-index:10;font-family:var(--colab-tour-font);font-size:14px;line-height:1.45;overflow-wrap:anywhere';
     const heading = doc.createElement('strong');
-    heading.style.cssText = 'display:block;color:#9fdaff;font-size:12px;margin-bottom:4px';
+    heading.style.cssText = 'display:block;color:var(--colab-tour-muted);font-size:12px;margin-bottom:4px';
     heading.textContent = `Change ${index + 1} of ${tour.stops.length}    ·    ← Previous    → Next    Esc Exit`;
     let pin: HTMLElement | undefined;
     let timer = 0;
@@ -491,6 +500,60 @@ export function createTour(
       pin.setAttribute('data-colab-tour-active', '');
       panel.append(heading, doc.createTextNode(match.caption));
       canvas.append(panel);
+      const header = holder.querySelector<HTMLElement>(':scope > header');
+      let spot: { left: number; top: number } | undefined;
+      const place = () => {
+        if (!panel.isConnected || !pin?.isConnected) return;
+        const origin = canvas.getBoundingClientRect();
+        const within = (rect: Box): Box => ({
+          left: rect.left - origin.left,
+          top: rect.top - origin.top,
+          width: rect.width,
+          height: rect.height,
+        });
+        const element = within(outline.getBoundingClientRect());
+        const marker = within(pin.getBoundingClientRect());
+        const left = Math.min(element.left, marker.left);
+        const top = Math.min(element.top, marker.top);
+        const controls = canvas.querySelector('[data-colab-canvas-controls]');
+        spot = placeCard(
+          { width: panel.offsetWidth, height: panel.offsetHeight },
+          { width: canvas.clientWidth, height: canvas.clientHeight },
+          {
+            target: {
+              left,
+              top,
+              width: Math.max(element.left + element.width, marker.left + marker.width) - left,
+              height: Math.max(element.top + element.height, marker.top + marker.height) - top,
+            },
+            header: header ? within(header.getBoundingClientRect()) : undefined,
+            controls: controls ? within(controls.getBoundingClientRect()) : undefined,
+            frame: within(holder.getBoundingClientRect()),
+          },
+          spot,
+        );
+        panel.style.left = spot.left + 'px';
+        panel.style.top = spot.top + 'px';
+      };
+      place();
+      // The view, the frame or the canvas can change while the card shows. Check once it settles, not on every paint.
+      let placing = 0;
+      const settle = () => {
+        clearTimeout(placing);
+        placing = window.setTimeout(place, CARD_SETTLE_MS);
+      };
+      canvas.addEventListener(CANVAS_MOVED_EVENT, settle, options);
+      story.addEventListener('scroll', settle, options);
+      const moved = new ResizeObserver(settle);
+      for (const box of [canvas, holder, panel]) moved.observe(box);
+      life.signal.addEventListener(
+        'abort',
+        () => {
+          clearTimeout(placing);
+          moved.disconnect();
+        },
+        { once: true },
+      );
       if (timing) timing.settled = Date.now();
       current = { canvas, order, index };
       if (standard) {
