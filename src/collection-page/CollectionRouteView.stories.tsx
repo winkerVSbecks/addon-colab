@@ -630,6 +630,10 @@ export const CanvasPlaced: Story = {
     await waitFor(() => expect(handle).toHaveAttribute('aria-valuenow', '320'));
     await expect(writes().length).toBe(before);
     handle.blur();
+    const fitButton = root.querySelector<HTMLElement>('[data-colab-zoom="fit"]')!;
+    await userEvent.click(fitButton);
+    await userEvent.unhover(fitButton);
+    fitButton.blur();
   },
 };
 
@@ -837,6 +841,10 @@ export const CanvasHeights: Story = {
     );
     await expect(sent.some((request) => request.op === 'setItemViewport')).toBe(false);
     corner.blur();
+    const fitButton = root.querySelector<HTMLElement>('[data-colab-zoom="fit"]')!;
+    await userEvent.click(fitButton);
+    await userEvent.unhover(fitButton);
+    fitButton.blur();
   },
 };
 

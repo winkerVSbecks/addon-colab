@@ -178,6 +178,11 @@ function pageIn(canvasElement: HTMLElement) {
     const to = { target, coords: { clientX: x, clientY: y } };
     return userEvent.pointer(keys ? [to, { ...to, keys }] : to);
   };
+  /** Moves the pointer off a story, so that a snapshot does not depend on what is under it. */
+  const leave = async (id: string) => {
+    await userEvent.unhover(find(`[data-colab-comment-surface="${id}"]`));
+    await waitFor(() => expect(hover()).toBeNull());
+  };
   const hover = () => root.querySelector<HTMLElement>('[data-colab-hover]');
 
   /** Presses a story in comment mode and sends the comment; returns the thread the page saved. */
@@ -214,6 +219,7 @@ function pageIn(canvasElement: HTMLElement) {
     tip,
     expectOn,
     pointer,
+    leave,
     hover,
     comment,
     openComments,
@@ -353,6 +359,7 @@ export const InEachArrangement: Story = {
     for (const side of ['left', 'top', 'right', 'bottom'] as const) {
       await expect(Math.abs(highlight[side] - button[side])).toBeLessThan(1.5);
     }
+    await page.leave('edge');
     await expectAllLoaded(canvasElement);
   },
 };
@@ -573,6 +580,7 @@ export const PinAndLabelPlacement: Story = {
 
     await page.pointer('labels', { x: link.left + 20, y: middle(link).y });
     await waitFor(() => expect(page.hover()?.textContent).toContain('Plans Pricing'));
+    await page.leave('labels');
     await expectAllLoaded(canvasElement);
   },
 };
