@@ -222,11 +222,11 @@ A thread is a conversation pinned to one of three places:
 
 1. Pins are hidden by default. Turn on **Comments** or press <kbd>C</kbd> to see pins, pick a point or element and read threads in the sidebar. Press <kbd>I</kbd> on a story title to inspect just that story. Press <kbd>Esc</kbd> after closing the composer to exit inspection.
 2. Point at what you want to comment on. The highlight shows what a click would pick, with a label such as `button “Sign up”`. Interactive elements win over what is inside them: pointing at a button's icon picks the button. Hold <kbd>Alt</kbd>/<kbd>⌥</kbd> to pick the exact element under the pointer instead.
-3. Click. A new pin marks the spot and a box opens beside it. Write your comment and press **Comment** or <kbd>⌘</kbd>/<kbd>Ctrl</kbd>+<kbd>Enter</kbd>. **Cancel** throws the draft away.
+3. Click. A new pin marks the spot and a box opens beside it. Write your comment and press **Comment** or <kbd>Enter</kbd> to send. Use <kbd>Shift</kbd>+<kbd>Enter</kbd> for a newline. **Cancel** throws the draft away.
 
    You can pan and zoom while the composer is open. Clicking outside dismisses an empty draft, including a draft containing only spaces. A draft with text stays available at its pin until you post or cancel it.
 
-   A comment or reply can be up to 10,000 characters (about 1,500 words). From 9,000 characters the box counts them; past 10,000 it says how many characters are over, and **Comment** or **Reply** (and <kbd>⌘</kbd>/<kbd>Ctrl</kbd>+<kbd>Enter</kbd>) do nothing until the text is shorter, so nothing you typed is lost. Split a long comment into a comment and replies.
+   A comment or reply can be up to 10,000 characters (about 1,500 words). From 9,000 characters the box counts them; past 10,000 it says how many characters are over, and **Comment**, **Reply** and <kbd>Enter</kbd> do nothing until the text is shorter, so nothing you typed is lost. Split a long comment into a comment and replies.
 
 4. To comment on a whole story, click its empty area, or press <kbd>Tab</kbd> until the story is focused and press <kbd>Enter</kbd> or <kbd>Space</kbd>.
 
@@ -241,7 +241,7 @@ Press <kbd>C</kbd>, or <kbd>Esc</kbd> once no thread is open, to turn Comments o
   <img src="https://raw.githubusercontent.com/winkerVSbecks/addon-colab/main/assets/screenshots/threads.png" alt="The thread sidebar: the Open filter selected, the thread on the Header's Sign up button marked Agent replied, and the agent's question on the Button story marked Agent asked." width="600">
 </picture>
 
-Click a thread, or a pin on the page, to open the conversation: every message with its author and time (the agent's are marked in purple), a reply box, and **Resolve** or **Reopen**. Opening a thread, from the list or with <kbd>J</kbd>/<kbd>K</kbd>, pans and zooms the canvas to centre its pin together with its element beside the sidebar (at 100% zoom or closer, and loading the story if needed), scrolls the element into view inside the story, and marks its pin with a ring. If the element can't be found, it fits the story instead. A thread on a whole story fits the story; a thread on the collection or on a removed story leaves the canvas where it is.
+Open a pin to read the full conversation. Scroll the messages in the pin when the discussion is long. The sidebar lists threads and lets you jump to a pin. Use **Reply** or <kbd>Enter</kbd> to send a reply. Press <kbd>R</kbd> with focus on a pin, discussion or log row to resolve the thread, or use **Resolve** in the discussion. Use **Reopen** to bring back a resolved thread. Opening a thread, from the list or with <kbd>J</kbd>/<kbd>K</kbd>, pans and zooms the canvas to centre its pin together with its element beside the sidebar (at 100% zoom or closer, and loading the story if needed), scrolls the element into view inside the story, and marks its pin with a ring. If the element can't be found, it fits the story instead. A thread on a whole story fits the story; a thread on the collection or on a removed story leaves the canvas where it is.
 
 ### Keyboard shortcuts
 
@@ -255,7 +255,9 @@ On a collection page, and on a story page where the table says so:
 | <kbd>Esc</kbd>                                                                           | the collection page                                          | Close the open thread or the new-thread box, then turn Comments off  |
 | <kbd>Enter</kbd> / <kbd>Space</kbd>                                                      | a focused story, in comment mode                             | Start a thread on the whole story                                    |
 | Hold <kbd>Alt</kbd>/<kbd>⌥</kbd>                                                         | comment mode, or picking on a story page                     | Pick the exact element under the pointer                             |
-| <kbd>⌘</kbd>/<kbd>Ctrl</kbd>+<kbd>Enter</kbd>                                            | in a comment or reply box                                    | Send it                                                              |
+| <kbd>Enter</kbd>                                                                         | in a comment or reply box                                    | Send it                                                              |
+| <kbd>Shift</kbd>+<kbd>Enter</kbd>                                                        | in a comment or reply box                                    | Insert a newline                                                     |
+| <kbd>R</kbd>                                                                             | a focused pin, discussion or log row                         | Resolve the open thread                                              |
 | <kbd>C</kbd>                                                                             | a story page, in the dev server, not while typing            | Start or stop picking an element to comment on                       |
 | <kbd>Esc</kbd>                                                                           | a story page, while picking                                  | Stop picking                                                         |
 | <kbd>Enter</kbd> / <kbd>Space</kbd>                                                      | the **Comment on …** button over a story, while picking      | Start a thread on the whole story                                    |

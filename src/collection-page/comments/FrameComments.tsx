@@ -69,6 +69,7 @@ import {
   wheelScroller,
 } from './story-dom';
 import { DraftComposer } from './DraftComposer';
+import { isResolveKey } from './thread-ui';
 import type { CloseReason } from './NonModalPopover';
 import { Avatar } from './ThreadRow';
 import { authorLabel } from './thread-ui';
@@ -90,7 +91,8 @@ export type FrameCommentActions = Pick<
 > & {
   /** Client bounds after scrolling inside the story. Without an attached pin the page fits the story. */
   revealed: (n: number, target?: { pin: Rect; element: Rect }) => void;
-  /** A pin was pressed: open its thread (in the sidebar). */
+  resolve?: ThreadState['resolve'];
+  /** A pin was pressed: open its discussion. */
   openThread: (threadId: string) => void;
   setThreadPin?: (pin: HTMLButtonElement | null) => void;
   pressPreview?: (id: string, toggle: boolean, inspect: boolean, frozen?: boolean) => void;
@@ -1272,6 +1274,7 @@ export const FrameComments = memo(function FrameComments({
         const thread = threadById.get(pin.id);
         if (!thread) return null;
         const isOpen = openId === thread.id;
+        const canResolve = !!actions.current?.resolve && thread.status === 'open';
         const highlight = pin.state === 'attached' && (isOpen || hoveredPin === thread.id || focusedPin === thread.id);
         return (
           <React.Fragment key={pin.id}>
@@ -1292,6 +1295,7 @@ export const FrameComments = memo(function FrameComments({
               type="button"
               aria-label={pinLabel(thread, storyName, pin.state, pin.matches)}
               aria-pressed={isOpen}
+              aria-keyshortcuts={canResolve ? 'R' : undefined}
               title={
                 pin.state === 'detached'
                   ? pin.matches
@@ -1312,6 +1316,12 @@ export const FrameComments = memo(function FrameComments({
               onFocus={() => setFocusedPin(thread.id)}
               onBlur={() => setFocusedPin(null)}
               style={style}
+              onKeyDown={(event) => {
+                if (!canResolve || !isResolveKey(event.nativeEvent)) return;
+                event.preventDefault();
+                event.stopPropagation();
+                void actions.current?.resolve?.(thread.id);
+              }}
               onClick={(event) => {
                 event.stopPropagation();
                 actions.current?.openThread(thread.id);

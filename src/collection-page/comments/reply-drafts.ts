@@ -2,7 +2,7 @@ import type { Thread } from '../../collection-file';
 
 interface ReplyDraft {
   text: string;
-  pending?: Promise<void>;
+  pending?: Promise<boolean>;
   replyId?: string;
   error?: string;
 }
