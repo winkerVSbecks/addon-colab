@@ -1,6 +1,6 @@
 // Selecting stories on the collection page, and opening them:
 // - a click on a story's title selects it (outlined, `frame` in the manager URL); a click on the canvas
-//   background or Escape clears it; Delete removes the selected story, with Undo;
+//   background (or a touch tap there, #72) or Escape clears it; Delete removes the selected story, with Undo;
 // - a link with `frame` opens the page with that story selected;
 // - a double click on the title (or the Open button) opens the story, and "Back to <collection>" in the
 //   toolbar goes back with the story selected again;
@@ -72,6 +72,41 @@ const canvas = await boxInPage(page, '[data-colab-canvas]');
 await page.mouse.click(canvas.x + canvas.width - 40, canvas.y + canvas.height - 120);
 await page.waitForTimeout(300);
 check('a click on the canvas background clears it', (await selectedIds()).length === 0 && frameParam() === null);
+
+// A touch tap on the canvas background clears the selection too (#72): touch presses there pan rather
+// than draw a selection rectangle, so a tap that ends without moving must clear it on its own.
+await item('item-2').locator('[data-story-frame-title]').click();
+await page.waitForTimeout(300);
+const touch = await page.context().newCDPSession(page);
+await touch.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
+const tapAt = { x: canvas.x + canvas.width - 40, y: canvas.y + canvas.height - 120 };
+await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [tapAt] });
+await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+await page.waitForTimeout(300);
+check(
+  'a touch tap on the canvas background clears it',
+  (await selectedIds()).length === 0 && frameParam() === null,
+  await selectedIds(),
+);
+await item('item-2').locator('[data-story-frame-title]').click();
+await page.waitForTimeout(300);
+const surfaceTransform = () =>
+  preview.locator('[data-colab-canvas] [data-view="canvas"]').evaluate((el) => el.style.transform);
+const before = await surfaceTransform();
+await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [tapAt] });
+for (let i = 1; i <= 5; i += 1)
+  await touch.send('Input.dispatchTouchEvent', {
+    type: 'touchMove',
+    touchPoints: [{ x: tapAt.x - i * 12, y: tapAt.y }],
+  });
+await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+await page.waitForTimeout(300);
+check('… while a touch drag pans and keeps it', (await surfaceTransform()) !== before && frameParam() === 'item-2', {
+  before,
+  after: await surfaceTransform(),
+});
+await touch.send('Emulation.setTouchEmulationEnabled', { enabled: false });
+await touch.detach();
 
 const grip = item('item-2').locator('[data-colab-item-grip]');
 const canvasRoot = preview.locator('[data-colab-canvas]');

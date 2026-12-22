@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { expect, fn, waitFor } from 'storybook/test';
+import { expect, fn, userEvent, waitFor } from 'storybook/test';
 import { styled } from 'storybook/theming/emotion';
 
 import { MAX_MESSAGE_LENGTH } from '../../collection-file';
@@ -114,7 +114,7 @@ export const LongUrlDraft: Story = {
 
 /**
  * A draft past the 10,000-character limit: the box says by how much, and Comment is off until it
- * is shorter. The text is kept.
+ * is shorter, for a press and for Ctrl+Enter. The text is kept.
  */
 export const OverLimit: Story = {
   args: {
@@ -131,7 +131,31 @@ export const OverLimit: Story = {
       const send = popover.querySelector<HTMLButtonElement>('[data-colab-submit="thread"]')!;
       await expect(send.disabled || send.getAttribute('aria-disabled') === 'true').toBe(true);
       send.click();
+      const field = popover.querySelector('textarea')!;
+      field.focus();
+      await userEvent.keyboard('{Control>}{Enter}{/Control}');
+      await expect(field.value).toBe(args.draft);
+      field.blur();
+      field.scrollTop = 0;
     }
     await expect(args.onSubmit).not.toHaveBeenCalled();
+  },
+};
+
+/** A draft close to the limit: the box counts its characters, and Comment is still on. */
+export const NearLimit: Story = {
+  args: {
+    draft: LONG_USER_COMMENT.repeat(10)
+      .slice(0, MAX_MESSAGE_LENGTH - 500)
+      .trimEnd()
+      .padEnd(MAX_MESSAGE_LENGTH - 500, '.'),
+  },
+  play: async ({ canvasElement }) => {
+    await expectContained(canvasElement);
+    for (const popover of popovers(canvasElement)) {
+      await expect(popover.querySelector('[data-colab-length="thread"]')?.textContent).toBe('9,500 / 10,000');
+      const send = popover.querySelector<HTMLButtonElement>('[data-colab-submit="thread"]')!;
+      await expect(send.disabled || send.getAttribute('aria-disabled') === 'true').toBe(false);
+    }
   },
 };

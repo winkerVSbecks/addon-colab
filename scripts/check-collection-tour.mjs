@@ -1,5 +1,6 @@
 // Run COLAB_GUIDANCE=1 pnpm check:browser collection-tour in the disposable Storybook.
 import { verifySession } from './tour-session.mjs';
+import { verifyCard } from './tour-card.mjs';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -103,6 +104,7 @@ try {
   await page.reload();
   await waitForCollection(page, 2);
   await verifySession({ active, preview, guide, before });
+  await verifyCard({ page, preview, guide });
   console.log('CANVAS_GUIDE_COMPLETE');
 } finally {
   await browser.close();

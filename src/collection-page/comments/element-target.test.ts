@@ -494,6 +494,50 @@ const INDEXED_CASES: Case[] = (['data-testid', 'id'] as const).flatMap((attribut
     expected: (r) => rowDelete(r, 'Row C'),
   },
 ]);
+/** Numbered groups ("Passenger 1", "Passenger 2"…), re-rendered so they always count up from 1. */
+const passengers = (count: number) =>
+  `<form>${Array.from(
+    { length: count },
+    (_, index) =>
+      `<fieldset><legend>Passenger ${index + 1}</legend><label>Name <input></label><button>Remove</button></fieldset>`,
+  ).join('')}</form>`;
+const passengerRemove = (root: Element, number: number) =>
+  [...root.querySelectorAll('fieldset')]
+    .find((group) => group.querySelector('legend')?.textContent === `Passenger ${number}`)
+    ?.querySelector('button') ?? null;
+/** Orders labelled by a number that is theirs, not a position. */
+const orders = (numbers: number[]) =>
+  `<ul>${numbers.map((n) => `<li><span>Order ${n}</span><button>Cancel</button></li>`).join('')}</ul>`;
+const NUMBERED_CASES: Case[] = [
+  {
+    name: 'Passenger 2 Remove, Passenger 1 removed and the groups renumber → detached, not Passenger 3',
+    html: passengers(3),
+    pick: (r) => passengerRemove(r, 2),
+    change: (r) => (r.innerHTML = passengers(2)),
+    expected: () => null,
+  },
+  {
+    name: 'Passenger 2 Remove, Passenger 3 added → detached (the numbers may have moved)',
+    html: passengers(2),
+    pick: (r) => passengerRemove(r, 2),
+    change: (r) => (r.innerHTML = passengers(3)),
+    expected: () => null,
+  },
+  {
+    name: 'Passenger 2 Remove, same groups re-rendered → Passenger 2',
+    html: passengers(3),
+    pick: (r) => passengerRemove(r, 2),
+    change: (r) => (r.innerHTML = passengers(3)),
+    expected: (r) => passengerRemove(r, 2),
+  },
+  {
+    name: 'Order 5678 Cancel, Order 1234 removed → still Order 5678 (its number is a label)',
+    html: orders([1234, 5678, 9012]),
+    pick: (r) => byText(r, 'li', 'Order 5678Cancel')?.querySelector('button') ?? null,
+    change: (r) => (r.innerHTML = orders([5678, 9012])),
+    expected: (r) => byText(r, 'li', 'Order 5678Cancel')?.querySelector('button') ?? null,
+  },
+];
 const CARDS = ['Alpha', 'Beta']
   .map(
     (name) => `<div class="card"><h3>${name}</h3><button class="icon"><svg aria-label="Close"></svg>×</button></div>`,
@@ -800,6 +844,8 @@ const CASES: Case[] = [
   },
   // Index-based test ids and ids: the stored row context overrules an id that moved to another row.
   ...INDEXED_CASES,
+  // Numbered groups that renumber (#6): a group number is a position, valid only while the count holds.
+  ...NUMBERED_CASES,
 ];
 
 describe('resolveTarget: the rule, case by case', () => {

@@ -900,6 +900,46 @@ describe('list_threads', () => {
       url: expect.stringContaining('colab-collection-other--collection'),
     });
   });
+
+  it("lists one story's threads from every collection, with collectionId to narrow it", async () => {
+    await store.create({ name: 'Other' });
+    await store.addItems({ collectionId: 'other', items: [{ storyId: 'example-page--logged-in' }] });
+    const [other] = (await store.get({ id: 'other' })).items;
+    await store.addThread({
+      collectionId: 'other',
+      thread: {
+        author: 'user',
+        body: 'Spacing on the page.',
+        anchor: { type: 'story', itemId: other!.id, storyId: 'example-page--logged-in' },
+      },
+    });
+    await store.addThread({
+      collectionId: 'other',
+      thread: { author: 'user', body: 'Not about a story.', anchor: { type: 'collection' } },
+    });
+    const all = await callJson('list_threads', { storyId: 'example-page--logged-in' });
+    expect(all.threads.map((t: ThreadSummary) => [t.collectionId, t.body])).toEqual([
+      ['design-review', 'The page header wraps on narrow screens.'],
+      ['other', 'Spacing on the page.'],
+    ]);
+    const one = await callJson('list_threads', { storyId: 'example-page--logged-in', collectionId: 'other' });
+    expect(one.threads.map((t: ThreadSummary) => t.body)).toEqual(['Spacing on the page.']);
+    // Element threads count by their target's story, and filters combine.
+    const header = await callJson('list_threads', { storyId: 'example-header--logged-out', status: 'open' });
+    expect(header.threads.map((t: ThreadSummary) => t.threadId)).toEqual(['thread-login01']);
+    expect((await callJson('list_threads', { storyId: 'example-button--secondary' })).count).toBe(0);
+  });
+
+  it("keeps a story's threads after the story is taken out of the collection", async () => {
+    await store.removeItem({ collectionId: 'design-review', itemId: 'item-page01' });
+    const { threads } = await callJson('list_threads', { storyId: 'example-page--logged-in' });
+    expect(threads).toEqual([
+      expect.objectContaining({
+        body: 'The page header wraps on narrow screens.',
+        location: expect.objectContaining({ storyId: 'example-page--logged-in', inCollection: false }),
+      }),
+    ]);
+  });
 });
 
 describe('start_thread', () => {
@@ -1107,6 +1147,205 @@ describe('start_thread', () => {
     });
     // Extra keys are ignored; the agent can never write as the user.
     expect(JSON.parse(author.text).author).toBe('agent');
+  });
+});
+
+describe('start_thread from a story id', () => {
+  const inboxExists = () =>
+    readFile(join(dir, 'inbox.json'), 'utf8').then(
+      () => true,
+      () => false,
+    );
+
+  it("goes on the story's item in the one collection that contains it", async () => {
+    const result = await callJson('start_thread', {
+      body: 'Should the avatar show on mobile?',
+      anchor: { type: 'story', storyId: 'example-page--logged-in' },
+    });
+    expect(result).toMatchObject({
+      collectionId: 'design-review',
+      author: 'agent',
+      url: COLLECTION_URL,
+      location: { type: 'story', itemId: 'item-page01', storyId: 'example-page--logged-in' },
+    });
+    expect((await readCollection('design-review')).threads.at(-1)?.anchor).toEqual({
+      type: 'story',
+      itemId: 'item-page01',
+      storyId: 'example-page--logged-in',
+    });
+    expect(await inboxExists()).toBe(false);
+  });
+
+  it.each([
+    ['anchor.storyId', { storyId: 'example-header--logged-out', target: { selector: 'h1' } }],
+    ['anchor.target.storyId', { target: { storyId: 'example-header--logged-out', selector: 'h1' } }],
+  ])('pins to an element of a story named by %s, filling in its details from the index', async (_, anchor) => {
+    const result = await callJson('start_thread', { body: 'Too big?', anchor: { type: 'element', ...anchor } });
+    expect(result).toMatchObject({ collectionId: 'design-review' });
+    expect((await readCollection('design-review')).threads.at(-1)?.anchor).toEqual({
+      type: 'element',
+      itemId: 'item-header01',
+      target: {
+        storyId: 'example-header--logged-out',
+        title: 'Example/Header',
+        importPath: './src/stories/Header.stories.ts',
+        selector: 'h1',
+        html: '',
+        text: '',
+      },
+    });
+  });
+
+  it('goes to the Inbox, creating it and adding the story, when no collection contains the story', async () => {
+    const events: CollectionChangeEvent[] = [];
+    store.subscribe((event) => events.push(event));
+    const before = await fileText();
+    const first = await callJson('start_thread', {
+      body: 'Is the secondary button too light?',
+      anchor: { type: 'story', storyId: 'example-button--secondary', x: 4, y: 2 },
+    });
+    expect(first).toMatchObject({
+      collectionId: 'inbox',
+      author: 'agent',
+      waitingOn: 'user',
+      url: `${BASE_URL}/?path=/story/colab-collection-inbox--collection`,
+      location: { type: 'story', storyId: 'example-button--secondary', inCollection: true, offset: { x: 4, y: 2 } },
+    });
+    const inbox = await readCollection('inbox');
+    expect(inbox.name).toBe('Inbox');
+    expect(inbox.items.map((item) => item.storyId)).toEqual(['example-button--secondary']);
+    expect(inbox.threads[0]!.anchor).toEqual({
+      type: 'story',
+      itemId: inbox.items[0]!.id,
+      storyId: 'example-button--secondary',
+      x: 4,
+      y: 2,
+    });
+    expect(events).toEqual([expect.objectContaining({ type: 'changed', id: 'inbox', source: 'store' })]);
+    expect(await fileText()).toBe(before);
+
+    // An element of another story in no collection joins the same Inbox; the story is added once.
+    const element = await callJson('start_thread', {
+      body: 'Wrong label?',
+      anchor: { type: 'element', storyId: 'example-header--logged-in', target: { selector: 'button' } },
+    });
+    expect(element).toMatchObject({
+      collectionId: 'inbox',
+      location: { type: 'element', storyId: 'example-header--logged-in', storyFile: './src/stories/Header.stories.ts' },
+    });
+    // The Inbox now contains the button story, so the next thread on it goes there without the Inbox rule.
+    await callJson('start_thread', {
+      body: 'Another one.',
+      anchor: { type: 'story', storyId: 'example-button--secondary' },
+    });
+    const after = await readCollection('inbox');
+    expect(after.items.map((item) => item.storyId)).toEqual(['example-button--secondary', 'example-header--logged-in']);
+    expect(after.threads).toHaveLength(3);
+    const listed = await callJson('list_threads', { storyId: 'example-button--secondary' });
+    expect(listed.threads.map((t: ThreadSummary) => t.body)).toEqual([
+      'Is the secondary button too light?',
+      'Another one.',
+    ]);
+  });
+
+  it('needs collectionId for a story in several collections, and then uses that one', async () => {
+    await store.create({ name: 'Other' });
+    await store.addItems({ collectionId: 'other', items: [{ storyId: 'example-page--logged-in' }] });
+    const before = await fileText();
+    const refused = await call('start_thread', {
+      body: 'Which one?',
+      anchor: { type: 'story', storyId: 'example-page--logged-in' },
+    });
+    expect(refused.isError).toBe(true);
+    expect(refused.text).toMatch(/^INVALID_INPUT: /);
+    expect(refused.text).toMatch(/in 2 collections: design-review \(.*\), other \(Other\); give collectionId/);
+    expect(await fileText()).toBe(before);
+    expect((await readCollection('other')).threads).toEqual([]);
+
+    const chosen = await callJson('start_thread', {
+      collectionId: 'other',
+      body: 'This one.',
+      anchor: { type: 'story', storyId: 'example-page--logged-in' },
+    });
+    const other = await readCollection('other');
+    expect(chosen).toMatchObject({ collectionId: 'other', location: { itemId: other.items[0]!.id } });
+    expect(other.threads.map((thread) => thread.body)).toEqual(['This one.']);
+  });
+
+  it.each([
+    [
+      'a story not in the named collection',
+      { collectionId: 'design-review', anchor: { type: 'story', storyId: 'example-button--secondary' } },
+      /story "example-button--secondary" is not in collection "design-review"; add it with add_stories/,
+    ],
+    [
+      'an itemId with another story id',
+      {
+        collectionId: 'design-review',
+        anchor: { type: 'story', itemId: 'item-page01', storyId: 'example-button--primary' },
+      },
+      /anchor.storyId "example-button--primary" does not match item "item-page01"/,
+    ],
+    [
+      'storyId and target.storyId that disagree',
+      {
+        anchor: {
+          type: 'element',
+          storyId: 'example-page--logged-in',
+          target: { storyId: 'example-header--logged-out', selector: 'h1' },
+        },
+      },
+      /does not match anchor.storyId/,
+    ],
+    ['neither itemId nor storyId', { collectionId: 'design-review', anchor: { type: 'story' } }, /give anchor.itemId/],
+    [
+      'an itemId without collectionId',
+      { anchor: { type: 'story', itemId: 'item-page01' } },
+      /give collectionId with anchor.itemId, or give anchor.storyId/,
+    ],
+    [
+      'a collection anchor without collectionId',
+      { anchor: { type: 'collection' } },
+      /give collectionId: a "collection"/,
+    ],
+    [
+      'a story in no collection and not in the index',
+      { anchor: { type: 'story', storyId: 'example-nope--missing' } },
+      /not in Storybook's index.*find_stories/,
+    ],
+  ])('refuses %s, writing nothing', async (_, args, message) => {
+    const before = await fileText();
+    const { isError, text } = await call('start_thread', { body: 'x', ...args });
+    expect(isError).toBe(true);
+    expect(text).toMatch(/^INVALID_INPUT: /);
+    expect(text).toMatch(message);
+    expect(await fileText()).toBe(before);
+    expect(await inboxExists()).toBe(false);
+  });
+
+  it("refuses to start an Inbox thread when Storybook's index can't be read", async () => {
+    const bare = await connect({ stories: undefined });
+    const { isError, text } = await callOn(bare, 'start_thread', {
+      body: 'x',
+      anchor: { type: 'story', storyId: 'example-button--secondary' },
+    });
+    expect(isError).toBe(true);
+    expect(text).toMatch(/story index could not be read/);
+    expect(await inboxExists()).toBe(false);
+    // A story already in a collection needs no index.
+    const placed = await callOn(bare, 'start_thread', {
+      body: 'x',
+      anchor: { type: 'story', storyId: 'example-page--logged-in' },
+    });
+    expect(placed.isError).toBe(false);
+  });
+
+  it('tells the agent how to comment on any story', async () => {
+    const { tools } = await client.listTools();
+    const startThread = tools.find((tool) => tool.name === 'start_thread')!;
+    expect(startThread.description).toMatch(/Inbox/);
+    expect(startThread.inputSchema.required ?? []).not.toContain('collectionId');
+    expect(JSON.stringify(tools.find((tool) => tool.name === 'list_threads')!.inputSchema)).toMatch(/storyId/);
   });
 });
 
