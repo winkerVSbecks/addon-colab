@@ -101,6 +101,8 @@ addons: [{ name: 'storybook-addon-colab', options: { collectionDir: 'design/coll
 
 The folder is created when the dev server starts. You don't need to add it to `stories`: the addon does that itself.
 
+In development, nested canvas previews share same-origin WebSockets to keep large collections within the browser's connection budget. If your Vite plugin sends messages to individual HMR clients, or your nested previews use a different connection policy from the outer preview, set CoLab's `sharePreviewSockets: false` option to give each preview its own connection.
+
 ### Collections in a deployed Storybook
 
 A static build (`storybook build`, and so a Storybook published to Chromatic or any static host) includes your collections, read-only. The addon reads the collection files when the Storybook is built and bundles them in, so they appear under **Collections** in the sidebar as they were at build time.
