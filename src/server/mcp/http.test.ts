@@ -84,7 +84,7 @@ describe('MCP over HTTP', () => {
     const client = new Client({ name: 'http-test', version: '0' });
     await client.connect(new StreamableHTTPClientTransport(new URL(url)));
     const { tools } = await client.listTools();
-    expect(tools).toHaveLength(18);
+    expect(tools).toHaveLength(19);
     expect(tools.map((tool) => tool.name)).toEqual(
       expect.arrayContaining(['list_collections', 'get_collection', 'create_collection', 'update_collection']),
     );

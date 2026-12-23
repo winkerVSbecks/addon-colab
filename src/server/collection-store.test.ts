@@ -1142,6 +1142,38 @@ describe('the canvas view and positions', () => {
     stop();
   });
 
+  it('makes, renames and removes sections, and writes nothing when nothing changes', async () => {
+    await store.create({ name: 'Board' });
+    const { items } = await store.addItems({
+      collectionId: 'board',
+      items: [{ storyId: 'a--one' }, { storyId: 'b--two' }],
+    });
+    const [a] = items.map((item) => item.id) as [string];
+    const change = { sections: [{ id: 'loading', name: 'Loading' }], items: [{ itemId: a, sectionId: 'loading' }] };
+    const made = await store.setSections({ collectionId: 'board', ...change });
+    expect(made.collection).toMatchObject({ sections: change.sections, items: [{ sectionId: 'loading' }, {}] });
+    const before = await readCollectionText('board');
+    await store.setSections({ collectionId: 'board', ...change });
+    expect(await readCollectionText('board')).toBe(before);
+    await expect(
+      store.setSections({ collectionId: 'board', items: [{ itemId: a, sectionId: 'nope' }] }),
+    ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    await expect(
+      store.setSections({ collectionId: 'board', sections: [{ id: 'loading', name: ' ' }] }),
+    ).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+
+    // The section goes with its last story and comes back with it; without it, the story comes back in none.
+    const removed = await store.removeItem({ collectionId: 'board', itemId: a });
+    expect(removed.collection.sections).toBeUndefined();
+    const { item, index, section } = removed;
+    const alone = await store.restoreItem({ collectionId: 'board', item, index });
+    expect(alone.item).toEqual({ id: a, storyId: 'a--one' });
+    await store.removeItem({ collectionId: 'board', itemId: a });
+    const restored = await store.restoreItem({ collectionId: 'board', item, index, section });
+    expect(restored.collection.sections).toEqual(change.sections);
+    expect(restored.collection.items[0]).toEqual(item);
+  });
+
   it('arranges: sets the view and removes every position in one write; plain setView keeps positions', async () => {
     await store.create({ name: 'Board' });
     const { items } = await store.addItems({
