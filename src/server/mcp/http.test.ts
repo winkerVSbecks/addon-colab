@@ -9,13 +9,23 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { type CollectionStore, createCollectionStore } from '../collection-store';
-import { COLAB_MCP_ENDPOINT, createMcpRequestHandler, MAX_BODY_BYTES, originAllowed, requestOrigin } from './http';
+import { type AgentActivity, createAgentActivity } from '../agent-activity';
+import { COLAB_AGENT_HOOK_ENDPOINT } from '../agent-hook';
+import {
+  COLAB_MCP_ENDPOINT,
+  createAgentHookHandler,
+  createMcpRequestHandler,
+  MAX_BODY_BYTES,
+  originAllowed,
+  requestOrigin,
+} from './http';
 
 const FIXTURE = join(__dirname, '../../__fixtures__/example-collection.json');
 const LOOPBACK = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/;
 
 let dir: string;
 let store: CollectionStore;
+let activity: AgentActivity;
 let server: Server;
 let url: string;
 
@@ -23,10 +33,15 @@ beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), 'colab-mcp-http-'));
   await copyFile(FIXTURE, join(dir, 'design-review.json'));
   store = createCollectionStore({ dir });
-  const handler = createMcpRequestHandler({ store, isAllowedOriginHost: (host) => LOOPBACK.test(host) });
+  activity = createAgentActivity();
+  const isAllowedOriginHost = (host: string) => LOOPBACK.test(host);
+  const handler = createMcpRequestHandler({ store, activity, isAllowedOriginHost });
+  const hook = createAgentHookHandler({ store, activity, isAllowedOriginHost });
   server = createServer((req, res) => {
     if (new URL(req.url ?? '/', 'http://x').pathname === COLAB_MCP_ENDPOINT) {
       void handler(req, res);
+    } else if (req.url === COLAB_AGENT_HOOK_ENDPOINT) {
+      void hook(req, res);
     } else {
       res.writeHead(404).end();
     }
@@ -69,7 +84,7 @@ describe('MCP over HTTP', () => {
     const client = new Client({ name: 'http-test', version: '0' });
     await client.connect(new StreamableHTTPClientTransport(new URL(url)));
     const { tools } = await client.listTools();
-    expect(tools).toHaveLength(16);
+    expect(tools).toHaveLength(18);
     expect(tools.map((tool) => tool.name)).toEqual(
       expect.arrayContaining(['list_collections', 'get_collection', 'create_collection', 'update_collection']),
     );
@@ -165,5 +180,33 @@ describe('requestOrigin', () => {
     expect(requestOrigin(request(undefined))).toBeUndefined();
     expect(requestOrigin(request('evil.example/x'))).toBeUndefined();
     expect(requestOrigin(request('user@host'))).toBeUndefined();
+  });
+});
+
+describe('agent activity', () => {
+  it('counts a tool call as an agent at work, but not connecting or listing tools', async () => {
+    const client = new Client({ name: 'http-test', version: '0' });
+    await client.connect(new StreamableHTTPClientTransport(new URL(url)));
+    await client.listTools();
+    expect(activity.active()).toBe(false);
+    await client.callTool({ name: 'list_collections', arguments: {} });
+    expect(activity.active()).toBe(true);
+    await client.close();
+  });
+
+  it('answers the agent hook with JSON, and refuses other origins', async () => {
+    const hookUrl = url.replace(COLAB_MCP_ENDPOINT, COLAB_AGENT_HOOK_ENDPOINT);
+    const send = (headers: Record<string, string>) =>
+      fetch(hookUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...headers },
+        body: JSON.stringify({ hook_event_name: 'UserPromptSubmit' }),
+      });
+    expect((await send({ Origin: 'https://evil.example' })).status).toBe(403);
+    expect(activity.active()).toBe(false);
+    const response = await send({});
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({});
+    expect(activity.active()).toBe(true);
   });
 });

@@ -8,10 +8,12 @@ import type { Options } from 'storybook/internal/types';
 import { enabled, registerOverview, type OverviewProvider } from './server/overview';
 import type { ChannelLike } from './channel';
 import { PAUSED_TIMERS_SCRIPT } from './paused-timers';
-import { registerCollectionChannel } from './server/collection-channel';
+import { getAgentActivity } from './server/agent-activity';
+import { agentEditsPlugin } from './server/agent-edits';
+import { registerAgentPresence, registerCollectionChannel } from './server/collection-channel';
 import { collectionEntryPresets, STORIES_MODULE_ID } from './server/collection-index';
 import { getCollectionStore } from './server/collection-store';
-import { type DevServerApp, guidanceEnabled, registerColabMcp } from './server/mcp/dev-server';
+import { type DevServerApp, guidanceEnabled, indexedStories, registerColabMcp } from './server/mcp/dev-server';
 
 /** Addon options, set in `.storybook/main` as `{ name: 'storybook-addon-colab', options: { collectionDir } }`. */
 export interface ColabAddonOptions {
@@ -55,6 +57,7 @@ export const experimental_serverChannel = async <C extends ChannelLike>(
   }
   if (enabled(options)) channels.set(scope(options), channel);
   registerCollectionChannel(channel, store);
+  registerAgentPresence(channel, getAgentActivity(store.dir));
   return channel;
 };
 
@@ -98,7 +101,17 @@ export const {
 );
 
 export async function viteFinal<C extends { plugins?: unknown[] }>(config: C, options: Options & ColabAddonOptions) {
-  const base = await entriesViteFinal(config, options);
+  const entries = await entriesViteFinal(config, options);
+  const base =
+    options.configType === 'PRODUCTION'
+      ? entries
+      : {
+          ...entries,
+          plugins: [
+            ...(entries.plugins ?? []),
+            agentEditsPlugin(getAgentActivity(collectionDirFor(options)), { stories: () => indexedStories(options) }),
+          ],
+        };
   if (!enabled(options)) return base;
   const key = scope(options);
   const dir = resolve(collectionDirFor(options));

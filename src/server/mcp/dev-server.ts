@@ -16,7 +16,9 @@ import { getCollectionStore } from '../collection-store';
 import { collectionStoryId } from '../../collection-entry';
 import { storiesFromIndex } from './format';
 import { waitForIndexEntry } from './index-wait';
-import { COLAB_MCP_ENDPOINT, createMcpRequestHandler } from './http';
+import { getAgentActivity } from '../agent-activity';
+import { COLAB_AGENT_HOOK_ENDPOINT } from '../agent-hook';
+import { COLAB_MCP_ENDPOINT, createAgentHookHandler, createMcpRequestHandler } from './http';
 import type { StoryIndex } from './tools';
 
 export function guidanceEnabled(options: Pick<Options, 'configType' | 'host' | 'port'>) {
@@ -40,6 +42,16 @@ interface StoryIndexGeneratorLike {
   getIndex(): Promise<{ entries: Record<string, IndexEntry> }>;
 }
 
+/** Storybook's current story index entries, read through its own generator. */
+async function indexEntries(options: Options) {
+  const generator = (await options.presets.apply<unknown>('storyIndexGenerator')) as StoryIndexGeneratorLike;
+  return (await generator.getIndex()).entries;
+}
+
+/** The stories in Storybook's index (not docs entries or collections). */
+export const indexedStories = async (options: Options): Promise<StoryIndex> =>
+  storiesFromIndex(await indexEntries(options));
+
 export async function registerColabMcp(app: DevServerApp, options: Options, { dir }: { dir: string }): Promise<void> {
   const core = await options.presets.apply('core', {});
   const hostOptions = {
@@ -50,15 +62,15 @@ export async function registerColabMcp(app: DevServerApp, options: Options, { di
   };
   const store = getCollectionStore({ dir });
 
-  const index = async () => {
-    const generator = (await options.presets.apply<unknown>('storyIndexGenerator')) as StoryIndexGeneratorLike;
-    return (await generator.getIndex()).entries;
-  };
+  const activity = getAgentActivity(dir);
+  const isAllowedOriginHost = (host: string) => isValidHost(host, hostOptions);
+
+  const index = () => indexEntries(options);
   // HTTP MCP has no caller authentication. Only an owner-private socket can request a local view change.
   if (app.server && options.port && guidanceEnabled(options)) {
     startGuide(app.server, Number(options.port), async (args) => resolveGuide(args, await index(), store));
   }
-  const stories = async (): Promise<StoryIndex> => storiesFromIndex(await index());
+  const stories = () => indexedStories(options);
   // Storybook picks a new collection file up through its file watcher; wait until the index has it.
   const waitForCollection = async (collectionId: string) => {
     const listed = await waitForIndexEntry(async () => Object.keys(await index()), collectionStoryId(collectionId));
@@ -70,10 +82,12 @@ export async function registerColabMcp(app: DevServerApp, options: Options, { di
     COLAB_MCP_ENDPOINT,
     createMcpRequestHandler({
       store,
+      activity,
       stories,
       waitForCollection,
       version: packageJson.version,
-      isAllowedOriginHost: (host) => isValidHost(host, hostOptions),
+      isAllowedOriginHost,
     }),
   );
+  app.all(COLAB_AGENT_HOOK_ENDPOINT, createAgentHookHandler({ store, activity, isAllowedOriginHost }));
 }

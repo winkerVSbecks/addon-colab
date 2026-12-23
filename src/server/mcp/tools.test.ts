@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { type CollectionFile, parseCollectionFile } from '../../collection-file';
 import type { CollectionChangeEvent } from '../../channel';
+import { createAgentActivity } from '../agent-activity';
 import { type CollectionStore, createCollectionStore } from '../collection-store';
 import type { ThreadSummary } from './format';
 import { type ColabMcpServerOptions, type StoryIndex, createColabMcpServer } from './tools';
@@ -107,6 +108,7 @@ describe('tool list', () => {
       'get_collection',
       'list_collections',
       'list_threads',
+      'list_uncommented_changes',
       'remove_story',
       'reopen_thread',
       'reorder_stories',
@@ -115,6 +117,7 @@ describe('tool list', () => {
       'set_story_note',
       'set_story_positions',
       'set_story_viewport',
+      'show_presence',
       'start_thread',
       'update_collection',
     ]);
@@ -1442,5 +1445,57 @@ describe('files from older versions of the addon', () => {
     expect(isError).toBe(false);
     const { threads } = await callJson('list_threads', {});
     expect(threads).toEqual([]);
+  });
+});
+
+describe("the agent's own work", () => {
+  const BUTTON = {
+    storyFile: './src/stories/Button.stories.ts',
+    storyIds: ['example-button--primary', 'example-button--secondary'],
+  };
+
+  it('show_presence tells the page where the agent is, and rejects unknown stories', async () => {
+    const activity = createAgentActivity();
+    const agent = await connect({ activity });
+    await callOn(agent, 'show_presence', {
+      storyIds: ['example-button--primary'],
+      state: 'working',
+      message: 'Restyling',
+    });
+    expect(activity.presence()).toEqual([{ storyId: 'example-button--primary', state: 'working', label: 'Restyling' }]);
+    await callOn(agent, 'show_presence', { storyIds: ['example-button--primary'], state: 'done' });
+    expect(activity.presence()).toEqual([{ storyId: 'example-button--primary', state: 'done', label: 'Done' }]);
+    const unknown = await callOn(agent, 'show_presence', { storyIds: ['nope--nope'], state: 'working' });
+    expect(unknown).toEqual({ isError: true, text: expect.stringContaining('nope--nope') });
+  });
+
+  it('lists a changed story until the agent comments on it', async () => {
+    const activity = createAgentActivity();
+    const agent = await connect({ activity });
+    const { id } = await store.create({ name: 'Buttons' });
+    await store.addItems({ collectionId: id, items: [{ storyId: 'example-button--primary' }] });
+    activity.edited('src/stories/Button.tsx', [BUTTON]);
+    const list = async () => JSON.parse((await callOn(agent, 'list_uncommented_changes')).text);
+    expect(await list()).toMatchObject({
+      count: 1,
+      changes: [{ storyFile: BUTTON.storyFile, changedFiles: ['src/stories/Button.tsx'] }],
+    });
+    const started = await callOn(agent, 'start_thread', {
+      collectionId: id,
+      body: 'The button has rounder corners.',
+      anchor: { type: 'story', storyId: 'example-button--primary' },
+    });
+    expect(started.isError).toBe(false);
+    expect(await list()).toEqual({ count: 0, changes: [] });
+  });
+
+  it('takes a comment on the whole collection for every story in it', async () => {
+    const activity = createAgentActivity();
+    const agent = await connect({ activity });
+    const { id } = await store.create({ name: 'Buttons' });
+    await store.addItems({ collectionId: id, items: [{ storyId: 'example-button--primary' }] });
+    activity.edited('src/stories/Button.tsx', [BUTTON]);
+    await callOn(agent, 'start_thread', { collectionId: id, body: 'New radius.', anchor: { type: 'collection' } });
+    expect(await activity.uncommented(store)).toEqual([]);
   });
 });
