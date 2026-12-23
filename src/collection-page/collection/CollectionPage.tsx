@@ -1782,6 +1782,7 @@ function LoadedPage({
   const commentActions = useRef<FrameCommentActions | null>(null);
   commentActions.current = {
     ...threadState,
+    resolve: readOnly ? undefined : threadState.resolve,
     openThread: (id) => (id === openId ? threadState.open(null) : threadState.jump(id)),
     setThreadPin,
     pressPreview: (id, toggle, inspect, frozen) => {

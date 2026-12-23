@@ -2,7 +2,8 @@ import type { Thread } from '../../collection-file';
 
 interface ReplyDraft {
   text: string;
-  pending?: Promise<void>;
+  /** Undefined means the submitted buffer no longer owns the editor. */
+  pending?: Promise<boolean | undefined>;
   replyId?: string;
   error?: string;
 }

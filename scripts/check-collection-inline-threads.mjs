@@ -73,8 +73,14 @@ try {
   assert.deepEqual(await shown(), ['choice', 'progress', 'answer']);
   const more = sidebar.getByRole('button', { name: 'Show 1 earlier reply' });
   await more.waitFor();
-  await card('spacing').getByRole('button', { name: 'View all 4 replies' }).click();
-  assert.equal(await focused(row('spacing')), true);
+  assert.deepEqual(await card('spacing').locator('[data-pin-messages] p').allTextContents(), [
+    'Tighten the padding on the compact banner.',
+    'Shall I use the small token?',
+    'Yes, please.',
+    'Checking the layout.',
+    'Updated the padding.',
+  ]);
+  await more.click();
   assert.deepEqual(await shown(), ['proposal', 'choice', 'progress', 'answer']);
   await sidebar.getByRole('button', { name: 'Show fewer replies' }).click();
   assert.equal(await focused(more), true);
