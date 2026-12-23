@@ -389,7 +389,7 @@ export const Answering: Story = {
   },
 };
 
-/** Sending with the button leaves the focus in the reply box, ready for the next one. */
+/** Sending with the button returns focus to the thread. */
 export const SendWithButton: Story = {
   args: { selected: { collectionId: 'checkout', threadId: 't-logout' } },
   // Looks like `Answering`; only the focus matters.
@@ -398,18 +398,19 @@ export const SendWithButton: Story = {
     const [light] = await panes(canvasElement);
     const ui = within(light!);
     const box = ui.getByRole('textbox', { name: 'Reply' });
+    const row = ui.getByRole('button', { name: /Log out should be/ });
     await userEvent.type(box, 'Looks right now.');
     await userEvent.click(ui.getByRole('button', { name: 'Reply' }));
     await waitFor(() => expect(ui.getByText('Looks right now.')).toBeVisible());
     await expect(box).toHaveValue('');
-    await expect(box).toHaveFocus();
+    await expect(row).toHaveFocus();
     // The same from the keyboard: Tab to the button and press it.
     await userEvent.type(box, 'One more thing.');
     await userEvent.tab();
     await expect(ui.getByRole('button', { name: 'Reply' })).toHaveFocus();
     await userEvent.keyboard('{Enter}');
     await waitFor(() => expect(ui.getByText('One more thing.')).toBeVisible());
-    await expect(box).toHaveFocus();
+    await expect(row).toHaveFocus();
   },
 };
 

@@ -93,6 +93,33 @@ describe('FrameComments: starting a thread from the keyboard', () => {
     }
   });
 
+  it('keeps a keyboard draft mounted while a live story renders again', () => {
+    const iframe = document.createElement('iframe');
+    document.body.append(iframe);
+    try {
+      const doc = iframe.contentDocument!;
+      doc.body.classList.add('sb-show-main');
+      doc.body.innerHTML = '<div id="storybook-root"><button>Story</button></div>';
+      const props: Partial<FrameCommentsProps> = {
+        iframe,
+        live: true,
+        draft: {
+          label: 'Button › Primary',
+          text: 'Unsent note',
+          anchor: { type: 'story', itemId: 'item-1', storyId: 'example-button--primary' },
+        },
+      };
+      renderLayer(props);
+      const composer = document.querySelector<HTMLTextAreaElement>('[data-colab-composer="thread"]');
+      expect(composer?.value).toBe('Unsent note');
+      doc.getElementById('storybook-root')!.replaceChildren();
+      renderLayer(props);
+      expect(document.querySelector('[data-colab-composer="thread"]')).toBe(composer);
+    } finally {
+      iframe.remove();
+    }
+  });
+
   it('ignores other keys, and the click a key press makes', () => {
     const { actions, surface } = renderLayer();
     press(surface!, 'a');

@@ -19,6 +19,8 @@ All notable changes to `storybook-addon-colab` are recorded here. The format fol
 
 ### Fixed
 
+- Large collections keep receiving live code updates when the browser limits WebSocket connections. An edit keeps the focused comment draft open.
+
 - **A quick undo after a redo is no longer lost.** Undo worked out what to save from what the page showed, which could briefly be an older version while a save was still on its way back. The undo then changed nothing and used up its step. Undo and redo now always save their own change. ([#106](https://github.com/winkerVSbecks/addon-colab/pull/106))
 - **`colab-guide --help` lists each command's arguments.** With `COLAB_GUIDANCE=1`, `storybook tools colab-guide --help` printed "this schema could not be rendered" for every command. Storybook 11 renders a toolset's arguments only from valibot schemas, so the toolset's arguments and output are now defined with valibot (a new dependency), each with a description. What the commands accept is unchanged. ([#70](https://github.com/winkerVSbecks/addon-colab/issues/70))
 - **Pins on rows with index-based test ids or ids stay on their row.** With ``data-testid={`delete-${i}`}`` or ``id={`edit-${i}`}``, removing a row above a pinned row used to move the pin to the next row's element, which then had the pinned id. A test id or id is now followed only when its element is not a look-alike in another row, so the pin stays on its row, and detaches if that row is gone. ([#6](https://github.com/winkerVSbecks/addon-colab/issues/6))

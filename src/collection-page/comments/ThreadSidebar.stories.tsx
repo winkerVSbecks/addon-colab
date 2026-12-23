@@ -342,7 +342,7 @@ export const Repinning: Story = {
 /** A conversation open, with Resolve, the agent's messages set apart, and the reply box. */
 export const Conversation: Story = { args: { openId: 't-logout' } };
 
-/** Sending with the button leaves the focus in the reply box, ready for the next one. */
+/** Sending with the button returns focus to the thread. */
 export const SendWithButton: Story = {
   args: { openId: 't-logout' },
   // Looks like `Conversation`; only the focus matters.
@@ -351,12 +351,13 @@ export const SendWithButton: Story = {
     const [light] = sidebars(canvasElement);
     const ui = within(light!);
     const box = ui.getByRole('textbox', { name: 'Reply' });
+    const row = ui.getByRole('button', { name: /Log out should be/ });
     await userEvent.type(box, 'Looks right now.');
     await userEvent.click(ui.getByRole('button', { name: 'Reply' }));
     await waitFor(() => expect(ui.getByText('Looks right now.')).toBeVisible());
     await expect(args.onReply).toHaveBeenCalledTimes(1);
     await expect(box).toHaveValue('');
-    await expect(box).toHaveFocus();
+    await expect(row).toHaveFocus();
   },
 };
 
