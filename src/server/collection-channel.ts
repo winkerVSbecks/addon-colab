@@ -18,6 +18,8 @@ import {
   decodeCollectionMessage,
   encodeCollectionMessage,
 } from '../channel';
+import { AGENT_PRESENCE_CHANGED, AGENT_PRESENCE_REQUEST, encodeAgentPresence } from '../agent-presence';
+import type { AgentActivity } from './agent-activity';
 import { type CollectionStore, CollectionStoreError } from './collection-store';
 
 const isPlainObject = (value: unknown): value is Record<string, unknown> =>
@@ -75,6 +77,17 @@ export function registerCollectionChannel(channel: ChannelLike, store: Collectio
   });
   return () => {
     channel.off(COLLECTION_REQUEST, onRequest);
+    unsubscribe();
+  };
+}
+
+/** Broadcasts where the agent is, on every change and whenever a page asks; returns a function that stops it. */
+export function registerAgentPresence(channel: ChannelLike, activity: AgentActivity): () => void {
+  const send = () => channel.emit(AGENT_PRESENCE_CHANGED, encodeAgentPresence(activity.presence()));
+  channel.on(AGENT_PRESENCE_REQUEST, send);
+  const unsubscribe = activity.subscribe(send);
+  return () => {
+    channel.off(AGENT_PRESENCE_REQUEST, send);
     unsubscribe();
   };
 }

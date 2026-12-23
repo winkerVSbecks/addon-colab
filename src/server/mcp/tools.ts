@@ -36,6 +36,7 @@ import { collectionStoryId } from '../../collection-entry';
 import type { UnplacedAnchor } from '../../channel';
 import { parseViewportInput, viewportSize } from '../../viewports';
 import { readingOrder } from '../../collection-page/canvas/canvas-geometry';
+import type { AgentActivity } from '../agent-activity';
 import { CollectionStoreError, type CollectionStore } from '../collection-store';
 import {
   arrangementOf,
@@ -60,6 +61,8 @@ export type StoryIndexSource = () => Promise<StoryIndex>;
 
 export interface ColabMcpServerOptions {
   store: CollectionStore;
+  /** Where the agent is and what it changed. Without it, the presence tools do nothing and list nothing. */
+  activity?: AgentActivity;
   /**
    * The story index. Adds title and story file to results, and is how new stories are checked.
    * Without it (or when it fails) those fields are left out and tools that add stories refuse.
@@ -95,6 +98,9 @@ Ask the user something about a story or an element: start_thread anchored to the
 Comment on any story, in a collection or not: give the anchor a storyId in place of itemId ({ type: "story", storyId } or { type: "element", storyId, target: { selector } }). Without collectionId the thread goes to the one collection that contains the story, or to the Inbox collection (id "inbox") when none does; a story in several collections needs collectionId. list_threads { storyId } lists one story's threads from every collection.
 
 Work through feedback: list_threads with waitingOn "agent" (open threads whose last message is from the user) → find the code from each thread's location (storyFile, storyId, selector, html, text, role/name, context) → fix it → reply_to_thread to say what changed → resolve_thread when done. waitingOn "user" lists the threads where you are waiting for an answer.
+
+While you change code: call show_presence with the stories you are about to work on (state "working", and a short message such as "Restyling the header"), and again with state "done" when finished. The user sees you at those stories on the canvas.
+After you change code that a story in a collection renders, always say what changed, without being asked: the user may not have been watching. Before you finish, call list_uncommented_changes; for each entry leave one short comment, with reply_to_thread when an open thread asked for the change and otherwise with start_thread on the story or element that changed. Say what looks or behaves differently and why, not which lines you edited. Skip changes that are not yours or cannot be seen.
 
 Item ids (itemId) identify a story in one collection; the same story can be in several collections. What you write is marked as written by the agent and appears on an open collection page immediately.`;
 
@@ -210,6 +216,7 @@ interface IndexSnapshot {
 /** Creates an MCP server with every collection tool registered. One server per HTTP request (stateless). */
 export function createColabMcpServer({
   store,
+  activity,
   stories,
   baseUrl,
   waitForCollection,
@@ -315,6 +322,12 @@ export function createColabMcpServer({
       );
     }
     return { collectionId: id, anchor };
+  };
+  /** The agent wrote in `thread`: it is at the thread's story, or has covered the whole collection. */
+  const wrote = (thread: CollectionFile['threads'][number], collection: CollectionFile) => {
+    const storyId = anchoredStoryId(thread.anchor);
+    if (storyId !== undefined) activity?.flash([storyId], 'Commenting');
+    activity?.commented(storyId === undefined ? collection.items.map((item) => item.storyId) : [storyId]);
   };
   const threadResult = async (thread: CollectionFile['threads'][number], collection: CollectionFile) => ({
     ...summarizeThread(thread, collection, (await readIndex()).lookup, matchOf),
@@ -479,6 +492,10 @@ export function createColabMcpServer({
           index: at,
           sections,
         });
+        activity?.flash(
+          added.map((item) => item.storyId),
+          'Adding',
+        );
         const already = [...new Set(items.map((item) => item.storyId).filter((storyId) => existing.has(storyId)))];
         return {
           ...(await overview(collection, index)),
@@ -817,6 +834,7 @@ export function createColabMcpServer({
           const { thread, collection } = await store.addInboxThread({
             thread: { author: 'agent', body: text, anchor: unplaced as UnplacedAnchor },
           });
+          wrote(thread, collection);
           return threadResult(thread, collection);
         }
         const collection = await store.get({ id: placed.collectionId });
@@ -824,6 +842,7 @@ export function createColabMcpServer({
           collectionId: placed.collectionId,
           thread: { author: 'agent', body: text, anchor: resolveAnchor(placed.anchor, collection, index.lookup) },
         });
+        wrote(thread, updated);
         return threadResult(thread, updated);
       }),
   );
@@ -848,6 +867,7 @@ export function createColabMcpServer({
           threadId,
           reply: { author: 'agent', body: text },
         });
+        wrote(thread, collection);
         return threadResult(thread, collection);
       }),
   );
@@ -880,6 +900,59 @@ export function createColabMcpServer({
       run(async () => {
         const { thread, collection: collection } = await store.reopenThread({ collectionId: id, threadId });
         return threadResult(thread, collection);
+      }),
+  );
+
+  // ---------------------------------------------------------------------------------------------
+  // The agent's own work
+  // ---------------------------------------------------------------------------------------------
+
+  server.registerTool(
+    'show_presence',
+    {
+      title: 'Show where you are working',
+      description:
+        'Shows the user, on an open collection page, that you are at one or more stories: an agent icon on each story\'s frame with your message. Call it with state "working" before you start changing a story\'s code and with state "done" when you finish. "working" goes away by itself after 5 minutes without edits or another call, "done" after a few seconds. Nothing is saved.',
+      inputSchema: {
+        storyIds: z.array(z.string().min(1).max(500)).min(1).max(50).describe('Story ids, from find_stories.'),
+        state: z.enum(['working', 'done']),
+        message: z
+          .string()
+          .trim()
+          .min(1)
+          .max(60)
+          .optional()
+          .describe('A few words, e.g. "Restyling the header". Default "Working" or "Done".'),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    },
+    ({ storyIds, state, message }) =>
+      run(async () => {
+        const index = await readIndex();
+        const unknown = index.available ? storyIds.filter((storyId) => !index.lookup(storyId)) : [];
+        if (unknown.length) {
+          throw new ToolInputError(
+            `not in Storybook's index: ${unknown.map((id) => `"${id}"`).join(', ')}. Find story ids with find_stories.`,
+          );
+        }
+        activity?.announce(storyIds, state, message ?? (state === 'done' ? 'Done' : 'Working'));
+        return { storyIds, state };
+      }),
+  );
+
+  server.registerTool(
+    'list_uncommented_changes',
+    {
+      title: 'List changes without a comment',
+      description:
+        "Lists the story files whose stories are in a collection and changed, while you were working, since you last commented on them: the edited files, the stories and the collections they are in. Call it before you finish work on code and leave one comment per entry (reply_to_thread or start_thread) saying what looks or behaves differently and why; a comment on any story of the file, or on a whole collection that contains it, clears the entry. It is worked out from Storybook's hot updates, so it can include a file the user saved meanwhile, and misses edits to widely shared files (a theme) and to stories that were not open in the browser.",
+      inputSchema: {},
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    () =>
+      run(async () => {
+        const changes = (await activity?.uncommented(store)) ?? [];
+        return { count: changes.length, changes };
       }),
   );
 

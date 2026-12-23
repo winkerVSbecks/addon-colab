@@ -36,7 +36,7 @@ jobs:
       contents: read
     env:
       CHECKS: >-
-        add canvas canvas-repin canvas-width clip-cases comment-handoff comments comments-reload edit external
+        add agent-presence canvas canvas-repin canvas-width clip-cases comment-handoff comments comments-reload edit external
         frame-geometry frame-links gestures guidance inspect layout live-inspect live-zoom menu new-from-story
         pan-paint paused return select shortcut-focus sidebar-count sidebar-icon story-comments story-marks story-repin
         story-start tour undo viewport-reflow

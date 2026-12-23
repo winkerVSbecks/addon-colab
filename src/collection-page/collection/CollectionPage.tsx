@@ -97,6 +97,7 @@ import {
   setStoryItemViewport,
   setStorySections,
 } from '../../collection-file';
+import type { AgentPresence } from '../../agent-presence';
 import { type ChannelLike, requestCollection } from '../../channel';
 import {
   FRAME_SELECTED,
@@ -153,6 +154,7 @@ import { replyDraftsFor } from '../comments/reply-drafts';
 import { openThreadOrder, stepThread } from '../comments/thread-list';
 import { type Draft, isTyping, useCommentModeKeys, useThreads } from '../comments/use-threads';
 import { isCollectionParked, onCollectionShown, useParked } from '../parked';
+import { AgentPresenceBadge } from '../frame/AgentPresenceBadge';
 import { frameSizeKey, readFrameSize, rememberFrameSize } from '../frame/frame-size';
 import { storyFrameUrl } from '../frame/frame-url';
 import { currentPhoto, OverviewScope, useOverview, overviewFrame } from '../frame/atlas';
@@ -161,6 +163,7 @@ import { CollectionNameMenu } from './CollectionNameMenu';
 import { CollectionToolbar } from './CollectionToolbar';
 import { AUTO, ViewportMenu } from './ViewportMenu';
 import { rendersEverywhere, viewportToApply } from './apply-viewport';
+import { useAgentPresence } from './use-agent-presence';
 import { useStoryViewports } from './use-story-viewports';
 import { type CollectionGlobals, frameGlobalsParam, toolbarGlobals } from './globals';
 import {
@@ -369,7 +372,7 @@ const Item = styled.div(({ theme }) => ({
   '&[data-tight-right] > [data-colab-width-handle]': { left: 0 },
   '&[data-tight-below] > [data-colab-height-handle]': { left: 'var(--colab-below-tab)' },
   '&[data-tight-corner] > [data-colab-corner-handle]': { left: 'var(--colab-corner-tab)' },
-  '&:focus-within, &[data-selected]': { zIndex: 1 },
+  '&:focus-within, &[data-selected], &[data-colab-agent]': { zIndex: 1 },
   '&[data-moving]': { zIndex: 2, cursor: 'grabbing' },
   '&[data-moving] [data-story-frame] > header, &[data-moving] [data-story-frame-title]': { cursor: 'grabbing' },
   '& [data-story-frame] > header': { cursor: 'grab', userSelect: 'none', paddingLeft: 'var(--colab-grip-inset)' },
@@ -592,6 +595,8 @@ interface CollectionItemProps extends ReturnType<typeof resizeSpace> {
   reveal: number | null;
   commentActions: { readonly current: FrameCommentActions | null };
   readOnly: boolean;
+  /** The agent, while it is at this story. */
+  presence: AgentPresence | undefined;
 }
 
 /** Whether two frames have the same values (an `ItemViewport` holds only primitives). */
@@ -624,6 +629,7 @@ const CollectionItem = memo(function CollectionItem({
   reveal,
   commentActions,
   readOnly,
+  presence,
 }: CollectionItemProps) {
   const titles = storyFrameTitles(item.storyId);
   const title = titles.full;
@@ -684,6 +690,7 @@ const CollectionItem = memo(function CollectionItem({
       data-colab-item-story={item.storyId}
       data-moving={moving ? '' : undefined}
       data-read-only={readOnly ? '' : undefined}
+      data-colab-agent={presence ? '' : undefined}
       data-selected={selected ? '' : undefined}
       data-colab-position={`${position.x},${position.y}`}
       style={{
@@ -922,6 +929,7 @@ const CollectionItem = memo(function CollectionItem({
           />
         </>
       )}
+      {presence && <AgentPresenceBadge state={presence.state} label={presence.label} />}
     </Item>
   );
 });
@@ -1074,6 +1082,7 @@ function LoadedPage({
   const viewportMap = viewports?.options;
   const options = useMemo(() => (viewportMap ? viewportOptions(viewportMap) : DEFAULT_VIEWPORT_OPTIONS), [viewportMap]);
   const storyIds = useMemo(() => items.map((item) => item.storyId), [items]);
+  const agentPresence = useAgentPresence(channel, !readOnly);
   const own = useStoryViewports(storyIds, viewports?.initialGlobal);
   // Canvas: widths tried with the width handle, in this tab only.
   const temporary = useTemporaryWidths(collection.id, ids);
@@ -2230,6 +2239,7 @@ function LoadedPage({
         reveal={openItem === id && reveal?.id === openId ? reveal.n : null}
         commentActions={commentActions}
         readOnly={readOnly}
+        presence={agentPresence.get(item.storyId)}
       />
     );
   };
