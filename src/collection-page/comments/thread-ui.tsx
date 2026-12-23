@@ -10,6 +10,7 @@ import { styled } from 'storybook/theming/emotion';
 
 import { type Author, MAX_MESSAGE_LENGTH } from '../../collection-file';
 import { SparkleIcon } from './SparkleIcon';
+import { isTyping } from './use-threads';
 
 export function authorLabel(author: Author): string {
   return author === 'agent' ? 'Agent' : 'You';
@@ -106,6 +107,31 @@ export function lengthHint(text: string): { over: boolean; message: string } | n
   return { over: false, message: `${formatCount(length)} / ${formatCount(MAX_MESSAGE_LENGTH)}` };
 }
 
+export function isResolveKey(event: KeyboardEvent) {
+  return (
+    event.key === 'r' &&
+    !event.defaultPrevented &&
+    !event.repeat &&
+    !event.shiftKey &&
+    !isComposing(event) &&
+    !isTyping(event)
+  );
+}
+
+function isComposing(event: KeyboardEvent) {
+  // WebKit can end composition just before dispatching the Enter that confirms it.
+  return event.isComposing || event.keyCode === 229;
+}
+
+export function handleComposerKey(event: React.KeyboardEvent, submit: () => void) {
+  const composing = isComposing(event.nativeEvent);
+  if (event.key === 'Escape' && !composing) return;
+  event.stopPropagation();
+  if (event.key !== 'Enter' || event.shiftKey || composing) return;
+  event.preventDefault();
+  if (!event.repeat) submit();
+}
+
 /** A text box and a primary button: the new-thread composer and the reply box. ⌘/Ctrl+Enter sends. */
 export function Composer({
   name,
@@ -145,12 +171,16 @@ export function Composer({
   const tooLong = !!hint?.over;
   const hintId = useId();
   const submit = () => {
-    if (empty || tooLong || busy || blocked) return;
+    if (empty || tooLong || busy || blocked || readOnly) return;
     setBusy(true);
-    void onSubmit(text).then((ok) => {
-      setBusy(false);
-      if (ok) setText('');
-    });
+    void onSubmit(text).then(
+      (ok) => {
+        setBusy(false);
+        // The owner clears the acknowledged draft and may already have another one.
+        if (ok) setTextState('');
+      },
+      () => setBusy(false),
+    );
   };
   return (
     <>
@@ -162,16 +192,11 @@ export function Composer({
         maxRows={maxRows}
         autoFocus={autoFocus}
         data-colab-composer={name}
-        readOnly={readOnly || undefined}
+        readOnly={busy || readOnly || undefined}
         aria-invalid={tooLong || undefined}
         aria-describedby={hint ? hintId : undefined}
         onChange={(event) => setText(event.target.value)}
-        onKeyDown={(event) => {
-          if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
-            event.preventDefault();
-            submit();
-          }
-        }}
+        onKeyDown={(event) => handleComposerKey(event, submit)}
       />
       <Actions>
         {hint && (
@@ -188,7 +213,7 @@ export function Composer({
           variant="solid"
           size="small"
           ariaLabel={false}
-          disabled={empty || tooLong || busy || blocked}
+          disabled={empty || tooLong || busy || blocked || readOnly}
           data-colab-submit={name}
           onClick={submit}
         >

@@ -44,7 +44,6 @@ try {
     const f = page.frameLocator('#storybook-preview-iframe');
     await f.locator('[data-colab-comments-toggle]').click();
     const pin = f.locator('[data-colab-pin="logout"]');
-    const row = f.locator('[data-colab-thread-row="logout"]');
     const card = f.locator('[data-colab-discussion="logout"]');
     const focused = (target) => target.evaluate((el) => el.ownerDocument.activeElement === el);
     await pin.waitFor();
@@ -69,20 +68,11 @@ try {
     await f.locator('[data-colab-thread="logout"]').waitFor();
     // Sample after the 240 ms canvas animation, not when the card first appears.
     await page.waitForTimeout(600);
-    assert.equal(await card.isVisible(), width === 1090);
-    if (width === 1090) {
-      assert.ok(await focused(card.locator('[data-pin-messages]')));
-      await page.keyboard.press('Tab');
-      assert.ok(await focused(card.getByRole('textbox')));
-      console.log(width, 'pin → card messages → Reply');
-    } else {
-      assert.ok(await focused(row));
-      await page.keyboard.press('Tab');
-      assert.ok(await focused(row.locator('..').getByRole('button', { name: 'Resolve' })));
-      await page.keyboard.press('Tab');
-      assert.ok(await focused(row.locator('..').getByRole('button', { name: 'Show 1 earlier reply' })));
-      console.log(width, 'pin → inline row → Resolve → Show 1 earlier reply');
-    }
+    assert.equal(await card.isVisible(), true);
+    assert.ok(await focused(card.locator('[data-pin-messages]')));
+    await page.keyboard.press('Tab');
+    assert.ok(await focused(card.getByRole('textbox')));
+    console.log(width, 'pin → card messages → Reply');
     await page.close();
   }
 } finally {

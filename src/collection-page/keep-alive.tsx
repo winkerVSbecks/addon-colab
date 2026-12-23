@@ -23,6 +23,7 @@ interface Host {
   slot?: Slot;
   protected?: boolean;
   retained?: ReadonlySet<string>;
+  refreshTimer?: ReturnType<typeof setTimeout>;
   release?: () => void;
 }
 
@@ -106,6 +107,9 @@ export function installCollectionHandoff(channel: ChannelLike): void {
       selection?.viewMode === 'story' && /^colab-collection-[a-z0-9-]+--collection$/.test(selection.storyId ?? '')
         ? selection.storyId
         : undefined;
+    for (const [key, host] of hosts()) {
+      if (host.refreshTimer !== undefined && collectionStoryId(key) !== state.nextStory) parkKeptPage(key);
+    }
     const cover = state.cover;
     // Even a return to the source has a gap between the selection event
     // and the decorator mounting. Keep its paint leased through that gap.
@@ -144,8 +148,16 @@ export function installCollectionHandoff(channel: ChannelLike): void {
     },
     true,
   );
-  channel.on(STORY_MISSING, (id: unknown) => {
-    if (id === state.cover?.target) state.cover?.stop();
+  const hideFailedSelection = (id: unknown) => {
+    if (state.cover && id === state.cover.target) state.cover.stop();
+    if (!state.nextStory || id !== state.nextStory) return;
+    for (const [key, host] of hosts()) {
+      if (collectionStoryId(key) === state.nextStory && !host.container.hasAttribute(PARKED_ATTRIBUTE)) hide(host);
+    }
+  };
+  channel.on(STORY_MISSING, hideFailedSelection);
+  channel.on(STORY_RENDER_PHASE_CHANGED, ({ storyId, newPhase }) => {
+    if (newPhase === 'errored') hideFailedSelection(storyId);
   });
 }
 
@@ -295,7 +307,10 @@ function keepPaint(from: Host, target: string) {
   withdraw(container);
 }
 
-function hide({ container }: Host) {
+function hide(host: Host) {
+  clearTimeout(host.refreshTimer);
+  host.refreshTimer = undefined;
+  const { container } = host;
   if (!container.hasAttribute(PARKED_ATTRIBUTE)) container.dispatchEvent(new Event('colab-before-park'));
   container.setAttribute(PARKED_ATTRIBUTE, '');
   container.setAttribute('inert', '');
@@ -564,6 +579,8 @@ export function showKeptPage(key: string, page: React.ReactElement, limit = 1): 
     if (cover?.from === evicted) cover.dispose = dispose;
     else dispose();
   }
+  clearTimeout(current.refreshTimer);
+  current.refreshTimer = undefined;
   current.protected = false;
   current.retained = undefined;
   const { container } = current;
@@ -677,12 +694,23 @@ export function parkKeptPage(key: string): void {
   const current = hosts().get(key);
   if (!current || current.container.hasAttribute(PARKED_ATTRIBUTE)) return;
   const { nextStory } = handoffState();
+  const sameSelection = nextStory === collectionStoryId(key);
+  const active = document.activeElement;
+  // A Vite edit may replace the decorator without navigating. Parking the
+  // kept root would blur its input and remove a focused draft's anchor.
+  if (
+    sameSelection &&
+    (!current.container.querySelector('[data-colab-retiring]') || current.container.contains(active))
+  ) {
+    current.refreshTimer ??= setTimeout(() => hide(current), HANDOFF_TIMEOUT_MS);
+    return;
+  }
+
   // Vite can remount this same decorator while a reviewed frame has
   // already handed its paint to the replacement queue. Lease the outgoing
   // pixels only, with the same input exclusion and expiry as navigation.
   if (
     nextStory &&
-    (nextStory !== collectionStoryId(key) || current.container.querySelector('[data-colab-retiring]')) &&
     document.querySelector('meta[name="colab-fit"]') &&
     !handoffState().cover &&
     current.container.querySelector('[data-colab-collection-state="ready"]')
