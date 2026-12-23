@@ -38,7 +38,7 @@ jobs:
       CHECKS: >-
         add canvas canvas-repin canvas-width clip-cases comment-handoff comments comments-reload edit external
         frame-geometry frame-links gestures guidance inspect layout live-inspect live-zoom menu new-from-story
-        paused return select shortcut-focus sidebar-count sidebar-icon story-comments story-marks story-repin
+        pan-paint paused return select shortcut-focus sidebar-count sidebar-icon story-comments story-marks story-repin
         story-start tour undo viewport-reflow
     steps:
       - name: Checkout

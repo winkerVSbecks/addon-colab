@@ -3,11 +3,17 @@
  * Storybook 11's review page: one turns it on when the element comes within MOUNT_MARGIN of the
  * viewport, a wider one turns it off when it goes further than EVICT_MARGIN, so a frame scrolled a
  * little way off does not reload when it comes back.
+ *
+ * A canvas pans far faster than a page scrolls, so it has two more, in canvas viewports: stories
+ * within LOOKAHEAD_MARGIN may load before they are seen, and loaded ones may stay (`paused-return.ts`
+ * bounds how many) until they are further than RETURN_MARGIN.
  */
 import { type RefObject, useEffect, useState } from 'react';
 
 const MOUNT_MARGIN = '50%';
 const EVICT_MARGIN = '150%';
+const LOOKAHEAD_MARGIN = '100%';
+const RETURN_MARGIN = '300%';
 
 /**
  * The nearest ancestor that scrolls, or one marked `data-story-frame-root` (an area that pans and
@@ -38,6 +44,8 @@ export function shouldEvict(
 export function useNearViewport(ref: RefObject<Element | null>, disabled = false) {
   const [visible, setVisible] = useState(false);
   const [near, setNear] = useState(false);
+  const [ahead, setAhead] = useState(false);
+  const [returnable, setReturnable] = useState(false);
 
   useEffect(() => {
     const element = ref.current;
@@ -50,12 +58,12 @@ export function useNearViewport(ref: RefObject<Element | null>, disabled = false
     const root = scrollRoot(element);
     // Focused tours use the ordinary viewport observers with a tighter
     // spatial buffer. Leases, not proximity to unrelated frames, warm the route.
-    let mount: IntersectionObserver, evict: IntersectionObserver;
+    let observers: IntersectionObserver[] = [];
+    const stop = () => observers.forEach((observer) => observer.disconnect());
     const observe = () => {
-      mount?.disconnect();
-      evict?.disconnect();
+      stop();
       const focused = root?.hasAttribute('data-colab-tour-mode');
-      mount = new IntersectionObserver(
+      const mount = new IntersectionObserver(
         ([entry]) => {
           const shown =
             !!entry?.isIntersecting && entry.intersectionRect.width > 0 && entry.intersectionRect.height > 0;
@@ -69,21 +77,42 @@ export function useNearViewport(ref: RefObject<Element | null>, disabled = false
         },
       );
       const canvas = !!root?.hasAttribute('data-story-frame-root');
-      evict = new IntersectionObserver(([entry]) => shouldEvict(entry, canvas) && setNear(false), {
+      const evict = new IntersectionObserver(([entry]) => shouldEvict(entry, canvas) && setNear(false), {
         root,
         rootMargin: focused ? '5%' : EVICT_MARGIN,
       });
-      mount.observe(element);
-      evict.observe(element);
+      observers = [mount, evict];
+      // A tour warms its own route; see above.
+      if (canvas && !focused) {
+        observers.push(
+          new IntersectionObserver(
+            ([entry]) => {
+              setAhead(!!entry?.isIntersecting);
+              if (entry?.isIntersecting) setNear(true);
+            },
+            { root, rootMargin: LOOKAHEAD_MARGIN },
+          ),
+          new IntersectionObserver(
+            ([entry]) => {
+              if (entry?.isIntersecting) setReturnable(true);
+              else if (shouldEvict(entry, canvas)) setReturnable(false);
+            },
+            { root, rootMargin: RETURN_MARGIN },
+          ),
+        );
+      } else {
+        setAhead(false);
+        setReturnable(false);
+      }
+      for (const observer of observers) observer.observe(element);
     };
     observe();
     root?.addEventListener('colab-tour-mode', observe);
     return () => {
       root?.removeEventListener('colab-tour-mode', observe);
-      mount.disconnect();
-      evict.disconnect();
+      stop();
     };
   }, [ref, disabled]);
 
-  return { near, visible };
+  return { near, visible, ahead, returnable };
 }
