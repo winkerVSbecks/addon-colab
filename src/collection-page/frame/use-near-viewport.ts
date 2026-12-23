@@ -58,13 +58,15 @@ export function useNearViewport(ref: RefObject<Element | null>, disabled = false
     const root = scrollRoot(element);
     // Focused tours use the ordinary viewport observers with a tighter
     // spatial buffer. Leases, not proximity to unrelated frames, warm the route.
+    // A page busy starting a story can deliver several changes at once; only the last one is current.
     let observers: IntersectionObserver[] = [];
     const stop = () => observers.forEach((observer) => observer.disconnect());
     const observe = () => {
       stop();
       const focused = root?.hasAttribute('data-colab-tour-mode');
       const mount = new IntersectionObserver(
-        ([entry]) => {
+        (entries) => {
+          const entry = entries.at(-1);
           const shown =
             !!entry?.isIntersecting && entry.intersectionRect.width > 0 && entry.intersectionRect.height > 0;
           setVisible(shown);
@@ -77,7 +79,7 @@ export function useNearViewport(ref: RefObject<Element | null>, disabled = false
         },
       );
       const canvas = !!root?.hasAttribute('data-story-frame-root');
-      const evict = new IntersectionObserver(([entry]) => shouldEvict(entry, canvas) && setNear(false), {
+      const evict = new IntersectionObserver((entries) => shouldEvict(entries.at(-1), canvas) && setNear(false), {
         root,
         rootMargin: focused ? '5%' : EVICT_MARGIN,
       });
@@ -86,14 +88,16 @@ export function useNearViewport(ref: RefObject<Element | null>, disabled = false
       if (canvas && !focused) {
         observers.push(
           new IntersectionObserver(
-            ([entry]) => {
+            (entries) => {
+              const entry = entries.at(-1);
               setAhead(!!entry?.isIntersecting);
               if (entry?.isIntersecting) setNear(true);
             },
             { root, rootMargin: LOOKAHEAD_MARGIN },
           ),
           new IntersectionObserver(
-            ([entry]) => {
+            (entries) => {
+              const entry = entries.at(-1);
               if (entry?.isIntersecting) setReturnable(true);
               else if (shouldEvict(entry, canvas)) setReturnable(false);
             },
