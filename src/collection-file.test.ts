@@ -33,6 +33,7 @@ import {
   samePosition,
   validateCollectionFile,
   MAX_MESSAGE_LENGTH,
+  setStorySections,
 } from './collection-file';
 
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
@@ -789,5 +790,61 @@ describe('fillThreadTarget', () => {
     };
     const filled = fillThreadTarget(withRole, { html: '<a></a>', text: 'x', role: 'button' });
     expect(filled.anchor.type === 'element' && filled.anchor.target.role).toBe('link');
+  });
+});
+
+describe('sections', () => {
+  const section = { id: 'section-loading', name: 'Loading states' };
+  const grouped = () =>
+    setStorySections(fixture(), {
+      sections: [section],
+      items: [
+        { itemId: 'item-header01', sectionId: section.id },
+        { itemId: 'item-page01', sectionId: section.id },
+      ],
+    });
+  const homes = (collection: CollectionFile) => collection.items.map((item) => item.sectionId);
+
+  it('creates a section, survives a round trip, and leaves files without sections as they were', () => {
+    const collection = grouped();
+    expect(collection.sections).toEqual([section]);
+    expect(homes(collection)).toEqual([section.id, undefined, section.id]);
+    expect(parseCollectionFile(serializeCollectionFile(collection))).toEqual({ ok: true, collection });
+    expect(serializeCollectionFile(fixture())).not.toContain('section');
+  });
+
+  it('renames, moves stories out, and removes a section with its last story', () => {
+    const renamed = setStorySections(grouped(), { sections: [{ ...section, name: 'Spinners' }] });
+    expect(renamed.sections).toEqual([{ id: section.id, name: 'Spinners' }]);
+    expect(homes(renamed)).toEqual(homes(grouped()));
+    const one = setStorySections(renamed, { items: [{ itemId: 'item-header01', sectionId: null }] });
+    expect(one.sections).toHaveLength(1);
+    expect(setStorySections(one, { items: [{ itemId: 'item-page01', sectionId: null }] })).toEqual(fixture());
+    // Renaming one that is gone does not bring it back empty.
+    expect(setStorySections(fixture(), { sections: [section] })).toEqual(fixture());
+  });
+
+  it('names unknown sections and items, and rejects a file whose story is in a missing section', () => {
+    expect(() => setStorySections(fixture(), { items: [{ itemId: 'item-page01', sectionId: 'nope' }] })).toThrow(
+      /No section "nope"/,
+    );
+    expect(() => setStorySections(fixture(), { items: [{ itemId: 'nope', sectionId: null }] })).toThrow(
+      /No story item/,
+    );
+    expect(validateCollectionFile({ ...grouped(), sections: undefined })).toEqual({
+      ok: false,
+      errors: [
+        'items[0].sectionId: no section "section-loading" in sections',
+        'items[2].sectionId: no section "section-loading" in sections',
+      ],
+    });
+  });
+
+  it('puts a removed story back in its section, with the section when it was its last story', () => {
+    const one = setStorySections(grouped(), { items: [{ itemId: 'item-page01', sectionId: null }] });
+    const removed = removeStoryItem(one, 'item-header01');
+    expect(removed.collection.sections).toBeUndefined();
+    expect(removed.section).toEqual(section);
+    expect(addStoryItems(removed.collection, [removed.item], removed.index, [section]).collection).toEqual(one);
   });
 });

@@ -956,6 +956,142 @@ export const UndoLayout: Story = {
 };
 
 /**
+ * Sections: named groups of stories ("Loading states"), each in a box with its name above it. Without
+ * positions, each section is laid out as a block of its own and the stories in none come after them.
+ */
+export const Sections: Story = {
+  args: {
+    state: {
+      kind: 'ready',
+      collection: {
+        ...collectionWith('grid'),
+        sections: [
+          { id: 'section_buttons', name: 'All the buttons' },
+          { id: 'section_headers', name: 'Header, logged in and out' },
+        ],
+        items: collectionWith('grid').items.map((item) => ({
+          ...item,
+          ...(item.storyId.includes('button') ? { sectionId: 'section_buttons' } : {}),
+          ...(item.storyId.includes('header') ? { sectionId: 'section_headers' } : {}),
+        })),
+      },
+    },
+  },
+  parameters: { paneHeight: 700 },
+  play: async ({ canvasElement }) => {
+    const root = canvasElement.querySelector<HTMLElement>('[data-colab-canvas]')!;
+    const items = await expectPlacedApart(root, STORIES.length);
+    for (const item of items) await expectRendered(item);
+    const boxes = [...root.querySelectorAll<HTMLElement>('[data-colab-section]')];
+    await expect(boxes).toHaveLength(2);
+    // Each box is around its own two stories and touches no other.
+    for (const box of boxes) {
+      const area = box.getBoundingClientRect();
+      const inside = items.filter((item) => {
+        const rect = item.getBoundingClientRect();
+        return rect.left < area.right && area.left < rect.right && rect.top < area.bottom && area.top < rect.bottom;
+      });
+      await expect(inside).toHaveLength(2);
+    }
+    await expect(within(root).getByRole('group', { name: 'Section All the buttons, 2 stories' })).toBeVisible();
+  },
+};
+
+/**
+ * Making a section: select stories, press Shift+S (or use the toolbar's Section menu) and type a name.
+ * The two chosen here have another story between them, so they move together below the rest. One undo
+ * takes the section, its name and the move back.
+ */
+export const NewSection: Story = {
+  name: 'New section',
+  beforeEach: () => {
+    sent.length = 0;
+  },
+  args: {
+    renderCollection: (collection) => <CollectionPage collection={collection} channel={answering} />,
+    state: {
+      kind: 'ready',
+      collection: {
+        ...collectionWith('canvas'),
+        // Its own id: the camera, which follows the new section, is kept per collection for later stories.
+        id: 'new-section',
+        items: [
+          { id: 'item_0', storyId: 'example-button--primary', position: { x: 0, y: 0 } },
+          { id: 'item_1', storyId: 'example-header--logged-in', position: { x: 560, y: 0 } },
+          { id: 'item_2', storyId: 'example-button--secondary', position: { x: 1120, y: 0 } },
+        ],
+      },
+    },
+  },
+  parameters: { paneHeight: 560 },
+  play: async ({ canvasElement }) => {
+    const root = canvasElement.querySelector<HTMLElement>('[data-colab-canvas]')!;
+    const page = within(root.closest('[data-colab-collection]') as HTMLElement);
+    const body = within(canvasElement.ownerDocument.body);
+    const item = (id: string) => root.querySelector<HTMLElement>(`[data-colab-item="${id}"]`)!;
+    const title = (id: string) => item(id).querySelector<HTMLElement>('[data-story-frame-title]')!;
+    const section = () => root.querySelector<HTMLElement>('[data-colab-section]');
+    const input = () => root.querySelector<HTMLInputElement>('[data-colab-section-input]');
+    const lastSections = () => sent.filter((request) => request.op === 'setSections').at(-1)?.args;
+    for (const id of ['item_0', 'item_1', 'item_2']) await expectRendered(item(id));
+
+    // Nothing selected: the menu says how to select stories.
+    await userEvent.click(page.getByRole('button', { name: 'Group stories in a section' }));
+    await expect(await body.findByText(/Select the stories to put in a section first/)).toBeVisible();
+    await userEvent.keyboard('{Escape}');
+
+    await userEvent.click(title('item_0'));
+    const user = userEvent.setup();
+    await user.keyboard('{Shift>}');
+    await user.click(title('item_2'));
+    await user.keyboard('{/Shift}');
+    await waitFor(() => expect(item('item_2')).toHaveAttribute('data-selected'));
+    await userEvent.keyboard('{Shift>}S{/Shift}');
+    await waitFor(() => expect(input()).toHaveFocus());
+    await userEvent.keyboard('Loading states{Enter}');
+    await waitFor(() => expect(section()).toHaveTextContent('Loading states'));
+    await expect(lastSections()?.sections).toEqual([{ id: section()!.dataset.colabSection, name: 'Loading states' }]);
+    await expect(item('item_1').dataset.colabPosition).toBe('560,0');
+    await expect(positionOf(item('item_0'))[1]).toBeGreaterThan(item('item_1').offsetHeight);
+
+    const made = [item('item_0').dataset.colabPosition, item('item_2').dataset.colabPosition];
+    await userEvent.keyboard('{Meta>}z{/Meta}');
+    await waitFor(() => expect(section()).toBeNull());
+    await expect(item('item_0').dataset.colabPosition).toBe('0,0');
+    await expect(item('item_2').dataset.colabPosition).toBe('1120,0');
+    await userEvent.keyboard('{Meta>}{Shift>}z{/Shift}{/Meta}');
+    await waitFor(() => expect(section()).toHaveTextContent('Loading states'));
+    await expect([item('item_0').dataset.colabPosition, item('item_2').dataset.colabPosition]).toEqual(made);
+
+    // From the menu: the third story into the section, next to the others.
+    await userEvent.click(title('item_1'));
+    await userEvent.click(page.getByRole('button', { name: 'Group stories in a section' }));
+    await userEvent.click(await body.findByRole('menuitem', { name: 'Move to Loading states' }));
+    await waitFor(() => expect(within(root).getByRole('group', { name: /Loading states, 3 stories/ })).toBeVisible());
+
+    // A new section from the menu keeps the keyboard in its name once the menu has closed.
+    await userEvent.click(page.getByRole('button', { name: 'Group stories in a section' }));
+    await userEvent.click(await body.findByRole('menuitem', { name: /New section from 1 story/ }));
+    await waitFor(() => expect(body.queryByRole('menu')).toBeNull());
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    await expect(input()).toHaveFocus();
+    await userEvent.keyboard('Errors{Enter}');
+    await waitFor(() => expect(root.querySelectorAll('[data-colab-section]')).toHaveLength(2));
+
+    // The name's own keys and button: arrows move the stories, the button removes only the section.
+    const name = within(root).getByRole('button', { name: /^Errors\./ });
+    await expect(name).toHaveFocus();
+    const [x, y] = positionOf(item('item_1'));
+    await userEvent.keyboard('{ArrowRight}');
+    await waitFor(() => expect(positionOf(item('item_1'))).toEqual([x + 10, y]));
+    await userEvent.click(within(root).getByRole('button', { name: 'Remove section Errors, keep its stories' }));
+    await waitFor(() => expect(root.querySelectorAll('[data-colab-section]')).toHaveLength(1));
+    await expect(positionOf(item('item_1'))).toEqual([x + 10, y]);
+    await waitFor(() => expect(body.queryByTestId('tooltip')).toBeNull());
+  },
+};
+
+/**
  * Every story has its own viewport in the collection. "Apply to all stories" in one story's menu sets
  * the collection's viewport to that story's and clears each story's own, in one write, so every story
  * follows it. It is disabled while every story already renders at that viewport. A story's own menu

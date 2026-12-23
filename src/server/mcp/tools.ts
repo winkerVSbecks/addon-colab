@@ -17,16 +17,19 @@ import {
   MAX_VIEWPORT_WIDTH,
   MIN_VIEWPORT_WIDTH,
   type Position,
+  type StorySection,
   type ViewportChoice,
   anchoredStoryId,
   authorSchema,
   collectionDescriptionSchema,
   collectionNameSchema,
   collectionViewSchema,
+  createId,
   elementTargetSchema,
   itemNoteSchema,
   messageBodySchema,
   positionSchema,
+  sectionNameSchema,
   threadStatusSchema,
 } from '../../collection-file';
 import { collectionStoryId } from '../../collection-entry';
@@ -80,9 +83,11 @@ Build a collection when the user asks to see stories together ("put every Button
 1. find_stories to get story ids (search by component, story name or file); every id you add must be in Storybook's index.
 2. create_collection with a name, an optional description, the stories in the order to show them, and a short note on any story that needs one (what to look at). Or add_stories to an existing collection.
 3. Give the user the "url" from the result: that link opens the collection in Storybook.
-Edit with add_stories, remove_story, set_story_note, reorder_stories and update_collection (name, description, view, viewport).
+Edit with add_stories, remove_story, set_story_note, reorder_stories, set_section and update_collection (name, description, view, viewport).
 
 Layout: update_collection { view: "grid" | "rows" | "columns" } arranges the stories, as the page's Arrange menu does: it puts the list in reading order (placed stories top to bottom, then left to right, then the others in list order), removes every story's position, so all of them are laid out in that arrangement in that order (to choose the order yourself, clear the positions with set_story_positions and use reorder_stories first). set_story_positions places stories on the canvas ({ itemId, position: { x, y } }: the top-left corner of the story's frame, in pixels at 100% zoom; null lets the page place it). Stories without a position are laid out in the arrangement below the placed ones. Each story is full size at its viewport's width (480px wide when no viewport applies) and its own height, so leave room between them.
+
+Sections: a section is a named group of stories on the canvas ("Loading states", "Errors"), drawn as a box around them with its name. When the user asks for groups, or a collection has clear ones, give each story a "section" name in create_collection or add_stories: stories with the same name go in one section, which is created as needed. set_section makes, renames, refills or removes one in an existing collection. The page keeps each section's stories together when it lays them out or arranges them.
 
 Viewports: stories render at their own Storybook viewport when they set one. update_collection { viewport } sets one for every other story (a viewport name from the project's Storybook viewport list, or a width in pixels; null = the default, 480px wide), and set_story_viewport sets one for a single story, ahead of its own. update_collection { viewport, applyToAll: true } also clears every story's set_story_viewport choice in the same write, so the viewport reaches every story except those whose story file sets one (this is what the collection toolbar's viewport menu does). Use them when the user wants stories at a device size or a breakpoint.
 
@@ -131,12 +136,19 @@ const storyInput = z.union([
         "This story's viewport, ahead of its own: a viewport key or name, or a width in pixels. The valid names are listed in set_story_viewport's viewport input.",
       ),
     position: positionInput.optional(),
+    section: sectionNameSchema
+      .optional()
+      .describe(
+        'Name of the section to put the story in, e.g. "Loading states": the collection\'s section with that name, created if there is none. Max 100 characters.',
+      ),
   }),
 ]);
 const storiesInput = z
   .array(storyInput)
   .max(MAX_STORIES_PER_CALL)
-  .describe('Stories in the order to show them: story ids, or { storyId, note } to add a note.');
+  .describe(
+    'Stories in the order to show them: story ids, or { storyId, note, section } to add a note or put them in named sections.',
+  );
 type StoryInput = z.infer<typeof storyInput>;
 
 const elementAnchorInput = z
@@ -350,7 +362,7 @@ export function createColabMcpServer({
     {
       title: 'Get a collection',
       description:
-        "Returns one collection: name, description, arrangement (also as view, deprecated), viewport, link (url), its stories in order (item id, story id, title, story file, note, viewport, position), and every thread with its location, replies and who spoke last. An element thread's location.match says whether a collection page or story page found its element (matched, ambiguous with the number of matches, missing, or unchecked), as for list_threads.",
+        "Returns one collection: name, description, arrangement (also as view, deprecated), viewport, link (url), its stories in order (item id, story id, title, story file, note, viewport, position, section), its sections, and every thread with its location, replies and who spoke last. An element thread's location.match says whether a collection page or story page found its element (matched, ambiguous with the number of matches, missing, or unchecked), as for list_threads.",
       inputSchema: { collectionId },
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
@@ -431,10 +443,11 @@ export function createColabMcpServer({
     ({ name, description, view, id, viewport, stories: input = [] }) =>
       run(async () => {
         const index = await readIndex();
-        const items = checkStories(input, index, toViewport);
+        const { items, sections } = placeInSections(checkStories(input, index, toViewport));
         const collectionViewport = viewport === undefined ? undefined : toViewport(viewport);
         let collection = await store.create({ name, description, view, id, viewport: collectionViewport });
-        if (items.length) collection = (await store.addItems({ collectionId: collection.id, items })).collection;
+        if (items.length)
+          collection = (await store.addItems({ collectionId: collection.id, items, sections })).collection;
         await waitForCollection?.(collection.id);
         return overview(collection, index);
       }),
@@ -456,9 +469,16 @@ export function createColabMcpServer({
     ({ collectionId: id, stories: input, index: at }) =>
       run(async () => {
         const index = await readIndex();
-        const items = checkStories(input, index, toViewport);
-        const existing = new Set((await store.get({ id })).items.map((item) => item.storyId));
-        const { collection: collection, items: added } = await store.addItems({ collectionId: id, items, index: at });
+        const checked = checkStories(input, index, toViewport);
+        const current = await store.get({ id });
+        const { items, sections } = placeInSections(checked, current.sections);
+        const existing = new Set(current.items.map((item) => item.storyId));
+        const { collection: collection, items: added } = await store.addItems({
+          collectionId: id,
+          items,
+          index: at,
+          sections,
+        });
         const already = [...new Set(items.map((item) => item.storyId).filter((storyId) => existing.has(storyId)))];
         return {
           ...(await overview(collection, index)),
@@ -544,15 +564,73 @@ export function createColabMcpServer({
     },
     ({ collectionId: id, positions }) =>
       run(async () => {
+        checkItemIds(
+          positions.map((entry) => entry.itemId),
+          await store.get({ id }),
+        );
+        return overview((await store.setItemPositions({ collectionId: id, positions })).collection);
+      }),
+  );
+
+  server.registerTool(
+    'set_section',
+    {
+      title: 'Group stories in a named section',
+      description:
+        "Creates or changes one section of a collection: a named group of stories, drawn on the canvas as a box around them. Without sectionId it creates one (name and itemIds required). With sectionId it renames it (name), sets exactly which stories are in it (itemIds: stories left out leave the section but stay in the collection), or both; itemIds: [] removes the section and keeps its stories. A story is in one section at most, so one listed here leaves its old section, and a section left without stories is removed. Stories that join or leave lose their position, so the page lays them out with the section, or outside it; set_story_positions places them yourself. Unknown ids are named and nothing changes. Returns the collection with its sections, and the section's id under sectionId.",
+      inputSchema: {
+        collectionId,
+        sectionId: shortId
+          .optional()
+          .describe('Section id (sections[].sectionId from get_collection). Omit to create a section.'),
+        name: sectionNameSchema.optional().describe('Name shown above the section, e.g. "Loading states".'),
+        itemIds: z
+          .array(shortId)
+          .max(1000)
+          .optional()
+          .describe('Item ids of every story in the section (stories[].itemId), not only the ones to add.'),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    },
+    ({ collectionId: id, sectionId, name, itemIds }) =>
+      run(async () => {
         const current = await store.get({ id });
-        const known = new Set(current.items.map((item) => item.id));
-        const unknown = [...new Set(positions.map((entry) => entry.itemId).filter((itemId) => !known.has(itemId)))];
-        if (unknown.length) {
+        const existing = current.sections?.find((section) => section.id === sectionId);
+        if (sectionId === undefined && (name === undefined || !itemIds?.length)) {
           throw new ToolInputError(
-            `no item ${unknown.map((u) => `"${u}"`).join(', ')} in collection "${id}"; items: ${describeItems(current)}`,
+            'give name and at least one of itemIds to create a section, or sectionId to change one',
           );
         }
-        return overview((await store.setItemPositions({ collectionId: id, positions })).collection);
+        if (sectionId !== undefined && !existing) {
+          const known = current.sections?.map((section) => `${section.id} (${section.name})`).join(', ') || 'none';
+          throw new ToolInputError(`no section "${sectionId}" in collection "${id}"; sections: ${known}`);
+        }
+        if (name === undefined && itemIds === undefined) throw new ToolInputError('give name, itemIds or both');
+        checkItemIds(itemIds ?? [], current);
+        const target = sectionId ?? createId('section');
+        const wanted = new Set(itemIds);
+        const moves = !itemIds
+          ? []
+          : current.items.flatMap((item) => {
+              const inIt = item.sectionId === target;
+              if (wanted.has(item.id) === inIt) return [];
+              return [{ itemId: item.id, sectionId: inIt ? null : target }];
+            });
+        // Positions first: an open page never draws the section's box around where its stories were.
+        const placed = moves.filter(({ itemId }) => current.items.some((item) => item.id === itemId && item.position));
+        if (placed.length) {
+          await store.setItemPositions({
+            collectionId: id,
+            positions: placed.map(({ itemId }) => ({ itemId, position: null })),
+          });
+        }
+        const { collection } = await store.setSections({
+          collectionId: id,
+          sections: name === undefined ? [] : [{ id: target, name }],
+          items: moves,
+        });
+        const kept = collection.sections?.some((section) => section.id === target);
+        return { ...(await overview(collection)), ...(kept ? { sectionId: target } : { removedSectionId: target }) };
       }),
   );
 
@@ -571,14 +649,7 @@ export function createColabMcpServer({
     ({ collectionId: id, itemIds }) =>
       run(async () => {
         const order = [...new Set(itemIds)];
-        const current = await store.get({ id });
-        const known = new Set(current.items.map((item) => item.id));
-        const unknown = order.filter((itemId) => !known.has(itemId));
-        if (unknown.length) {
-          throw new ToolInputError(
-            `no item ${unknown.map((u) => `"${u}"`).join(', ')} in collection "${id}"; items: ${describeItems(current)}`,
-          );
-        }
+        checkItemIds(order, await store.get({ id }));
         // One write (none when the order is already right), so an open page updates once.
         return overview((await store.reorderItems({ collectionId: id, itemIds: order })).collection);
       }),
@@ -835,6 +906,15 @@ function indexUnavailable(): ToolInputError {
   );
 }
 
+/** A story to add, checked. `section` is a section's name (`placeInSections`). */
+interface CheckedStory {
+  storyId: string;
+  note?: string;
+  viewport?: ViewportChoice;
+  position?: Position;
+  section?: string;
+}
+
 /**
  * Turns story input into store items, checking every story id against the index. Unknown ids are
  * named, with stories of the same component suggested, and nothing is written.
@@ -843,7 +923,7 @@ function checkStories(
   input: readonly StoryInput[],
   index: IndexSnapshot,
   toViewport: (input: string | number) => ViewportChoice,
-): { storyId: string; note?: string; viewport?: ViewportChoice; position?: Position }[] {
+): CheckedStory[] {
   const items = input.map((entry) => (typeof entry === 'string' ? { storyId: entry } : entry));
   if (items.length === 0) return [];
   if (!index.available) throw indexUnavailable();
@@ -860,12 +940,36 @@ function checkStories(
       `not in Storybook's index: ${unknown.map((id) => `"${id}"`).join(', ')}. Nothing was changed. Find story ids with find_stories.${hints.length ? ` Known ${hints.join('; ')}.` : ''}`,
     );
   }
-  return items.map(({ storyId, note, viewport, position }) => ({
+  return items.map(({ storyId, note, viewport, position, section }) => ({
     storyId,
     ...(note ? { note } : {}),
     ...(viewport !== undefined ? { viewport: toViewport(viewport) } : {}),
     ...(position ? { position } : {}),
+    ...(section ? { section } : {}),
   }));
+}
+
+/** Turns the section names of stories to add into section ids: `existing` ones by name, else new ones. */
+function placeInSections(stories: readonly CheckedStory[], existing: readonly StorySection[] = []) {
+  const byName = new Map<string, StorySection>();
+  for (const section of existing) if (!byName.has(section.name)) byName.set(section.name, section);
+  const items = stories.map(({ section: name, ...story }) => {
+    if (name === undefined) return story;
+    const section = byName.get(name) ?? { id: createId('section'), name };
+    byName.set(name, section);
+    return { ...story, sectionId: section.id };
+  });
+  return { items, sections: [...byName.values()] };
+}
+
+/** Throws, naming them, when some item ids are not in the collection. */
+function checkItemIds(itemIds: readonly string[], collection: CollectionFile): void {
+  const known = new Set(collection.items.map((item) => item.id));
+  const unknown = [...new Set(itemIds.filter((itemId) => !known.has(itemId)))];
+  if (!unknown.length) return;
+  throw new ToolInputError(
+    `no item ${unknown.map((u) => `"${u}"`).join(', ')} in collection "${collection.id}"; items: ${describeItems(collection)}`,
+  );
 }
 
 /** Turns the agent's anchor input into a stored anchor, checking it against the collection. */

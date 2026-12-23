@@ -53,6 +53,10 @@
  * widths tried, viewports chosen ("Apply to all stories" too), Arrange layouts and removed stories
  * (`undo-history`, `layout-undo`). Not while typing in a field, which has its own undo.
  *
+ * Sections (`../canvas/SectionFrame`) are named groups of stories: Shift+S or the toolbar's Section menu
+ * makes one of the selected stories, dragging its name moves them together, and a story dropped in its
+ * box joins it. Its box is drawn around its stories, so it follows them.
+ *
  * `readOnly` (a static build, where there is no collection server): the stories can be panned, zoomed,
  * viewed and opened, and threads read, but nothing is saved, so the controls that would save (moving,
  * width handles, viewport menus, Arrange, removing, dropping stories, the collection menu, starting,
@@ -77,10 +81,13 @@ import { isCollectionStoryId } from '../../collection-entry';
 import {
   type CollectionFile,
   type Position,
+  type SectionChange,
   type StoryItem,
+  type StorySection,
   type Thread,
   type ViewportChoice,
   arrangeCollection,
+  createId,
   samePosition,
   removeStoryItem,
   setCollectionViewport,
@@ -88,6 +95,7 @@ import {
   setStoryItemHeight,
   setStoryItemPositions,
   setStoryItemViewport,
+  setStorySections,
 } from '../../collection-file';
 import { type ChannelLike, requestCollection } from '../../channel';
 import {
@@ -105,6 +113,7 @@ import { CanvasBackgroundMenu } from '../canvas/CanvasBackgroundMenu';
 import { CanvasZoomControls } from '../canvas/CanvasZoomControls';
 import { useCanvasBackground } from '../canvas/canvas-background';
 import { TemporaryWidth } from '../canvas/TemporaryWidth';
+import { type SectionActions, SectionFrame } from '../canvas/SectionFrame';
 import { SnapGuides } from '../canvas/SnapGuides';
 import { resizeSpace } from '../canvas/resize-space';
 import { WidthHandle } from '../canvas/WidthHandle';
@@ -126,10 +135,14 @@ import {
   arrangementOf,
   autoPositions,
   boundsOf,
+  canSectionInPlace,
+  containsPoint,
   nudgeFor,
   parseStoredViewport,
   readingOrder,
   roundPosition,
+  sectionAfterDrop,
+  sectionBoxes,
   viewportStorageKey,
 } from '../canvas/canvas-geometry';
 import { type Reflow, reflowStep } from '../canvas/reflow';
@@ -467,6 +480,16 @@ interface LayoutEntry extends UndoEntry {
   /** Changes with the same key in quick succession are one entry (arrow-key steps of one story). */
   merge?: string;
   at: number;
+}
+
+/** What is being dragged by its title bar or name: one story, or a section with all of its stories. */
+interface Drag {
+  itemId?: string;
+  sectionId?: string;
+  positions: ReadonlyMap<string, Position>;
+  guides: readonly SnapGuide[];
+  /** The section a dragged story goes into when dropped now. */
+  target?: string;
 }
 
 /** Arrow-key steps of a story this close together are undone together. */
@@ -1155,7 +1178,7 @@ function LoadedPage({
   const [sizes, setSizes] = useState<ReadonlyMap<string, Size>>(() => new Map());
   const measuredSizes = useRef(new Map<string, Size>());
   const sizeFrame = useRef<number | undefined>(undefined);
-  const [drag, setDrag] = useState<{ itemId: string; position: Position; guides: readonly SnapGuide[] } | null>(null);
+  const [drag, setDrag] = useState<Drag | null>(null);
   const [resizing, setResizing] = useState(false);
   const [resizeGuides, setResizeGuides] = useState<readonly SnapGuide[]>([]);
   const pendingPositions = useRef(new Map<string, Position>());
@@ -1192,20 +1215,29 @@ function LoadedPage({
     };
   const settledOf = (item: StoryItem): Position | undefined => pendingPositions.current.get(item.id) ?? item.position;
   const made = autoPositions(
-    items.map((item) => ({ id: item.id, position: settledOf(item), size: sizeOf(item) })),
+    items.map((item) => ({
+      id: item.id,
+      position: settledOf(item),
+      size: sizeOf(item),
+      sectionId: item.sectionId,
+    })),
     arrangementOf(shown.view),
   );
   const previousPositions = useRef(new Map<string, Position>());
   const positions = new Map<string, Position>();
   for (const item of items) {
-    const next = (drag?.itemId === item.id ? drag.position : undefined) ??
-      settledOf(item) ??
-      made.get(item.id) ?? { x: 0, y: 0 };
+    const next = drag?.positions.get(item.id) ?? settledOf(item) ?? made.get(item.id) ?? { x: 0, y: 0 };
     const previous = previousPositions.current.get(item.id);
     positions.set(item.id, previous && samePosition(previous, next) ? previous : next);
   }
   previousPositions.current = positions;
-  const canvasBoxes = () => items.map((item) => ({ id: item.id, ...positions.get(item.id)!, ...sizeOf(item) }));
+  const canvasBoxes = () =>
+    items.map((item) => ({
+      id: item.id,
+      sectionId: item.sectionId,
+      ...positions.get(item.id)!,
+      ...sizeOf(item),
+    }));
   const canvasLayout = useRef({ boxes: canvasBoxes });
   canvasLayout.current = { boxes: canvasBoxes };
   // Only compensate layout shifts caused by new measurements. A drag, Arrange or a change
@@ -1216,11 +1248,20 @@ function LoadedPage({
     lastLayout.current = { sizes, items, boxes: canvasBoxes };
     if (last.sizes !== sizes && last.items === items) canvasRef.current?.preserveAnchor(last.boxes(), positions);
   });
-  const canvasBounds = useCallback(
-    () => (manifestPending ? undefined : boundsOf(canvasLayout.current.boxes())),
-    [manifestPending],
-  );
-  const canvasOrder = useCallback(() => readingOrder(canvasLayout.current.boxes()), []);
+  const canvasBounds = useCallback(() => {
+    if (manifestPending) return undefined;
+    const boxes = canvasLayout.current.boxes();
+    return boundsOf([...boxes, ...sectionBoxes(boxes).values()]);
+  }, [manifestPending]);
+  const canvasOrder = useCallback(() => {
+    const boxes = canvasLayout.current.boxes();
+    const sectionOf = new Map(boxes.map((box) => [box.id, box.sectionId]));
+    const order = readingOrder(boxes).flatMap((id) => {
+      const sectionId = sectionOf.get(id);
+      return sectionId ? [sectionId, id] : [id];
+    });
+    return [...new Set(order)];
+  }, []);
   // Stories as they were before a viewport change, while they are still being moved apart (`reflow`).
   const reflow = useRef<Reflow | null>(null);
   // Before a saved viewport changes a story's width: remember where every story is now. Not needed
@@ -1385,10 +1426,15 @@ function LoadedPage({
    * position as it is shown, all in one write, so placing one story never moves the others. A move by
    * the person (not `fromReflow`) ends any reflow: from then on, where they put the stories wins. With
    * `undo`, the change can be undone (its label, and a key that merges quick repeats into one).
+   * `sections`: stories that change section with it, as part of the same undo step.
    */
   const savePositions = (
     changes: ReadonlyMap<string, Position>,
-    { fromReflow = false, undo }: { fromReflow?: boolean; undo?: { label: string; merge?: string } } = {},
+    {
+      fromReflow = false,
+      undo,
+      sections,
+    }: { fromReflow?: boolean; undo?: { label: string; merge?: string }; sections?: SectionChange } = {},
   ) => {
     if (!fromReflow) reflow.current = null;
     const all = new Map<string, Position>();
@@ -1396,16 +1442,26 @@ function LoadedPage({
       if (!settledOf(item)) all.set(item.id, made.get(item.id)!);
     }
     for (const [itemId, position] of changes) all.set(itemId, roundPosition(position));
-    if (all.size === 0) return Promise.resolve();
+    if (all.size === 0 && !sections) return Promise.resolve();
     const folding = fromReflow && reflowEntry.current?.reflow === reflow.current ? reflowEntry.current : null;
     if (undo || folding) {
       const before = layoutNow();
-      const after = { ...before, collection: setStoryItemPositions(before.collection, all) };
+      const placed = setStoryItemPositions(before.collection, all);
+      const after = { ...before, collection: sections ? setStorySections(placed, sections) : placed };
       if (folding) foldInto(folding.entry, before, after);
       else if (undo) recordLayout(undo.label, before, after, undo.merge);
     }
     for (const [itemId, position] of all) pendingPositions.current.set(itemId, position);
     bumpPending();
+    if (sections) {
+      // Sent before the positions, which are shown as saved until the file has them, so the story is
+      // never drawn at its new place in its old section.
+      apply((current) => setStorySections(current, sections));
+      requestCollection(channel, 'setSections', { collectionId: collection.id, ...sections }).catch((error) =>
+        fail("Couldn't change the section", error),
+      );
+      if (all.size === 0) return Promise.resolve();
+    }
     return requestCollection(channel, 'setItemPositions', {
       collectionId: collection.id,
       positions: [...all].map(([itemId, position]) => ({ itemId, position })),
@@ -1442,9 +1498,14 @@ function LoadedPage({
     }
     const world = canvasRef.current?.worldAt(client) ?? { x: 0, y: 0 };
     const position = roundPosition({ x: world.x - DROP_OFFSET.x, y: world.y - DROP_OFFSET.y });
+    // Dropped in a section's box, it goes into that section.
+    const sectionId = [...sectionBoxes(canvasBoxes())].find(([, box]) => containsPoint(box, world))?.[0];
     await savePositions(new Map());
     try {
-      await requestCollection(channel, 'addItems', { collectionId: collection.id, items: [{ storyId, position }] });
+      await requestCollection(channel, 'addItems', {
+        collectionId: collection.id,
+        items: [{ storyId, position, ...(sectionId ? { sectionId } : {}) }],
+      });
     } catch (error) {
       fail("Couldn't add the story", error);
     }
@@ -1478,6 +1539,245 @@ function LoadedPage({
     }
   };
 
+  /**
+   * Follows a press on a handle (a story's title bar, a section's name) that may become a move of `box`,
+   * snapping to `others`: `start` once it is a move, `move` for each place, `drop` when released there.
+   */
+  const dragBox = (
+    event: React.PointerEvent<HTMLElement>,
+    box: Rect,
+    others: readonly Rect[],
+    on: {
+      start: (shift: boolean) => void;
+      move: (to: Position, guides: readonly SnapGuide[]) => void;
+      drop: (to: Position) => void;
+    },
+  ) => {
+    const element = event.currentTarget;
+    const scale = canvasRef.current?.zoom() ?? 1;
+    const origin = { x: event.clientX, y: event.clientY };
+    let moved = false;
+    let position: Position = { x: box.x, y: box.y };
+    let last = { clientX: event.clientX, clientY: event.clientY, altKey: event.altKey, shiftKey: event.shiftKey };
+    const view = element.ownerDocument.defaultView ?? window;
+    // The pointer is captured only once the press becomes a move: captured, the click would go to
+    // this element rather than the title, so a plain click on the title would do nothing.
+    // Alt held: no snapping (as on the width handle). Shift held: along one axis only.
+    const place = () => {
+      const delta = { x: (last.clientX - origin.x) / scale, y: (last.clientY - origin.y) / scale };
+      const free = lockToAxis(box, delta, last.shiftKey);
+      const snapped = last.altKey
+        ? { ...free, guides: [] }
+        : snapRect({ x: free.x, y: free.y, width: box.width, height: box.height }, others, {
+            zoom: scale,
+            axis: free.axis,
+          });
+      position = { x: snapped.x, y: snapped.y };
+      on.move(position, snapped.guides);
+    };
+    const onMove = (move: PointerEvent) => {
+      if (move.pointerId !== event.pointerId) return;
+      last = { clientX: move.clientX, clientY: move.clientY, altKey: move.altKey, shiftKey: move.shiftKey };
+      if (!moved && Math.hypot(move.clientX - origin.x, move.clientY - origin.y) < MOVE_THRESHOLD) return;
+      if (!moved && element.isConnected) {
+        element.setPointerCapture(event.pointerId);
+        on.start(event.shiftKey);
+      }
+      moved = true;
+      place();
+    };
+    const onKey = (key: KeyboardEvent) => {
+      if (key.type === 'keydown' && key.key === 'Escape') {
+        key.preventDefault();
+        finish(false);
+        select(null);
+        return;
+      }
+      if (key.altKey === last.altKey && key.shiftKey === last.shiftKey) return;
+      last = { ...last, altKey: key.altKey, shiftKey: key.shiftKey };
+      if (moved) place();
+    };
+    const cancel = () => finish(false);
+    const onEnd = (end: PointerEvent) => {
+      if (end.pointerId === event.pointerId) finish(end.type === 'pointerup');
+    };
+    const finish = (commit: boolean) => {
+      view.removeEventListener('blur', cancel);
+      element.removeEventListener('lostpointercapture', onEnd);
+      if (element.hasPointerCapture(event.pointerId)) element.releasePointerCapture(event.pointerId);
+      view.removeEventListener('pointermove', onMove);
+      view.removeEventListener('pointerup', onEnd);
+      view.removeEventListener('pointercancel', onEnd);
+      view.removeEventListener('keydown', onKey);
+      view.removeEventListener('keyup', onKey);
+      if (!moved) return;
+      // A move is not a click: the title (a link) must not open the story.
+      const swallow = (click: MouseEvent) => {
+        click.preventDefault();
+        click.stopPropagation();
+      };
+      window.addEventListener('click', swallow, { capture: true, once: true });
+      setTimeout(() => window.removeEventListener('click', swallow, { capture: true }), 0);
+      if (commit) on.drop(position);
+      setDrag(null);
+    };
+    element.addEventListener('lostpointercapture', onEnd);
+    view.addEventListener('blur', cancel);
+    view.addEventListener('pointermove', onMove);
+    view.addEventListener('pointerup', onEnd);
+    view.addEventListener('pointercancel', onEnd);
+    view.addEventListener('keydown', onKey);
+    view.addEventListener('keyup', onKey);
+  };
+
+  // Sections. The name being typed, and the undo entry that made the section it is for, if it is new:
+  // naming a new section is part of making it, one undo step.
+  const [naming, setNaming] = useState<{ id: string; created?: LayoutEntry } | null>(null);
+  const membersOf = (sectionId: string) => items.filter((item) => item.sectionId === sectionId);
+
+  /**
+   * Puts stories in a section (a new one when it is not in the collection), or with `null` takes them out
+   * of theirs. They stay where they are when the section's box around them would hold nothing else.
+   * Otherwise they move: a new section's stories together, below everything; a story joining a section
+   * next to its stories; and one taken out of a section, clear of the ones that stay.
+   */
+  const sectionStories = (itemIds: readonly string[], section: StorySection | null, label: string) => {
+    const chosen = new Set(itemIds);
+    const boxes = canvasBoxes();
+    const homeOf = (item: { id: string; sectionId?: string }) => (chosen.has(item.id) ? section?.id : item.sectionId);
+    const next = boxes.map((box) => ({ ...box, sectionId: homeOf(box) }));
+    let moving: string[];
+    if (section) {
+      const members = new Set(next.filter((box) => box.sectionId === section.id).map((box) => box.id));
+      const joining = itemIds.filter((id) => byId.get(id)?.item.sectionId !== section.id);
+      moving = canSectionInPlace(members, next) ? [] : joining;
+    } else {
+      const kept = new Set(next.map((box) => box.sectionId));
+      moving = itemIds.filter((id) => {
+        const from = byId.get(id)?.item.sectionId;
+        return from !== undefined && kept.has(from);
+      });
+    }
+    const unplaced = new Set(moving);
+    const free = autoPositions(
+      next.map(({ id, sectionId, x, y, width, height }) => ({
+        id,
+        sectionId,
+        size: { width, height },
+        ...(unplaced.has(id) ? {} : { position: { x, y } }),
+      })),
+      arrangementOf(shown.view),
+    );
+    void savePositions(free, {
+      undo: { label },
+      sections: {
+        sections: section ? [section] : [],
+        items: itemIds.map((itemId) => ({ itemId, sectionId: section?.id ?? null })),
+      },
+    });
+    // Stories that moved may be out of view: go where they went, once they are drawn there.
+    const first = moving[0];
+    if (first === undefined) return;
+    requestAnimationFrame(() => {
+      const element = section
+        ? pageRef.current?.querySelector(`[data-colab-section="${CSS.escape(section.id)}"]`)
+        : storyFor(first);
+      if (element) canvasRef.current?.focus(element.getBoundingClientRect());
+    });
+  };
+
+  const createSection = () => {
+    // In list order, whatever order they were selected in.
+    const itemIds = items.filter((item) => selection.includes(item.id)).map((item) => item.id);
+    if (!itemIds.length) return;
+    const names = new Set(shown.sections?.map((section) => section.name));
+    let number = 1;
+    while (names.has(`Section ${number}`)) number++;
+    const section = { id: createId('section'), name: `Section ${number}` };
+    sectionStories(itemIds, section, 'New section');
+    setNaming({ id: section.id, created: history.current.last as LayoutEntry });
+    setAnnouncement(
+      `${itemIds.length === 1 ? '1 story' : `${itemIds.length} stories`} in a new section. Type its name`,
+    );
+  };
+  const createSectionNow = useRef(createSection);
+  createSectionNow.current = createSection;
+
+  const sectionActions: SectionActions = {
+    select: (sectionId) => choose(membersOf(sectionId).map((item) => item.id)),
+    press: (sectionId, event) => {
+      const boxes = canvasBoxes();
+      const box = sectionBoxes(boxes).get(sectionId);
+      if (!box) return;
+      const members = boxes.filter((entry) => entry.sectionId === sectionId);
+      const others = boxes.filter((entry) => entry.sectionId !== sectionId);
+      const at = (to: Point) =>
+        new Map(members.map(({ id, x, y }) => [id, roundPosition({ x: x + to.x - box.x, y: y + to.y - box.y })]));
+      dragBox(event, box, [...others, ...sectionBoxes(others).values()], {
+        start: () => choose(members.map((member) => member.id)),
+        move: (to, guides) => setDrag({ sectionId, positions: at(to), guides }),
+        drop: (to) => void savePositions(at(to), { undo: { label: `Move ${sectionName(sectionId)}` } }),
+      });
+    },
+    nudge: (sectionId, by) => {
+      const next = new Map(
+        membersOf(sectionId).map(({ id }) => {
+          const from = positions.get(id)!;
+          return [id, roundPosition({ x: from.x + by.x, y: from.y + by.y })];
+        }),
+      );
+      void savePositions(next, {
+        undo: { label: `Move ${sectionName(sectionId)}`, merge: `nudge:${sectionId}` },
+      });
+      const [first] = next.values();
+      if (first) setAnnouncement(`${sectionName(sectionId)} moved to x ${first.x}, y ${first.y}`);
+      requestAnimationFrame(() => {
+        const bar = pageRef.current?.querySelector(`[data-colab-section-bar="${CSS.escape(sectionId)}"]`);
+        if (bar) canvasRef.current?.reveal(bar.getBoundingClientRect());
+      });
+    },
+    startNaming: (sectionId) => setNaming(sectionId ? { id: sectionId } : null),
+    rename: (sectionId, name) => {
+      setNaming(null);
+      const change = { sections: [{ id: sectionId, name }] };
+      const before = layoutNow();
+      const after = { ...before, collection: setStorySections(before.collection, change) };
+      if (naming?.created && history.current.last === naming.created) foldInto(naming.created, before, after);
+      else recordLayout('Rename section', before, after);
+      apply((current) => setStorySections(current, change));
+      requestCollection(channel, 'setSections', { collectionId: collection.id, ...change }).catch((error) =>
+        fail("Couldn't rename the section", error),
+      );
+    },
+    ungroup: (sectionId) => {
+      const itemIds = membersOf(sectionId).map((item) => item.id);
+      const label = `Remove section ${sectionName(sectionId)}`;
+      sectionStories(itemIds, null, label);
+      setAnnouncement(`Removed section ${sectionName(sectionId)}. Its stories are still here`);
+      // Its button had focus and is gone; keep focus on the canvas.
+      pageRef.current?.querySelector<HTMLElement>('[data-colab-canvas]')?.focus({ preventScroll: true });
+    },
+  };
+  function sectionName(sectionId: string) {
+    return shown.sections?.find((section) => section.id === sectionId)?.name ?? 'section';
+  }
+
+  // Shift+S: the selected stories in a new section.
+  useEffect(() => {
+    if (readOnly || typeof document === 'undefined') return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key.toLowerCase() !== 's' || !event.shiftKey || event.repeat || event.isComposing) return;
+      if (event.defaultPrevented || isTyping(event) || isCollectionParked(collection.id) || !selectedNow.current)
+        return;
+      const target = event.target as Node | null;
+      if (target && target !== document.body && !pageRef.current?.contains(target)) return;
+      event.preventDefault();
+      createSectionNow.current();
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [readOnly, collection.id]);
+
   const actions = useRef<ItemActions | null>(null);
   actions.current = {
     remove: (item) => {
@@ -1490,9 +1790,12 @@ function LoadedPage({
           const entry: UndoEntry = {
             label: `Remove ${title}`,
             undo: () =>
-              requestCollection(channel, 'restoreItem', { collectionId, item: last.item, index: last.index }).catch(
-                (error) => fail("Couldn't put the story back", error),
-              ),
+              requestCollection(channel, 'restoreItem', {
+                collectionId,
+                item: last.item,
+                index: last.index,
+                section: last.section,
+              }).catch((error) => fail("Couldn't put the story back", error)),
             redo: () => {
               apply((current) => removeStoryItem(current, item.id).collection);
               requestCollection(channel, 'removeItem', { collectionId, itemId: item.id }).then(
@@ -1552,87 +1855,29 @@ function LoadedPage({
       }
     },
     pressHeader: (itemId, event) => {
-      const start = positions.get(itemId);
-      if (!start) return;
-      const element = event.currentTarget;
-      const scale = canvasRef.current?.zoom() ?? 1;
-      const origin = { x: event.clientX, y: event.clientY };
       // The other stories as they are shown when the drag starts: what the dragged one snaps to.
       const boxes = canvasBoxes();
-      const size = boxes.find((box) => box.id === itemId)!;
+      const own = boxes.find((box) => box.id === itemId);
+      if (!own) return;
       const others = boxes.filter((box) => box.id !== itemId);
-      let moved = false;
-      let position = start;
-      let last = { clientX: event.clientX, clientY: event.clientY, altKey: event.altKey, shiftKey: event.shiftKey };
-      const view = element.ownerDocument.defaultView ?? window;
-      // The pointer is captured only once the press becomes a move: captured, the click would go to
-      // this element rather than the title, so a plain click on the title would do nothing.
-      // Alt held: no snapping (as on the width handle). Shift held: along one axis only.
-      const place = () => {
-        const delta = { x: (last.clientX - origin.x) / scale, y: (last.clientY - origin.y) / scale };
-        const free = lockToAxis(start, delta, last.shiftKey);
-        const snapped = last.altKey
-          ? { ...free, guides: [] }
-          : snapRect({ x: free.x, y: free.y, width: size.width, height: size.height }, others, {
-              zoom: scale,
-              axis: free.axis,
-            });
-        position = { x: snapped.x, y: snapped.y };
-        setDrag({ itemId, position, guides: snapped.guides });
-      };
-      const onMove = (move: PointerEvent) => {
-        if (move.pointerId !== event.pointerId) return;
-        last = { clientX: move.clientX, clientY: move.clientY, altKey: move.altKey, shiftKey: move.shiftKey };
-        if (!moved && Math.hypot(move.clientX - origin.x, move.clientY - origin.y) < MOVE_THRESHOLD) return;
-        if (!moved && element.isConnected) {
-          element.setPointerCapture(event.pointerId);
-          if (!event.shiftKey) actions.current?.select(itemId);
-        }
-        moved = true;
-        place();
-      };
-      const onKey = (key: KeyboardEvent) => {
-        if (key.type === 'keydown' && key.key === 'Escape') {
-          key.preventDefault();
-          finish(false);
-          select(null);
-          return;
-        }
-        if (key.altKey === last.altKey && key.shiftKey === last.shiftKey) return;
-        last = { ...last, altKey: key.altKey, shiftKey: key.shiftKey };
-        if (moved) place();
-      };
-      const cancel = () => finish(false);
-      const onEnd = (end: PointerEvent) => {
-        if (end.pointerId === event.pointerId) finish(end.type === 'pointerup');
-      };
-      const finish = (commit: boolean) => {
-        view.removeEventListener('blur', cancel);
-        element.removeEventListener('lostpointercapture', onEnd);
-        if (element.hasPointerCapture(event.pointerId)) element.releasePointerCapture(event.pointerId);
-        view.removeEventListener('pointermove', onMove);
-        view.removeEventListener('pointerup', onEnd);
-        view.removeEventListener('pointercancel', onEnd);
-        view.removeEventListener('keydown', onKey);
-        view.removeEventListener('keyup', onKey);
-        if (!moved) return;
-        // A move is not a click: the title (a link) must not open the story.
-        const swallow = (click: MouseEvent) => {
-          click.preventDefault();
-          click.stopPropagation();
-        };
-        window.addEventListener('click', swallow, { capture: true, once: true });
-        setTimeout(() => window.removeEventListener('click', swallow, { capture: true }), 0);
-        if (commit) void savePositions(new Map([[itemId, position]]), { undo: { label: `Move ${titleOf(itemId)}` } });
-        setDrag(null);
-      };
-      element.addEventListener('lostpointercapture', onEnd);
-      view.addEventListener('blur', cancel);
-      view.addEventListener('pointermove', onMove);
-      view.addEventListener('pointerup', onEnd);
-      view.addEventListener('pointercancel', onEnd);
-      view.addEventListener('keydown', onKey);
-      view.addEventListener('keyup', onKey);
+      // The sections as they were at the start too, so a box does not follow the story leaving it.
+      const homes = sectionBoxes(boxes);
+      const only = !others.some((box) => box.sectionId === own.sectionId);
+      const homeAt = ({ x, y }: Point) =>
+        sectionAfterDrop({ x, y, width: own.width, height: own.height }, own.sectionId, homes, only);
+      dragBox(event, own, others, {
+        start: (shift) => {
+          if (!shift) actions.current?.select(itemId);
+        },
+        move: (to, guides) => setDrag({ itemId, positions: new Map([[itemId, to]]), guides, target: homeAt(to) }),
+        drop: (to) => {
+          const home = homeAt(to);
+          void savePositions(new Map([[itemId, to]]), {
+            undo: { label: `Move ${titleOf(itemId)}` },
+            sections: home === own.sectionId ? undefined : { items: [{ itemId, sectionId: home ?? null }] },
+          });
+        },
+      });
     },
     nudge: (itemId, by) => {
       const start = positions.get(itemId);
@@ -1947,6 +2192,15 @@ function LoadedPage({
   );
 
   const boxes = canvasBoxes();
+  // A story being dragged leaves its section's box as it was (unless it is all there is in it): the box
+  // is where it can be dropped to stay in, and fits the stories again once it is.
+  const sectionLayout = sectionBoxes(
+    boxes.map((box) => {
+      if (box.id !== drag?.itemId || !box.sectionId || membersOf(box.sectionId).length === 1) return box;
+      const { item } = byId.get(box.id)!;
+      return { ...box, ...(settledOf(item) ?? made.get(item.id)) };
+    }),
+  );
   const room = new Map(boxes.map((box) => [box.id, resizeSpace(box, boxes)]));
   const renderItem = (id: string) => {
     const entry = byId.get(id);
@@ -1980,6 +2234,23 @@ function LoadedPage({
     );
   };
 
+  const selectedItems = items.filter((item) => selection.includes(item.id));
+  const selectedIds = selectedItems.map((item) => item.id);
+  const sectionMenu = {
+    selected: selectedItems.length,
+    // Not one that every selected story is in already.
+    sections: (shown.sections ?? []).filter(
+      (section) => sectionLayout.has(section.id) && !selectedItems.every((item) => item.sectionId === section.id),
+    ),
+    canTakeOut: selectedItems.some((item) => item.sectionId),
+    onCreate: createSection,
+    onMoveTo: (sectionId: string) => {
+      const section = shown.sections?.find((entry) => entry.id === sectionId);
+      if (section) sectionStories(selectedIds, section, `Move to ${section.name}`);
+    },
+    onTakeOut: () => sectionStories(selectedIds, null, 'Take out of section'),
+  };
+
   const progressive = items.length > 1 && !!document.querySelector('meta[name="colab-fit"]');
   return (
     <Page
@@ -1999,6 +2270,7 @@ function LoadedPage({
           description={shown.description}
           count={items.length}
           onArrange={readOnly ? undefined : arrange}
+          section={readOnly ? undefined : sectionMenu}
           readOnly={readOnly}
           commenting={commentMode}
           onCommentingChange={setCommentMode}
@@ -2050,6 +2322,25 @@ function LoadedPage({
             </>
           )}
         >
+          {shown.sections?.map((section) => {
+            const box = sectionLayout.get(section.id);
+            if (!box) return null;
+            const members = membersOf(section.id);
+            return (
+              <SectionFrame
+                key={section.id}
+                section={section}
+                box={box}
+                count={members.length}
+                selected={members.every((item) => selection.includes(item.id))}
+                target={drag?.target === section.id}
+                moving={drag?.sectionId === section.id}
+                naming={naming?.id === section.id}
+                readOnly={readOnly}
+                actions={sectionActions}
+              />
+            );
+          })}
           {domOrder.map(renderItem)}
           <SnapGuides guides={drag ? drag.guides : resizeGuides} />
         </CanvasSurface>

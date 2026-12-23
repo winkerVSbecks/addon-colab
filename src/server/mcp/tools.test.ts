@@ -112,6 +112,7 @@ describe('tool list', () => {
       'reorder_stories',
       'reply_to_thread',
       'resolve_thread',
+      'set_section',
       'set_story_note',
       'set_story_positions',
       'set_story_viewport',
@@ -1442,5 +1443,74 @@ describe('files from older versions of the addon', () => {
     expect(isError).toBe(false);
     const { threads } = await callJson('list_threads', {});
     expect(threads).toEqual([]);
+  });
+});
+
+describe('sections', () => {
+  it('groups stories by section name in create_collection and add_stories', async () => {
+    const created = await callJson('create_collection', {
+      name: 'States',
+      stories: [
+        { storyId: 'example-button--primary', section: 'Loading states' },
+        { storyId: 'example-header--logged-out', section: 'Errors' },
+        { storyId: 'example-header--logged-in', section: 'Loading states' },
+      ],
+    });
+    const [first, second, third] = created.stories.map((story: { itemId: string }) => story.itemId);
+    expect(created.sections).toEqual([
+      { sectionId: expect.any(String), name: 'Loading states', itemIds: [first, third] },
+      { sectionId: expect.any(String), name: 'Errors', itemIds: [second] },
+    ]);
+    const added = await callJson('add_stories', {
+      collectionId: created.collectionId,
+      stories: [{ storyId: 'example-button--primary', section: 'Errors' }],
+    });
+    expect(added.sections).toHaveLength(2);
+    expect(added.sections[1].itemIds).toEqual([second, added.addedItemIds[0]]);
+  });
+
+  it('creates, refills, renames and removes a section with set_section', async () => {
+    const collectionId = 'design-review';
+    await callJson('set_story_positions', {
+      collectionId,
+      positions: [
+        { itemId: 'item-header01', position: { x: 0, y: 0 } },
+        { itemId: 'item-page01', position: { x: 900, y: 0 } },
+      ],
+    });
+    const made = await callJson('set_section', { collectionId, name: 'Loading states', itemIds: ['item-header01'] });
+    const { sectionId } = made;
+    expect(made.sections).toEqual([{ sectionId, name: 'Loading states', itemIds: ['item-header01'] }]);
+    // Laid out with its section; the other story stays where it was put.
+    expect(made.stories[0]).not.toHaveProperty('position');
+    expect(made.stories[2].position).toEqual({ x: 900, y: 0 });
+
+    const changed = await callJson('set_section', {
+      collectionId,
+      sectionId,
+      name: 'Spinners',
+      itemIds: ['item-button01', 'item-page01'],
+    });
+    expect(changed.sections).toEqual([{ sectionId, name: 'Spinners', itemIds: ['item-button01', 'item-page01'] }]);
+
+    const removed = await callJson('set_section', { collectionId, sectionId, itemIds: [] });
+    expect(removed).not.toHaveProperty('sections');
+    expect(removed.removedSectionId).toBe(sectionId);
+    expect(removed.stories).toHaveLength(3);
+  });
+
+  it('names what is wrong and changes nothing', async () => {
+    const before = await fileText();
+    const collectionId = 'design-review';
+    for (const [args, message] of [
+      [{ name: 'Empty' }, /itemIds/],
+      [{ name: 'Bad', itemIds: ['item-nope'] }, /item-nope/],
+      [{ sectionId: 'nope', name: 'Bad' }, /no section "nope"/],
+    ] as const) {
+      const result = await call('set_section', { collectionId, ...args });
+      expect(result.isError).toBe(true);
+      expect(result.text).toMatch(message);
+    }
+    expect(await fileText()).toBe(before);
   });
 });
