@@ -14,7 +14,7 @@
  *   a pin inside a story) pans instead: `scrollIntoScroller` sends a `PAN_EVENT` to an element marked
  *   `data-colab-pan`, and a browser scroll of the area (focus) is turned into a pan.
  * - Tab moves through the stories in reading order (top to bottom, left to right), not the order
- *   their elements were added in, then to the floating controls (`controls`, the zoom panel).
+ *   their elements were added in, with a section's name before its first story, then to the floating controls (`controls`, the zoom panel).
  * - The floating controls sit over the area, outside the part that pans and zooms. Presses and the
  *   wheel on them never pan, and focusing them never pans. They fade out while a story's size label
  *   (shown while its width or height is set) would be under them.
@@ -106,7 +106,7 @@ interface CanvasSurfaceProps {
   label: string;
   /** The world box around every story, for zoom to fit; undefined while there are none. */
   bounds: () => Rect | undefined;
-  /** Ids of the stories in reading order, for Tab. */
+  /** Ids of the stories in reading order, for Tab, with each section's before its first story's. */
   readingOrder: () => readonly string[];
   onMarquee?: (ids: string[], extend: boolean) => void;
   /** Something is being moved or resized: live stories let the pointer through. */
@@ -196,6 +196,17 @@ function tabbables(container: Element): HTMLElement[] {
       element.getClientRects().length > 0,
   );
 }
+
+/** What Tab goes through on the canvas: stories, and sections' names. */
+const TAB_STOP = '[data-colab-item], [data-colab-section-bar]';
+
+function tabStop(root: Element, id: string): Element | null {
+  const value = `"${CSS.escape(id)}"`;
+  return root.querySelector(`[data-colab-item=${value}], [data-colab-section-bar=${value}]`);
+}
+
+const tabStopId = (stop: Element) =>
+  stop.getAttribute('data-colab-item') ?? stop.getAttribute('data-colab-section-bar');
 
 function readStoredViewport(collectionId: string): Viewport | undefined {
   try {
@@ -861,11 +872,10 @@ export const CanvasSurface = forwardRef<CanvasHandle, CanvasSurfaceProps>(functi
     const active = document.activeElement as HTMLElement | null;
     if (!root || !active) return;
     const back = event.shiftKey;
-    const itemOf = (id: string) => root.querySelector(`[data-colab-item="${CSS.escape(id)}"]`);
     const order = latest.current.readingOrder();
     const focusItem = (from: number, step: 1 | -1): boolean => {
       for (let index = from; index >= 0 && index < order.length; index += step) {
-        const element = itemOf(order[index]!);
+        const element = tabStop(root, order[index]!);
         const list = element ? tabbables(element) : [];
         const next = step > 0 ? list[0] : list.at(-1);
         if (next) {
@@ -890,14 +900,14 @@ export const CanvasSurface = forwardRef<CanvasHandle, CanvasSurfaceProps>(functi
       if (!focusItem(order.length - 1, -1)) root.focus();
       return;
     }
-    const item = active.closest('[data-colab-item]');
+    const item = active.closest(TAB_STOP);
     if (!item || !root.contains(item)) return;
     const list = tabbables(item);
     const at = list.indexOf(active);
     if (at === -1) return;
     if (back ? at > 0 : at < list.length - 1) return;
     event.preventDefault();
-    const index = order.indexOf(item.getAttribute('data-colab-item')!);
+    const index = order.indexOf(tabStopId(item)!);
     if (focusItem(index + (back ? -1 : 1), back ? -1 : 1)) return;
     if (back) {
       root.focus();
@@ -954,7 +964,7 @@ export const CanvasSurface = forwardRef<CanvasHandle, CanvasSurfaceProps>(functi
       const order = latest.current.readingOrder();
       if (fromAfter && order.length) {
         for (const id of [...order].reverse()) {
-          const element = root.querySelector(`[data-colab-item="${CSS.escape(id)}"]`);
+          const element = tabStop(root, id);
           const last = element ? tabbables(element).at(-1) : undefined;
           if (last) {
             if (last !== target) last.focus();

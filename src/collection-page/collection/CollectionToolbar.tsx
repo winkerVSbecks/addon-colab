@@ -1,8 +1,8 @@
 /**
  * The bar at the top of the collection page: the collection name (the button of the collection menu,
  * `CollectionNameMenu`, which switches, creates, renames and deletes collections and adds stories), its description (when it has one) and how
- * many stories it holds (those two hide in a narrow bar, `NARROW_BAR`); then, on the right, the layout controls: the Arrange menu (Grid, Rows,
- * Columns; see `ArrangeMenu`); a divider (Storybook's toolbar `Separator`); and the Comments button (also `C`), which shows the
+ * many stories it holds (those two hide in a narrow bar, `NARROW_BAR`); then, on the right, the layout controls: the Section menu (named
+ * groups of the selected stories; see `SectionMenu`) and the Arrange menu (Grid, Rows, Columns; see `ArrangeMenu`); a divider (Storybook's toolbar `Separator`); and the Comments button (also `C`), which shows the
  * thread sidebar and turns comment mode on together, or turns both off, and counts open threads. Nothing in it moves when the stories are
  * arranged or the canvas zooms (the canvas's zoom floats on the canvas, `CanvasZoomControls`). Before them, when the project
  * has toolbar globals (theme, locale, …), a menu for each, as Storybook's hidden toolbar has (`GlobalsMenus`).
@@ -18,6 +18,7 @@ import { styled } from 'storybook/theming/emotion';
 
 import type { Arrangement } from '../canvas/canvas-geometry';
 import { ArrangeMenu } from './ArrangeMenu';
+import { SectionMenu, type SectionMenuProps } from './SectionMenu';
 import type { ToolbarGlobal } from './globals';
 import { GlobalsMenus } from './GlobalsMenus';
 
@@ -30,6 +31,8 @@ interface CollectionToolbarProps {
   count: number;
   /** Moves every story into an arrangement, once. Without it there is no Arrange menu. */
   onArrange?: (arrangement: Arrangement) => void;
+  /** What the Section menu does with the selected stories. Without it there is no Section menu. */
+  section?: SectionMenuProps;
   /** Says the collection can't be changed here (a static build), and why. */
   readOnly?: boolean;
   /** Commenting (the thread sidebar and comment mode): shows the Comments button when `onCommentingChange` is given. */
@@ -68,22 +71,21 @@ const visuallyHidden = {
 
 /**
  * A toolbar button's text, shown while the bar has room for it. In a narrow bar it is hidden but still
- * read out, so the button keeps its name and its tooltip says it: Arrange's name goes first, then
- * Comments'.
+ * read out, so the button keeps its name and its tooltip says it: Section's and Arrange's names go
+ * first, then Comments'.
  *
- * The globals' titles (when the project has toolbar globals with icons) hide first, below a 640px bar.
- * Arrange's name hides below a 520px bar and Comments' below 440px. The points were set when the bar
- * had two comment buttons, so the one Comments button leaves the name at least as much room before each
- * step (a description shares that room) and nothing overflows down to 300px. Re-measure them when the
+ * The globals' titles (when the project has toolbar globals with icons) hide first, below a 730px bar.
+ * Section's and Arrange's names hide below a 600px bar and Comments' below 480px, which leaves the name
+ * room before each step (a description shares that room) and nothing overflows down to 300px. Re-measure them when the
  * right-hand controls grow.
  */
-const COLLAPSE_AT = { globals: 640, first: 520, later: 440 } as const;
+const COLLAPSE_AT = { globals: 730, first: 600, later: 480 } as const;
 
 const Label = styled.span<{ collapse: keyof typeof COLLAPSE_AT }>(({ collapse }) => ({
   [`@container (max-width: ${COLLAPSE_AT[collapse]}px)`]: visuallyHidden,
 }));
 
-/** The globals' menus (theme, locale, …) are icons first, below a 640px bar, so the name keeps its room. */
+/** The globals' menus (theme, locale, …) are icons first, below a 730px bar, so the name keeps its room. */
 const GlobalLabel = ({ children }: { children: React.ReactNode }) => <Label collapse="globals">{children}</Label>;
 
 const ArrangeLabel = ({ children }: { children: React.ReactNode }) => <Label collapse="first">{children}</Label>;
@@ -104,7 +106,7 @@ const Title = styled.h1(({ theme }) => ({
  * Below this bar width the description and the story count are hidden (still read out), so the name
  * keeps room for several characters next to the icon-only buttons.
  */
-const NARROW_BAR = 360;
+const NARROW_BAR = 400;
 
 const narrow = `@container (max-width: ${NARROW_BAR}px)`;
 
@@ -173,6 +175,7 @@ export function CollectionToolbar({
   description,
   count,
   onArrange,
+  section,
   readOnly = false,
   commenting = false,
   onCommentingChange,
@@ -203,6 +206,7 @@ export function CollectionToolbar({
             {(onArrange || onCommentingChange) && <Separator data-colab-toolbar-divider="" />}
           </>
         )}
+        {section && <SectionMenu {...section} disabled={count === 0} label={ArrangeLabel} />}
         {onArrange && <ArrangeMenu onArrange={onArrange} disabled={count === 0} label={ArrangeLabel} />}
         {onCommentingChange && (
           <>

@@ -29,6 +29,12 @@ import {
   widthStepFor,
   worldToScreen,
   zoomAt,
+  SECTION_GAP,
+  SECTION_PADDING,
+  canSectionInPlace,
+  intersects,
+  sectionAfterDrop,
+  sectionBoxes,
 } from './canvas-geometry';
 
 const size = (width: number, height: number) => ({ width, height });
@@ -335,5 +341,62 @@ describe('dotGrid', () => {
       expect(((((view.y - dotY) % grid.size) + grid.size) % grid.size) % grid.size).toBeCloseTo(0);
       expect(Math.abs(grid.x)).toBeLessThanOrEqual(grid.size / 2);
     }
+  });
+});
+
+describe('sections', () => {
+  const box = (id: string, x: number, y: number, sectionId?: string) => ({
+    ...{ id, x, y, width: 100, height: 100 },
+    ...(sectionId ? { sectionId } : {}),
+  });
+
+  it.each(['grid', 'rows', 'columns'] as const)('lays sections out as blocks of their own (%s)', (arrangement) => {
+    const items = ['a1', 'b1', 'loose1', 'a2', 'b2', 'loose2'].map((id) => ({
+      id,
+      size: { width: 480, height: 200 },
+      sectionId: id.startsWith('loose') ? undefined : id[0],
+    }));
+    const positions = autoPositions(items, arrangement);
+    const boxes = items.map((item) => ({ ...item, ...item.size, ...positions.get(item.id)! }));
+    const sections = [...sectionBoxes(boxes).values()];
+    expect(sections[0]).toMatchObject({ x: 0, y: 0 });
+    expect(positions.get('a1')).toEqual({ x: SECTION_PADDING, y: SECTION_PADDING });
+    expect(sections[1]!.y).toBe(sections[0]!.height + SECTION_GAP);
+    expect(positions.get('loose1')!.y).toBe(sections[1]!.y + sections[1]!.height + SECTION_GAP);
+    for (const loose of boxes.filter((entry) => !entry.sectionId))
+      for (const section of sections) expect(intersects(loose, section)).toBe(false);
+  });
+
+  it('puts a story that joins a placed section under it, or to its right when something is under it', () => {
+    const size = { width: 100, height: 100 };
+    const placed = { id: 'a', size, sectionId: 's', position: { x: 0, y: 0 } };
+    const joining = { id: 'b', size, sectionId: 's' };
+    expect(autoPositions([placed, joining]).get('b')).toEqual({ x: 0, y: 100 + LAYOUT_GAP });
+    const under = { id: 'c', size, position: { x: 0, y: 150 } };
+    expect(autoPositions([placed, joining, under]).get('b')).toEqual({ x: 100 + LAYOUT_GAP, y: 0 });
+    const right = { id: 'd', size, position: { x: 150, y: 0 } };
+    expect(autoPositions([placed, joining, under, right]).get('b')).toEqual({ x: 0, y: 250 + LAYOUT_GAP });
+  });
+
+  it('makes a section in place only when its box holds nothing else', () => {
+    const boxes = [box('a', 0, 0), box('b', 140, 0), box('c', 280, 0), box('d', 0, 300, 's'), box('e', 300, 300, 's')];
+    expect(canSectionInPlace(new Set(['a', 'b']), boxes)).toBe(true);
+    expect(canSectionInPlace(new Set(['a', 'c']), boxes)).toBe(false);
+    // Another section's box is in the way, though none of its stories is.
+    expect(canSectionInPlace(new Set(['a', 'f']), [...boxes, box('f', 150, 300)])).toBe(false);
+  });
+
+  it('decides the section of a dropped story', () => {
+    const boxes = new Map([
+      ['s', { x: 0, y: 0, width: 400, height: 200 }],
+      ['t', { x: 1000, y: 0, width: 400, height: 200 }],
+    ]);
+    const at = (x: number, own?: string, only = false) => sectionAfterDrop(box('i', x, 20), own, boxes, only);
+    expect(at(100)).toBe('s');
+    expect(at(380)).toBeUndefined();
+    expect(at(380, 's')).toBe('s');
+    expect(at(500, 's')).toBeUndefined();
+    expect(at(1100, 's')).toBe('t');
+    expect(at(500, 's', true)).toBe('s');
   });
 });

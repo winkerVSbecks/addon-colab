@@ -62,8 +62,10 @@ import {
   setStoryItemHeight,
   setStoryItemPositions,
   setStoryItemViewport,
+  setStorySections,
   storyInCollection,
   storyItemSchema,
+  storySectionSchema,
   targetIdentitySchema,
   type ThreadMatch,
   threadMatchSchema,
@@ -178,6 +180,7 @@ export function getCollectionStore(options: CollectionStoreOptions): CollectionS
 const itemInputSchema = storyItemSchema.omit({ id: true }).strict();
 /** Items per call; a collection with more stories than this is not realistic. */
 const MAX_ITEMS = 1000;
+const sectionsSchema = z.array(storySectionSchema).max(MAX_ITEMS).optional();
 const viewportOptionsSchema = z
   .array(
     z.strictObject({
@@ -709,11 +712,12 @@ export function createCollectionStore(options: CollectionStoreOptions): Collecti
       });
     },
 
-    async addItems({ collectionId, items, index }) {
+    async addItems({ collectionId, items, index, sections }) {
       const inputs = parseInput(z.array(itemInputSchema).min(1).max(MAX_ITEMS), items, 'items');
       const at = index === undefined ? undefined : parseInput(indexSchema, index, 'index');
+      const named = parseInput(sectionsSchema, sections, 'sections');
       const { collection, result } = await mutate(collectionId, (current) => {
-        const added = addStoryItems(current, inputs, at);
+        const added = addStoryItems(current, inputs, at, named);
         return { collection: added.collection, result: added.items };
       });
       return { collection: collection, items: result };
@@ -723,19 +727,25 @@ export function createCollectionStore(options: CollectionStoreOptions): Collecti
       assertItemId(itemId, 'itemId');
       const { collection, result } = await mutate(collectionId, (current) => {
         const removed = removeStoryItem(current, itemId);
-        return { collection: removed.collection, result: { item: removed.item, index: removed.index } };
+        const { item, index, section } = removed;
+        return { collection: removed.collection, result: { item, index, ...(section ? { section } : {}) } };
       });
       return { collection: collection, ...result };
     },
 
-    async restoreItem({ collectionId, item, index }) {
+    async restoreItem({ collectionId, item, index, section }) {
       const input = parseInput(storyItemSchema, item, 'item');
       const at = index === undefined ? undefined : parseInput(indexSchema, index, 'index');
-      const { collection } = await mutate(collectionId, (current) => ({
-        collection: addStoryItems(current, [input], at).collection,
-        result: null,
-      }));
-      return { collection: collection, item: input };
+      const home = parseInput(storySectionSchema.optional(), section, 'section');
+      const { collection, result } = await mutate(collectionId, (current) => {
+        const kept = [...(current.sections ?? []), ...(home ? [home] : [])];
+        const restored = kept.some((entry) => entry.id === input.sectionId)
+          ? input
+          : { ...input, sectionId: undefined };
+        const added = addStoryItems(current, [restored], at, home ? [home] : []);
+        return { collection: added.collection, result: added.items[0]! };
+      });
+      return { collection, item: result };
     },
 
     async moveItem({ collectionId, itemId, index }) {
@@ -822,6 +832,28 @@ export function createCollectionStore(options: CollectionStoreOptions): Collecti
         return { collection: next, result: items, unchanged: changed.length === 0 };
       });
       return { collection, items: result };
+    },
+
+    async setSections({ collectionId, sections, items }) {
+      const named = parseInput(sectionsSchema, sections, 'sections');
+      const moves = parseInput(
+        z
+          .array(z.strictObject({ itemId: z.string(), sectionId: z.string().nullable() }))
+          .max(MAX_ITEMS)
+          .optional(),
+        items,
+        'items',
+      );
+      for (const { itemId } of moves ?? []) assertItemId(itemId, 'itemId');
+      // Decided under the collection lock, so sections that are already right never write.
+      const { collection } = await mutate(collectionId, (current) => {
+        const next = setStorySections(current, { sections: named, items: moves });
+        const unchanged =
+          JSON.stringify(next.sections) === JSON.stringify(current.sections) &&
+          next.items.every((item, n) => item.sectionId === current.items[n]!.sectionId);
+        return { collection: next, result: null, unchanged };
+      });
+      return { collection };
     },
 
     async addThread({ collectionId, thread }) {

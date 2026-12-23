@@ -251,3 +251,39 @@ describe('mergeLayoutChange', () => {
     expect(merged).toEqual(base);
   });
 });
+
+describe('sections', () => {
+  const plain = collection([item('a'), item('b')]);
+  const grouped = collection([item('a', { sectionId: 's' }), item('b')], {
+    sections: [{ id: 's', name: 'Loading states' }],
+  });
+  const snap = (value: CollectionFile) => snapshotLayout(value, none);
+
+  it('undoes and redoes a new section, with its name', () => {
+    const undone = applyLayoutChange({ collection: grouped, widths: none }, snap(grouped), snap(plain));
+    expect(undone.collection).toEqual(plain);
+    const redone = applyLayoutChange(undone, snap(plain), snap(grouped));
+    expect(redone.collection).toEqual(grouped);
+    expect(layoutChangeRequests(undone, snap(plain), snap(grouped))).toEqual([
+      {
+        op: 'setSections',
+        args: { collectionId: 'c', sections: grouped.sections, items: [{ itemId: 'a', sectionId: 's' }] },
+      },
+    ]);
+  });
+
+  it('keeps a story an agent added since when a section is undone', () => {
+    const now = collection([item('a', { sectionId: 's' }), item('b', { sectionId: 's' })], {
+      sections: grouped.sections,
+    });
+    const undone = applyLayoutChange({ collection: now, widths: none }, snap(grouped), snap(plain));
+    expect(undone.collection.items).toEqual([item('a'), item('b', { sectionId: 's' })]);
+    expect(undone.collection.sections).toEqual(grouped.sections);
+  });
+
+  it('folds the name typed for a new section into making it', () => {
+    const named = collection(grouped.items, { sections: [{ id: 's', name: 'Errors' }] });
+    const merged = mergeLayoutChange(snap(grouped), snap(grouped), snap(named));
+    expect(merged).toEqual(snap(named));
+  });
+});
