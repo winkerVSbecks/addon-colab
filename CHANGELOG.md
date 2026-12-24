@@ -4,6 +4,8 @@ All notable changes to `storybook-addon-colab` are recorded here. The format fol
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-24
+
 ### Added
 
 - **Comments without the sidebar.** The collection toolbar has a button for the thread sidebar next to **Comments**. Close the sidebar and pins, comment mode and the open thread stay: read, reply, resolve and re-pin at the pin. <kbd>J</kbd> and <kbd>K</kbd> then go between the open threads that have pins. The choice is remembered in your browser for every collection. See [The thread sidebar](https://github.com/winkerVSbecks/addon-colab#the-thread-sidebar). ([#115](https://github.com/winkerVSbecks/addon-colab/pull/115))
@@ -17,6 +19,8 @@ All notable changes to `storybook-addon-colab` are recorded here. The format fol
 ### Fixed
 
 - **An agent can point at an element while Comments is on.** `show-collection` with an anchor, and staging a draft, failed with `not visible` because the comment layer was over the story. ([#114](https://github.com/winkerVSbecks/addon-colab/pull/114))
+- **A viewport chosen on a story no longer shrinks collections.** Picking a mobile viewport in Storybook's toolbar also squeezed every collection page into it. Collections now always fill the preview. Your choice still applies to ordinary story pages, and each story on the canvas keeps its own width. ([#92](https://github.com/winkerVSbecks/addon-colab/pull/92))
+- **A browser's own element picker lines up on a zoomed canvas.** With a picker such as **Ask for changes** in the ChatGPT or Codex browser, the highlight used the element's unzoomed size and position, so it could spill into the next story when zoomed out or stop short above 100%. It now fits the element once zooming stops, in live and paused stories. Resting the pointer on a story shown as an image loads the paused story, so the picker can reach its elements. Above 100%, highlights can still be off in stories that scroll or whose layout responds to the frame's size. ([#91](https://github.com/winkerVSbecks/addon-colab/pull/91))
 
 ## [0.7.0] - 2026-12-23
 
@@ -251,7 +255,8 @@ The first pre-release. Install it with `npm install -D storybook-addon-colab@nex
 
 See [Known limitations](https://github.com/winkerVSbecks/addon-colab#known-limitations) and [How comment pins find their element](https://github.com/winkerVSbecks/addon-colab#how-comment-pins-find-their-element-and-when-they-dont) in the README for the full list.
 
-[Unreleased]: https://github.com/winkerVSbecks/addon-colab/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/winkerVSbecks/addon-colab/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/winkerVSbecks/addon-colab/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/winkerVSbecks/addon-colab/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/winkerVSbecks/addon-colab/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/winkerVSbecks/addon-colab/compare/v0.4.1...v0.5.0
