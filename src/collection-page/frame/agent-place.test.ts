@@ -27,12 +27,12 @@ describe('on no element', () => {
   });
 
   it('stays at the top of the screen while the frame is scrolled under it', () => {
-    expect(placeAgent(at(-1500))).toEqual({ on: 'frame', x: 100, y: 42 });
+    expect(placeAgent(at(-1500))).toEqual({ on: 'frame', x: 100, y: 40 });
   });
 
   it('stays on screen sideways', () => {
     const input = at(100);
-    expect(placeAgent({ ...input, frame: { ...input.frame, left: -300 } })).toMatchObject({ x: 22, y: 100 });
+    expect(placeAgent({ ...input, frame: { ...input.frame, left: -300 } })).toMatchObject({ x: 20, y: 100 });
   });
 
   it('leaves the screen with the frame', () => {
@@ -52,25 +52,25 @@ describe('on an element', () => {
   });
 
   it('stays in the part on screen of one taller than the screen', () => {
-    expect(placeAgent(at(-1500, { top: 100, height: 2800 }))).toMatchObject({ y: 42, toward: undefined });
+    expect(placeAgent(at(-1500, { top: 100, height: 2800 }))).toMatchObject({ y: 41, toward: undefined });
   });
 
   it('keeps its label on screen at the right edge', () => {
     const input = at(100, { top: 300, left: 560, width: 40 });
     const { x } = placeAgent({ ...input, view: { ...input.view, width: 700 } });
-    // The label ends 8px before the edge.
-    expect(x - 14 + 120).toBe(692);
+    // The label ends 6px before the edge.
+    expect(x - 14 + 120).toBe(694);
   });
 
   it('points the way from the edge of the screen to one out of view', () => {
-    expect(placeAgent(at(-1500, { top: 100 }))).toEqual({ on: 'element', x: 150, y: 42, toward: 'up' });
-    expect(placeAgent(at(-1500, { top: 2900 }))).toEqual({ on: 'element', x: 150, y: 792, toward: 'down' });
+    expect(placeAgent(at(-1500, { top: 100 }))).toEqual({ on: 'element', x: 150, y: 40, toward: 'up' });
+    expect(placeAgent(at(-1500, { top: 2900 }))).toEqual({ on: 'element', x: 150, y: 794, toward: 'down' });
   });
 
   it('points the way inside a frame with a height of its own, not at the edge of the screen', () => {
     const input = at(100, { top: 900 });
     const body = { ...input.body, height: 200 };
-    expect(placeAgent({ ...input, body })).toMatchObject({ y: 332, toward: 'down' });
+    expect(placeAgent({ ...input, body })).toMatchObject({ y: 334, toward: 'down' });
   });
 
   it('goes with the frame when none of the story is on screen', () => {

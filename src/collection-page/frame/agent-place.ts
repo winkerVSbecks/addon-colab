@@ -34,8 +34,8 @@ export interface AgentPlaceInput {
   icon: number;
 }
 
-/** Kept clear at the edges of the screen; the ring reaches past the icon. */
-const EDGE = 8;
+/** Kept clear at the edges of the screen: the ring reaches 5px past the icon. A canvas zoomed to fit leaves this much. */
+const EDGE = 6;
 
 const right = (rect: Rect) => rect.left + rect.width;
 const bottom = (rect: Rect) => rect.top + rect.height;
