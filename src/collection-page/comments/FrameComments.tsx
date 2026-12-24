@@ -91,6 +91,8 @@ export type FrameCommentActions = Pick<
   | 'fillTarget'
   | 'reportMatch'
 > & {
+  /** Check the current request before deferred scrolling or camera focus. */
+  canReveal?: (n: number) => boolean;
   /** Client bounds after scrolling inside the story. Without an attached pin the page fits the story. */
   revealed: (n: number, target?: { pin: Rect; element: Rect }) => void;
   resolve?: ThreadState['resolve'];
@@ -1147,7 +1149,7 @@ export const FrameComments = memo(function FrameComments({
   useLayoutEffect(() => {
     if (reveal === null || !openId || !layer || !ready || !placed || !anchor || anchor.type === 'collection') return;
     const pin = layer.querySelector<HTMLElement>('[data-colab-pin][data-open]');
-    if (!pin || pin.dataset.colabPin !== openId) return;
+    if (!pin || pin.dataset.colabPin !== openId || actions.current?.canReveal?.(reveal) === false) return;
     if (pin.dataset.state === 'hidden' && anchor.type === 'element') {
       const element = placeAnchor(anchor, iframe, layer)?.element;
       const root = element?.ownerDocument.scrollingElement;
@@ -1162,6 +1164,7 @@ export const FrameComments = memo(function FrameComments({
       }
     }
     const frame = requestAnimationFrame(() => {
+      if (actions.current?.canReveal?.(reveal) === false) return;
       const element =
         anchor.type === 'element' && pin.dataset.state === 'attached'
           ? placeAnchor(anchor, iframe, layer)?.element

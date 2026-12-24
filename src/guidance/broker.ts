@@ -4,6 +4,7 @@ import type { Server } from 'node:http';
 import { createServer } from 'node:net';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { guidePath } from './path';
+import { readCanvasAck } from './canvas-command';
 import type { GuideTarget } from './target';
 
 // One fresh, unanimous census per request. A missing response is never treated as a hidden tab.
@@ -56,6 +57,8 @@ export function startGuide(server: Server, port: number, resolve: (args: unknown
       let deadline = setTimeout(() => finish('timeout'), 10000);
       let target: GuideTarget;
       let chosen: WebSocket | undefined;
+      let supportsCanvas = false;
+      let canvas: ReturnType<typeof readCanvasAck>;
       const waiting = new Set(peers.clients);
       let stop: { pinId: string; itemId: string } | undefined;
       function finish(error?: string) {
@@ -72,6 +75,7 @@ export function startGuide(server: Server, port: number, resolve: (args: unknown
               storyId: target.storyId,
               collectionId: target.collectionId,
               frame: target.frame,
+              canvas,
               anchor: target.anchor,
               stop,
               timing,
@@ -89,15 +93,21 @@ export function startGuide(server: Server, port: number, resolve: (args: unknown
           if (reply.visible) {
             if (chosen) return finish('ambiguous tabs');
             chosen = peer;
+            supportsCanvas = reply.canvas === 1;
           }
           if (waiting.size) return;
           if (!chosen) return finish('no visible tab');
+          if (target.canvas && !supportsCanvas) return finish('unsupported manager');
           clearTimeout(deadline);
           deadline = setTimeout(() => finish('timeout'), expires - Date.now());
           chosen.send(JSON.stringify({ id, expires, target }));
           return;
         }
         if (peer !== chosen) return;
+        if (target.canvas && reply.ok) {
+          canvas = readCanvasAck(reply.canvas, target.canvas.command, target.canvas.revision);
+          if (!canvas || reply.collectionId !== target.collectionId) return finish('not confirmed');
+        } else if (reply.canvas !== undefined) return finish('not confirmed');
         if (target.tour && reply.ok) {
           const found = target.tour.stops.find((s) => s.pinId === reply.pinId && s.itemId === reply.itemId);
           if (
@@ -138,6 +148,14 @@ export function startGuide(server: Server, port: number, resolve: (args: unknown
           'navigation changed',
           'frame unavailable',
           'expired',
+          'busy',
+          'unsafe view',
+          'unsupported manager',
+          'pins hidden',
+          'layout changed',
+          'layout conflict',
+          'interrupted',
+          'unmeasured',
         ];
         finish(known.includes(reply.error) ? reply.error : 'not confirmed');
       }

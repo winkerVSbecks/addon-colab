@@ -65,6 +65,7 @@ import { DragIcon } from '@storybook/icons';
 import { styled, useTheme } from 'storybook/theming/emotion';
 
 import { CHROME_HIDDEN_ATTRIBUTE, COLLECTION_CHROME } from '../../chrome-shortcut';
+import { useCanvasGuide } from '../../guidance/use-canvas-guide';
 import { STORY_DRAG_EVENT, STORY_DRAG_TYPE } from '../../constants';
 import {
   DEFAULT_VIEWPORT_OPTIONS,
@@ -1033,6 +1034,7 @@ function LoadedPage({
   // The selection to restore (the URL's `frame`, or Back from a story). It is fitted in view once it is
   // drawn, keeping a restored camera when the requested frame is already in view.
   const revealSelection = useRef<string | null>(null);
+  const restoringSelection = useRef(false);
   const [keepView] = useState(() => {
     try {
       return !!parseStoredViewport(sessionStorage.getItem(viewportStorageKey(collection.id)));
@@ -2039,9 +2041,9 @@ function LoadedPage({
   );
 
   const focusStory = useCallback(
-    (itemId: string) => {
+    (itemId: string, ephemeral = false) => {
       const story = storyFor(itemId);
-      if (story) canvasRef.current?.focus(story.getBoundingClientRect());
+      if (story) canvasRef.current?.focus(story.getBoundingClientRect(), undefined, ephemeral);
     },
     [storyFor],
   );
@@ -2076,24 +2078,29 @@ function LoadedPage({
       }
     },
     exitInspection: () => setInspection(null),
+    canReveal: (n) => reveal?.n === n && (!reveal.active || reveal.active()),
     revealed: (n, target) => {
       if (!openItem || reveal?.n !== n || reveal.id !== openId) return;
-      if (target) canvasRef.current?.focus(target.pin, target.element);
-      else focusStory(openItem);
+      if (reveal.active && !reveal.active()) return;
+      if (target) canvasRef.current?.focus(target.pin, target.element, !!reveal.active);
+      else focusStory(openItem, !!reveal.active);
       revealed(n);
     },
   };
+  const pinsHidden = threadState.pinPreference === false;
   useEffect(() => {
-    if (!reveal || parked) return;
+    if (!reveal || parked || (reveal.active && !reveal.active())) return;
     const story = openItem && storyFor(openItem);
-    if (reveal.id !== openId || !story) return revealed(reveal.n);
-    // Offscreen frames need to mount first. Keep the current zoom until the actual pin is known.
+    if (pinsHidden || reveal.id !== openId || !story) return revealed(reveal.n);
+    // Offscreen frames need to mount before the actual pin is known.
     const status = story.querySelector('[data-story-frame-status]')?.getAttribute('data-story-frame-status');
+    if (status === 'missing' || status === 'error') return revealed(reveal.n);
     if (status === 'idle') {
-      // Move towards the frame as it wakes. The measured pin refines the destination.
-      canvasRef.current?.reveal(story.getBoundingClientRect());
+      // Manual reveal keeps zoom. Guided reveal temporarily fits the waking frame.
+      if (reveal.active) canvasRef.current?.focus(story.getBoundingClientRect(), undefined, true);
+      else canvasRef.current?.reveal(story.getBoundingClientRect());
     }
-  }, [reveal, openId, openItem, revealed, storyFor, parked]);
+  }, [reveal, openId, openItem, revealed, storyFor, parked, pinsHidden]);
 
   // Let tours check the current status, and open a thread, without exporting thread contents. The tour
   // moves the canvas itself, so its thread is opened without a jump.
@@ -2206,7 +2213,9 @@ function LoadedPage({
   useEffect(() => {
     const itemId = revealSelection.current;
     if (!itemId || itemId !== selected) return;
+    restoringSelection.current = true;
     const frame = requestAnimationFrame(() => {
+      restoringSelection.current = false;
       if (revealSelection.current !== itemId || selectedNow.current !== itemId || isCollectionParked(collection.id))
         return;
       revealSelection.current = null;
@@ -2225,7 +2234,10 @@ function LoadedPage({
       if (overlapX < Math.min(rect.width, area.width) / 2 || overlapY < Math.min(rect.height, area.height) / 2)
         canvasRef.current?.reveal(rect);
     });
-    return () => cancelAnimationFrame(frame);
+    return () => {
+      restoringSelection.current = false;
+      cancelAnimationFrame(frame);
+    };
   }, [selected, focusStory, keepView, storyFor, collection.id]);
 
   useCommentModeKeys(
@@ -2246,6 +2258,33 @@ function LoadedPage({
       return { ...box, ...(settledOf(item) ?? made.get(item.id)) };
     }),
   );
+  useCanvasGuide(pageRef, () => ({
+    camera: canvasRef.current,
+    collection: shown,
+    boxes,
+    automatic: made,
+    selection,
+    choose,
+    threads: threadState,
+    unstable:
+      parked ||
+      shown !== collection ||
+      !!pendingPositions.current.size ||
+      !!drag ||
+      restoringSelection.current ||
+      !!(reflow.current && Date.now() <= reflow.current.until),
+    editing: !!(inspection || naming || draft || threadState.repinning),
+    temporary: !!temporary.widths.size,
+    measured: (id: string) => {
+      const frame = frames.get(id);
+      return (
+        !!frame &&
+        !frame.pending &&
+        sizes.has(frame.sizeKey) &&
+        sizes.get(frame.sizeKey) === measuredSizes.current.get(frame.sizeKey)
+      );
+    },
+  }));
   const room = new Map(boxes.map((box) => [box.id, resizeSpace(box, boxes)]));
   const renderItem = (id: string) => {
     const entry = byId.get(id);
@@ -2270,7 +2309,7 @@ function LoadedPage({
         parked={parked}
         commentMode={commentMode}
         pinsVisible={threadState.pinsVisible}
-        pinsHidden={threadState.pinPreference === false}
+        pinsHidden={pinsHidden}
         inspecting={inspection === id && !commentMode}
         draft={draft?.anchor.itemId === id ? draft : null}
         openThread={openItem === id ? openId : null}

@@ -63,10 +63,11 @@ export function useThreads({ collection, channel, onError, readOnly = false, ins
   const [draft, setDraft] = useState<Draft | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
   const pinsVisible = pinPreference ?? (mode || inspecting || !!openId || !!draft?.agent);
-  const togglePins = useCallback(() => {
-    if (pinsVisible) setPlacement(false);
-    setPinPreference(!pinsVisible);
-  }, [pinsVisible]);
+  const setPinsVisible = useCallback((visible: boolean) => {
+    if (!visible) setPlacement(false);
+    setPinPreference(visible);
+  }, []);
+  const togglePins = useCallback(() => setPinsVisible(!pinsVisible), [pinsVisible, setPinsVisible]);
   const showForPlacement = useCallback(
     () => setPinPreference((current) => (current === false ? undefined : current)),
     [],
@@ -82,7 +83,7 @@ export function useThreads({ collection, channel, onError, readOnly = false, ins
   );
   // A request to bring the open thread into view; `n` tells one request from the next.
   const sequence = useRef(0);
-  const [reveal, setReveal] = useState<{ id: string; n: number } | null>(null);
+  const [reveal, setReveal] = useState<{ id: string; n: number; active?: () => boolean } | null>(null);
   // Threads started here, shown until the store's change event brings them in the file.
   const [pending, setPending] = useState<readonly Thread[]>([]);
   // What each element thread's target matched where its pin was last placed (`reportMatch`), by thread id.
@@ -315,9 +316,9 @@ export function useThreads({ collection, channel, onError, readOnly = false, ins
   }, []);
 
   /** Opens a thread and brings it into view: its story, then its pin. */
-  const jump = useCallback((threadId: string) => {
+  const jump = useCallback((threadId: string, active?: () => boolean) => {
     setOpenId(threadId);
-    setReveal({ id: threadId, n: ++sequence.current });
+    setReveal({ id: threadId, n: ++sequence.current, active });
   }, []);
 
   /** The page has brought request `n` into view (or given up on it). */
@@ -347,6 +348,7 @@ export function useThreads({ collection, channel, onError, readOnly = false, ins
     setSidebarOpen,
     pinsVisible,
     pinPreference,
+    setPinsVisible,
     togglePins,
     showForPlacement,
     /** A press on a story starts a thread instead of reaching the story. */

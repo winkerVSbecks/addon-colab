@@ -571,6 +571,33 @@ Both forms accept `heading` plus an exact accessible name or `id` plus a stable 
 - Visibility means the browser reports a visible top-level manager on this exact origin. Other windows count even when unfocused. No visible tab, several visible tabs, a nonresponding manager or a change of tabs fails the request. Reload a disconnected manager after restarting the server.
 - Commands expire in ten seconds. Only trusted local code should use this mode. Both CLI forms share the same owner-private Unix socket. The toolset rejects SDK and MCP transport. Guidance is unavailable through the collection MCP endpoint. Sandboxed clients need local socket access. No guidance endpoint runs in a static build.
 
+#### Control the active collection
+
+Use `canvas` after opening a collection. It never switches collections. Find the exact frame and section IDs with `get_collection` and thread IDs with `list_threads`.
+
+```sh
+node_modules/.bin/storybook tools --attach --port 7178 --json colab-guide canvas --collectionId review --action state
+node_modules/.bin/storybook tools --attach --port 7178 --json colab-guide canvas --collectionId review --action fit --sectionId section-1 --zoomOut
+```
+
+| Action | Arguments and effect |
+| --- | --- |
+| `state` | Read the zoom, world center, ordered selection, primary frame, sidebar, discussion and collection revision. |
+| `fit` | Fit all, or give one of `--sectionId`, `--itemId` or `--selection`. Add `--zoomOut` to cap the fit at the next lower zoom level. Check `clipped` at the 10% minimum. |
+| `pan` | Give `--direction left`, `right`, `up` or `down` for 50 screen pixels, or add `--large` for 200. |
+| `zoom` | Give `--step in` or `out`, or `--scale` from 0.1 to 4. |
+| `select` | Give `--itemIds a,b`. The last item becomes the primary frame in the URL. |
+| `pins` | Give `--mode show` or `hide` for canvas markers and popups, independently of the list. |
+| `sidebar` | Give `--mode open` or `close` for the list only. For a toggle, read the current state first. `sidebar` is the open preference and `sidebarVisible` reports whether Storybook is showing the list. |
+| `discussion` | Give `--threadId` and `--mode open` or `close`. Closing a discussion leaves the list as it was. Check `discussion` for a visible pin conversation or a sidebar-only result. |
+| `plan-layout` | Give `--revision` from state, `--itemIds a,b` in order, `--view grid`, `rows` or `columns`, and `--placement here`, `right` or `below`. Returns proposed positions without writing. |
+
+Pin visibility, the thread list and placement mode are independent. `pinsVisible` describes global canvas markers. A tour can highlight a single stop while global markers are off. Opening a pin respects an explicit hide preference. With pins hidden, open the list first for a sidebar-only conversation. Older previews without these separate controls reject comment commands.
+
+Camera moves preserve the manually saved view. Stop on interruption and read state again. Commands can be refused during editing, reflow, a live replay risk or when a selector-only pin could cause an automatic file edit. Lists accept up to eight IDs and 200 characters including commas. If `selectionCount` exceeds the returned list length, the selection was omitted. Never act on it as a complete list.
+
+For a request like “group all error screens”, match exact IDs using collection metadata. Use `set_section` alone for ordinary grouping. It replaces membership and can clear positions before saving membership. For custom layouts, plan after any membership change. Rows stack vertically and columns run horizontally. Plans require settled measurements without temporary widths and reject movement of other frames or collisions. A conflict can return `affectedNeighbors` without positions. Stop there. Recheck the revision, selection and positions before an authorized `set_story_positions` write. Use `reorder_stories` for list order. Whole-collection `update_collection` with a view clears every saved position. These writes have no atomic revision check or guaranteed browser Undo. Reread after each write, report partial changes before proceeding and verify settled layout, membership, anchors and replies.
+
 #### Walk through pinned comments
 
 Open the collection first. For a foreground tour, supply its ID and an ordered list of up to 20 thread IDs from that collection. Use the same project directory, account and opt-in as above.

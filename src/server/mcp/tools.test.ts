@@ -1524,6 +1524,20 @@ describe('sections', () => {
     expect(added.sections[1].itemIds).toEqual([second, added.addedItemIds[0]]);
   });
 
+  it('a failed membership write may already have cleared positions, so a guide must reread before continuing', async () => {
+    const collectionId = 'design-review';
+    const itemId = 'item-header01';
+    await callJson('set_story_positions', { collectionId, positions: [{ itemId, position: { x: 90, y: 100 } }] });
+    const before = await readCollection(collectionId);
+    vi.spyOn(store, 'setSections').mockRejectedValueOnce(Error('concurrent edit'));
+    const result = await call('set_section', { collectionId, name: 'Review', itemIds: [itemId] });
+    expect(result.isError).toBe(true);
+    const after = await readCollection(collectionId);
+    expect(after.items.find((i) => i.id === itemId)).not.toHaveProperty('position');
+    expect(after.sections).toEqual(before.sections);
+    expect(after.threads).toEqual(before.threads);
+  });
+
   it('creates, refills, renames and removes a section with set_section', async () => {
     const collectionId = 'design-review';
     await callJson('set_story_positions', {

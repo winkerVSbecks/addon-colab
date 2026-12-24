@@ -76,7 +76,16 @@ it('requires fresh answers from every manager, sends only to the visible one and
     return JSON.parse(response);
   };
   try {
-    startGuide(server, port, async () => ({ storyId }));
+    let canvas = false;
+    startGuide(server, port, async () =>
+      canvas
+        ? {
+            storyId: collection,
+            collectionId: 'demo',
+            canvas: { command: { action: 'state' }, revision: 'a'.repeat(32) },
+          }
+        : { storyId },
+    );
     await expect(open('http://localhost:' + port)).rejects.toThrow();
     expect(await call()).toEqual({ ok: false, error: 'no visible tab' });
     const first = await open();
@@ -85,7 +94,36 @@ it('requires fresh answers from every manager, sends only to the visible one and
     let requests = 0;
     first.on('message', (raw) => {
       const msg = JSON.parse(raw.toString());
-      if (msg.probe) first.send(JSON.stringify({ id: msg.probe, visible: true }));
+      if (msg.probe)
+        first.send(JSON.stringify({ id: msg.probe, visible: true, canvas: mode === 'mismatch' ? 1 : undefined }));
+      if (msg.target && mode === 'mismatch') {
+        first.send(
+          JSON.stringify({
+            id: msg.id,
+            ok: true,
+            visible: true,
+            storyId: collection,
+            collectionId: 'demo',
+            canvas: {
+              command: { action: 'state' },
+              state: {
+                revision: 'b'.repeat(32),
+                zoom: 1,
+                center: { x: 0, y: 0 },
+                selection: [],
+                selectionCount: 0,
+                primary: null,
+                sidebar: false,
+                sidebarVisible: false,
+                pinsVisible: false,
+                threadId: null,
+                discussion: null,
+              },
+            },
+          }),
+        );
+        return;
+      }
       if (msg.target) {
         requests++;
         first.send(
@@ -107,6 +145,15 @@ it('requires fresh answers from every manager, sends only to the visible one and
     expect((await call()).error).toBe('not confirmed');
     mode = 'ok';
     expect(await call()).toEqual({ ok: true, storyId, visible: true });
+    canvas = true;
+    const dispatched = requests;
+    expect((await call()).error).toBe('unsupported manager');
+    expect(requests).toBe(dispatched);
+    mode = 'ambiguous';
+    expect((await call()).error).toBe('ambiguous tabs');
+    expect(requests).toBe(dispatched);
+    mode = 'mismatch';
+    expect((await call()).error).toBe('not confirmed');
     expect(leaked).toBe(false);
   } finally {
     for (const peer of peers) peer.terminate();

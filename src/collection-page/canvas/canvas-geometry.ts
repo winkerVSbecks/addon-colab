@@ -35,6 +35,9 @@ export interface Size {
   height: number;
 }
 
+/** Arrow-key pan distances in screen pixels, with and without Shift. */
+export const KEY_PAN = 50;
+export const KEY_PAN_LARGE = 200;
 export const MIN_ZOOM = 0.1;
 export const MAX_ZOOM = 4;
 /** The zoom buttons' levels: Storybook's own zoom levels, within the canvas's range. */

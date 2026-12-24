@@ -71,6 +71,13 @@ export async function verifySession({ active, preview, guide, before }) {
     let seq = 1;
     await move({ seq, action: 'show', pin: 'pin-a', openDiscussion: true }, 'a');
     await verifyGeometry(preview, 'a');
+    for (const mode of ['open', 'close']) {
+      const reply = await guide('canvas', 'collection', JSON.stringify({ action: 'sidebar', mode }));
+      assert.equal(reply.ok, true, JSON.stringify(reply));
+      assert.equal(reply.canvas.state.sidebarVisible, mode === 'open');
+      assert.equal(reply.canvas.state.discussion, 'pin');
+      await active('a');
+    }
     const count = process.env.COLAB_TOUR_BENCH === '1' ? 20 : 2;
     for (let i = 0; i < count; i++) {
       await move({ seq: ++seq, action: 'next', from: 'pin-a', openDiscussion: true }, 'b');
