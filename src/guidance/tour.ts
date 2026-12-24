@@ -14,6 +14,16 @@ export interface StopDetail {
   element?: Element;
   caption?: string;
 }
+/**
+ * `colab-tour-open`: asks the collection page to open a thread at its pin (it sets `opening` when it has the
+ * thread), or with `close`, to close it if it is still the open one.
+ */
+export interface OpenThreadDetail {
+  id: string;
+  opening?: boolean;
+  close?: boolean;
+}
+
 export interface DraftDetail {
   element: Element;
   caption: string;
@@ -23,6 +33,22 @@ export interface DraftDetail {
 /** After the view moves, the card waits this long before it checks that it is still out of the way. */
 const CARD_SETTLE_MS = 150;
 
+/** Beside a pin, a discussion takes 24px of space and 320px (`NonModalPopover`), here with a little to spare. */
+const THREAD_ROOM = 356;
+/** What the canvas keeps clear around something it moves to, both sides together. */
+const CANVAS_MARGIN = 96;
+
+/** How long an asked-for thread has to show at its pin. */
+const THREAD_OPEN_MS = 2000;
+
+/** Where the page puts a pin's discussion and the new-comment box (`NonModalPopover`). */
+const popoverHost = (canvas: HTMLElement) => canvas.closest('[data-colab-kept]') ?? canvas.ownerDocument.body;
+
+/** Whether a comment or reply with text in it has the keyboard. */
+const typingComment = (canvas: HTMLElement) =>
+  canvas.ownerDocument.hasFocus() &&
+  !!popoverHost(canvas).querySelector('[data-colab-composer]:focus:not(:placeholder-shown)');
+
 /** A tour exists only while its collection is in the foreground. Relative moves
  * are valid only for the exact same ordered list in this manager. */
 export function createTour(
@@ -31,6 +57,8 @@ export function createTour(
 ) {
   let current: { canvas: HTMLElement; order: string; index: number } | undefined;
   let cancel = () => {};
+  /** The last thread a tour opened, and where. */
+  let opened: { canvas: HTMLElement; id: string } | undefined;
   // One cancellable lease per destination, including a single prepared
   // adjacent collection. Reuse the same document on forward and back.
   const leases = new Map<string, AbortController>();
@@ -85,6 +113,17 @@ export function createTour(
     cancel();
     current = undefined;
   }
+  /**
+   * Another guide request is taking over: the thread the tour opened would cover what it points at. The end of
+   * a tour (its timeout, Escape) leaves the thread, which may be being read or answered.
+   */
+  function closeThread() {
+    const { canvas, id } = opened ?? {};
+    opened = undefined;
+    if (!canvas?.isConnected || typingComment(canvas)) return;
+    const detail: OpenThreadDetail = { id: id!, close: true };
+    canvas.dispatchEvent(new CustomEvent('colab-tour-open', { detail, bubbles: true }));
+  }
   async function show(
     canvas: HTMLElement,
     tour: Tour,
@@ -136,7 +175,7 @@ export function createTour(
     panel.style.cssText =
       'position:absolute;top:0;left:0;width:max-content;box-sizing:border-box;max-width:min(480px,70%);border:1px solid var(--colab-tour-border);border-radius:var(--colab-tour-radius);padding:12px 18px;box-shadow:var(--colab-tour-shadow);background:var(--colab-tour-background);color:var(--colab-tour-text);pointer-events:none;z-index:10;font-family:var(--colab-tour-font);font-size:14px;line-height:1.45;overflow-wrap:anywhere';
     const heading = doc.createElement('strong');
-    heading.style.cssText = 'display:block;color:var(--colab-tour-muted);font-size:12px;margin-bottom:4px';
+    heading.style.cssText = 'display:block;color:var(--colab-tour-muted);font-size:12px';
     heading.textContent = `Change ${index + 1} of ${tour.stops.length}    ·    ← Previous    → Next    Esc Exit`;
     let pin: HTMLElement | undefined;
     let timer = 0;
@@ -149,6 +188,8 @@ export function createTour(
       outline.remove();
       pin?.removeAttribute('data-colab-tour-active');
     };
+    const discussion = () =>
+      popoverHost(canvas).querySelector<HTMLElement>('[data-colab-discussion="' + CSS.escape(stop.pinId) + '"]');
     const guard = () => {
       check();
       if (
@@ -223,6 +264,9 @@ export function createTour(
 
     try {
       guard();
+      // Opening the thread turns Comments on and replaces the open one: not over an unsent comment
+      // (its pin is hidden while Comments is off), nor a reply being typed.
+      if (canvas.querySelector('[data-colab-has-draft]') || typingComment(canvas)) throw Error('frame unavailable');
       const matches = Array.from(canvas.querySelectorAll<HTMLElement>('[data-colab-item]')).filter(
         (i) => i.dataset.colabItem === stop.itemId,
       );
@@ -364,6 +408,16 @@ export function createTour(
       if (timing) timing.frameReady = Date.now();
       const match = resolve();
       pin = match.pin;
+      // Before anything is measured: the thread sidebar opens with the thread and narrows the canvas.
+      const opening: OpenThreadDetail = { id: stop.pinId };
+      canvas.dispatchEvent(new CustomEvent('colab-tour-open', { detail: opening, bubbles: true }));
+      if (!opening.opening) throw Error('not found');
+      opened = { canvas, id: stop.pinId };
+      const openDeadline = Date.now() + THREAD_OPEN_MS;
+      while (!pin.hasAttribute('data-open') || !discussion()) {
+        if (Date.now() >= openDeadline) throw Error('not confirmed');
+        await wait();
+      }
       let scrolled = false;
       for (const ancestor of [...scrollAncestors(match.element), story.scrollingElement]) {
         if (!ancestor) continue;
@@ -400,12 +454,17 @@ export function createTour(
       const marker = pin.getBoundingClientRect();
       const left = Math.min(box.left, marker.left),
         top = Math.min(box.top, marker.top);
+      const width = Math.max(box.left + box.width, marker.right) - left;
+      // Leave room for the thread to the right of the pin, so that it doesn't cover what it is about, when all
+      // of it fits at the 100% the canvas goes to. The box is given at the current zoom.
+      const zoom = frameScale(layer.getBoundingClientRect(), layer.offsetWidth);
+      const fits = width / zoom + THREAD_ROOM <= canvas.clientWidth - CANVAS_MARGIN;
       canvas.dispatchEvent(
         new CustomEvent('colab-guide-focus', {
           detail: {
             left,
             top,
-            width: Math.max(box.left + box.width, marker.right) - left,
+            width: fits ? width + THREAD_ROOM * zoom : width,
             height: Math.max(box.top + box.height, marker.bottom) - top,
           },
         }),
@@ -460,6 +519,8 @@ export function createTour(
       if (
         !visible(pin) ||
         !outline.isConnected ||
+        !discussion() ||
+        discussion()!.closest('[data-hidden]') ||
         resolved(stop.pinId) ||
         !match.element.isConnected ||
         centerX < area.left ||
@@ -498,7 +559,8 @@ export function createTour(
         attributeFilter: ['data-state', 'data-story-frame-live'],
       });
       pin.setAttribute('data-colab-tour-active', '');
-      panel.append(heading, doc.createTextNode(match.caption));
+      // The open thread shows the comment, so the card only says where the tour is.
+      panel.append(heading);
       canvas.append(panel);
       const header = holder.querySelector<HTMLElement>(':scope > header');
       let spot: { left: number; top: number } | undefined;
@@ -516,6 +578,7 @@ export function createTour(
         const left = Math.min(element.left, marker.left);
         const top = Math.min(element.top, marker.top);
         const controls = canvas.querySelector('[data-colab-canvas-controls]');
+        const thread = discussion();
         spot = placeCard(
           { width: panel.offsetWidth, height: panel.offsetHeight },
           { width: canvas.clientWidth, height: canvas.clientHeight },
@@ -526,6 +589,7 @@ export function createTour(
               width: Math.max(element.left + element.width, marker.left + marker.width) - left,
               height: Math.max(element.top + element.height, marker.top + marker.height) - top,
             },
+            thread: thread ? within(thread.getBoundingClientRect()) : undefined,
             header: header ? within(header.getBoundingClientRect()) : undefined,
             controls: controls ? within(controls.getBoundingClientRect()) : undefined,
             frame: within(holder.getBoundingClientRect()),
@@ -545,7 +609,7 @@ export function createTour(
       canvas.addEventListener(CANVAS_MOVED_EVENT, settle, options);
       story.addEventListener('scroll', settle, options);
       const moved = new ResizeObserver(settle);
-      for (const box of [canvas, holder, panel]) moved.observe(box);
+      for (const box of [canvas, holder, panel, discussion()]) if (box) moved.observe(box);
       life.signal.addEventListener(
         'abort',
         () => {
@@ -562,12 +626,17 @@ export function createTour(
         focusMode(canvas);
         prepare();
       }
-      timer = window.setTimeout(close, 120000);
+      // Ending reloads the story to play again, which takes the keyboard from its thread: not mid-reply.
+      const expire = () => {
+        if (typingComment(canvas)) timer = window.setTimeout(expire, 5000);
+        else close();
+      };
+      timer = window.setTimeout(expire, 120000);
       return stop;
     } catch (e) {
       if (!life.signal.aborted) close();
       throw e;
     }
   }
-  return { show, close, transfer };
+  return { show, close, closeThread, transfer };
 }

@@ -404,6 +404,9 @@ export function useCommentModeKeys(doc: Document | null, toggle: () => void, lea
       if (target !== manager?.body && target !== manager?.documentElement && !doc.documentElement.matches(':hover'))
         return;
       if (target?.closest?.('[role="textbox"], [role="menu"], [role="dialog"], [role="combobox"]')) return;
+      // A tour's own listener (on this document too, so it can't stop this one) takes this Escape to leave the
+      // tour; its thread stays open.
+      if (event.key === 'Escape' && target === manager?.body && doc.querySelector('[data-colab-tour]')) return;
       onKeyDown(event);
       // Ahead of the sidebar tree's type-ahead, which would otherwise take a `C` for itself.
       if (event.defaultPrevented) event.stopPropagation();
