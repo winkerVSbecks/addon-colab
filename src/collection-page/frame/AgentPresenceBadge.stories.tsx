@@ -28,7 +28,17 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-export const Working: Story = { decorators: [onFrame] };
+export const Working: Story = {
+  decorators: [onFrame],
+  play: async ({ canvas }) => {
+    const statuses = canvas.getAllByRole('img', { name: 'Agent working: Editing' });
+    for (const badge of statuses) {
+      await expect(badge).toHaveStyle({ pointerEvents: 'none' });
+      await expect(badge).not.toHaveAttribute('tabindex');
+      await expect(badge).toHaveAccessibleName('Agent working: Editing');
+    }
+  },
+};
 
 export const Done: Story = { decorators: [onFrame], args: { state: 'done', label: 'Done' } };
 
@@ -38,14 +48,20 @@ export const LongMessage: Story = {
   args: { label: 'Restyling the header, its avatar and the sign up button' },
 };
 
-/** A collection server that says the agent is at two of the stories as soon as the page asks. */
+/** A collection server that says the agent is at several stories as soon as the page asks. */
 const listeners = new Set<(message: string) => void>();
 const withAgent = {
   emit(event: string) {
     if (event !== AGENT_PRESENCE_REQUEST) return;
     const message = encodeAgentPresence([
       { storyId: 'example-button--primary', state: 'done', label: 'Done' },
-      { storyId: 'example-button--secondary', state: 'working', label: 'Editing' },
+      { storyId: 'example-button--secondary', state: 'working', label: 'Editing', anchor: ['heading', 'Missing'] },
+      {
+        storyId: 'example-page--logged-out',
+        state: 'working',
+        label: 'Editing the introduction',
+        anchor: ['heading', 'Pages in Storybook'],
+      },
     ]);
     listeners.forEach((listener) => listener(message));
   },
@@ -86,5 +102,65 @@ export const OnTheCanvas: Story = {
       expect(at).toHaveLength(2 * pages);
       expect(new Set(at)).toEqual(new Set(['example-button--primary', 'example-button--secondary']));
     });
+  },
+};
+
+/** One announcement, independently verified in a real story frame. */
+export const AtAHeading: Story = {
+  parameters: { layout: 'fullscreen', paneHeight: 420 },
+  render: () => (
+    <CollectionPage
+      channel={withAgent}
+      collection={{
+        ...createCollectionFile({ id: 'agent-heading', name: 'Introduction', now: new Date('2026-12-01T09:00:00Z') }),
+        items: [{ id: 'intro', storyId: 'example-page--logged-out', viewport: { width: 420 } }],
+      }}
+    />
+  ),
+  play: async ({ canvasElement }) => {
+    await waitFor(
+      () => {
+        const badges = canvasElement.querySelectorAll('[data-colab-agent-presence][data-placement="heading"]');
+        expect(badges).toHaveLength(canvasElement.querySelectorAll('[data-colab-collection]').length);
+        expect(badges[0]).toHaveAccessibleDescription('Pages in Storybook');
+      },
+      { timeout: 15000 },
+    );
+  },
+};
+
+/** The title is above the canvas and no story document is available. */
+export const ImageOnly: Story = {
+  args: { storyId: 'example-page--logged-out', anchor: ['heading', 'Pages in Storybook'] },
+  render: (args) => (
+    <>
+      {[96, 240, 480].map((width) => (
+        <div key={width} data-colab-canvas="" style={{ width, height: 110, overflow: 'hidden', position: 'relative' }}>
+          <div data-colab-item="still" style={{ position: 'absolute', top: -100, left: 24, width: 110, height: 360 }}>
+            <div
+              data-colab-comment-layer=""
+              style={{ position: 'absolute', inset: 0, border: '1px solid currentColor' }}
+            />
+            <AgentPresenceBadge {...args} />
+          </div>
+        </div>
+      ))}
+    </>
+  ),
+  play: async ({ canvasElement }) => {
+    const badge = canvasElement.querySelector('[data-colab-agent-presence]');
+    await expect(badge).toHaveAttribute('data-placement', 'edge');
+    await expect(badge).toHaveAccessibleDescription('Story frame');
+    await expect(badge).toHaveAttribute('data-compact');
+    const [, tight, wide] = canvasElement.querySelectorAll('[data-colab-agent-presence]');
+    await expect(tight).toHaveAttribute('data-compact');
+    await expect(wide).not.toHaveAttribute('data-compact');
+    for (const marker of [tight!, wide!]) {
+      await expect(marker.getBoundingClientRect().left).toBeGreaterThan(
+        marker.closest('[data-colab-item]')!.getBoundingClientRect().right,
+      );
+    }
+    await expect(badge).toHaveAccessibleName('Agent working: Editing');
+    await expect(canvasElement.querySelector('iframe')).toBeNull();
   },
 };

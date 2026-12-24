@@ -1470,6 +1470,34 @@ describe("the agent's own work", () => {
     expect(unknown).toEqual({ isError: true, text: expect.stringContaining('nope--nope') });
   });
 
+  it('accepts a single bounded anchor, preserves it on rejection and clears it when omitted', async () => {
+    const activity = createAgentActivity();
+    const agent = await connect({ activity });
+    const storyIds = ['example-button--primary'];
+    const show = (args: object) => callOn(agent, 'show_presence', { storyIds, state: 'working', ...args });
+    expect(JSON.parse((await show({ anchorKind: 'heading', anchor: 'Acme' })).text)).toEqual({
+      storyIds,
+      state: 'working',
+    });
+    for (const args of [
+      { anchorKind: 'heading' },
+      { anchor: 'Acme' },
+      { anchorKind: 'heading', anchor: ' ' },
+      { anchorKind: 'heading', anchor: 'a\nb' },
+      { anchorKind: 'id', anchor: '#intro' },
+      { anchorKind: 'id', anchor: 'a'.repeat(101) },
+      { storyIds: BUTTON.storyIds, anchorKind: 'id', anchor: 'intro' },
+    ])
+      expect((await show(args)).isError).toBe(true);
+    expect(activity.presence()[0]?.anchor).toEqual(['heading', 'Acme']);
+    await show({ state: 'done', anchorKind: 'id', anchor: 'intro' });
+    expect(activity.presence()[0]?.anchor).toEqual(['id', 'intro']);
+    await show({ storyIds: BUTTON.storyIds });
+    expect(activity.presence()).toEqual(
+      BUTTON.storyIds.map((storyId) => ({ storyId, state: 'working', label: 'Working' })),
+    );
+  });
+
   it('lists a changed story until the agent comments on it', async () => {
     const activity = createAgentActivity();
     const agent = await connect({ activity });

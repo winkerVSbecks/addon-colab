@@ -4,6 +4,7 @@
  * collection file); the server drops entries when they run out, so a page only shows what it is sent.
  */
 import { type ChannelLike, decodeCollectionMessage, encodeCollectionMessage } from './channel';
+import { anchor, type StoryAnchor } from './guidance/anchor';
 import { ADDON_ID } from './constants';
 
 /** Browser → server: a page opened and wants the current presence. The answer is a broadcast. */
@@ -18,11 +19,18 @@ export interface AgentPresence {
   state: 'working' | 'done';
   /** What it is doing, e.g. "Editing". */
   label: string;
+  anchor?: StoryAnchor;
 }
 
 const isPresence = (value: unknown): value is AgentPresence => {
   const entry = value as Partial<AgentPresence> | null;
-  return !!entry && typeof entry.storyId === 'string' && typeof entry.label === 'string';
+  return (
+    !!entry &&
+    typeof entry.storyId === 'string' &&
+    typeof entry.label === 'string' &&
+    (entry.state === 'working' || entry.state === 'done') &&
+    (entry.anchor === undefined || anchor.safeParse(entry.anchor).success)
+  );
 };
 
 /** Asks for the current presence and calls `listener` with it and every later change; returns an unsubscribe. */

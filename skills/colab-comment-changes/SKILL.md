@@ -10,8 +10,8 @@ People review your work on a CoLab collection page, often long after you did it.
 ## While you work
 
 1. Find the stories you are about to change with `find_stories`.
-2. Call `show_presence` with their ids, `state: "working"` and a few words on what you are doing. The user sees you at those frames.
-3. When you finish them, call `show_presence` with `state: "done"`.
+2. Call `show_presence` with their ids, `state: "working"` and a few words on what you are doing. For one story, if the invocation or feedback identifies a specific occurrence, include `anchorKind` and `anchor` together. Use `heading` with the exact unique accessible heading name or `id` with a stable HTML ID without `#` (up to 100 characters, starting with an ASCII letter and containing only ASCII letters, digits, underscores or hyphens). Omit both fields if unsupported. Never guess from a shared file. Only the browser verifies the location.
+3. When you finish them, call `show_presence` with `state: "done"`. Repeat both anchor fields to retain the location. Omit them for general frame status.
 
 ## Before you finish
 

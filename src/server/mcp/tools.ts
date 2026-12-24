@@ -32,6 +32,7 @@ import {
   sectionNameSchema,
   threadStatusSchema,
 } from '../../collection-file';
+import { anchor as storyAnchor } from '../../guidance/anchor';
 import { collectionStoryId } from '../../collection-entry';
 import type { UnplacedAnchor } from '../../channel';
 import { parseViewportInput, viewportSize } from '../../viewports';
@@ -99,7 +100,7 @@ Comment on any story, in a collection or not: give the anchor a storyId in place
 
 Work through feedback: list_threads with waitingOn "agent" (open threads whose last message is from the user) → find the code from each thread's location (storyFile, storyId, selector, html, text, role/name, context) → fix it → reply_to_thread to say what changed → resolve_thread when done. waitingOn "user" lists the threads where you are waiting for an answer.
 
-While you change code: call show_presence with the stories you are about to work on (state "working", and a short message such as "Restyling the header"), and again with state "done" when finished. The user sees you at those stories on the canvas.
+While you change code: call show_presence with the stories you are about to work on (state "working", and a short message such as "Restyling the header"), and again with state "done" when finished. For a single story, include anchorKind and anchor only when you know its unique exact heading or stable HTML ID from that occurrence. A shared file alone is insufficient. Repeat the pair on done to keep the location. Omit both for general frame status.
 After you change code that a story in a collection renders, always say what changed, without being asked: the user may not have been watching. Before you finish, call list_uncommented_changes; for each entry leave one short comment, with reply_to_thread when an open thread asked for the change and otherwise with start_thread on the story or element that changed. Say what looks or behaves differently and why, not which lines you edited. Skip changes that are not yours or cannot be seen.
 
 Item ids (itemId) identify a story in one collection; the same story can be in several collections. What you write is marked as written by the agent and appears on an open collection page immediately.`;
@@ -912,10 +913,18 @@ export function createColabMcpServer({
     {
       title: 'Show where you are working',
       description:
-        'Shows the user, on an open collection page, that you are at one or more stories: an agent icon on each story\'s frame with your message. Call it with state "working" before you start changing a story\'s code and with state "done" when you finish. "working" goes away by itself after 5 minutes without edits or another call, "done" after a few seconds. Nothing is saved.',
+        'Shows the user, on an open collection page, that you are at one or more stories: an agent icon on each story\'s frame with your message. Call it with state "working" before you start changing a story\'s code and with state "done" when you finish. For one story, optionally send anchorKind and anchor together. Only the browser can verify the target. Repeat both on completion or omit both for general status. Working expires after 5 minutes (edits extend only general status), done after 6 seconds. Nothing is saved.',
       inputSchema: {
         storyIds: z.array(z.string().min(1).max(500)).min(1).max(50).describe('Story ids, from find_stories.'),
         state: z.enum(['working', 'done']),
+        anchorKind: z.enum(['heading', 'id']).optional(),
+        anchor: z
+          .string()
+          .max(160)
+          .optional()
+          .describe(
+            'Exact accessible name of a unique heading (up to 160 characters) or stable HTML ID without # (IDs start with an ASCII letter, then ASCII letters, digits, underscores or hyphens, 100 characters total at most).',
+          ),
         message: z
           .string()
           .trim()
@@ -926,8 +935,15 @@ export function createColabMcpServer({
       },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
-    ({ storyIds, state, message }) =>
+    ({ storyIds, state, message, anchorKind, anchor }) =>
       run(async () => {
+        const target = storyAnchor
+          .optional()
+          .safeParse(anchorKind === undefined && anchor === undefined ? undefined : [anchorKind, anchor]);
+        if (!target.success || (target.data && storyIds.length !== 1))
+          throw new ToolInputError(
+            'Provide anchorKind and a valid exact heading or HTML ID together for one story, or omit both.',
+          );
         const index = await readIndex();
         const unknown = index.available ? storyIds.filter((storyId) => !index.lookup(storyId)) : [];
         if (unknown.length) {
@@ -935,7 +951,7 @@ export function createColabMcpServer({
             `not in Storybook's index: ${unknown.map((id) => `"${id}"`).join(', ')}. Find story ids with find_stories.`,
           );
         }
-        activity?.announce(storyIds, state, message ?? (state === 'done' ? 'Done' : 'Working'));
+        activity?.announce(storyIds, state, message ?? (state === 'done' ? 'Done' : 'Working'), target.data);
         return { storyIds, state };
       }),
   );

@@ -1,13 +1,12 @@
 import { STORY_CHANGED, STORY_RENDERED } from 'storybook/internal/core-events';
 import { addons, type API } from 'storybook/manager-api';
-import { isGeneratedId, labelFacts } from './collection-page/comments/element-target';
+import { anchorCandidates, eligibleAnchor, matchesAnchor } from './guidance/anchor-match';
 import { frameScale, scrollIntoScroller, storyRectToLayer } from './collection-page/comments/frame-geometry';
 import {
   elementAtStoryPoint,
   scrollAncestors,
   storyDocument,
   storyRendered,
-  storyRoot,
 } from './collection-page/comments/story-dom';
 import { FRAME_QUERY_PARAM, FRAME_SELECTION, type FrameSelectionAnswer } from './frame-selection';
 import { createTour, type DraftDetail } from './guidance/tour';
@@ -25,22 +24,8 @@ function unique<T>(items: T[]) {
   return items[0]!;
 }
 
-function resolveElement(doc: Document, [kind, value]: NonNullable<GuideTarget['anchor']>) {
-  const root = storyRoot(doc);
-  if (!root || (kind === 'id' && isGeneratedId(value))) throw Error('not found');
-  const selector = kind === 'id' ? '[id]' : 'h1,h2,h3,h4,h5,h6,[role="heading"]';
-  return unique(
-    Array.from(root.querySelectorAll<HTMLElement>(selector)).filter((el) => {
-      if (
-        el.closest('[aria-hidden="true"],[hidden]') ||
-        !el.checkVisibility({ opacityProperty: true, visibilityProperty: true })
-      )
-        return false;
-      if (kind === 'id') return el.id === value;
-      const facts = labelFacts(el);
-      return facts.role === 'heading' && facts.name === value;
-    }),
-  );
+function resolveElement(doc: Document, anchor: NonNullable<GuideTarget['anchor']>) {
+  return unique(anchorCandidates(doc, anchor).filter((el) => eligibleAnchor(el) && matchesAnchor(el, anchor)));
 }
 
 function outerBox(frame: HTMLIFrameElement, el: Element) {

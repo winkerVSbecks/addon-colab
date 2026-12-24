@@ -32,6 +32,14 @@ Repeat A → B → A and A → B → C before mount, between visibility checks a
 | Assets and work | Ineligible, queued, fetching, decoding, available, presented, refining, invalidated          | Track the requested tier, best compatible decoded tier, displayed pixels and in-flight work separately. Active work outranks optional detail.                                           |
 | Comment         | Idle → inspecting → draft open or tucked away → submitting → posted or failed                | Keep draft identity, normalized point, current anchor, submitted snapshot and visible confirmation distinct. Canceling removes a draft. Acknowledgment belongs to the original request. |
 
+## Agent presence on long frames
+
+Keep one pointer-transparent status per announced item, outside the clipped story body. Prefer the title when visible. If it leaves the canvas, keep general status at a visible frame edge. Hide the cue when the item leaves view. Respect reduced motion, keyboard focus, pins and discussions. Moving the badge must never announce a new action.
+
+For one story, an explicit announcement can pair `anchorKind` with an exact heading or stable HTML ID in `anchor`. In each visible, current, ready same-origin story (paused or live), require one eligible match across the entire story before clipping to scrollers, body and canvas. Place the same badge beside a visible match. Only a genuinely tiny visible target may use its nearest unambiguous, bounded section, article or named region, marked as section-level. Otherwise stay general, including on images, outgoing documents, parked items and ambiguous or missing targets. Never guess a direction or draw another outline. Cache semantic matches separately from geometry.
+
+Presence reads existing displays only. It never loads or plays a story, moves the camera, scrolls, selects, opens a thread or writes a collection. The last announcement wins per story, even a late completion from another agent. Omitting the anchor clears precision. Automatic edits still count for comment reminders but cannot extend five minutes of anchored work or interrupt six seconds of anchored completion.
+
 ## Ordering rules
 
 ### Select, reveal, reverse or go Back

@@ -1,3 +1,4 @@
+import { anchor } from './anchor';
 import { z } from 'zod';
 import { isBareTarget, isCollectionId } from '../collection-file';
 import { collectionStoryId, INVALID_COLLECTION_TAG, isCollectionEntry } from '../collection-entry';
@@ -8,24 +9,6 @@ const key = z
   .string()
   .max(250)
   .regex(/^[\w-]+$/);
-const anchor = z.union([
-  z.tuple([
-    z.literal('heading'),
-    z
-      .string()
-      .min(1)
-      .max(160)
-      .refine((s) => !!s.trim() && !/\p{Cc}/u.test(s)),
-  ]),
-  z.tuple([
-    z.literal('id'),
-    z
-      .string()
-      .max(100)
-      .regex(/^[A-Za-z][\w-]*$/),
-  ]),
-]);
-
 export type TourStop = { collectionId?: string; pinId: string; itemId: string; storyId: string };
 export type Tour = {
   action: 'show' | 'next' | 'previous' | 'end';

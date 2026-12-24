@@ -781,6 +781,7 @@ const CollectionItem = memo(function CollectionItem({
         requireReal={(commentMode && openCount > 0) || !!openThread || moving || !!draft}
         activeComment={!!openThread || !!draft || moving}
         parkOverview={parked && !!document.querySelector('meta[name="colab-fit"]')}
+        presence={presence && ((iframe) => <AgentPresenceBadge {...presence} iframe={parked ? null : iframe} />)}
         overlay={(frame) => (
           <FrameComments
             itemId={item.id}
@@ -930,7 +931,6 @@ const CollectionItem = memo(function CollectionItem({
           />
         </>
       )}
-      {presence && <AgentPresenceBadge state={presence.state} label={presence.label} />}
     </Item>
   );
 });
@@ -2287,6 +2287,15 @@ function LoadedPage({
       data-colab-collection-arrangement={arrangementOf(shown.view)}
       data-colab-comment-mode={commentMode ? '' : undefined}
     >
+      {/* One live announcement per story, independent of how many widths are in view. */}
+      <Announcer role="status" aria-label="Agent activity" aria-atomic="false">
+        {[...agentPresence.values()].map(
+          ({ storyId, state, label }) =>
+            items.some((item) => item.storyId === storyId) && (
+              <span key={storyId}>{`${storyFrameTitles(storyId).short}. Agent ${state}: ${label}`}</span>
+            ),
+        )}
+      </Announcer>
       <ToolbarEdge>
         <CollectionToolbar
           name={shown.name}

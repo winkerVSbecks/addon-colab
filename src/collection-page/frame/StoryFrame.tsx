@@ -118,6 +118,8 @@ interface StoryFrameProps {
    * comment-mode surface). Called with the iframe while one is mounted, and the frame's status.
    */
   overlay?: (frame: StoryFrameOverlayProps) => React.ReactNode;
+  /** Item-level sibling outside the clipped body. Never requests a real frame. */
+  presence?: (iframe: HTMLIFrameElement | null) => React.ReactNode;
   /** For tests and stories; defaults to the queue all frames share. */
   queue?: LoadQueue;
 }
@@ -186,6 +188,7 @@ export function StoryFrame({
   hold = false,
   headerActions,
   overlay,
+  presence,
   queue = storyFrameQueue,
 }: StoryFrameProps) {
   const rootRef = useRef<HTMLDivElement>(null);
@@ -948,6 +951,9 @@ export function StoryFrame({
           />
         )}
       </StoryFrameView>
+      {presence?.(
+        ready && !hold && !liveOnly && !unconfirmed && !layer && iframeElement?.src === src ? iframeElement : null,
+      )}
     </div>
   );
 }

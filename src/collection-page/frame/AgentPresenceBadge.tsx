@@ -1,17 +1,15 @@
 /**
- * The agent at a story: an icon at the frame's top left corner with what it is doing beside it, above
- * the title bar so the title stays readable. A ring turns while it works; a check replaces it when it is
- * done. It keeps its size on screen when the canvas is zoomed out and never takes the pointer.
+ * One status beside a verified target, above the title or at the visible frame edge.
+ * It keeps its size as the canvas zooms out and never takes the pointer.
  */
-import React from 'react';
+import React, { useLayoutEffect, useRef } from 'react';
 
 import { CheckIcon } from '@storybook/icons';
 import { keyframes, styled } from 'storybook/theming/emotion';
 
 import type { AgentPresence } from '../../agent-presence';
 import { SparkleIcon } from '../comments/SparkleIcon';
-
-const SIZE = 28;
+import { positionPresence, AVATAR_SIZE as SIZE, LABEL_WIDTH } from './presence-position';
 
 const turn = keyframes({ to: { transform: 'rotate(360deg)' } });
 
@@ -29,6 +27,12 @@ const Badge = styled.div(({ theme }) => ({
   transform: 'scale(clamp(1, var(--colab-unzoom, 1), 4))',
   transformOrigin: `${SIZE / 2}px 100%`,
   fontFamily: theme.typography.fonts.base,
+  '&[data-placement]:not([data-placement="title"])': { bottom: 'auto', paddingBottom: 0, transformOrigin: '0 0' },
+  '&[data-placement="edge"][data-compact] > span:first-child': { borderRadius: 6 },
+  '&[data-placement="section"][data-compact] > span:first-child': { borderRadius: '50% 50% 50% 4px' },
+  '&[data-compact] > span:last-child': { display: 'none' },
+  '&[data-placement="edge"] > span:last-child::before': { content: '"Frame · "', fontWeight: 600 },
+  '&[data-placement="section"] > span:last-child::before': { content: '"Section · "', fontWeight: 600 },
 }));
 
 const Avatar = styled.span(({ theme }) => ({
@@ -74,7 +78,7 @@ const Check = styled.span(({ theme }) => ({
 }));
 
 const Label = styled.span(({ theme }) => ({
-  maxWidth: 240,
+  maxWidth: LABEL_WIDTH,
   overflow: 'hidden',
   textOverflow: 'ellipsis',
   whiteSpace: 'nowrap',
@@ -87,10 +91,17 @@ const Label = styled.span(({ theme }) => ({
   boxShadow: '0 1px 4px rgba(0, 0, 0, 0.25)',
 }));
 
-export function AgentPresenceBadge({ state, label }: Pick<AgentPresence, 'state' | 'label'>) {
+type Props = Pick<AgentPresence, 'state' | 'label'> &
+  Partial<Pick<AgentPresence, 'storyId' | 'anchor'>> & { iframe?: HTMLIFrameElement | null };
+
+export function AgentPresenceBadge({ state, label, storyId, anchor, iframe }: Props) {
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (ref.current && storyId) return positionPresence(ref.current, iframe ?? null, { storyId, anchor });
+  }, [storyId, iframe, anchor]);
   return (
-    <Badge data-colab-agent-presence="" data-state={state} role="img" aria-label={`Agent: ${label}`}>
-      <Avatar>
+    <Badge ref={ref} data-colab-agent-presence="" data-state={state} role="img" aria-label={`Agent ${state}: ${label}`}>
+      <Avatar aria-hidden="true">
         <SparkleIcon />
         {state === 'done' && (
           <Check>
@@ -98,7 +109,7 @@ export function AgentPresenceBadge({ state, label }: Pick<AgentPresence, 'state'
           </Check>
         )}
       </Avatar>
-      <Label>{label}</Label>
+      <Label aria-hidden="true">{label}</Label>
     </Badge>
   );
 }

@@ -1,3 +1,4 @@
+import { anchor } from './anchor';
 import { defineToolset, registerToolset, type ToolsetCtx } from 'storybook/open-service';
 import * as v from 'valibot';
 import { z } from 'zod';
@@ -11,16 +12,6 @@ const key = z
   .max(250)
   .regex(/^[\w-]+$/);
 const width = z.number().int().min(MIN_VIEWPORT_WIDTH).max(MAX_VIEWPORT_WIDTH);
-const heading = z
-  .string()
-  .max(160)
-  .refine((s) => !!s.trim() && !/\p{Cc}/u.test(s));
-const elementId = z
-  .string()
-  .max(100)
-  .regex(/^[A-Za-z][\w-]*$/);
-const anchor = z.union([z.tuple([z.literal('heading'), heading]), z.tuple([z.literal('id'), elementId])]);
-
 /*
  * What the CLI takes and returns, in valibot: Storybook renders a toolset's arguments in
  * `storybook tools <toolset> --help` only from valibot schemas (Storybook 11.0), so with zod every

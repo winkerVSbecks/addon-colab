@@ -59,12 +59,17 @@ export function createAgentActivity() {
   const listeners = new Set<(presence: AgentPresence[]) => void>();
 
   const presence = (): AgentPresence[] =>
-    [...entries.values()].map(({ storyId, state, label }) => ({ storyId, state, label }));
+    [...entries.values()].map(({ storyId, state, label, anchor }) => ({
+      storyId,
+      state,
+      label,
+      ...(anchor && { anchor }),
+    }));
   const publish = () => {
     const current = presence();
     for (const listener of listeners) listener(current);
   };
-  const put = (storyId: string, next: Pick<Entry, 'state' | 'label' | 'announced'>, hold: number) => {
+  const put = (storyId: string, next: Pick<Entry, 'state' | 'label' | 'anchor' | 'announced'>, hold: number) => {
     clearTimeout(entries.get(storyId)?.timer);
     const timer = setTimeout(() => {
       entries.delete(storyId);
@@ -91,9 +96,14 @@ export function createAgentActivity() {
     },
     active: () => Date.now() - lastContact < ACTIVE_WINDOW,
     /** The agent says what it is doing at these stories. */
-    announce(storyIds: readonly string[], state: AgentPresence['state'], label: string) {
+    announce(
+      storyIds: readonly string[],
+      state: AgentPresence['state'],
+      label: string,
+      anchor?: AgentPresence['anchor'],
+    ) {
       for (const storyId of storyIds) {
-        put(storyId, { state, label, announced: true }, state === 'done' ? DONE_HOLD : WORKING_HOLD);
+        put(storyId, { state, label, anchor, announced: true }, state === 'done' ? DONE_HOLD : WORKING_HOLD);
       }
       if (storyIds.length) publish();
     },
@@ -115,6 +125,8 @@ export function createAgentActivity() {
         });
         for (const storyId of storyIds) {
           const entry = entries.get(storyId);
+          // Hot updates cannot identify a particular occurrence, or even who saved the file.
+          if (entry?.anchor) continue;
           if (entry?.announced && entry.state === 'working') put(storyId, entry, WORKING_HOLD);
           else put(storyId, { state: 'working', label: 'Editing', announced: false }, EDIT_HOLD);
         }
