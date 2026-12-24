@@ -96,7 +96,8 @@ await savedPaused(page);
 await page.goto(COLLECTION_URL);
 await waitForCollection(page, 2);
 await waitForFramesReady(page);
-if (!(await commentMode(page))) await preview.locator('[data-colab-comments-toggle]').click();
+if (!(await commentMode(page))) await preview.locator('[data-colab-comments-toggle]').press('c');
+await preview.locator('[data-colab-comments-toggle]').click();
 
 // --- Detached ------------------------------------------------------------------------------------------------
 await waitForPinState(page, 'canvas-renamed', 'detached');

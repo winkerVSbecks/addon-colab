@@ -94,6 +94,7 @@ export type FrameCommentActions = Pick<
   /** Client bounds after scrolling inside the story. Without an attached pin the page fits the story. */
   revealed: (n: number, target?: { pin: Rect; element: Rect }) => void;
   resolve?: ThreadState['resolve'];
+  togglePins?: () => void;
   /** A pin was pressed: open its discussion. */
   openThread: (threadId: string) => void;
   setThreadPin?: (pin: HTMLButtonElement | null) => void;
@@ -118,7 +119,7 @@ export interface FrameCommentsProps {
   renderKey?: string;
   /** This frame's threads (open and resolved). */
   threads: readonly Thread[] | undefined;
-  /** Normal thread marks are hidden until Comments is requested. */
+  /** Whether canvas annotations are visible. */
   showAnnotations?: boolean;
   mode: boolean;
   /** An explicitly paused story can select its frame; inspection is chosen explicitly. */
@@ -198,6 +199,8 @@ const CommentSurface = styled.button(({ theme }) => ({
 }));
 
 const Highlight = styled.div(({ theme }) => ({
+  // The tour already outlines this exact element. Keep hover and keyboard cues on other pins.
+  '&[data-colab-pin-area]:has(+ [data-colab-tour-active="discussion"][data-open])': { display: 'none' },
   position: 'absolute',
   boxSizing: 'border-box',
   pointerEvents: 'none',
@@ -301,7 +304,8 @@ const Marker = styled.button({
   '&[data-flash]': { borderRadius: '50%', animation: `${pulse} 0.6s ease-out 2` },
   '&[data-state="hidden"]': { opacity: 0.55 },
   '&[data-state="detached"] > svg': { strokeDasharray: '3 2' },
-  '&[data-colab-tour-active]': { outline: '4px solid var(--colab-tour-accent)', outlineOffset: 4 },
+  '&[data-colab-tour-active]:not([data-colab-tour-active="discussion"][data-open]), &[data-colab-tour-active]:focus-visible':
+    { outline: '4px solid var(--colab-tour-accent)', outlineOffset: 4 },
   '@media (prefers-reduced-motion: reduce)': {
     '& > *': { transition: 'none' },
     '&[data-flash]': { animation: 'none' },
@@ -440,9 +444,11 @@ function useStoryKeys(iframe: HTMLIFrameElement | null, actions: FrameCommentsPr
     if (!doc) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || isTyping(event)) return;
-      if ((event.key === 'c' || event.key === 'C') && !event.shiftKey) {
+      if ((event.key === 'c' || event.key === 'C') && (!event.shiftKey || actions.current?.togglePins)) {
         event.preventDefault();
-        actions.current?.setMode((on) => !on);
+        if (event.repeat) return;
+        if (event.shiftKey) actions.current?.togglePins?.();
+        else actions.current?.setMode((on) => !on);
       } else if (event.key === 'Escape') {
         actions.current?.setMode(false);
       }
@@ -1188,7 +1194,7 @@ export const FrameComments = memo(function FrameComments({
       ref={setLayer}
       data-colab-comment-layer={itemId}
       data-mode={mode && (ready || still) ? '' : undefined}
-      data-pass-through={live && !mode ? '' : undefined}
+      data-pass-through={live && !mode && !actions.current?.togglePins ? '' : undefined}
       onPointerMove={onPointerMove}
       onPointerLeave={() => {
         cancelAnimationFrame(hoverFrame.current);

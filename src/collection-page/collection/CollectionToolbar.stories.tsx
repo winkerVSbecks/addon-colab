@@ -48,6 +48,7 @@ const meta = {
     count: 6,
     onArrange: fn(),
     onCommentingChange: fn(),
+    onTogglePins: fn(),
     globals,
     globalValues: { theme: 'light', locale: 'en' },
     onGlobalChange: fn(),

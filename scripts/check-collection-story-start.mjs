@@ -599,6 +599,7 @@ check(
 const canvasPage = await context.newPage();
 await canvasPage.goto(COLLECTION_URL);
 const canvas = canvasPage.frameLocator('#storybook-preview-iframe');
+await canvas.locator('[data-colab-comments-toggle]').press('c');
 await canvas.locator('[data-colab-comments-toggle]').click();
 // At 100%, so there is room on the button next to the pin.
 await canvas.locator('[data-colab-canvas]').press('0');

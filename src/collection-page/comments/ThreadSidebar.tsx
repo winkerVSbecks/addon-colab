@@ -44,7 +44,8 @@ export interface ThreadSidebarProps {
   onReopen: (threadId: string) => Promise<boolean> | void;
   /** Threads can be read, not answered, resolved or reopened (a static build). */
   readOnly?: boolean;
-  /** Closes the sidebar; on the collection page this also leaves comment mode. */
+  /** The discussion portal stays mounted when the list is collapsed. */
+  collapsed?: boolean;
   onCollapse?: () => void;
   initialFilter?: ThreadFilter;
   /** A story's name for headings; Storybook's index by default. */
@@ -307,6 +308,7 @@ export function ThreadSidebar({
   onResolve,
   onReopen,
   readOnly = false,
+  collapsed = false,
   onCollapse,
   initialFilter = 'open',
   storyName = defaultStoryName,
@@ -338,7 +340,7 @@ export function ThreadSidebar({
   const row = (id: string) =>
     listRef.current?.querySelector<HTMLElement>('[data-colab-thread-row="' + CSS.escape(id) + '"]');
   const activate = (id: string) => {
-    row(id)?.focus({ preventScroll: true });
+    if (!collapsed) row(id)?.focus({ preventScroll: true });
     onJump(id);
   };
   const move = (step: 1 | -1) => {
@@ -347,7 +349,7 @@ export function ThreadSidebar({
   };
   React.useImperativeHandle(navigation, () => move);
   const close = () => {
-    if (openId) row(openId)?.focus({ preventScroll: true });
+    if (openId && !collapsed) row(openId)?.focus({ preventScroll: true });
     onClose();
   };
   const onKeyDown = (event: React.KeyboardEvent) => {
@@ -408,17 +410,17 @@ export function ThreadSidebar({
         target?.scrollIntoView({ block: 'nearest' });
       }
     }
-    if (!changed) return;
+    if (collapsed || !changed) return;
     const selected = openId ?? (prior && row(prior) === list.ownerDocument.activeElement ? prior : null);
     if (!selected) return;
     const card = row(selected)?.parentElement;
     if (card) revealInList(card, list);
-  }, [visible, openId, index, open, filter, onClose]);
+  }, [visible, openId, index, open, filter, onClose, collapsed]);
   return (
     <Aside
       ref={asideRef}
       aria-label="Threads"
-      data-colab-thread-sidebar=""
+      data-colab-thread-sidebar={collapsed ? undefined : ''}
       data-colab-thread-sidebar-view="list"
       onFocusCapture={(e) => {
         focused.current =
@@ -426,7 +428,11 @@ export function ThreadSidebar({
           e.target.closest<HTMLElement>('[data-thread-id]')?.dataset.threadId ??
           null;
       }}
-      style={{ width: THREAD_SIDEBAR_WIDTH, zoom: zoom === 1 ? undefined : 1 / zoom }}
+      style={{
+        display: collapsed ? 'none' : undefined,
+        width: THREAD_SIDEBAR_WIDTH,
+        zoom: zoom === 1 ? undefined : 1 / zoom,
+      }}
       onKeyDown={onKeyDown}
     >
       <Head>
@@ -460,8 +466,8 @@ export function ThreadSidebar({
           <Button
             variant="ghost"
             padding="small"
-            ariaLabel="Hide threads and stop commenting"
-            tooltip="Hide threads and stop commenting (Esc)"
+            ariaLabel="Hide thread list"
+            tooltip="Hide thread list"
             data-colab-thread-sidebar-collapse=""
             onClick={onCollapse}
           >

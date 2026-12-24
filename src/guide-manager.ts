@@ -55,11 +55,13 @@ function visible(el: HTMLElement) {
   let current: Element = el;
   for (;;) {
     const doc = current.ownerDocument;
-    if (
-      !current.checkVisibility({ opacityProperty: true, visibilityProperty: true }) ||
-      !current.contains(elementAtStoryPoint(doc, point))
-    )
-      return false;
+    const hit = elementAtStoryPoint(doc, point);
+    // With Comments on (a tour turns it on), a story's clear comment layer is over its iframe.
+    const layer = current.tagName === 'IFRAME' && hit?.closest('[data-colab-comment-layer]');
+    const covered = layer
+      ? layer.closest('[data-story-frame]') !== current.closest('[data-story-frame]')
+      : !current.contains(hit);
+    if (!current.checkVisibility({ opacityProperty: true, visibilityProperty: true }) || covered) return false;
     if (doc === document) return true;
     const frame = doc.defaultView?.frameElement as HTMLIFrameElement | null;
     if (!frame) return false;
@@ -114,7 +116,10 @@ function install(api: API) {
   async function guide(id: string, expires: number, target: GuideTarget) {
     const managerReceived = Date.now();
     const { storyId, collectionId, frame, anchor } = target;
-    if (!target.tour) tour.close();
+    if (!target.tour) {
+      tour.close();
+      tour.closeThread();
+    }
     const outer = preview(managerFrame());
     const check = () => {
       if (active !== id || Date.now() >= expires) throw Error('expired');

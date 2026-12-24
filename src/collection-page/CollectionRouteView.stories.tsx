@@ -155,12 +155,13 @@ export const Empty: Story = {
     const bar = button.closest<HTMLElement>('[data-colab-collection-toolbar]')!;
     const order = [
       ...bar.querySelectorAll(
-        '[data-colab-arrange-menu], [data-colab-viewport-menu], [data-colab-toolbar-divider], [data-colab-comments-toggle]',
+        '[data-colab-arrange-menu], [data-colab-viewport-menu], [data-colab-toolbar-divider], [data-colab-pins-toggle], [data-colab-comments-toggle]',
       ),
     ].map((el) => [...el.attributes].find((attr) => attr.name.startsWith('data-colab-'))!.name);
     await expect(order).toEqual([
       'data-colab-arrange-menu',
       'data-colab-toolbar-divider',
+      'data-colab-pins-toggle',
       'data-colab-comments-toggle',
     ]);
   },
@@ -682,7 +683,7 @@ export const ReadOnly: Story = {
     await expect(canvasElement.querySelector('[data-colab-corner-handle]')).toBeNull();
     await expect(canvasElement.querySelector('[data-colab-viewport-menu]')).toBeNull();
     await expect(canvasElement.querySelector('[data-colab-viewport-label]')).not.toBeNull();
-    const [toggle] = page.getAllByRole('switch', { name: /^Comments: show threads, 0 open/ });
+    const [toggle] = page.getAllByRole('switch', { name: /^Comments: thread list, 0 open/ });
     await userEvent.click(toggle!);
     await waitFor(() => expect(page.getAllByText('This collection has no threads.').length).toBeGreaterThan(0));
     await expect(requests).toEqual([]);

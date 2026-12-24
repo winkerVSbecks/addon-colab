@@ -1,20 +1,20 @@
 // The thread sidebar on the collection page (src/collection-page/comments/ThreadSidebar.tsx):
-// - hidden at first; the toolbar's Comments button shows it and turns comment mode on together;
+// - hidden at first; the Comments button toggles only the list;
 //   threads grouped (whole collection, then stories in collection order), with open counts on the
 //   filters, groups and the Comments button;
 // - the thread list scrolls on its own (wheel over it moves neither the stories nor the page);
 // - filters: Open, Waiting on me (the agent spoke last), Resolved, All;
 // - jumping to a thread on a story far down the page, not loaded: the story is fitted in view and
 //   loads, its pin is in view, marked and on its element, and the conversation shows;
-// - Escape closes the conversation, and the next Escape hides the sidebar and leaves comment mode;
+// - Escape closes the conversation, then leaves placement without hiding the list.
 //   J and K open the next and previous open thread;
 // - a 40-message thread: three latest replies, expand and fold, one rail scroll surface,
 //   the composer stays accessible, and a new reply is saved and visible;
 // - an agent reply written to the file shows in the open conversation within 2 s, set apart as the
 //   agent's; a new agent thread shows in the list within 2 s;
 // - Resolve and Reopen from the conversation, saved to the file, and the filters follow;
-// - a pin opens its thread in the sidebar, also with the sidebar hidden (turning comment mode on);
-// - the Comments button again, or the sidebar's close button, hides it and leaves comment mode;
+// - opening a pin preserves the list state.
+// - placement, canvas comments and the list can be toggled independently.
 //   a reload starts with both off;
 // - screenshots, light and dark.
 // Run with `pnpm check:browser collection-threads`.
@@ -248,15 +248,23 @@ try {
 
   // ---- The list ---------------------------------------------------------------------------------------
   check(
-    'the bar has one comments control',
-    (await preview.locator('[data-colab-collection-toolbar] [role="switch"]').count()) === 1 &&
+    'the toolbar separates placement, pins and the list',
+    (await preview.locator('[data-colab-collection-toolbar] [role="switch"]').count()) === 2 &&
       (await preview.locator('[data-colab-collection-toolbar] [aria-label^="Comments"]').count()) === 1 &&
-      (await preview.locator('[data-colab-threads-toggle]').count()) === 0,
+      (await preview.locator('[data-colab-comments-toggle]').count()) === 1,
+  );
+  check(
+    'the bubble is icon-only and the list is text-only',
+    (await preview.locator('[data-colab-pins-toggle] svg').count()) === 1 &&
+      (await toggle.locator('svg').count()) === 0 &&
+      (await toggle.innerText()).includes('Comments'),
   );
   check('the sidebar and comment mode are off at first', await commenting(false));
-  await toggle.click();
+  await toggle.press('c');
+  check('placement leaves the list closed', !(await sidebarShown()));
+  await preview.locator('[data-colab-comments-toggle]').click();
   await waitForCommenting(true, 5000);
-  check('one click on Comments shows the sidebar and turns comment mode on', await commenting(true));
+  check('both controls are on', await commenting(true));
   const counts = await filterCounts(page);
   check(
     'the filters count open, waiting on me, resolved and all',
@@ -270,8 +278,7 @@ try {
     'the header and the toolbar button count open threads',
     (await preview.locator('[data-colab-thread-total]').getAttribute('data-colab-thread-total')) ===
       String(EXPECTED.open) &&
-      (await toggle.getAttribute('aria-label')) ===
-        `Comments: show threads and comment on stories, ${EXPECTED.open} open`,
+      (await toggle.getAttribute('aria-label')) === `Comments: thread list, ${EXPECTED.open} open`,
   );
   const groups = await page.evaluate(() =>
     [
@@ -399,9 +406,12 @@ try {
   check('Escape closes the conversation', (await openThreadId(page)) === null);
 
   // ---- J and K ----------------------------------------------------------------------------------------
+  await toggle.click();
+  await waitForCommenting(false);
   await page.locator('#storybook-preview-iframe').focus();
   await preview.locator('[data-colab-collection-scroller]').focus();
   await page.keyboard.press('j');
+  await waitForCommenting(true);
   await waitForOpen(page, NOTES[0].id).catch(() => undefined);
   const firstJ = await openThreadId(page);
   await page.keyboard.press('j');
@@ -614,31 +624,47 @@ try {
     check('Escape closes the conversation first, and keeps commenting', await commenting(true));
     await page.screenshot({ path: join(OUT, 'threads-list-light.png') });
     await page.keyboard.press('Escape');
-    await waitForCommenting(false);
-    check('the next Escape hides the sidebar and leaves comment mode', await commenting(false));
+
+    check('Escape leaves the list open', (await sidebarShown()) && !(await commentMode(page)));
   }
 
-  // ---- Pins hide with the sidebar and become usable again when explicitly requested ----------------------
+  // Check the independent controls.
   {
     const savedPin = preview.locator(`[data-colab-pin="${LONG.id}"]`);
     check('a pin is absent while Comments is off', (await savedPin.count()) === 0);
-    await toggle.click();
+    await toggle.press('c');
     await waitForCommenting(true);
     await savedPin.click();
     await waitForOpen(page, LONG.id);
     check('the same pin reopens its thread after opting back in', await commenting(true));
   }
-  await toggle.click();
-  await waitForCommenting(false);
-  check('a second click on Comments hides the sidebar and leaves comment mode', await commenting(false));
-  await toggle.click();
-  await waitForCommenting(true);
-  check('and the open conversation was closed', (await openThreadId(page)) === null);
   await preview.locator('[data-colab-thread-sidebar-collapse]').click();
   await waitForCommenting(false);
-  check("the sidebar's close button hides it and leaves comment mode", await commenting(false));
-  await toggle.click();
+  const popup = preview.locator('[data-colab-discussion]');
+  await popup.waitFor();
+  check('collapse preserves placement and discussion', (await commentMode(page)) && (await popup.isVisible()));
+  const visibility = preview.locator('[data-colab-pins-toggle]');
+  const draft = popup.getByRole('textbox');
+  await draft.fill('Draft');
+  await draft.press('Shift+C');
+  check('Shift+C types into the reply field', (await draft.inputValue()) === 'DraftC');
+  await visibility.focus();
+  await page.keyboard.press('Shift+C');
+  await popup.waitFor({ state: 'hidden' });
+  check(
+    'hidden pins with list closed',
+    !(await sidebarShown()) && !(await preview.locator('[data-colab-pin]').count()),
+  );
+  await preview.locator('[data-colab-comments-toggle]').click();
   await waitForCommenting(true);
+  await visibility.click();
+  await popup.waitFor();
+  check(
+    'bubble restores pins without entering placement',
+    !(await commentMode(page)) && (await visibility.getAttribute('aria-checked')) === 'true',
+  );
+  check('show restores discussion with list open', (await sidebarShown()) && (await draft.inputValue()) === 'DraftC');
+
   await page.reload();
   await waitForCollection(page, ITEMS.length);
   await page.waitForTimeout(500);
@@ -660,6 +686,7 @@ try {
     await page.goto(COLLECTION_URL);
     await waitForCollection(page, ITEMS.length);
     await waitForFramesReady(page);
+    await preview.locator('[data-colab-comments-toggle]').press('c');
     await preview.locator('[data-colab-comments-toggle]').click();
     await preview.locator(`[data-colab-thread-row="${LONG.id}"]`).click();
     await waitForOpen(page, LONG.id);

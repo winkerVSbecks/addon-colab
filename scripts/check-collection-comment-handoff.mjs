@@ -48,7 +48,7 @@ for (const width of [375, 768]) {
     };
     const before = await page.screenshot({ clip });
     const click = { x: target.element.left + 34, y: target.element.y };
-    await page.frameLocator('#storybook-preview-iframe').locator('[data-colab-comments-toggle]').click();
+    await page.frameLocator('#storybook-preview-iframe').locator('[data-colab-comments-toggle]').press('c');
     await page.mouse.click(click.x, click.y);
     for (let i = 0; i < 3; i++) {
       await page.waitForTimeout(90);

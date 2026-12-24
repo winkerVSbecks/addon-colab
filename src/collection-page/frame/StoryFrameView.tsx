@@ -103,7 +103,10 @@ const Root = styled.article(({ theme }) => ({
   borderRadius: theme.appBorderRadius,
   fontFamily: theme.typography.fonts.base,
   color: theme.color.defaultText,
-  '&[data-story-frame-selected]': { outline: `2px solid ${theme.color.secondary}`, outlineOffset: 4 },
+  '&[data-story-frame-selected]:not(:has([data-colab-tour-active="discussion"][data-open]))': {
+    outline: `2px solid ${theme.color.secondary}`,
+    outlineOffset: 4,
+  },
   '&[data-story-frame-selected] [data-story-frame-title]': { color: theme.color.secondary },
   '& [data-story-frame-live-toggle][aria-disabled="true"]': { opacity: 0.5 },
   // Hidden, not removed: still in the tab order, and focusing one shows them all.

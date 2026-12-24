@@ -172,6 +172,10 @@ export function NonModalPopover({
       const target = event.target as Element | null;
       if (anchor.closest('[data-colab-parked]') || !target || box.current?.contains(target) || anchor.contains(target))
         return;
+      if (
+        target.closest?.('[data-colab-comments-toggle], [data-colab-pins-toggle], [data-colab-thread-sidebar-collapse]')
+      )
+        return;
       latestClose.current('outside', target);
     };
     doc.addEventListener('pointerdown', onPointerDown, true);

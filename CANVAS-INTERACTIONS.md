@@ -6,6 +6,18 @@ A sidebar click should acknowledge the destination immediately. Route selection,
 
 This contract covers CoLab collections in one preview document. **Ready** is specific to a layer. A reviewer can pan before a story is interactive and post a point before an element exists. The rules below describe the intended behavior. The audit at the end distinguishes code paths from sampled results.
 
+## Discussion and sidebar ownership
+
+Opening a pin, including a guided `openDiscussion` turn, shows the native anchored discussion with its replies and composer. Keep the comments sidebar in its current state. Reject opening the sidebar as a side effect of opening a pin. An explicit sidebar toggle belongs to the reviewer. Navigation, close and tour expiry must never undo that choice. Preserve reply drafts, keyboard access and manual reopening.
+
+Use two toolbar controls. The icon-only single bubble comes first. The text Comments and its numeral, without any icon, toggle the thread list, with its checked state reflecting the list. The existing single comment bubble toggles canvas visibility and shows its checked state. Reject eye icons and preserve the Shift+C tooltip. Remove the redundant sidebar icon. Placement remains independent. Shift+C and the bubble hide or restore canvas pins and discussions without changing the sidebar, resolution, draft buffers or saved data. Ignore modified shortcuts in editable fields and during composition. C remains the comment placement shortcut. The sidebar toggle and collapse button change only the list. A hidden discussion must never be reported as a visible guided stop. No animation is required.
+
+Hiding comments ends picking and single-story inspection so the story receives clicks. C and I explicitly resume visible placement or inspection. Keep an agent draft visible after temporary guidance ends and decline to stage it while pins are explicitly hidden. The explicit Open Inbox action opens the list. When J/K requests a thread without a visible canvas destination, show it in the list. Anchored tour stops and pin clicks preserve the sidebar choice.
+
+## Guided discussion emphasis
+
+While a guided discussion is open, highlight the anchored element once. Keep the popup’s ordinary neutral edge and retain frame selection without its decorative outline. Reject the previous treatment that outlined the comment marker, target and enclosing frame together. Never hide keyboard focus. Restore ordinary styling when the discussion closes or the stop ends. Manual comments and other selections keep their existing behavior.
+
 ## Release check for a sidebar click
 
 **Sidebar timing.** The reported 1.2-second pause did not reproduce in the focused check. With the first photo request delayed, the previous build exposed gray placeholders for 253 ms. The corrected build kept the outgoing canvas visible until the destination had usable content. Measure the whole switch from the click.

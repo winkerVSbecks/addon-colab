@@ -45,7 +45,7 @@ try {
     );
   }
   assert.equal(await item('far').locator('iframe').count(), 0, 'nothing loads on the far-offscreen frame');
-  const commentSwitch = p.locator('[data-colab-comments-toggle]');
+  const commentSwitch = p.locator('[data-colab-pins-toggle]');
   const pin = p.locator('[data-colab-pin="previous-pin"]');
   assert.equal(await commentSwitch.getAttribute('aria-checked'), 'false');
   assert.equal(await pin.count(), 0, 'normal use does not paint or expose saved pins in the tab order');
@@ -125,7 +125,7 @@ try {
     assert((await heartbeat())[1] > during[1], 'the same passive iframe resumes when the camera settles');
   }
   // Comments own pointer/keyboard on the same live document, then yield it back.
-  await commentSwitch.click();
+  await commentSwitch.press('c');
   await pin.waitFor();
   assert.equal(await commentSwitch.getAttribute('aria-checked'), 'true');
   assert.equal(await f.evaluate((el) => el.inert && el.tabIndex < 0), true);
@@ -137,7 +137,7 @@ try {
   await draft.waitFor();
   assert.equal(await activations(), 2);
   await draft.fill('Keep this unsent draft');
-  await commentSwitch.click();
+  await commentSwitch.press('c');
   assert.equal(await pin.count(), 0);
   assert.equal(await draft.count(), 0);
   assert.equal(await sameDocument(), true);
@@ -145,11 +145,11 @@ try {
   await button.click();
   assert.equal(await activations(), 3);
   assert.equal(await button.innerText(), 'Count: 3');
-  await commentSwitch.click();
+  await commentSwitch.press('c');
   await pin.waitFor();
   if (!(await draft.isVisible())) await p.locator('[data-colab-draft-pin]').click();
   assert.equal(await draft.inputValue(), 'Keep this unsent draft');
-  await commentSwitch.click();
+  await commentSwitch.press('c');
   assert.deepEqual(readCollection().threads, [saved]);
   // A different passive iframe leaves once it is over three screens away; re-entry must not run its script.
   const bounds = await p.locator('[data-colab-canvas]').boundingBox();

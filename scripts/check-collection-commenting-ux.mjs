@@ -39,6 +39,7 @@ try {
   await page.goto(COLLECTION_URL);
   await waitForCollection(page, 1);
   await waitForFramesReady(page);
+  await preview.locator('[data-colab-comments-toggle]').press('c');
   await preview.locator('[data-colab-comments-toggle]').click();
   await preview.locator('body').evaluate((body) => {
     const win = body.ownerDocument.defaultView;

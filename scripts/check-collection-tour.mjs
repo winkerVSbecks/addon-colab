@@ -19,7 +19,7 @@ const threads = items.map(({ id, storyId }, i) => {
     author: 'agent',
     createdAt: '2026-12-01T10:00:00.000Z',
     body: 'Fixture ' + id,
-    replies: [{ id: 'reply-' + id, author: 'user', createdAt: '2026-12-01T10:05:00.000Z', body: 'Reply ' + id }],
+    replies: [],
     anchor: {
       type: 'element',
       itemId: id,
@@ -51,39 +51,53 @@ try {
     return JSON.parse(stdout);
   };
   const tour = (action, pin = '') => guide('tour', 'collection', action, 'pin-a,pin-b', pin);
-  const captured = new Set();
-  const active = async (id, discussion = false) => {
+  const active = async (id) => {
     await preview
       .locator(`[data-colab-tour-active][data-colab-pin="pin-${id}"][data-state=attached]`)
       .waitFor({ timeout: 3500 });
-    assert.equal(await preview.locator('[data-colab-tour]').count(), discussion ? 0 : 1);
-    if (!discussion) {
-      assert.equal(await preview.locator('[data-colab-discussion]').count(), 0, 'stale discussion on ' + id);
-      assert.equal(await preview.locator('[data-colab-pin][data-open]').count(), 0);
-      if (process.env.COLAB_SCREENSHOTS && captured.has(id) && !captured.has('caption-' + id)) {
-        await page.screenshot({ path: process.env.COLAB_SCREENSHOTS + '/caption-' + id + '.png' });
-        captured.add('caption-' + id);
-      }
-    }
-    if (discussion) {
-      const thread = preview.locator(`[data-colab-discussion="pin-${id}"]`);
-      assert.ok(await thread.isVisible());
-      assert.ok((await thread.innerText()).includes('Fixture ' + id));
-      assert.ok(await thread.locator('textarea').isVisible());
-      assert.ok((await thread.innerText()).includes('Reply ' + id));
-      console.log('Verified visible native discussion, reply and composer for pin-' + id);
-      if (process.env.COLAB_SCREENSHOTS && !captured.has(id))
-        await page.screenshot({ path: process.env.COLAB_SCREENSHOTS + '/discussion-' + id + '.png' });
-      captured.add(id);
-    }
+    assert.equal(await preview.locator('[data-colab-tour]').count(), 1);
+    // The thread is open at its pin, and no other.
+    const thread = preview.locator('[data-colab-discussion]');
+    assert.equal(await thread.count(), 1);
+    assert.equal(await thread.getAttribute('data-colab-discussion'), 'pin-' + id);
+    assert.equal(await thread.isVisible(), true);
+    assert.equal(await thread.locator('textarea').isVisible(), true);
+    const outlines = await preview.locator('[data-colab-tour-active]').evaluate((pin) => {
+      const doc = pin.ownerDocument;
+      return [
+        pin,
+        pin.closest('[data-story-frame-selected]'),
+        doc.querySelector('[data-colab-discussion]'),
+        doc.querySelector('[data-colab-tour-target]'),
+      ].map((el) => getComputedStyle(el).outlineStyle);
+    });
+    assert.deepEqual(outlines, ['none', 'none', 'none', 'solid']);
+    assert.match(await thread.locator('[data-pin-messages]').innerText(), new RegExp('Fixture ' + id));
     assert.equal(new URL(page.url()).searchParams.get('frame'), id);
     assert.equal(await preview.locator('[data-colab-item][data-selected]').getAttribute('data-colab-item'), id);
   };
   assert.equal((await tour('next')).ok, false);
   assert.equal((await tour('show', 'pin-a')).ok, true);
   await active('a');
+  const list = preview.locator('[data-colab-comments-toggle]');
+  assert.equal(await list.getAttribute('aria-checked'), 'false');
+  await list.click();
+  await preview.locator('[data-colab-thread-sidebar]').waitFor();
+  // Focus stays where it was, not in the reply box.
+  assert.equal(await preview.locator('[data-colab-composer]:focus').count(), 0);
+  // A reply being typed is not swapped for another thread.
+  const reply = preview.locator('[data-colab-discussion="pin-a"] textarea');
+  await reply.fill('Half a reply');
+  assert.equal((await tour('next')).error, 'frame unavailable');
+  assert.equal(await reply.inputValue(), 'Half a reply');
+  await reply.fill('');
+  assert.equal((await tour('show', 'pin-a')).ok, true);
+  await active('a');
   assert.equal((await tour('next')).ok, true);
   await active('b');
+  assert.equal(await list.getAttribute('aria-checked'), 'true');
+  await list.click();
+  await preview.locator('[data-colab-discussion="pin-b"]').waitFor();
   const nested = preview.locator('[data-colab-item="b"] iframe[data-story-frame-iframe]');
   assert.ok(await nested.evaluate((f) => f.contentDocument.scrollingElement.scrollTop > 0));
   assert.equal((await tour('previous')).ok, true);
@@ -103,7 +117,8 @@ try {
   await nested.evaluate((f) => f.contentWindow.focus());
   await page.keyboard.press('ArrowRight');
   await page.keyboard.press('Escape');
-  await active('a');
+  // The tour goes on. The thread may not: Escape in a focused story turns Comments off, as ever.
+  assert.equal(await preview.locator('[data-colab-tour="pin-a"]').count(), 1);
   await page.evaluate(() => window.focus());
   await page.keyboard.press('ArrowRight');
   await active('b');
@@ -111,14 +126,20 @@ try {
   await active('a');
   await page.keyboard.press('Escape');
   assert.equal(await preview.locator('[data-colab-tour-active]').count(), 0);
+  // Leaving the tour leaves its thread open to read and answer, once the story has reloaded to play again.
+  await preview.locator('[data-colab-discussion="pin-a"]').waitFor({ timeout: 5000 });
   assert.equal((await tour('next')).ok, false);
   const draft = await guide('draft', 'collection', 'a', '480', 'heading', 'Hot reload', 'Review this heading');
+  // Pointing at something else closes the thread the tour left open, which would cover it.
   assert.equal(draft.staged, true, JSON.stringify(draft));
+  assert.equal(await preview.locator('[data-colab-discussion]').count(), 0);
   assert.equal(await preview.locator('[data-colab-agent-draft] textarea').inputValue(), 'Review this heading');
   assert.equal(
     await preview.locator('[data-colab-agent-draft] textarea').evaluate((el) => el.ownerDocument.activeElement === el),
     false,
   );
+  await page.waitForTimeout(3200);
+  assert.ok(await preview.locator('[data-colab-agent-draft] textarea').isVisible());
   assert.equal((await guide('draft', 'collection', 'a', '480', 'heading', 'Hot reload', 'Do not replace')).ok, false);
   assert.deepEqual(readCollection(), before);
   await page.reload();

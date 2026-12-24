@@ -251,7 +251,7 @@ check(
 
 // CoLab's comment mode still picks the element under the pointer.
 page = await open(await context.newPage(), 3);
-await page.frameLocator('#storybook-preview-iframe').locator('[data-colab-comments-toggle]').click();
+await page.frameLocator('#storybook-preview-iframe').locator('[data-colab-comments-toggle]').press('c');
 await page.waitForTimeout(200);
 const forComment = await storyElement(page, 'a', { selector: '#storybook-root button' });
 const { thread } = await startThread(page, { x: forComment.element.x, y: forComment.element.y }, 'On the button');

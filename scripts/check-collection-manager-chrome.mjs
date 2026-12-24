@@ -243,7 +243,8 @@ try {
   );
 
   const toggleComments = colabToolbar.locator('[data-colab-comments-toggle]');
-  await toggleComments.click();
+  await toggleComments.press('c');
+  await colabToolbar.locator('[data-colab-comments-toggle]').click();
   await threadSidebar.locator('[data-colab-thread-row="example-thread"]').click();
   const reply = threadSidebar.locator('[data-colab-composer="reply"]');
   await reply.fill('Unsaved reply');
@@ -271,7 +272,7 @@ try {
     'restoring returns focus to the toolbar control when it has not moved elsewhere',
     await toggleComments.evaluate((el) => el.ownerDocument.activeElement === el),
   );
-  await toggleComments.click();
+  await toggleComments.press('c');
 
   await canvas.focus();
   await canvas.press('Alt+Period');

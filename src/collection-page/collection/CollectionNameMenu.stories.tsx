@@ -95,6 +95,7 @@ const renderToolbar = ({ width, name, onRequest }: ToolbarArgs) => (
       count={6}
       onArrange={fn()}
       onCommentingChange={fn()}
+      onTogglePins={fn()}
       openThreads={3}
     />
   </Frame>
@@ -138,7 +139,7 @@ export const InTheToolbar: ToolbarStory = {
 };
 
 /**
- * At 300px the other buttons show only their icons, the description and story count are hidden (still
+ * At 300px Comments keeps its label, the description and story count are hidden (still
  * read out), and a long name keeps several characters before its ellipsis; nothing overflows.
  */
 export const InANarrowToolbar: ToolbarStory = {

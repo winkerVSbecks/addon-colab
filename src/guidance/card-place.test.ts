@@ -39,6 +39,24 @@ describe('placeCard', () => {
     expect(hits(placeCard(card, area, { target, header, frame }), target)).toBe(false);
   });
 
+  it('leaves the open thread clear, before the header', () => {
+    const frame = { left: 0, top: 0, width: 1100, height: 800 };
+    const header = { left: 0, top: 0, width: 1100, height: 90 };
+    const target = { left: 0, top: 400, width: 700, height: 390 };
+    const thread = { left: 724, top: 100, width: 320, height: 690 };
+    const spot = placeCard(card, area, { target, thread, header, frame });
+    expect(hits(spot, target)).toBe(false);
+    expect(hits(spot, thread)).toBe(false);
+  });
+
+  it('moves when the thread opens under it', () => {
+    const current = { left: 390, top: 14 };
+    const frame = { left: 350, top: 300, width: 400, height: 200 };
+    const target = { left: 500, top: 400, width: 100, height: 30 };
+    const thread = { left: 624, top: 20, width: 320, height: 400 };
+    expect(hits(placeCard(card, area, { target, thread, frame }, current), thread)).toBe(false);
+  });
+
   it('leaves the zoom panel clear', () => {
     const frame = { left: 0, top: 0, width: 1100, height: 2000 };
     const header = { left: 0, top: 0, width: 1100, height: 90 };

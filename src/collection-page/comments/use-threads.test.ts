@@ -62,6 +62,16 @@ const storyA = { type: 'story' as const, itemId: 'a', storyId: 's-a' };
 const storyB = { type: 'story' as const, itemId: 'b', storyId: 's-b' };
 
 describe('useThreads: a press elsewhere while a draft has text', () => {
+  it('shows staged agent drafts and refuses to stage an invisible draft', () => {
+    act(() => void state.startDraft(storyA, 'A', 'Review this'));
+    expect(state.pinsVisible).toBe(true);
+    act(() => state.togglePins());
+    expect(state.draft?.text).toBe('Review this');
+    act(() => state.cancelDraft());
+    act(() => void state.startDraft(storyA, 'A', 'Hidden'));
+    expect(state.draft).toBeNull();
+  });
+
   it('replaces an empty draft', () => {
     act(() => void state.startDraft(storyA, 'A'));
     let started = false;
@@ -114,7 +124,7 @@ describe('useThreads: byItem', () => {
   });
 });
 
-describe('useThreads: commenting (the sidebar and comment mode together)', () => {
+describe('useThreads: independent comment controls', () => {
   beforeEach(() => {
     collection = {
       ...createCollectionFile({ id: 'c', name: 'C' }),
@@ -134,16 +144,36 @@ describe('useThreads: commenting (the sidebar and comment mode together)', () =>
   });
   afterEach(() => void (collection = createCollectionFile({ id: 'c', name: 'C' })));
 
-  it('turns on when a thread is opened from its pin, and when one is jumped to', () => {
+  it('open and jump leave placement and the list alone', () => {
     act(() => state.open('t-a'));
-    expect(state.mode).toBe(true);
+    expect(state.mode).toBe(false);
+    expect(state.sidebarOpen).toBe(false);
     expect(state.openId).toBe('t-a');
     act(() => state.setMode(false));
     act(() => state.jump('t-a'));
-    expect(state.mode).toBe(true);
+    expect(state.mode).toBe(false);
+    expect(state.sidebarOpen).toBe(false);
+  });
+
+  it('keeps visibility, selected thread and reply list independent of placement', () => {
+    act(() => state.setSidebarOpen(true));
+    act(() => state.open('t-a'));
+    act(() => state.togglePins());
+    expect(state.pinsVisible).toBe(false);
+    expect(state.openId).toBe('t-a');
+    expect(state.sidebarOpen).toBe(true);
+    act(() => state.setSidebarOpen(false));
+    expect(state.pinsVisible).toBe(false);
+    act(() => state.setMode(true));
+    expect(state.pinsVisible).toBe(true);
+    expect(state.sidebarOpen).toBe(false);
+    act(() => state.togglePins());
+    expect(state.mode).toBe(false);
+    expect(state.openId).toBe('t-a');
   });
 
   it('Escape closes the open conversation first, then leaves commenting', () => {
+    act(() => state.setMode(true));
     act(() => state.open('t-a'));
     act(() => state.escape());
     expect(state.openId).toBe(null);
@@ -152,10 +182,10 @@ describe('useThreads: commenting (the sidebar and comment mode together)', () =>
     expect(state.mode).toBe(false);
   });
 
-  it('turning off closes the open conversation and drops an empty draft, but keeps one with text', () => {
+  it('ending placement preserves the conversation and drops an empty draft, but keeps one with text', () => {
     act(() => state.open('t-a'));
     act(() => state.setMode(false));
-    expect(state.openId).toBe(null);
+    expect(state.openId).toBe('t-a');
     act(() => state.setMode(true));
     act(() => void state.startDraft(storyB, 'B'));
     act(() => state.setMode(false));

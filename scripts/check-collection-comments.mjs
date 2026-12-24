@@ -84,11 +84,11 @@ try {
   check('C turns comment mode on', await commentMode(page));
   await page.keyboard.press('Escape');
   check('Escape leaves comment mode', !(await commentMode(page)));
-  await preview.locator('[data-colab-comments-toggle]').click();
-  check('the toolbar button turns comment mode on', await commentMode(page));
+  await preview.locator('[data-colab-comments-toggle]').press('c');
+  check('C from the toolbar turns placement on', await commentMode(page));
   check(
-    'the toolbar button says it is on',
-    (await preview.locator('[data-colab-comments-toggle]').getAttribute('aria-checked')) === 'true',
+    'the thread list stays off',
+    (await preview.locator('[data-colab-comments-toggle]').getAttribute('aria-checked')) === 'false',
   );
 
   // ---- The target saved with a thread ----------------------------------------------------------
@@ -180,7 +180,7 @@ try {
 
   await page.keyboard.press('Escape');
   await page.waitForTimeout(100);
-  if (await commentMode(page)) await preview.locator('[data-colab-comments-toggle]').click();
+  if (await commentMode(page)) await preview.locator('[data-colab-comments-toggle]').press('c');
   check('comment mode is off', !(await commentMode(page)));
   const pressAction = async (name) => {
     const geo = await storyElement(page, 'item-3', { selector: `[data-action="${name}"]` });
@@ -228,9 +228,10 @@ try {
   check('reset, the pin is back on Row C’s Delete', (await elementPinCheck(page, t6.thread.id, 'item-3', MARKED)).ok);
 
   // ---- Reading a thread from its pin -----------------------------------------------------------
-  if (!(await commentMode(page))) await preview.locator('[data-colab-comments-toggle]').click();
+  if (!(await commentMode(page))) await preview.locator('[data-colab-comments-toggle]').press('c');
   await showItem(page, 'item-0');
   await preview.locator(`[data-colab-pin="${t1.thread.id}"]`).click({ timeout: 5000 });
+  await preview.locator('[data-colab-comments-toggle]').click();
   const card = preview.locator(`[data-colab-thread="${t1.thread.id}"]`);
   await card.waitFor({ timeout: 5000 });
   check('a pin opens its thread', (await card.textContent()).includes('The primary button'));
@@ -251,7 +252,7 @@ try {
   await page.reload();
   await waitForCollection(page, ITEMS.length);
   await waitForFramesReady(page);
-  if (!(await commentMode(page))) await preview.locator('[data-colab-comments-toggle]').click();
+  if (!(await commentMode(page))) await preview.locator('[data-colab-comments-toggle]').press('c');
   // The pin opened the thread sidebar, which stays shown after the reload: the stories are
   // narrower, so the live story may be off screen (and unloaded) until it is scrolled to.
   await showItem(page, 'item-3');

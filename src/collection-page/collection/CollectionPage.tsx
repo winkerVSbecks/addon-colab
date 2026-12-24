@@ -27,12 +27,8 @@
  * stories" in any frame's menu), else `STORY_WIDTH`. A frame loads with the matching viewport global
  * in its URL, so only frames whose viewport changes reload.
  *
- * Pins are hidden until Comments is on, or until an explicit story inspection (I on its title).
- * On, the thread sidebar on the right (`ThreadSidebar`) is shown and a press on any story starts a
- * thread on the element under the pointer, or on the story as a whole; off, both go (the sidebar's
- * close button does the same). Each frame shows its open threads as pins and their count in its
- * header. The sidebar lists every thread, jumps to one (fitting its story in view, which loads it,
- * then its pin) and shows its conversation; a pin opens its thread there too, turning commenting on.
+ * Placement, canvas pins and the thread list have independent controls. The anchored
+ * discussion and optional list share one conversation and reply draft.
  * J and K open the next and previous open thread; Escape closes the conversation, then leaves
  * commenting. Thread state lives in `useThreads`.
  *
@@ -150,6 +146,7 @@ import { type Reflow, reflowStep } from '../canvas/reflow';
 import { PageNotice, type PageNoticeContent } from './PageNotice';
 import { type FrameCommentActions, FrameComments, ThreadCount } from '../comments/FrameComments';
 import { ThreadSidebar } from '../comments/ThreadSidebar';
+import type { OpenThreadDetail } from '../../guidance/tour';
 import { replyDraftsFor } from '../comments/reply-drafts';
 import { openThreadOrder, stepThread } from '../comments/thread-list';
 import { type Draft, isTyping, useCommentModeKeys, useThreads } from '../comments/use-threads';
@@ -586,6 +583,8 @@ interface CollectionItemProps extends ReturnType<typeof resizeSpace> {
   threads: readonly Thread[] | undefined;
   parked: boolean;
   commentMode: boolean;
+  pinsVisible: boolean;
+  pinsHidden: boolean;
   inspecting: boolean;
   /** The thread being written, when it is on this item. */
   draft: Draft | null;
@@ -623,6 +622,8 @@ const CollectionItem = memo(function CollectionItem({
   threads,
   parked,
   commentMode,
+  pinsVisible,
+  pinsHidden,
   inspecting,
   draft,
   openThread,
@@ -792,7 +793,7 @@ const CollectionItem = memo(function CollectionItem({
             status={frame.status}
             live={frame.live}
             threads={threads}
-            showAnnotations={commentMode || inspecting || frame.guided || !!draft?.agent}
+            showAnnotations={!pinsHidden && (pinsVisible || frame.guided)}
             mode={(commentMode || inspecting) && !readOnly}
             inspection={
               readOnly || commentMode ? undefined : inspecting ? 'inspect' : frame.live ? undefined : 'select'
@@ -2002,14 +2003,32 @@ function LoadedPage({
 
   // Threads: comment mode, the draft, the open thread, and their actions.
   const showError = useCallback((message: string) => setNotice({ tone: 'error', message }), []);
-  const threadState = useThreads({ collection: shown, channel, onError: showError, readOnly });
+  const threadState = useThreads({
+    collection: shown,
+    channel,
+    onError: showError,
+    readOnly,
+    inspecting: !!inspection,
+  });
   const { mode: commentMode, setMode: setCommentMode, draft, openId, byItem, reveal, revealed } = threadState;
   useLayoutEffect(() => {
-    jumpToThread.current = threadState.jump;
-  }, [threadState.jump]);
+    // The story page's explicit Open Inbox action opens the list at its thread.
+    jumpToThread.current = (id) => {
+      threadState.setSidebarOpen(true);
+      threadState.jump(id);
+    };
+  }, [threadState.jump, threadState.setSidebarOpen]);
+  // Keyboard navigation can request threads that have no visible canvas pin.
+  function jump(id: string) {
+    const anchor = threadState.threads.find((thread) => thread.id === id)?.anchor;
+    if (anchor && (anchor.type === 'collection' || !byId.has(anchor.itemId) || threadState.pinPreference === false))
+      threadState.setSidebarOpen(true);
+    threadState.jump(id);
+  }
   useEffect(() => {
-    if (inspection && (parked || commentMode || !byId.has(inspection))) setInspection(null);
-  }, [inspection, parked, commentMode, byId]);
+    if (inspection && (parked || commentMode || threadState.pinPreference === false || !byId.has(inspection)))
+      setInspection(null);
+  }, [inspection, parked, commentMode, byId, threadState.pinPreference]);
   const openAnchor = openId ? threadState.threads.find((thread) => thread.id === openId)?.anchor : undefined;
   const openItem =
     openAnchor && openAnchor.type !== 'collection' && byId.has(openAnchor.itemId) ? openAnchor.itemId : null;
@@ -2047,6 +2066,7 @@ function LoadedPage({
         const alreadyLive = storyFor(id)?.querySelector('[data-story-frame-live]');
         if (!frozen && !alreadyLive)
           setLive((current) => (current.get(id) === true ? current : new Map(current).set(id, true)));
+        threadState.showForPlacement();
         setInspection(id);
         setAnnouncement(
           frozen
@@ -2075,7 +2095,8 @@ function LoadedPage({
     }
   }, [reveal, openId, openItem, revealed, storyFor, parked]);
 
-  // Let keyboard tours check the current status without exporting thread contents.
+  // Let tours check the current status, and open a thread, without exporting thread contents. The tour
+  // moves the canvas itself, so its thread is opened without a jump.
   useLayoutEffect(() => {
     const page = pageRef.current;
     if (!page?.ownerDocument.querySelector('meta[name="colab-guidance"]')) return;
@@ -2084,14 +2105,28 @@ function LoadedPage({
       if (query && typeof query.id === 'string')
         query.resolved = threadState.threads.some((t) => t.id === query.id && t.status === 'resolved');
     };
-    page?.addEventListener('colab-tour-status', status);
-    return () => page?.removeEventListener('colab-tour-status', status);
-  }, [threadState.threads]);
+    const openThread = (event: Event) => {
+      const request = (event as CustomEvent<OpenThreadDetail>).detail;
+      if (request?.close) {
+        if (request.id === openId) threadState.open(null);
+        return;
+      }
+      if (!threadState.threads.some((t) => t.id === request?.id && t.status === 'open')) return;
+      threadState.open(request.id);
+      request.opening = true;
+    };
+    page.addEventListener('colab-tour-status', status);
+    page.addEventListener('colab-tour-open', openThread);
+    return () => {
+      page.removeEventListener('colab-tour-status', status);
+      page.removeEventListener('colab-tour-open', openThread);
+    };
+  }, [threadState.threads, threadState.open, openId]);
 
   // J and K: the next and previous open thread, in the sidebar's order.
   const threadOrder = useMemo(() => openThreadOrder(threadState.threads, items), [threadState.threads, items]);
-  const keys = useRef({ threadOrder, openId, jump: threadState.jump });
-  keys.current = { threadOrder, openId, jump: threadState.jump };
+  const keys = useRef({ threadOrder, openId, jump });
+  keys.current = { threadOrder, openId, jump };
   useEffect(() => {
     if (typeof document === 'undefined') return;
     const onKeyDown = (event: KeyboardEvent) => {
@@ -2198,6 +2233,7 @@ function LoadedPage({
     () => setCommentMode((on) => !on),
     threadState.escape,
     collection.id,
+    threadState.togglePins,
   );
 
   const boxes = canvasBoxes();
@@ -2233,6 +2269,8 @@ function LoadedPage({
         threads={byItem.get(id)}
         parked={parked}
         commentMode={commentMode}
+        pinsVisible={threadState.pinsVisible}
+        pinsHidden={threadState.pinPreference === false}
         inspecting={inspection === id && !commentMode}
         draft={draft?.anchor.itemId === id ? draft : null}
         openThread={openItem === id ? openId : null}
@@ -2282,8 +2320,10 @@ function LoadedPage({
           onArrange={readOnly ? undefined : arrange}
           section={readOnly ? undefined : sectionMenu}
           readOnly={readOnly}
-          commenting={commentMode}
-          onCommentingChange={setCommentMode}
+          commenting={threadState.sidebarOpen}
+          onCommentingChange={threadState.setSidebarOpen}
+          pinsVisible={threadState.pinsVisible}
+          onTogglePins={threadState.togglePins}
           openThreads={threadState.threads.filter((thread) => thread.status === 'open').length}
           globals={onGlobalChange ? toolbar : undefined}
           globalValues={globals?.values}
@@ -2354,15 +2394,16 @@ function LoadedPage({
           {domOrder.map(renderItem)}
           <SnapGuides guides={drag ? drag.guides : resizeGuides} />
         </CanvasSurface>
-        {commentMode && (
+        {(threadState.sidebarOpen || openId) && (
           <ThreadSidebar
+            collapsed={!threadState.sidebarOpen}
             navigation={threadNavigation}
             drafts={replyDrafts}
             pin={threadPin}
             threads={threadState.threads}
             items={items}
             openId={openId}
-            onJump={threadState.jump}
+            onJump={jump}
             onClose={() => threadState.open(null)}
             onReply={threadState.reply}
             onResolve={threadState.resolve}
@@ -2372,7 +2413,7 @@ function LoadedPage({
             onRepin={threadState.repin}
             repinning={threadState.repinning}
             onCancelRepin={threadState.cancelRepin}
-            onCollapse={() => setCommentMode(false)}
+            onCollapse={() => threadState.setSidebarOpen(false)}
           />
         )}
       </Main>

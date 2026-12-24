@@ -2,8 +2,7 @@
  * The bar at the top of the collection page: the collection name (the button of the collection menu,
  * `CollectionNameMenu`, which switches, creates, renames and deletes collections and adds stories), its description (when it has one) and how
  * many stories it holds (those two hide in a narrow bar, `NARROW_BAR`); then, on the right, the layout controls: the Section menu (named
- * groups of the selected stories; see `SectionMenu`) and the Arrange menu (Grid, Rows, Columns; see `ArrangeMenu`); a divider (Storybook's toolbar `Separator`); and the Comments button (also `C`), which shows the
- * thread sidebar and turns comment mode on together, or turns both off, and counts open threads. Nothing in it moves when the stories are
+ * groups of the selected stories; see `SectionMenu`) and the Arrange menu (Grid, Rows, Columns; see `ArrangeMenu`); a divider (Storybook's toolbar `Separator`); and separate canvas visibility and thread list toggles. Nothing in it moves when the stories are
  * arranged or the canvas zooms (the canvas's zoom floats on the canvas, `CanvasZoomControls`). Before them, when the project
  * has toolbar globals (theme, locale, …), a menu for each, as Storybook's hidden toolbar has (`GlobalsMenus`).
  *
@@ -13,7 +12,7 @@
 import React from 'react';
 
 import { Separator, ToggleButton } from 'storybook/internal/components';
-import { CommentsIcon } from '@storybook/icons';
+import { CommentIcon } from '@storybook/icons';
 import { styled } from 'storybook/theming/emotion';
 
 import type { Arrangement } from '../canvas/canvas-geometry';
@@ -35,7 +34,8 @@ interface CollectionToolbarProps {
   section?: SectionMenuProps;
   /** Says the collection can't be changed here (a static build), and why. */
   readOnly?: boolean;
-  /** Commenting (the thread sidebar and comment mode): shows the Comments button when `onCommentingChange` is given. */
+  pinsVisible?: boolean;
+  onTogglePins?: () => void;
   commenting?: boolean;
   onCommentingChange?: (on: boolean) => void;
   /** Open threads in the collection, counted on the Comments button. */
@@ -69,17 +69,8 @@ const visuallyHidden = {
   whiteSpace: 'nowrap',
 } as const;
 
-/**
- * A toolbar button's text, shown while the bar has room for it. In a narrow bar it is hidden but still
- * read out, so the button keeps its name and its tooltip says it: Section's and Arrange's names go
- * first, then Comments'.
- *
- * The globals' titles (when the project has toolbar globals with icons) hide first, below a 730px bar.
- * Section's and Arrange's names hide below a 600px bar and Comments' below 480px, which leaves the name
- * room before each step (a description shares that room) and nothing overflows down to 300px. Re-measure them when the
- * right-hand controls grow.
- */
-const COLLAPSE_AT = { globals: 730, first: 600, later: 480 } as const;
+/** Icon buttons can collapse their labels. The text-only Comments control keeps its label. */
+const COLLAPSE_AT = { globals: 730, first: 600 } as const;
 
 const Label = styled.span<{ collapse: keyof typeof COLLAPSE_AT }>(({ collapse }) => ({
   [`@container (max-width: ${COLLAPSE_AT[collapse]}px)`]: visuallyHidden,
@@ -149,7 +140,20 @@ const ReadOnlyBadge = styled.span(({ theme }) => ({
 /** Why a deployed collection can't be changed. */
 export const READ_ONLY_HINT = 'Read-only in a deployed Storybook. Run storybook dev to edit this collection.';
 
-const Right = styled.div({ marginLeft: 'auto', flex: 'none', display: 'flex', alignItems: 'center', gap: 8 });
+const Right = styled.div({
+  marginLeft: 'auto',
+  flex: 'none',
+  display: 'flex',
+  alignItems: 'center',
+  gap: 8,
+  // Keep the text-only list toggle and the collection name readable together.
+  [narrow]: {
+    gap: 0,
+    marginLeft: -8,
+    '& [data-colab-toolbar-divider]': { display: 'none' },
+    '& [data-colab-comments-toggle]': { paddingInline: 4 },
+  },
+});
 
 const Tally = styled.span(({ theme }) => ({
   minWidth: 16,
@@ -177,6 +181,8 @@ export function CollectionToolbar({
   onArrange,
   section,
   readOnly = false,
+  pinsVisible,
+  onTogglePins,
   commenting = false,
   onCommentingChange,
   openThreads = 0,
@@ -211,32 +217,32 @@ export function CollectionToolbar({
         {onCommentingChange && (
           <>
             {onArrange && <Separator data-colab-toolbar-divider="" />}
+            {onTogglePins && (
+              <ToggleButton
+                variant="ghost"
+                padding="small"
+                pressed={!!pinsVisible}
+                ariaLabel="Canvas comments"
+                aria-keyshortcuts="Shift+C"
+                tooltip={pinsVisible ? 'Hide canvas comments (Shift+C)' : 'Show canvas comments (Shift+C)'}
+                data-colab-pins-toggle=""
+                onClick={onTogglePins}
+              >
+                <CommentIcon />
+              </ToggleButton>
+            )}
             <ToggleButton
               variant="ghost"
               padding="small"
               pressed={commenting}
               ariaLabel={false}
-              aria-label={
-                readOnly
-                  ? `Comments: show threads, ${openThreads} open`
-                  : `Comments: show threads and comment on stories, ${openThreads} open`
-              }
-              aria-keyshortcuts="C"
-              tooltip={
-                readOnly
-                  ? commenting
-                    ? 'Hide threads (C or Esc)'
-                    : 'Show threads (C)'
-                  : commenting
-                    ? 'Hide threads and stop commenting (C or Esc)'
-                    : 'Show threads and comment on stories (C)'
-              }
+              aria-label={`Comments: thread list, ${openThreads} open`}
+              tooltip={commenting ? 'Hide comments list' : 'Show comments list'}
               data-colab-comments-toggle=""
               onClick={() => onCommentingChange(!commenting)}
             >
-              <CommentsIcon />
-              <Label collapse="later">Comments</Label>
-              {openThreads > 0 && <Tally aria-hidden>{openThreads}</Tally>}
+              Comments
+              <Tally aria-hidden>{openThreads}</Tally>
             </ToggleButton>
           </>
         )}

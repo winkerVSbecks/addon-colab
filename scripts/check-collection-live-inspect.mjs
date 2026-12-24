@@ -31,7 +31,7 @@ try {
   await frame('a').evaluate((el) => el.contentWindow.scrollTo(0, 410));
   await page.waitForTimeout(100);
   const comments = doc.locator('[data-colab-comments-toggle]');
-  await comments.click();
+  await comments.press('c');
   const box = await frame('a').boundingBox();
   await page.mouse.click(box.x + 165, box.y + 108);
   const composer = doc.locator('[data-colab-draft] textarea');
@@ -40,7 +40,7 @@ try {
   assert.equal(await root.locator('[data-story-frame-live]').count(), 0);
   await doc.getByRole('button', { name: 'Cancel', exact: true }).click();
   await item('a').locator('[data-story-frame-iframe][data-story-frame-open]').waitFor();
-  await comments.click();
+  await comments.press('c');
   await item('a').locator('[data-story-frame-title]').focus();
   await page.keyboard.press('i');
   await ready('a');

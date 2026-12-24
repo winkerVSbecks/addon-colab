@@ -137,7 +137,7 @@ try {
       const paused = await frame.elementHandle();
       const documentBefore = await paused.evaluate((el) => el.contentWindow.performance.timeOrigin);
       const toggler = doc.locator('[data-colab-comments-toggle]');
-      await toggler.click();
+      await toggler.press('c');
       const at = await btn.boundingBox();
       await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
       const composer = draft.locator('textarea');
@@ -157,8 +157,8 @@ try {
       );
       await draft.getByRole('button', { name: 'Cancel', exact: true }).click();
       await draft.waitFor({ state: 'detached' });
-      check('Cancel keeps Comments on', (await toggler.getAttribute('aria-checked')) === 'true');
-      await toggler.click();
+      check('Cancel keeps Comments on', (await doc.locator('[data-colab-comment-mode]').count()) === 1);
+      await toggler.press('c');
       await title('b').focus();
       await page.keyboard.press('i');
     } else {

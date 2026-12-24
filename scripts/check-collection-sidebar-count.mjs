@@ -231,6 +231,7 @@ try {
   check('and has no count', broken?.count === null && !/open thread/.test(broken.label), broken);
 
   // ---- Open a thread from the page -------------------------------------------------------------------
+  await preview.locator('[data-colab-comments-toggle]').press('c');
   await preview.locator('[data-colab-comments-toggle]').click();
   check('comment mode is on', await commentMode(page));
   const button = await storyElement(page, 'item-0', { selector: 'button' });

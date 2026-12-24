@@ -28,7 +28,6 @@ const anchor = z.union([
 
 export type TourStop = { collectionId?: string; pinId: string; itemId: string; storyId: string };
 export type Tour = {
-  openDiscussion?: boolean;
   action: 'show' | 'next' | 'previous' | 'end';
   session?: string;
   from?: string;
@@ -60,10 +59,7 @@ export async function resolveGuide(
   ) {
     const turn = [...args];
     turn[2] = args[2] === 'show-open' ? 'show' : 'next';
-    const target = await resolveGuide(turn, index, store);
-    if (!target.tour) throw Error('Invalid tour');
-    target.tour.openDiscussion = true;
-    return target;
+    return resolveGuide(turn, index, store);
   }
   // Only a foreground session may declare a second collection. Recheck both
   // files on every turn so missing pins fail and resolved ones can be skipped.

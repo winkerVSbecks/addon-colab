@@ -160,7 +160,7 @@ export function createGuideToolset(send: typeof requestGuide = requestGuide) {
       return {
         ok: true as const,
         data: { confirmed: true, storyId, collectionId, ...data.stop },
-        markdown: 'Confirmed the visible pinned change.',
+        markdown: 'Confirmed the visible pin, with its thread open.',
       };
     if (data.staged)
       return {
@@ -180,9 +180,9 @@ export function createGuideToolset(send: typeof requestGuide = requestGuide) {
     description: 'Guide one visible local Storybook manager without stealing input focus.',
     methods: {
       tour: {
-        title: 'Show an existing pinned change',
+        title: 'Show a pinned comment and open its thread',
         description:
-          'Use an ordered comma-separated list of element pin IDs. Relative moves skip resolved pins. Show a specific pin to start, then move next or previous in that same order.',
+          'Move the canvas to a comment pin and open its thread there, for the person to read. Use an ordered comma-separated list of element pin IDs. Relative moves skip resolved pins. Show a specific pin to start, then move next or previous in that same order.',
         requiresDevServer: true,
         input: v.strictObject({
           collectionId: collectionIdArg,
@@ -196,7 +196,12 @@ export function createGuideToolset(send: typeof requestGuide = requestGuide) {
             v.picklist(['show', 'next', 'previous']),
             v.description('"show" one pin (give pinId), or move to the "next" or "previous" open pin.'),
           ),
-          openDiscussion: v.optional(v.pipe(v.boolean(), v.description('Open the full discussion on show or next.'))),
+          openDiscussion: v.optional(
+            v.pipe(
+              v.boolean(),
+              v.description('Show and next already open the full discussion. Accepts true for compatibility.'),
+            ),
+          ),
           pinId: v.optional(keyArg('With action "show": the pin to show, one of pinIds.', 100)),
         }),
         output,

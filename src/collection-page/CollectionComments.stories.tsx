@@ -12,6 +12,7 @@ import { COLLECTION_REQUEST, COLLECTION_RESPONSE, decodeCollectionMessage, encod
 import { type Anchor, type StoryItem, type Thread, createCollectionFile } from '../collection-file';
 import { OwnMobileRotated } from '../../scripts/fixtures/Viewports.stories';
 import { ownViewportsFrom, withLightAndDark } from '../stories-support';
+import { createTour } from '../guidance/tour';
 import { viewportStorageKey } from './canvas/canvas-geometry';
 import { CollectionRouteView } from './CollectionRouteView';
 import { CollectionPage } from './collection/CollectionPage';
@@ -201,6 +202,7 @@ function pageIn(canvasElement: HTMLElement) {
   /** Comment mode, with the thread sidebar. */
   const openComments = async () => {
     await userEvent.click(find('[data-colab-comments-toggle]'));
+    await userEvent.keyboard('c');
     await waitFor(() => expect(find('[data-colab-thread-sidebar]')).toBeVisible());
   };
 
@@ -412,7 +414,8 @@ const expectInCanvas = (page: ReturnType<typeof pageIn>, read: () => Box) =>
     expect(box.top).toBeGreaterThanOrEqual(canvas.top - 1);
     expect(box.right).toBeLessThanOrEqual(canvas.right + 1);
     expect(box.bottom).toBeLessThanOrEqual(canvas.bottom + 1);
-    expect(canvas.right).toBeLessThanOrEqual(page.find('[data-colab-thread-sidebar]').getBoundingClientRect().left + 1);
+    const sidebar = page.find('[data-colab-thread-sidebar]');
+    if (sidebar) expect(canvas.right).toBeLessThanOrEqual(sidebar.getBoundingClientRect().left + 1);
   }, LOADS);
 
 /** Waits until the canvas has stopped moving (its view is the same 300ms later) and returns its transform. */
@@ -482,6 +485,62 @@ export const JumpToAThread: Story = {
     }
     await userEvent.click(page.row('far'));
     await expectAtFarThread(page);
+  },
+};
+
+/**
+ * A coding agent takes the person to a comment (local guidance's tour): the canvas moves to its pin, which is
+ * highlighted, and its thread opens there without opening the list. The card says where the tour is and leaves the
+ * thread, the pin and what it is on clear.
+ */
+export const AgentOpensAThread: Story = {
+  ...jump,
+  name: 'An agent opens a thread',
+  beforeEach: () => {
+    jump.beforeEach();
+    // Local guidance is opt-in; its preview says so with this tag (`src/preset.ts`).
+    const optIn = document.createElement('meta');
+    optIn.name = 'colab-guidance';
+    document.head.append(optIn);
+    return () => optIn.remove();
+  },
+  play: async ({ canvasElement }) => {
+    const page = pageIn(canvasElement);
+    await expect(page.item('far').querySelector('iframe')).toBeNull();
+    await expect(page.pin('far')).toBeNull();
+    // Selecting the story goes through the manager, which a story does not have.
+    const tour = createTour(
+      (element) => element.checkVisibility(),
+      async () => {},
+    );
+    const show = () =>
+      tour.show(
+        page.find('[data-colab-canvas]'),
+        {
+          action: 'show',
+          pinId: 'far',
+          stops: [{ pinId: 'far', itemId: 'far', storyId: 'example-button--primary' }],
+        },
+        Date.now() + LOADS.timeout,
+        () => {},
+      );
+    await expect(await show()).toMatchObject({ pinId: 'far' });
+
+    await expect(page.pin('far')).toHaveAttribute('data-open');
+    await expect(page.find('[data-colab-comments-toggle]')).toHaveAttribute('aria-checked', 'false');
+    const thread = canvasElement.ownerDocument.querySelector<HTMLElement>('[data-colab-discussion="far"]')!;
+    await expect(thread).toBeVisible();
+    await expect(thread).toHaveTextContent('Thread far');
+    await expect(thread.contains(document.activeElement)).toBe(false);
+    // The canvas leaves room for the thread beside what it is about.
+    const button = () => page.inStory('far', '#storybook-root button');
+    await expect(overlaps(thread.getBoundingClientRect(), button())).toBe(false);
+    const card = page.find('[data-colab-tour]').getBoundingClientRect();
+    for (const clear of [thread, page.pin('far')]) {
+      await expect(overlaps(card, clear.getBoundingClientRect())).toBe(false);
+    }
+    await expect(overlaps(card, button())).toBe(false);
+    await expectInCanvas(page, button);
   },
 };
 

@@ -33,7 +33,7 @@ Each collection is a JSON file in your repository, so collections can be committ
 
 3. **Interact with a story.** Visible stories become interactive when the canvas settles, without a **Live** click. While they load or while you pan or zoom, the canvas keeps the verified preview or last painted content where available.
 
-4. **Comment.** Turn on **Comments** (or press <kbd>C</kbd>) to see pins and start a thread. Turn it off to interact with the story again. See [Comments and threads](#comments-and-threads).
+4. **Comment.** Press <kbd>C</kbd> to see pins and start a thread. Turn it off to interact with the story again. See [Comments and threads](#comments-and-threads).
 
    <picture>
      <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/winkerVSbecks/addon-colab/main/assets/screenshots/commenting-dark.png">
@@ -142,7 +142,7 @@ addons: [{ name: 'storybook-addon-colab', options: { publishCollections: false }
     <img src="https://raw.githubusercontent.com/winkerVSbecks/addon-colab/main/assets/screenshots/sidebar.png" alt="Storybook's sidebar: the Collections row with the Category icon, and under it the Design review collection with the Grid icon and the number 2 for its two open threads." width="300">
   </picture>
 
-- The **collection toolbar** shows the collection's name, its description (an agent can set one; hover to read all of it) and how many stories it has. On the right are **Section**, **Arrange**, a divider, then **Comments** with the open thread count. In a narrow toolbar the buttons show only their icons; their tooltips name them.
+- The **collection toolbar** shows the collection's name, its description (an agent can set one; hover to read all of it) and how many stories it has. On the right are **Section**, **Arrange**, a divider, the canvas comment bubble and **Comments** with the open thread count. The bubble shows or hides pins and popups. **Comments** toggles the thread list.
 - **The collection menu.** Click the collection's name to open it: **Add stories…**, **Rename…**, **Delete…**, the other collections to switch to, and **New collection…**. **Add stories…** opens a search over your project's stories; the ones you check go to the end of the collection.
 
   <picture>
@@ -233,7 +233,7 @@ A thread is a conversation pinned to one of three places:
 
 ### Adding a comment
 
-1. Pins are hidden by default. Turn on **Comments** or press <kbd>C</kbd> to see pins, pick a point or element and read threads in the sidebar. Press <kbd>I</kbd> on a story title to inspect just that story. Press <kbd>Esc</kbd> after closing the composer to exit inspection.
+1. Pins are hidden by default. Press <kbd>C</kbd> to pick a point or element. Use the single comment bubble to see pins without entering placement. Press <kbd>I</kbd> on a story title to inspect just that story. Press <kbd>Esc</kbd> after closing the composer to exit inspection.
 2. Point at what you want to comment on. The highlight shows what a click would pick, with a label such as `button “Sign up”`. Interactive elements win over what is inside them: pointing at a button's icon picks the button. Hold <kbd>Alt</kbd>/<kbd>⌥</kbd> to pick the exact element under the pointer instead.
 3. Click. A new pin marks the spot and a box opens beside it. Write your comment and press **Comment** or <kbd>Enter</kbd> to send. Use <kbd>Shift</kbd>+<kbd>Enter</kbd> for a newline. **Cancel** throws the draft away.
 
@@ -243,11 +243,11 @@ A thread is a conversation pinned to one of three places:
 
 4. To comment on a whole story, click its empty area, or press <kbd>Tab</kbd> until the story is focused and press <kbd>Enter</kbd> or <kbd>Space</kbd>.
 
-Press <kbd>C</kbd>, or <kbd>Esc</kbd> once no thread is open, to turn Comments off. Pins and the sidebar hide, and the same live story gets pointer and keyboard input again. Unsent drafts are still there when you turn Comments back on.
+Press <kbd>C</kbd>, or <kbd>Esc</kbd> once no thread is open, to leave placement. The list stays as you left it. The same live story gets pointer and keyboard input again. Unsent drafts are still there when you press <kbd>C</kbd> again.
 
 ### The thread sidebar
 
-**Comments** in the collection toolbar shows the sidebar and turns on comment mode together, and hides both; the sidebar's close button turns both off too. A collection page opens with Comments off. The sidebar lists threads grouped by **Whole collection**, then each story in collection order, then **Removed stories**, with open threads first. Filters: **Open**, **Waiting on me** (the agent spoke last: marked **Agent replied**, or **Agent asked** on a thread the agent started), **Resolved** and **All**, each with its count.
+Use **Comments** and its count to open or close the sidebar. Opening a pin keeps the list as you left it. Press <kbd>Shift+C</kbd> to hide or restore pins and popups without losing a draft. The sidebar lists threads grouped by **Whole collection**, then each story in collection order, then **Removed stories**, with open threads first. Filters: **Open**, **Waiting on me** (the agent spoke last: marked **Agent replied**, or **Agent asked** on a thread the agent started), **Resolved** and **All**, each with its count.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/winkerVSbecks/addon-colab/main/assets/screenshots/threads-dark.png">
@@ -264,8 +264,9 @@ On a collection page, and on a story page where the table says so:
 
 | Keys                                                                                     | Where                                                                 | What                                                                 |
 | ---------------------------------------------------------------------------------------- | --------------------------------------------------------------------- | -------------------------------------------------------------------- |
-| <kbd>C</kbd>                                                                             | the collection page, or a live story with focus                       | Turn Comments (the sidebar and comment mode) on or off               |
-| <kbd>Esc</kbd>                                                                           | the collection page                                                   | Close the open thread or the new-thread box, then turn Comments off  |
+| <kbd>C</kbd> | the collection page or a focused live story | Toggle comment placement |
+| <kbd>Shift+C</kbd> | the collection page or a focused live story | Hide or show canvas comments |
+| <kbd>Esc</kbd>                                                                           | the collection page                                                   | Close the open thread or the new-thread box, then leave placement  |
 | <kbd>Enter</kbd> / <kbd>Space</kbd>                                                      | a focused story, in comment mode                                      | Start a thread on the whole story                                    |
 | Hold <kbd>Alt</kbd>/<kbd>⌥</kbd>                                                         | comment mode, or picking on a story page                              | Pick the exact element under the pointer                             |
 | <kbd>Enter</kbd>                                                                         | in a comment or reply box                                             | Send it                                                              |
@@ -586,16 +587,9 @@ Send one JSON line at a time. Wait for each confirmed pin and use its ID as the 
 {"seq":3,"action":"end"}
 ```
 
-To open the full native discussion, include `"openDiscussion":true` on a `show` or `next` turn. For example, send these lines to a fresh session.
+Each move takes the canvas to the pin and opens its thread there, leaving the comments list as you set it, so you can read and answer it while you talk to the agent. The keyboard focus stays where it was. A move fails while you are typing a reply, or while a comment you started on the canvas is unsent. Threads on a whole story or a whole collection have no element to point at and can't be tour stops.
 
-```jsonl
-{"seq":1,"action":"show","pin":"pin-a","openDiscussion":true}
-{"seq":2,"action":"next","from":"pin-a","openDiscussion":true}
-```
-
-The same option is available on local `tour_turn` and as `--openDiscussion` on the attached Storybook `colab-guide tour` command. Wait for confirmation before sending the next line. The manager must display the exact destination thread as if its pin were clicked before reporting success. This option applies to one turn only. It preserves the ordered route, skips resolved stops on next, and never implies approval to resolve. Omit it for the usual caption. Leaving a stop dismisses the discussion opened by that turn. Returning without the option shows just the caption, including after back and forward navigation. A discussion already open before the turn or reopened manually stays under user control. Manual arrow navigation continues to use captions.
-
-Use `previous` to go back. While viewing a tour, use the left and right arrow keys outside story controls and text fields, or Escape to leave it. End the session when done. It expires after 90 seconds idle or 10 minutes total.
+The explicit `openDiscussion: true` option on `show` and `next` and the `show-open` and `next-open` CLI aliases use the same native discussion. Use `previous` to go back. While viewing a tour, use the left and right arrow keys outside story controls and text fields, or Escape to leave it. The last thread stays open until you close it or the agent shows something else. End the session when done. It expires after 90 seconds idle or 10 minutes total.
 
 Only with approval to resolve the prior thread, include `"resolve":"pin-a"` in the second line. The write starts after the new target is confirmed. Wait for a separate `"resolution":"confirmed"` result before reporting the change. Each sequence number runs at most once.
 

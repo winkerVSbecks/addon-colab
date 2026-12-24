@@ -91,7 +91,7 @@ try {
       await photo.waitFor();
       if (scenario === 'comments' || scenario === 'native') {
         const rect = await photo.boundingBox();
-        if (scenario === 'comments') await f.locator('[data-colab-comments-toggle]').click();
+        if (scenario === 'comments') await f.locator('[data-colab-comments-toggle]').press('c');
         await page.mouse.move(rect.x + 100, rect.y + 225);
         await page.mouse.move(rect.x - 15, rect.y);
         await page.waitForTimeout(350);
@@ -125,7 +125,7 @@ try {
         console.log('Hover loads only a paused document and releases it on leave');
         continue;
       }
-      await f.locator('[data-colab-comments-toggle]').click();
+      await f.locator('[data-colab-comments-toggle]').press('c');
       const rect = await photo.boundingBox();
       assert.equal(rect.width, 400);
       console.log('ready', postFirst ? 'post before child' : 'child before post', rect);
@@ -195,7 +195,7 @@ try {
       const toggle = f.locator('[data-colab-comments-toggle]');
       await toggle.waitFor();
       assert.equal(await pin.count(), 0, 'an existing pin stays hidden when a collection opens');
-      await toggle.click();
+      await toggle.press('c');
       await child.waitFor();
       await marker(pin, 'reload with Comments enabled');
       assert.deepEqual(readCollection().threads, [saved]);

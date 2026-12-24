@@ -1,9 +1,7 @@
 /**
  * Thread state for the collection page: which threads there are (the file's, plus ones just started here
- * that the store has not echoed back yet), commenting (`mode`: the thread sidebar shown and comment
- * mode on, always together), the thread being written (the draft), the thread open from its pin, and
- * the actions, all saved through the collection channel. Opening a thread turns commenting on;
- * turning it off closes the open thread.
+ * that the store has not echoed back yet), placement mode, canvas visibility, the optional sidebar, the thread being written (the draft), the thread open from its pin, and
+ * the actions, all saved through the collection channel.
  *
  * One instance lives in `CollectionPage`; frames read it through `FrameComments` (pins, the draft's
  * composer) and the thread sidebar (`ThreadSidebar`) lists `threads`, shows the open one (`openId`)
@@ -46,6 +44,7 @@ interface UseThreadsOptions {
   onError: (message: string) => void;
   /** Nothing is sent to the channel (a static build): threads can be read, not started or changed. */
   readOnly?: boolean;
+  inspecting?: boolean;
 }
 
 const describe = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -57,10 +56,30 @@ function sameThreads(a: readonly Thread[], b: readonly Thread[]): boolean {
   );
 }
 
-export function useThreads({ collection, channel, onError, readOnly = false }: UseThreadsOptions) {
-  const [mode, setMode] = useState(false);
+export function useThreads({ collection, channel, onError, readOnly = false, inspecting = false }: UseThreadsOptions) {
+  const [mode, setPlacement] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [pinPreference, setPinPreference] = useState<boolean>();
   const [draft, setDraft] = useState<Draft | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
+  const pinsVisible = pinPreference ?? (mode || inspecting || !!openId || !!draft?.agent);
+  const togglePins = useCallback(() => {
+    if (pinsVisible) setPlacement(false);
+    setPinPreference(!pinsVisible);
+  }, [pinsVisible]);
+  const showForPlacement = useCallback(
+    () => setPinPreference((current) => (current === false ? undefined : current)),
+    [],
+  );
+  // Entering placement explicitly needs visible pins, even after hiding annotations.
+  const setMode = useCallback(
+    (next: React.SetStateAction<boolean>) => {
+      const enabled = typeof next === 'function' ? next(mode) : next;
+      if (enabled) showForPlacement();
+      setPlacement(enabled);
+    },
+    [mode, showForPlacement],
+  );
   // A request to bring the open thread into view; `n` tells one request from the next.
   const sequence = useRef(0);
   const [reveal, setReveal] = useState<{ id: string; n: number } | null>(null);
@@ -132,7 +151,7 @@ export function useThreads({ collection, channel, onError, readOnly = false }: U
         void savePinRef.current(repinningRef.current, anchor);
         return false;
       }
-      if (caption && (readOnly || draftRef.current)) return false;
+      if (caption && (readOnly || pinPreference === false || draftRef.current)) return false;
       if (draftRef.current?.text.trim()) {
         nudgeDraft();
         return false;
@@ -141,7 +160,7 @@ export function useThreads({ collection, channel, onError, readOnly = false }: U
       setDraft({ anchor, initialAnchor: anchor, imagePoint, label, text: caption ?? '', agent: !!caption });
       return true;
     },
-    [nudgeDraft, readOnly],
+    [nudgeDraft, readOnly, pinPreference],
   );
 
   const setDraftText = useCallback((text: string) => {
@@ -271,7 +290,7 @@ export function useThreads({ collection, channel, onError, readOnly = false }: U
       setRepinning(threadId);
       if (draftRef.current && !draftRef.current.text.trim()) setDraft(null);
     },
-    [readOnly],
+    [readOnly, setMode],
   );
   const cancelRepin = useCallback(() => setRepinning(null), []);
 
@@ -290,15 +309,13 @@ export function useThreads({ collection, channel, onError, readOnly = false }: U
   const resolve = useCallback((threadId: string) => setStatus(threadId, 'resolveThread'), [setStatus]);
   const reopen = useCallback((threadId: string) => setStatus(threadId, 'reopenThread'), [setStatus]);
 
-  /** Opens a thread in the sidebar (turning commenting on), or closes the open one (`null`). */
+  /** Opening a conversation never changes the reviewer's sidebar choice. */
   const open = useCallback((threadId: string | null) => {
-    if (threadId) setMode(true);
     setOpenId(threadId);
   }, []);
 
   /** Opens a thread and brings it into view: its story, then its pin. */
   const jump = useCallback((threadId: string) => {
-    setMode(true);
     setOpenId(threadId);
     setReveal({ id: threadId, n: ++sequence.current });
   }, []);
@@ -306,11 +323,9 @@ export function useThreads({ collection, channel, onError, readOnly = false }: U
   /** The page has brought request `n` into view (or given up on it). */
   const revealed = useCallback((n: number) => setReveal((current) => (current?.n === n ? null : current)), []);
 
-  // Leaving commenting closes the open thread and drops an empty draft (one with text stays until it
-  // is sent or cancelled).
+  // Placement owns the draft, not the selected conversation.
   useEffect(() => {
     if (mode) return;
-    setOpenId(null);
     setRepinning(null);
     if (draftRef.current && !draftRef.current.text.trim()) setDraft(null);
   }, [mode]);
@@ -321,17 +336,20 @@ export function useThreads({ collection, channel, onError, readOnly = false }: U
   const escape = useCallback(() => {
     if (repinningRef.current) setRepinning(null);
     else if (openIdRef.current) setOpenId(null);
-    else setMode(false);
+    else setPlacement(false);
   }, []);
 
   return {
     /** Every thread: the file's, then ones started here that the file does not have yet. */
     threads,
     byItem,
-    /**
-     * Commenting: the thread sidebar is shown and a press on a story starts a thread instead of
-     * reaching the story.
-     */
+    sidebarOpen,
+    setSidebarOpen,
+    pinsVisible,
+    pinPreference,
+    togglePins,
+    showForPlacement,
+    /** A press on a story starts a thread instead of reaching the story. */
     mode,
     setMode,
     escape,
@@ -366,10 +384,13 @@ export type ThreadState = ReturnType<typeof useThreads>;
 
 /** Whether a key press is typing (in a field, or with a modifier), so it is not a shortcut. */
 export function isTyping(event: KeyboardEvent): boolean {
-  if (event.metaKey || event.ctrlKey || event.altKey) return true;
+  if (event.isComposing || event.metaKey || event.ctrlKey || event.altKey) return true;
   const target = event.target as HTMLElement | null;
   if (!target || typeof target.closest !== 'function') return false;
-  return !!target.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"]');
+  return (
+    target.isContentEditable ||
+    !!target.closest('input, textarea, select, [role="textbox"], [contenteditable]:not([contenteditable="false"])')
+  );
 }
 
 /**
@@ -377,18 +398,23 @@ export function isTyping(event: KeyboardEvent): boolean {
  * every story frame on it (a live story has focus once it is pressed), and in Storybook's manager. Escape is left to whatever
  * handles it first (a composer, a popover, the sidebar's open conversation).
  */
-export function useCommentModeKeys(doc: Document | null, toggle: () => void, leave: () => void, collectionId: string) {
-  const latest = useRef({ toggle, leave });
-  latest.current = { toggle, leave };
+export function useCommentModeKeys(
+  doc: Document | null,
+  toggle: () => void,
+  leave: () => void,
+  collectionId: string,
+  togglePins: () => void,
+) {
+  const latest = useRef({ toggle, leave, togglePins });
+  latest.current = { toggle, leave, togglePins };
   useEffect(() => {
     if (!doc) return;
     const onKeyDown = (event: KeyboardEvent) => {
       // A parked page (kept while another story is shown, `keep-alive.tsx`) leaves the story's keys alone.
       if (event.defaultPrevented || isTyping(event) || isCollectionParked(collectionId)) return;
       if (event.key === 'c' || event.key === 'C') {
-        if (event.shiftKey) return;
         event.preventDefault();
-        latest.current.toggle();
+        if (!event.repeat) (event.shiftKey ? latest.current.togglePins : latest.current.toggle)();
       } else if (event.key === 'Escape') {
         latest.current.leave();
       }
@@ -404,6 +430,9 @@ export function useCommentModeKeys(doc: Document | null, toggle: () => void, lea
       if (target !== manager?.body && target !== manager?.documentElement && !doc.documentElement.matches(':hover'))
         return;
       if (target?.closest?.('[role="textbox"], [role="menu"], [role="dialog"], [role="combobox"]')) return;
+      // A tour's own listener (on this document too, so it can't stop this one) takes this Escape to leave the
+      // tour; its thread stays open.
+      if (event.key === 'Escape' && target === manager?.body && doc.querySelector('[data-colab-tour]')) return;
       onKeyDown(event);
       // Ahead of the sidebar tree's type-ahead, which would otherwise take a `C` for itself.
       if (event.defaultPrevented) event.stopPropagation();

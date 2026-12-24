@@ -156,7 +156,7 @@ try {
   });
   await page.waitForTimeout(500);
   // Pins show only while Comments is on.
-  if (!(await commentMode(page))) await preview.locator('[data-colab-comments-toggle]').click();
+  if (!(await commentMode(page))) await preview.locator('[data-colab-comments-toggle]').press('c');
 
   for (const id of ['frozen', 'live', 'button']) {
     await showItem(page, id);

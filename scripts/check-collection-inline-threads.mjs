@@ -50,6 +50,7 @@ try {
     assert.equal(await sidebar.locator('[data-colab-thread]').count(), 1);
     assert.equal(await sidebar.locator('[data-colab-thread-list]').isVisible(), true);
   };
+  await f.locator('[data-colab-comments-toggle]').press('c');
   await f.locator('[data-colab-comments-toggle]').click();
   const original = page.url();
   const action = row('spacing').locator('..').getByRole('button', { name: 'Resolve' });
@@ -122,7 +123,7 @@ try {
   assert.equal(await reply.inputValue(), 'Keep this reply');
   await f.locator('[data-colab-thread-sidebar-collapse]').click();
   await f.locator('[data-colab-comments-toggle]').click();
-  await row('spacing').click();
+  assert.ok(await popupReply.isVisible());
   await open('spacing');
   assert.equal(await popupReply.inputValue(), 'Keep this reply');
   await popupReply.press('Enter');
@@ -130,6 +131,7 @@ try {
   assert.equal(readCollection().threads.find((t) => t.id === 'spacing').replies.length, 5);
   await sidebar.getByRole('button', { name: 'Show 2 earlier replies' }).waitFor();
   assert.equal(await reply.inputValue(), '');
+  await row('spacing').hover();
   await action.click();
   await row('spacing').waitFor({ state: 'detached' });
   assert.equal(await focused(row('logout')), true);
@@ -153,6 +155,7 @@ try {
   await touch.goto(COLLECTION_URL);
   await waitForCollection(touch, items.length);
   const tf = touch.frameLocator('#storybook-preview-iframe');
+  await tf.locator('[data-colab-comments-toggle]').press('c');
   await tf.locator('[data-colab-comments-toggle]').tap();
   const touchAction = tf.locator('[data-colab-thread-status-toggle]').first();
   assert.equal(await touchAction.evaluate((el) => getComputedStyle(el).opacity), '1');

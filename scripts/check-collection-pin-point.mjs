@@ -38,7 +38,7 @@ try {
       const start = async () => {
         await waitForCollection(page, 1);
         await child.waitFor();
-        if ((await toggle.getAttribute('aria-checked')) !== 'true') await toggle.click();
+        if (!(await f.locator('[data-colab-comment-mode]').count())) await toggle.press('c');
         await f.locator('[data-colab-comment-surface]').waitFor();
         await page.waitForTimeout(300);
       };

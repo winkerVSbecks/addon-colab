@@ -305,7 +305,7 @@ check(
 // --- Typing ---------------------------------------------------------------------------------------
 // Cmd/Ctrl+Z in a comment box belongs to the box: no layout change is undone.
 const fileBefore = JSON.stringify(readCollection().items);
-await preview.locator('[data-colab-comments-toggle]').click();
+await preview.locator('[data-colab-comments-toggle]').press('c');
 const layer = await preview.locator('[data-colab-item="item-0"] [data-colab-comment-layer]').boundingBox();
 // Its right end: the canvas may be panned so its left end is under Storybook's sidebar.
 const point = { x: layer.x + layer.width - 40, y: layer.y + Math.min(30, layer.height / 2) };

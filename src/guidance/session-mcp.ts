@@ -41,7 +41,7 @@ export async function runTourMcp(port: string, args: string[]) {
     'tour_turn',
     {
       description:
-        'One ordered move. Start with show and pin, then next or previous with the last confirmed from ID. Set openDiscussion true on show or next to open the full discussion for that turn. Only on next, include resolve equal to from when expressly approved. Use end to stop. Speak the confirmed position only, or a blocker. A queued resolution is not confirmation.',
+        'One ordered move. Start with show and pin, then next or previous with the last confirmed from ID. Each move opens the full discussion. Show and next also accept openDiscussion true. Only on next, include resolve equal to from when expressly approved. Use end to stop. Speak the confirmed position only, or a blocker. A queued resolution is not confirmation.',
       inputSchema: z.strictObject({
         seq,
         action: z.enum(['show', 'next', 'previous', 'end']),

@@ -186,7 +186,7 @@ try {
   await page.goto(COLLECTION_URL);
   const toggleComments = page.frameLocator('#storybook-preview-iframe').locator('[data-colab-comments-toggle]');
   const enableComments = async () => {
-    if (!(await commentMode(page))) await toggleComments.click();
+    if (!(await commentMode(page))) await toggleComments.press('c');
   };
   await enableComments();
   await waitForCollection(page, ITEMS.length);
@@ -487,8 +487,8 @@ try {
   );
   await setList('inbox', 0);
   await waitForPinState(page, 'thread-inbox', 'hidden').catch(() => undefined);
-  // The sidebar is shown only while commenting.
-  if (!(await commentMode(page))) await preview.locator('[data-colab-comments-toggle]').click();
+  await preview.locator('[data-colab-comments-toggle]').click();
+  if (!(await commentMode(page))) await preview.locator('[data-colab-comments-toggle]').press('c');
   await preview.locator('[data-colab-thread-row="thread-inbox"]').click();
   await waitForPinState(page, 'thread-inbox', 'attached').catch(() => undefined);
   // Wait for the animated camera move before reading the pin and its story separately.
@@ -516,7 +516,8 @@ try {
     story.document.addEventListener('click', (event) => story.__colabClicks.push(event.target.tagName), true);
   });
   const [livePin] = await pins(page, 'thread-live-pin');
-  await toggleComments.click();
+  await toggleComments.press('c');
+  await preview.locator('[data-colab-pins-toggle]').click();
   const hiddenBefore = (await preview.locator('[data-colab-pin="thread-live-pin"]').count()) === 0;
   await page.mouse.click((livePin.left + livePin.right) / 2, (livePin.top + livePin.bottom) / 2);
   await page.waitForTimeout(300);
@@ -532,7 +533,7 @@ try {
     clicks.length === 1 && hiddenBefore && hiddenAfter,
     { clicks, hiddenBefore, hiddenAfter },
   );
-  await preview.locator('[data-colab-comments-toggle]').click();
+  await preview.locator('[data-colab-comments-toggle]').press('c');
   await page.waitForTimeout(200);
   await page.mouse.click((livePin.left + livePin.right) / 2, (livePin.top + livePin.bottom) / 2);
   await page.waitForTimeout(300);
@@ -544,7 +545,7 @@ try {
   await page.keyboard.press('Escape');
 
   // ---- A press elsewhere while the draft has text ------------------------------------------------------
-  if (!(await commentMode(page))) await preview.locator('[data-colab-comments-toggle]').click();
+  if (!(await commentMode(page))) await preview.locator('[data-colab-comments-toggle]').press('c');
   await showItem(page, 'button');
   const primary = await storyElement(page, 'button', { selector: 'button', text: 'Button' });
   await page.mouse.move(primary.element.x, primary.element.y);

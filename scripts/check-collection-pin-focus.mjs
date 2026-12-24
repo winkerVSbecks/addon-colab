@@ -42,7 +42,7 @@ try {
     page.setDefaultTimeout(8000);
     await page.goto(url);
     const f = page.frameLocator('#storybook-preview-iframe');
-    await f.locator('[data-colab-comments-toggle]').click();
+    await f.locator('[data-colab-comments-toggle]').press('c');
     const pin = f.locator('[data-colab-pin="logout"]');
     const card = f.locator('[data-colab-discussion="logout"]');
     const focused = (target) => target.evaluate((el) => el.ownerDocument.activeElement === el);
@@ -65,7 +65,8 @@ try {
       }
     });
     await pin.press('Enter');
-    await f.locator('[data-colab-thread="logout"]').waitFor();
+    await card.waitFor();
+    assert.equal(await f.locator('[data-colab-thread-sidebar]').count(), 0);
     // Sample after the 240 ms canvas animation, not when the card first appears.
     await page.waitForTimeout(600);
     assert.equal(await card.isVisible(), true);

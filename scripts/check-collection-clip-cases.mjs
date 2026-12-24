@@ -108,7 +108,7 @@ await page.goto(COLLECTION_URL);
 await preview.locator('[data-colab-item="item-0"]').waitFor();
 await showItem(page, 'item-0');
 // Pins show once Comments is turned on.
-await preview.locator('[data-colab-comments-toggle]').click();
+await preview.locator('[data-colab-comments-toggle]').press('c');
 const pins = new Map(
   await settled(() =>
     preview
