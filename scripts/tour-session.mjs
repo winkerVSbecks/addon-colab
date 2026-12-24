@@ -61,7 +61,7 @@ export async function verifySession({ active, preview, guide, before }) {
     const duration = performance.now() - start;
     assert.equal(ack.confirmed, true, JSON.stringify(ack));
     assert.equal(ack.item, expected);
-    await active(expected);
+    await active(expected, command.openDiscussion);
     times.push(Math.round(duration));
     return ack;
   };
@@ -69,13 +69,20 @@ export async function verifySession({ active, preview, guide, before }) {
     assert.equal((await read()).ready, true);
     console.log('session ready ms', Math.round(performance.now() - started));
     let seq = 1;
-    await move({ seq, action: 'show', pin: 'pin-a' }, 'a');
+    await move({ seq, action: 'show', pin: 'pin-a', openDiscussion: true }, 'a');
     await verifyGeometry(preview, 'a');
+    await move({ seq: ++seq, action: 'next', from: 'pin-a', openDiscussion: true }, 'b');
+    await move({ seq: ++seq, action: 'previous', from: 'pin-b' }, 'a');
     const count = process.env.COLAB_TOUR_BENCH === '1' ? 20 : 2;
     for (let i = 0; i < count; i++) {
       await move({ seq: ++seq, action: 'next', from: 'pin-a' }, 'b');
       await move({ seq: ++seq, action: 'previous', from: 'pin-b' }, 'a');
     }
+    await move({ seq: ++seq, action: 'next', from: 'pin-a', openDiscussion: true }, 'b');
+    await move({ seq: ++seq, action: 'previous', from: 'pin-b' }, 'a');
+    await move({ seq: ++seq, action: 'next', from: 'pin-a' }, 'b');
+    await move({ seq: ++seq, action: 'previous', from: 'pin-b' }, 'a');
+    console.log('Repeated discussion to caption transitions passed on A and B');
     assert.deepEqual(readCollection(), before);
     const resolve = { seq: ++seq, action: 'next', from: 'pin-a', resolve: 'pin-a' };
     const ack = await move(resolve, 'b');
@@ -113,7 +120,7 @@ export async function verifySession({ active, preview, guide, before }) {
     const { writeCommentCollection } = await import('./comments-lib.mjs');
     await writeCommentCollection({
       ...before,
-      threads: [before.threads[0], { ...after.threads[0], id: 'pin-c' }, before.threads[1]],
+      threads: [before.threads[0], { ...after.threads[0], id: 'pin-c', replies: [] }, before.threads[1]],
     });
     const go = (action, pin = '') => guide('tour', 'collection', action, 'pin-a,pin-c,pin-b', pin);
     assert.equal((await go('show', 'pin-c')).ok, false);
@@ -175,7 +182,7 @@ async function checkDirectAttachment(active, preview) {
       ['tour_turn', 'tour_resolution'],
     );
     const call = (args) => client.callTool({ name: 'tour_turn', arguments: args });
-    const first = { seq: 1, action: 'show', pin: 'pin-b' };
+    const first = { seq: 1, action: 'show', pin: 'pin-b', openDiscussion: true };
     assert.equal((await call({ ...first, url: 'https://invalid.example' })).isError, true);
     const ack = JSON.parse((await call(first)).content[0].text);
     assert.equal(ack.position, 2);
@@ -187,10 +194,22 @@ async function checkDirectAttachment(active, preview) {
       times,
       [...times].sort((a, b) => a - b),
     );
-    await active('b');
+    await active('b', true);
     assert.equal(JSON.parse((await call(first)).content[0].text).duplicate, true);
+    // Closing and reopening the same pin manually gives the user control of the new panel.
+    const card = preview.locator('[data-colab-discussion="pin-b"]');
+    const close = card.getByRole('button', { name: 'Close thread' });
+    await close.click();
+    await card.waitFor({ state: 'detached' });
+    await preview.locator('[data-colab-pin="pin-b"]').click();
+    await card.waitFor({ state: 'visible' });
     assert.equal(JSON.parse((await call({ seq: 2, action: 'end' })).content[0].text).cleared, true);
     assert.equal(await preview.locator('[data-colab-tour-active]').count(), 0);
+    // Releasing the tour can briefly unmount the pin while its frame resumes.
+    assert.equal(await preview.locator('[data-colab-thread="pin-b"]').count(), 1);
+    await card.waitFor({ state: 'visible', timeout: 2000 });
+    await close.click();
+    console.log('Manually reopened discussion survived tour end');
   } finally {
     await client.close();
   }

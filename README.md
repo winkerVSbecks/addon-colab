@@ -586,6 +586,15 @@ Send one JSON line at a time. Wait for each confirmed pin and use its ID as the 
 {"seq":3,"action":"end"}
 ```
 
+To open the full native discussion, include `"openDiscussion":true` on a `show` or `next` turn. For example, send these lines to a fresh session.
+
+```jsonl
+{"seq":1,"action":"show","pin":"pin-a","openDiscussion":true}
+{"seq":2,"action":"next","from":"pin-a","openDiscussion":true}
+```
+
+The same option is available on local `tour_turn` and as `--openDiscussion` on the attached Storybook `colab-guide tour` command. Wait for confirmation before sending the next line. The manager must display the exact destination thread as if its pin were clicked before reporting success. This option applies to one turn only. It preserves the ordered route, skips resolved stops on next, and never implies approval to resolve. Omit it for the usual caption. Leaving a stop dismisses the discussion opened by that turn. Returning without the option shows just the caption, including after back and forward navigation. A discussion already open before the turn or reopened manually stays under user control. Manual arrow navigation continues to use captions.
+
 Use `previous` to go back. While viewing a tour, use the left and right arrow keys outside story controls and text fields, or Escape to leave it. End the session when done. It expires after 90 seconds idle or 10 minutes total.
 
 Only with approval to resolve the prior thread, include `"resolve":"pin-a"` in the second line. The write starts after the new target is confirmed. Wait for a separate `"resolution":"confirmed"` result before reporting the change. Each sequence number runs at most once.

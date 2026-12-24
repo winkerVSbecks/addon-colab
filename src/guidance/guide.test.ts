@@ -186,6 +186,8 @@ it('validates a complete two-collection route and binds each transfer to an open
       { get: async ({ id }) => files.find((f) => f.id === id)! },
     );
   const dest = await call();
+  expect(await call('next-open')).toEqual({ ...dest, tour: { ...dest.tour, openDiscussion: true } });
+  await expect(call('next-open', 'bad')).rejects.toThrow();
   expect(dest.collectionId).toBe('other');
   expect(dest.tour?.transfer).toEqual({ source: 'demo', destination: 'two' });
   expect(JSON.stringify(dest)).not.toContain('do not forward');

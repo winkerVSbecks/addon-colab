@@ -139,6 +139,7 @@ export function createTour(
     heading.style.cssText = 'display:block;color:var(--colab-tour-muted);font-size:12px;margin-bottom:4px';
     heading.textContent = `Change ${index + 1} of ${tour.stops.length}    ·    ← Previous    → Next    Esc Exit`;
     let pin: HTMLElement | undefined;
+    let openedDiscussion: HTMLElement | undefined;
     let timer = 0;
     let observer: MutationObserver | undefined;
     cancel = () => {
@@ -148,6 +149,8 @@ export function createTour(
       panel.remove();
       outline.remove();
       pin?.removeAttribute('data-colab-tour-active');
+      // A manually reopened discussion has a new panel, even for the same pin.
+      if (openedDiscussion?.isConnected && pin?.isConnected && pin.hasAttribute('data-open')) pin.click();
     };
     const guard = () => {
       check();
@@ -208,6 +211,7 @@ export function createTour(
         canvas,
         {
           ...tour,
+          openDiscussion: undefined,
           transfer: undefined,
           from: undefined,
           resolved: tour.resolved,
@@ -499,7 +503,25 @@ export function createTour(
       });
       pin.setAttribute('data-colab-tour-active', '');
       panel.append(heading, doc.createTextNode(match.caption));
-      canvas.append(panel);
+      if (tour.openDiscussion) {
+        // Native pin activation toggles the discussion. Keep an already open thread open.
+        const alreadyOpen = pin.hasAttribute('data-open');
+        if (!alreadyOpen) pin.click();
+        const selector = '[data-colab-discussion="' + CSS.escape(stop.pinId) + '"]';
+        // Opening the sidebar can animate the canvas. Confirm after the pin settles.
+        let previous = pin.getBoundingClientRect();
+        let stableSince = performance.now();
+        for (;;) {
+          await wait();
+          const rect = pin.getBoundingClientRect();
+          if (rect.left !== previous.left || rect.top !== previous.top) stableSince = performance.now();
+          previous = rect;
+          if (!pin.isConnected || resolved(stop.pinId)) throw Error('not found');
+          const discussion = Array.from(doc.querySelectorAll<HTMLElement>(selector)).find(visible);
+          if (!alreadyOpen && discussion) openedDiscussion ??= discussion;
+          if (performance.now() - stableSince >= CARD_SETTLE_MS && pin.hasAttribute('data-open') && discussion) break;
+        }
+      } else canvas.append(panel);
       const header = holder.querySelector<HTMLElement>(':scope > header');
       let spot: { left: number; top: number } | undefined;
       const place = () => {

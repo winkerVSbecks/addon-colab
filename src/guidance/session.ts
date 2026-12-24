@@ -8,8 +8,15 @@ const key = z.string().regex(/^[\w-]{1,100}$/);
 const seq = z.number().int().min(1).max(100);
 const handoffAt = z.number().int().positive().safe().optional();
 const input = z.discriminatedUnion('action', [
-  z.strictObject({ seq, handoffAt, action: z.literal('show'), pin: key }),
-  z.strictObject({ seq, handoffAt, action: z.literal('next'), from: key, resolve: key.optional() }),
+  z.strictObject({ seq, handoffAt, action: z.literal('show'), openDiscussion: z.boolean().optional(), pin: key }),
+  z.strictObject({
+    seq,
+    handoffAt,
+    action: z.literal('next'),
+    openDiscussion: z.boolean().optional(),
+    from: key,
+    resolve: key.optional(),
+  }),
   z.strictObject({ seq, handoffAt, action: z.literal('previous'), from: key }),
   z.strictObject({ seq, action: z.literal('end') }),
 ]);
@@ -116,7 +123,8 @@ export function tourSession(
     const writeAt = Date.now();
     let result: Ack;
     try {
-      result = await move(action, action === 'show' ? command.pin : '');
+      const turn = 'openDiscussion' in command && command.openDiscussion ? action + '-open' : action;
+      result = await move(turn, action === 'show' ? command.pin : '');
     } catch {
       result = { ok: false };
     }

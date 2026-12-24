@@ -19,7 +19,7 @@ const threads = items.map(({ id, storyId }, i) => {
     author: 'agent',
     createdAt: '2026-12-01T10:00:00.000Z',
     body: 'Fixture ' + id,
-    replies: [],
+    replies: [{ id: 'reply-' + id, author: 'user', createdAt: '2026-12-01T10:05:00.000Z', body: 'Reply ' + id }],
     anchor: {
       type: 'element',
       itemId: id,
@@ -51,11 +51,31 @@ try {
     return JSON.parse(stdout);
   };
   const tour = (action, pin = '') => guide('tour', 'collection', action, 'pin-a,pin-b', pin);
-  const active = async (id) => {
+  const captured = new Set();
+  const active = async (id, discussion = false) => {
     await preview
       .locator(`[data-colab-tour-active][data-colab-pin="pin-${id}"][data-state=attached]`)
       .waitFor({ timeout: 3500 });
-    assert.equal(await preview.locator('[data-colab-tour]').count(), 1);
+    assert.equal(await preview.locator('[data-colab-tour]').count(), discussion ? 0 : 1);
+    if (!discussion) {
+      assert.equal(await preview.locator('[data-colab-discussion]').count(), 0, 'stale discussion on ' + id);
+      assert.equal(await preview.locator('[data-colab-pin][data-open]').count(), 0);
+      if (process.env.COLAB_SCREENSHOTS && captured.has(id) && !captured.has('caption-' + id)) {
+        await page.screenshot({ path: process.env.COLAB_SCREENSHOTS + '/caption-' + id + '.png' });
+        captured.add('caption-' + id);
+      }
+    }
+    if (discussion) {
+      const thread = preview.locator(`[data-colab-discussion="pin-${id}"]`);
+      assert.ok(await thread.isVisible());
+      assert.ok((await thread.innerText()).includes('Fixture ' + id));
+      assert.ok(await thread.locator('textarea').isVisible());
+      assert.ok((await thread.innerText()).includes('Reply ' + id));
+      console.log('Verified visible native discussion, reply and composer for pin-' + id);
+      if (process.env.COLAB_SCREENSHOTS && !captured.has(id))
+        await page.screenshot({ path: process.env.COLAB_SCREENSHOTS + '/discussion-' + id + '.png' });
+      captured.add(id);
+    }
     assert.equal(new URL(page.url()).searchParams.get('frame'), id);
     assert.equal(await preview.locator('[data-colab-item][data-selected]').getAttribute('data-colab-item'), id);
   };

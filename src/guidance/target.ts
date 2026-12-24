@@ -28,6 +28,7 @@ const anchor = z.union([
 
 export type TourStop = { collectionId?: string; pinId: string; itemId: string; storyId: string };
 export type Tour = {
+  openDiscussion?: boolean;
   action: 'show' | 'next' | 'previous' | 'end';
   session?: string;
   from?: string;
@@ -50,6 +51,20 @@ export async function resolveGuide(
   index: Record<string, IndexEntry>,
   store: Pick<CollectionStore, 'get'>,
 ): Promise<GuideTarget> {
+  // Keep the wire request positional. Normalize before validating the route so
+  // opening a discussion uses exactly the same cursor and target checks.
+  if (
+    Array.isArray(args) &&
+    (args[0] === 'tour' || args[0] === 'route') &&
+    (args[2] === 'show-open' || args[2] === 'next-open')
+  ) {
+    const turn = [...args];
+    turn[2] = args[2] === 'show-open' ? 'show' : 'next';
+    const target = await resolveGuide(turn, index, store);
+    if (!target.tour) throw Error('Invalid tour');
+    target.tour.openDiscussion = true;
+    return target;
+  }
   // Only a foreground session may declare a second collection. Recheck both
   // files on every turn so missing pins fail and resolved ones can be skipped.
   if (Array.isArray(args) && args[0] === 'route') {

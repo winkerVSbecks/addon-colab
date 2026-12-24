@@ -95,6 +95,9 @@ it('confirms only the requested tour pin and never treats a navigation acknowled
   const args = { collectionId: 'demo', pinIds: 'one,two', action: 'show', pinId: 'one' } as const;
   expect(await tour.handler({ ...args, pinIds: 'one,one' }, cli)).toMatchObject({ ok: false });
   expect(send).not.toHaveBeenCalled();
+  send.mockResolvedValueOnce(JSON.stringify({ ...base, stop: { pinId: 'one', itemId: 'tablet' } }));
+  expect(await tour.handler({ ...args, openDiscussion: true }, cli)).toMatchObject({ ok: true });
+  expect(send.mock.calls[0]?.[1]).toEqual(['tour', 'demo', 'show-open', 'one,two', 'one']);
   for (const pinId of ['two', 'one']) {
     send.mockResolvedValueOnce(JSON.stringify({ ...base, stop: { pinId, itemId: 'tablet' } }));
     expect(await tour.handler(args, cli)).toMatchObject({ ok: pinId === 'one' });

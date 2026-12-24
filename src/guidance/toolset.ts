@@ -196,19 +196,21 @@ export function createGuideToolset(send: typeof requestGuide = requestGuide) {
             v.picklist(['show', 'next', 'previous']),
             v.description('"show" one pin (give pinId), or move to the "next" or "previous" open pin.'),
           ),
+          openDiscussion: v.optional(v.pipe(v.boolean(), v.description('Open the full discussion on show or next.'))),
           pinId: v.optional(keyArg('With action "show": the pin to show, one of pinIds.', 100)),
         }),
         output,
-        handler({ collectionId, pinIds, action, pinId }, ctx) {
+        handler({ collectionId, pinIds, action, pinId, openDiscussion }, ctx) {
           const pins: string[] = pinIds.split(',');
           if (
+            (openDiscussion && action === 'previous') ||
             pins.length > 20 ||
             pins.some((id) => !key.max(100).safeParse(id).success) ||
             new Set(pins).size !== pins.length ||
             (action === 'show' ? !pinId || !pins.includes(pinId) : pinId !== undefined)
           )
             return failure('invalid target');
-          return invoke(ctx, ['tour', collectionId, action, pinIds, pinId ?? ''], {
+          return invoke(ctx, ['tour', collectionId, openDiscussion ? action + '-open' : action, pinIds, pinId ?? ''], {
             storyId: collectionStoryId(collectionId),
             collectionId,
             pins,
