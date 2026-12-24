@@ -95,6 +95,12 @@ export const NoGlobals: Story = {
  */
 export const CommentsWithoutTheSidebar: Story = {
   name: 'Comments without the sidebar',
+  // Narrow enough for the buttons to be inside each pane.
+  render: (args) => (
+    <div style={{ width: 540 }}>
+      <CollectionToolbar {...args} />
+    </div>
+  ),
   args: { commenting: true, threadList: false, openThreads: 3, globals: [], globalValues: {} },
   play: async ({ canvasElement, args }) => {
     const bar = within(canvasElement.querySelector<HTMLElement>('[data-colab-collection-toolbar]')!);
