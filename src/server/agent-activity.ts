@@ -2,8 +2,8 @@
  * What the coding agent is doing, as far as the dev server can tell. Kept in memory, one per collection
  * directory. It answers two questions:
  *
- * - Where is the agent now? (`presence`, shown on the story's frame.) The agent says so itself
- *   (`show_presence`, and tools that act on a story), or a hot update touches a story's code.
+ * - Where is the agent now? (`presence`, shown on the element it is changing, or the story's frame.) The agent
+ *   says so itself (`show_presence`, and tools that act on a story), or a hot update touches a story's code.
  * - Which stories did it change without saying so? (`uncommented`, for the agent's own check and the
  *   end-of-turn hook.)
  *
@@ -59,12 +59,17 @@ export function createAgentActivity() {
   const listeners = new Set<(presence: AgentPresence[]) => void>();
 
   const presence = (): AgentPresence[] =>
-    [...entries.values()].map(({ storyId, state, label }) => ({ storyId, state, label }));
+    [...entries.values()].map(({ storyId, state, label, selector }) => ({
+      storyId,
+      state,
+      label,
+      ...(selector === undefined ? {} : { selector }),
+    }));
   const publish = () => {
     const current = presence();
     for (const listener of listeners) listener(current);
   };
-  const put = (storyId: string, next: Pick<Entry, 'state' | 'label' | 'announced'>, hold: number) => {
+  const put = (storyId: string, next: Pick<Entry, 'state' | 'label' | 'selector' | 'announced'>, hold: number) => {
     clearTimeout(entries.get(storyId)?.timer);
     const timer = setTimeout(() => {
       entries.delete(storyId);
@@ -90,17 +95,19 @@ export function createAgentActivity() {
       lastContact = -Infinity;
     },
     active: () => Date.now() - lastContact < ACTIVE_WINDOW,
-    /** The agent says what it is doing at these stories. */
-    announce(storyIds: readonly string[], state: AgentPresence['state'], label: string) {
+    /** The agent says what it is doing at these stories, and to which element. Done is where it was working. */
+    announce(storyIds: readonly string[], state: AgentPresence['state'], label: string, selector?: string) {
       for (const storyId of storyIds) {
-        put(storyId, { state, label, announced: true }, state === 'done' ? DONE_HOLD : WORKING_HOLD);
+        const at = selector ?? (state === 'done' ? entries.get(storyId)?.selector : undefined);
+        const hold = state === 'done' ? DONE_HOLD : WORKING_HOLD;
+        put(storyId, { state, label, selector: at, announced: true }, hold);
       }
       if (storyIds.length) publish();
     },
     /** A momentary action, such as leaving a comment. Leaves a longer announcement in place. */
-    flash(storyIds: readonly string[], label: string) {
+    flash(storyIds: readonly string[], label: string, selector?: string) {
       const free = storyIds.filter((storyId) => !entries.get(storyId)?.announced);
-      for (const storyId of free) put(storyId, { state: 'working', label, announced: false }, DONE_HOLD);
+      for (const storyId of free) put(storyId, { state: 'working', label, selector, announced: false }, DONE_HOLD);
       if (free.length) publish();
     },
     /** The agent edited `changedFile`, which these stories render. */

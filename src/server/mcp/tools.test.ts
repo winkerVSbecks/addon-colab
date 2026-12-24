@@ -1470,6 +1470,27 @@ describe("the agent's own work", () => {
     expect(unknown).toEqual({ isError: true, text: expect.stringContaining('nope--nope') });
   });
 
+  it('says which element the agent is at: the one it names, or the one its comment is on', async () => {
+    const activity = createAgentActivity();
+    const agent = await connect({ activity });
+    const selector = '.storybook-button';
+    const storyIds = ['example-button--primary'];
+    await callOn(agent, 'show_presence', { storyIds, state: 'working', selector });
+    expect(activity.presence()).toEqual([
+      { storyId: 'example-button--primary', state: 'working', label: 'Working', selector },
+    ]);
+    await callOn(agent, 'start_thread', {
+      body: 'Rounder now.',
+      anchor: { type: 'element', storyId: 'example-button--secondary', target: { selector: 'button' } },
+    });
+    expect(activity.presence()).toContainEqual({
+      storyId: 'example-button--secondary',
+      state: 'working',
+      label: 'Commenting',
+      selector: 'button',
+    });
+  });
+
   it('lists a changed story until the agent comments on it', async () => {
     const activity = createAgentActivity();
     const agent = await connect({ activity });

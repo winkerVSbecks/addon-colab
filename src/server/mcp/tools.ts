@@ -99,7 +99,7 @@ Comment on any story, in a collection or not: give the anchor a storyId in place
 
 Work through feedback: list_threads with waitingOn "agent" (open threads whose last message is from the user) → find the code from each thread's location (storyFile, storyId, selector, html, text, role/name, context) → fix it → reply_to_thread to say what changed → resolve_thread when done. waitingOn "user" lists the threads where you are waiting for an answer.
 
-While you change code: call show_presence with the stories you are about to work on (state "working", and a short message such as "Restyling the header"), and again with state "done" when finished. The user sees you at those stories on the canvas.
+While you change code: call show_presence with the stories you are about to work on (state "working", and a short message such as "Restyling the header"), and again with state "done" when finished. When the work is on one element, give its selector too (a thread's location has one): the user sees you at that element, which matters on a long page, and otherwise at the story's frame. Call it again when you move to another element.
 After you change code that a story in a collection renders, always say what changed, without being asked: the user may not have been watching. Before you finish, call list_uncommented_changes; for each entry leave one short comment, with reply_to_thread when an open thread asked for the change and otherwise with start_thread on the story or element that changed. Say what looks or behaves differently and why, not which lines you edited. Skip changes that are not yours or cannot be seen.
 
 Item ids (itemId) identify a story in one collection; the same story can be in several collections. What you write is marked as written by the agent and appears on an open collection page immediately.`;
@@ -323,10 +323,11 @@ export function createColabMcpServer({
     }
     return { collectionId: id, anchor };
   };
-  /** The agent wrote in `thread`: it is at the thread's story, or has covered the whole collection. */
+  /** The agent wrote in `thread`: it is at the thread's story or element, or has covered the whole collection. */
   const wrote = (thread: CollectionFile['threads'][number], collection: CollectionFile) => {
     const storyId = anchoredStoryId(thread.anchor);
-    if (storyId !== undefined) activity?.flash([storyId], 'Commenting');
+    const selector = thread.anchor.type === 'element' ? thread.anchor.target.selector : undefined;
+    if (storyId !== undefined) activity?.flash([storyId], 'Commenting', selector);
     activity?.commented(storyId === undefined ? collection.items.map((item) => item.storyId) : [storyId]);
   };
   const threadResult = async (thread: CollectionFile['threads'][number], collection: CollectionFile) => ({
@@ -912,7 +913,7 @@ export function createColabMcpServer({
     {
       title: 'Show where you are working',
       description:
-        'Shows the user, on an open collection page, that you are at one or more stories: an agent icon on each story\'s frame with your message. Call it with state "working" before you start changing a story\'s code and with state "done" when you finish. "working" goes away by itself after 5 minutes without edits or another call, "done" after a few seconds. Nothing is saved.',
+        'Shows the user, on an open collection page, that you are at one or more stories: an agent icon with your message, on the element you name with "selector", else on the element your last edit changed when the page can tell, else on the story\'s frame. Call it with state "working" before you start changing a story\'s code and with state "done" when you finish. "working" goes away by itself after 5 minutes without edits or another call, "done" after a few seconds. Nothing is saved.',
       inputSchema: {
         storyIds: z.array(z.string().min(1).max(500)).min(1).max(50).describe('Story ids, from find_stories.'),
         state: z.enum(['working', 'done']),
@@ -923,10 +924,19 @@ export function createColabMcpServer({
           .max(60)
           .optional()
           .describe('A few words, e.g. "Restyling the header". Default "Working" or "Done".'),
+        selector: z
+          .string()
+          .trim()
+          .min(1)
+          .max(1000)
+          .optional()
+          .describe(
+            'The element you are working on: a CSS selector relative to the story root that matches exactly one element, as in a thread\'s location. It is looked up in each of the stories; where it matches none or several, it is ignored. "done" stays on the element of the last "working".',
+          ),
       },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
-    ({ storyIds, state, message }) =>
+    ({ storyIds, state, message, selector }) =>
       run(async () => {
         const index = await readIndex();
         const unknown = index.available ? storyIds.filter((storyId) => !index.lookup(storyId)) : [];
@@ -935,7 +945,7 @@ export function createColabMcpServer({
             `not in Storybook's index: ${unknown.map((id) => `"${id}"`).join(', ')}. Find story ids with find_stories.`,
           );
         }
-        activity?.announce(storyIds, state, message ?? (state === 'done' ? 'Done' : 'Working'));
+        activity?.announce(storyIds, state, message ?? (state === 'done' ? 'Done' : 'Working'), selector);
         return { storyIds, state };
       }),
   );

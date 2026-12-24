@@ -10,7 +10,7 @@ People review your work on a CoLab collection page, often long after you did it.
 ## While you work
 
 1. Find the stories you are about to change with `find_stories`.
-2. Call `show_presence` with their ids, `state: "working"` and a few words on what you are doing. The user sees you at those frames.
+2. Call `show_presence` with their ids, `state: "working"` and a few words on what you are doing. When the work is on one element, add its `selector`, relative to the story root (a thread's `location` has one): the user then sees you at that element, not only at the story. Call it again when you move to another element.
 3. When you finish them, call `show_presence` with `state: "done"`.
 
 ## Before you finish

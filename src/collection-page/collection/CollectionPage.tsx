@@ -160,7 +160,7 @@ import { replyDraftsFor } from '../comments/reply-drafts';
 import { openThreadOrder, stepThread } from '../comments/thread-list';
 import { type Draft, isTyping, useCommentModeKeys, useThreads } from '../comments/use-threads';
 import { isCollectionParked, onCollectionShown, useParked } from '../parked';
-import { AgentPresenceBadge } from '../frame/AgentPresenceBadge';
+import { AgentPresenceBadge, StoryIframe } from '../frame/AgentPresenceBadge';
 import { frameSizeKey, readFrameSize, rememberFrameSize } from '../frame/frame-size';
 import { storyFrameUrl } from '../frame/frame-url';
 import { currentPhoto, OverviewScope, useOverview, overviewFrame } from '../frame/atlas';
@@ -648,6 +648,8 @@ const CollectionItem = memo(function CollectionItem({
   const [previewHeight, setPreviewHeight] = useState<number | null>(null);
   const [natural, setNatural] = useState<number | undefined>(undefined);
   const height = storyBodyHeight(item.height, natural ?? frame.estimatedHeight);
+  // The story's document while the agent is at it, to find the element it is changing.
+  const [agentFrame, setAgentFrame] = useState<HTMLIFrameElement | null>(null);
   const controlScale = React.useContext(ControlScaleContext);
   const protectScale =
     live === true ||
@@ -787,27 +789,30 @@ const CollectionItem = memo(function CollectionItem({
         activeComment={!!openThread || !!draft || moving}
         parkOverview={parked && !!document.querySelector('meta[name="colab-fit"]')}
         overlay={(frame) => (
-          <FrameComments
-            itemId={item.id}
-            storyId={item.storyId}
-            storyName={titles.short}
-            parked={parked}
-            still={frame.still}
-            renderKey={frame.renderKey}
-            iframe={parked ? null : frame.iframe}
-            status={frame.status}
-            live={frame.live}
-            threads={threads}
-            showAnnotations={commentMode || inspecting || frame.guided || !!draft?.agent}
-            mode={(commentMode || inspecting) && !readOnly}
-            inspection={
-              readOnly || commentMode ? undefined : inspecting ? 'inspect' : frame.live ? undefined : 'select'
-            }
-            draft={draft}
-            openId={openThread}
-            reveal={reveal}
-            actions={commentActions}
-          />
+          <>
+            {presence && <StoryIframe iframe={parked ? null : frame.iframe} onChange={setAgentFrame} />}
+            <FrameComments
+              itemId={item.id}
+              storyId={item.storyId}
+              storyName={titles.short}
+              parked={parked}
+              still={frame.still}
+              renderKey={frame.renderKey}
+              iframe={parked ? null : frame.iframe}
+              status={frame.status}
+              live={frame.live}
+              threads={threads}
+              showAnnotations={commentMode || inspecting || frame.guided || !!draft?.agent}
+              mode={(commentMode || inspecting) && !readOnly}
+              inspection={
+                readOnly || commentMode ? undefined : inspecting ? 'inspect' : frame.live ? undefined : 'select'
+              }
+              draft={draft}
+              openId={openThread}
+              reveal={reveal}
+              actions={commentActions}
+            />
+          </>
         )}
         headerActions={
           <>
@@ -935,7 +940,14 @@ const CollectionItem = memo(function CollectionItem({
           />
         </>
       )}
-      {presence && <AgentPresenceBadge state={presence.state} label={presence.label} />}
+      {presence && (
+        <AgentPresenceBadge
+          state={presence.state}
+          label={presence.label}
+          selector={presence.selector}
+          iframe={agentFrame}
+        />
+      )}
     </Item>
   );
 });

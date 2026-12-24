@@ -453,7 +453,7 @@ The server has 19 tools:
 | `reply_to_thread`          | Adds a reply written by the agent. Does not change the thread's status.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `resolve_thread`           | Marks a thread resolved. Resolving a resolved thread changes nothing and keeps its original `resolvedAt`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `reopen_thread`            | Marks a resolved thread open again.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| `show_presence`            | Shows the user that the agent is at one or more stories (`storyIds`), with `state` (`working` or `done`) and an optional short `message`. Nothing is saved.                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `show_presence`            | Shows the user that the agent is at one or more stories (`storyIds`), with `state` (`working` or `done`), an optional short `message` and an optional `selector` for the element it is working on. Nothing is saved.                                                                                                                                                                                                                                                                                                                                                     |
 | `list_uncommented_changes` | Story files whose stories are in a collection and changed while the agent was working, since it last commented on them.                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 
 - Every result that names a collection includes its link (`url`), built from the address the agent connected to.
@@ -464,7 +464,7 @@ The server has 19 tools:
 
 ### See where the agent is working
 
-While an agent changes a story's code, an icon shows on that story's frame on the canvas, with what the agent is doing ("Editing", or its own message) and a check when it says it is done. It is only in the dev server's memory and never in a collection file.
+While an agent changes a story's code, an icon shows on that story on the canvas, with what the agent is doing ("Editing", or its own message) and a check when it says it is done. It is only in the dev server's memory and never in a collection file.
 
 It comes from two places:
 
@@ -472,6 +472,22 @@ It comes from two places:
 - **Hot updates.** When a file changes, the addon follows its imports to the nearest story files and shows the agent on their stories for 20 seconds. If more than five story files are equally near (a theme or token file), it shows nothing.
 
 A hot update does not say who saved the file. An edit counts as the agent's only within 30 minutes of its last CoLab tool call or [hook](#have-the-agent-comment-on-its-changes), and until its turn ends if you use the hook. A file you save yourself in that time shows as the agent's. An edit to a story that has not been loaded in the browser since Storybook started may not show, unless you edit the story file itself.
+
+**The icon is on the element the agent is changing**, when that is known. In this order:
+
+1. The element the agent named: the `selector` it gave `show_presence`, or the element its comment is on. It has to match exactly one element in the story.
+2. The element its last edit changed. The page compares the story as it first renders before and after the edit, or finds what the changed CSS rules match. Several changed elements count as the nearest element around them.
+3. Otherwise the icon is at the frame's top left corner.
+
+It stays in the part of the frame that is on screen. If the element is out of view, the icon waits at the edge nearest to it, with an arrow.
+
+An edit can only be placed once it has rendered, so until then the icon is at the frame or at the edit before it. An edit can't be placed when:
+
+- the preview is paused, because the story reloads instead of updating;
+- it changes something that shows only after the first render, such as loaded data, or outside the story's root, such as a dialog in a portal;
+- it changes nothing in the markup or in a matching CSS rule, such as an event handler, a colour variable on `:root` or a stylesheet that Vite does not serve.
+
+A story that renders differently every time, such as one with a clock, can show the icon on the part that varies. An agent that gives a `selector` avoids all of this.
 
 ### Have the agent comment on its changes
 
