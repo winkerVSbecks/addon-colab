@@ -39,6 +39,10 @@ export async function verifyCard({ page, preview, guide }) {
     { width: 1440, height: 900 },
     { width: 1000, height: 420 },
   ]) {
+    // Beside the thread sidebar the short canvas is too small to clear everything: the
+    // thread, the pin and the target stay clear, and the header and zoom panel may not.
+    const mayCover = viewport.width < 1100 ? ['header', 'controls'] : [];
+    const covered = async (id) => (await covers(preview, id)).filter((name) => !mayCover.includes(name));
     await page.setViewportSize(viewport);
     await page.goto(COLLECTION_URL);
     await waitForCollection(page, 1);
@@ -46,8 +50,7 @@ export async function verifyCard({ page, preview, guide }) {
       const ids = rows.map((r) => 'pin-' + r).join(',');
       const result = await guide('tour', 'collection', i ? 'next' : 'show', ids, i ? '' : 'pin-' + row);
       assert.equal(result.ok, true, JSON.stringify(result));
-      const covered = await covers(preview, 'pin-' + row);
-      assert.deepEqual(covered, [], `${viewport.width}x${viewport.height} stop ${row}`);
+      assert.deepEqual(await covered('pin-' + row), [], `${viewport.width}x${viewport.height} stop ${row}`);
     }
     // Panning the target under the card moves the card, once the view settles.
     await preview.locator('[data-colab-canvas]').evaluate((canvas) => {
@@ -63,7 +66,7 @@ export async function verifyCard({ page, preview, guide }) {
       );
     });
     await page.waitForTimeout(500);
-    assert.deepEqual(await covers(preview, 'pin-' + rows.at(-1)), [], `${viewport.width}x${viewport.height} panned`);
+    assert.deepEqual(await covered('pin-' + rows.at(-1)), [], `${viewport.width}x${viewport.height} panned`);
   }
   const look = () =>
     preview.locator('[data-colab-tour]').evaluate((card) => {
@@ -103,6 +106,7 @@ function covers(preview, pinId) {
     const found = Object.entries({
       target,
       pin: canvas.querySelector(`[data-colab-pin="${pinId}"]`),
+      thread: canvas.ownerDocument.querySelector(`[data-colab-discussion="${pinId}"]`),
       header: target.closest('[data-story-frame]').querySelector(':scope > header'),
       controls: canvas.querySelector('[data-colab-canvas-controls]'),
     })
