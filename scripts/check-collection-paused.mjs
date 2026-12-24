@@ -140,8 +140,12 @@ const picker = await context.newCDPSession(page);
 await picker.send('DOM.enable');
 await picker.send('DOM.getDocument', { depth: 0 });
 const reducedView = await canvasView();
+const scaled = page.frameLocator('#storybook-preview-iframe').locator('iframe[data-story-frame-scaled]');
+check('both visible stories are ready before the first pointer event', (await scaled.count()) === 2);
 for (const pan of [0, 60]) {
   if (pan) {
+    const { body } = await storyElement(page, 'b');
+    await page.mouse.move(body.right + 30, body.top);
     await page.mouse.wheel(0, -pan);
     await page.waitForTimeout(300);
   }
@@ -156,21 +160,33 @@ for (const pan of [0, 60]) {
     ['a', 'button'],
   ]) {
     const { frame, body, element } = await storyElement(page, id, { selector: `#storybook-root ${selector}` });
+    const point = { x: Math.round(element.x), y: Math.round(element.y) };
     check(
       'the iframe origin stays at the clip and its client pixels match the page',
       Math.abs(frame.left - body.left) < 1 && Math.abs(frame.top - body.top) < 1 && Math.abs(frame.scale - 1) < 0.001,
       { frame, body },
     );
-    const point = { x: Math.round(element.x), y: Math.round(element.y) };
-    await page.mouse.move(point.x, point.y);
     const { backendNodeId } = await picker.send('DOM.getNodeForLocation', point);
     const { node } = await picker.send('DOM.describeNode', { backendNodeId });
     check(`a picker hits the ${selector} at 15% after a ${pan}px pan`, node.localName === selector, node.nodeName);
   }
 }
 
+await page.keyboard.down('Control');
+await page.mouse.wheel(0, -100);
+await page.keyboard.up('Control');
+await page.waitForTimeout(300);
+const zoomed = await storyElement(page, 'b', { selector: '#storybook-root header' });
+check(
+  'the adjacent header matches its frame after zoom settles without hovering it',
+  (await canvasView()).zoom > reducedView.zoom &&
+    Math.abs(zoomed.frame.scale - 1) < 0.002 &&
+    Math.abs(zoomed.element.width - (zoomed.body.right - zoomed.body.left)) < 1,
+  zoomed,
+);
+
 // The native picker uses the same iframe-relative coordinates through playback changes.
-for (const zoom of [0.15, 1.204]) {
+for (const zoom of [0.15, 0.75, 1, 1.204, 1.5]) {
   const tab = await context.newPage();
   await tab.addInitScript(
     ({ id, zoom }) => {
@@ -180,17 +196,12 @@ for (const zoom of [0.15, 1.204]) {
   );
   page = await open(tab);
   const preview = page.frameLocator('#storybook-preview-iframe');
-  await preview.locator('body').evaluate((body) => {
-    const meta = body.ownerDocument.createElement('meta');
-    meta.name = 'colab-native-picker';
-    body.ownerDocument.head.append(meta);
-  });
   const item = preview.locator('[data-colab-item="b"]');
   const before = await canvasView();
   for (const live of [true, false]) {
     await item.locator('[data-story-frame-live-toggle]').evaluate((button) => button.click());
     const state = live ? '[data-story-frame-live]' : ':not([data-story-frame-live])';
-    const frame = item.locator(`[data-story-frame-status="ready"]${state} iframe[data-story-frame-scaled]`);
+    const frame = item.locator(`[data-story-frame-status="ready"]${state} iframe[data-story-frame-iframe]`);
     await frame.waitFor({ timeout: 15000 });
     const bounds = await frame.evaluate((iframe) => {
       const header = iframe.contentDocument.querySelector('header');
@@ -214,6 +225,7 @@ for (const zoom of [0.15, 1.204]) {
       (iframe) => iframe.contentDocument.querySelector('header button').dataset.clicked,
     );
     check('only Live delivers the click to the button', (clicked === 'yes') === live, { live, clicked });
+    await page.mouse.move(10, 10);
     check('playback keeps the camera', JSON.stringify(before) === JSON.stringify(await canvasView()));
   }
   await tab.close();

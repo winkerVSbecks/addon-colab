@@ -1,9 +1,10 @@
 import { expect, test } from 'vitest';
 
-import { CANVAS_MOVED_EVENT } from '../comments/frame-geometry';
+import { CANVAS_ZOOM_SETTLED_EVENT } from '../comments/frame-geometry';
 import { hitStory } from '../comments/story-dom';
 import { measureNaturalStoryHeight } from './frame-url';
 import { openPausedFrame } from './paused-frame';
+import { syncPickerScale } from './picker-scale';
 
 function story(canvas: HTMLElement, left: number) {
   const body = canvas.appendChild(document.createElement('div'));
@@ -23,7 +24,12 @@ function story(canvas: HTMLElement, left: number) {
   </style><body class="sb-show-main"><div id="storybook-root"><h1>A heading that wraps onto two lines</h1><button>OK</button></div>
   <aside>Fixed</aside>`);
   doc.close();
-  const close = openPausedFrame(iframe, doc);
+  const closePaused = openPausedFrame(iframe, doc);
+  const stop = syncPickerScale(iframe, doc);
+  const close = () => {
+    stop();
+    closePaused();
+  };
   return { body, iframe, doc, close };
 }
 
@@ -49,7 +55,7 @@ test('a picker adding child bounds to the iframe origin sees the painted story a
       for (const pan of [20, 85]) {
         canvas.style.transform = `translate(${pan}px, ${pan}px) scale(${zoom})`;
         canvas.style.setProperty('--colab-unzoom', String(1 / zoom));
-        canvas.dispatchEvent(new Event(CANVAS_MOVED_EVENT));
+        canvas.dispatchEvent(new Event(CANVAS_ZOOM_SETTLED_EVENT));
         await new Promise(requestAnimationFrame);
         for (const { body, iframe, doc, element, original } of samples) {
           const frame = iframe.getBoundingClientRect();
@@ -96,7 +102,7 @@ test('keeps the document scroll position and fixed controls', async () => {
     const top = button.getBoundingClientRect().top;
     const bottom = fixed.getBoundingClientRect().bottom;
     canvas.style.setProperty('--colab-unzoom', '2');
-    canvas.dispatchEvent(new Event(CANVAS_MOVED_EVENT));
+    canvas.dispatchEvent(new Event(CANVAS_ZOOM_SETTLED_EVENT));
     await new Promise(requestAnimationFrame);
     expect(doc.documentElement.scrollHeight).toBe(height);
     expect(win.scrollY).toBe(100);
@@ -107,7 +113,7 @@ test('keeps the document scroll position and fixed controls', async () => {
     expect(button.getBoundingClientRect().top).toBeCloseTo((top - 50) / 2);
     expect(fixed.getBoundingClientRect().bottom).toBeCloseTo(bottom / 2);
     close();
-    canvas.dispatchEvent(new Event(CANVAS_MOVED_EVENT));
+    canvas.dispatchEvent(new Event(CANVAS_ZOOM_SETTLED_EVENT));
     expect(iframe.style.scale).toBe('');
     expect(button.getBoundingClientRect().top).toBeCloseTo(top - 50);
     expect(fixed.getBoundingClientRect().bottom).toBeCloseTo(bottom);
@@ -125,7 +131,7 @@ test('leaves a transformed document root under author control', () => {
     doc.documentElement.style.transform = 'rotate(1deg)';
     const before = doc.querySelector('h1')!.getBoundingClientRect();
     canvas.style.setProperty('--colab-unzoom', '2');
-    canvas.dispatchEvent(new Event(CANVAS_MOVED_EVENT));
+    canvas.dispatchEvent(new Event(CANVAS_ZOOM_SETTLED_EVENT));
     expect(iframe.style.scale).toBe('');
     expect(doc.querySelector('h1')!.getBoundingClientRect().toJSON()).toEqual(before.toJSON());
   } finally {
@@ -134,9 +140,7 @@ test('leaves a transformed document root under author control', () => {
   }
 });
 
-test('opted-in enlarged previews expose the right and bottom edges without rewrapping', async () => {
-  const meta = document.head.appendChild(document.createElement('meta'));
-  meta.name = 'colab-native-picker';
+test('enlarged previews expose the right and bottom edges without rewrapping', async () => {
   const canvas = document.body.appendChild(document.createElement('div'));
   canvas.dataset.colabCanvas = '';
   canvas.style.cssText = 'position:fixed;inset:0;transform-origin:0 0';
@@ -148,7 +152,7 @@ test('opted-in enlarged previews expose the right and bottom edges without rewra
     for (const zoom of [1.146, 1.542, 1.5, 2, 0.5, 1.15, 1]) {
       canvas.style.transform = `scale(${zoom})`;
       canvas.style.setProperty('--colab-unzoom', String(1 / zoom));
-      canvas.dispatchEvent(new Event(CANVAS_MOVED_EVENT));
+      canvas.dispatchEvent(new Event(CANVAS_ZOOM_SETTLED_EVENT));
       await new Promise(requestAnimationFrame);
       expect(measureNaturalStoryHeight(doc, iframe)).toBe(before);
       const rect = heading.getBoundingClientRect();
@@ -167,12 +171,78 @@ test('opted-in enlarged previews expose the right and bottom edges without rewra
     const responsive = doc.head.appendChild(doc.createElement('style'));
     responsive.textContent = '@media (min-width:500px) { h1 {display:none} }';
     canvas.style.setProperty('--colab-unzoom', '0.5');
-    canvas.dispatchEvent(new Event(CANVAS_MOVED_EVENT));
+    canvas.dispatchEvent(new Event(CANVAS_ZOOM_SETTLED_EVENT));
     expect(heading.offsetHeight).toBe(80);
     expect(doc.defaultView!.innerWidth).toBe(480);
   } finally {
     close();
     canvas.remove();
-    meta.remove();
+  }
+});
+
+test('enlarging a story with a nested scroller keeps its original viewport', () => {
+  const canvas = document.body.appendChild(document.createElement('div'));
+  canvas.dataset.colabCanvas = '';
+  const { doc, iframe, close } = story(canvas, 0);
+  try {
+    const panel = doc.querySelector('h1')!;
+    panel.style.cssText = 'height:20px;overflow:auto';
+    expect(panel.scrollHeight).toBeGreaterThan(panel.clientHeight);
+    canvas.style.setProperty('--colab-unzoom', '0.8');
+    canvas.dispatchEvent(new Event(CANVAS_ZOOM_SETTLED_EVENT));
+    expect(iframe.style.scale).toBe('');
+    expect(doc.defaultView!.innerWidth).toBe(480);
+  } finally {
+    close();
+    canvas.remove();
+  }
+});
+
+test('returns to the authored viewport when JavaScript reacts to a breakpoint', async () => {
+  const canvas = document.body.appendChild(document.createElement('div'));
+  canvas.dataset.colabCanvas = '';
+  const { doc, iframe, close } = story(canvas, 0);
+  const win = doc.defaultView!;
+  const media = win.matchMedia('(min-width: 600px)');
+  const heading = doc.querySelector('h1')!;
+  const render = () => {
+    heading.textContent = media.matches ? 'Desktop' : 'Mobile';
+  };
+  render();
+  media.addEventListener('change', render);
+  try {
+    canvas.style.setProperty('--colab-unzoom', String(1 / 1.5));
+    canvas.dispatchEvent(new Event(CANVAS_ZOOM_SETTLED_EVENT));
+    for (let i = 0; i < 4; i++) await new Promise(requestAnimationFrame);
+    expect(win.innerWidth).toBe(480);
+    expect(media.matches).toBe(false);
+    expect(heading.textContent).toBe('Mobile');
+    expect(iframe.style.scale).toBe('');
+  } finally {
+    media.removeEventListener('change', render);
+    close();
+    canvas.remove();
+  }
+});
+
+test('rechecks a frozen preview after a nested scroller appears', () => {
+  const canvas = document.body.appendChild(document.createElement('div'));
+  canvas.dataset.colabCanvas = '';
+  const { doc, iframe, close } = story(canvas, 0);
+  const zoom = (value: number) => {
+    canvas.style.setProperty('--colab-unzoom', String(1 / value));
+    canvas.dispatchEvent(new Event(CANVAS_ZOOM_SETTLED_EVENT));
+  };
+  try {
+    zoom(1.5);
+    expect(doc.defaultView!.innerWidth).toBe(720);
+    zoom(1);
+    doc.querySelector('h1')!.style.cssText = 'height:20px;overflow:auto';
+    zoom(1.5);
+    expect(doc.defaultView!.innerWidth).toBe(480);
+    expect(iframe.style.scale).toBe('');
+  } finally {
+    close();
+    canvas.remove();
   }
 });

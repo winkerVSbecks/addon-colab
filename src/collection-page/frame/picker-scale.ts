@@ -1,5 +1,5 @@
-import { nativePicking, watchPickerBreakpoints } from './native-picker';
-import { CANVAS_MOVED_EVENT } from '../comments/frame-geometry';
+import { viewportCheck, watchViewportResponse } from './native-picker';
+import { CANVAS_ZOOM_SETTLED_EVENT } from '../comments/frame-geometry';
 
 // A native picker adds a child client rect to the iframe origin without applying
 // the canvas transform. Move the scale across that boundary and keep the story
@@ -46,9 +46,10 @@ export function syncPickerScale(iframe: HTMLIFrameElement, doc: Document): () =>
 
   const style = doc.createElement('style');
   const html = doc.documentElement;
-  const enlarge = nativePicking(iframe.ownerDocument);
+  const viewport = viewportCheck(iframe, doc, style);
+  let stopResponse: (() => void) | undefined;
+  let responsive = false;
   let unchanged: (() => boolean) | undefined;
-  let previousInverse = 0;
   let layoutWidth = 0;
   const restoreSize = () => {
     iframe.style.removeProperty('width');
@@ -77,6 +78,8 @@ export function syncPickerScale(iframe: HTMLIFrameElement, doc: Document): () =>
   };
 
   const reset = () => {
+    stopResponse?.();
+    stopResponse = undefined;
     if (pickerScale(doc) > 1) restoreSize();
     unchanged = undefined;
     if (!scales.delete(doc)) return;
@@ -91,14 +94,15 @@ export function syncPickerScale(iframe: HTMLIFrameElement, doc: Document): () =>
 
   const sync = () => {
     const inverse = Number(canvas.style.getPropertyValue('--colab-unzoom'));
-    if (previousInverse === inverse) return;
-    previousInverse = inverse;
-    if (!Number.isFinite(inverse) || inverse <= 0 || inverse === 1 || (inverse < 1 && !enlarge)) return reset();
+    if (!Number.isFinite(inverse) || inverse <= 0 || inverse === 1) return reset();
     const scale = 1 / inverse;
+    if (pickerScale(doc) === scale) return;
+    stopResponse?.();
     if (scale > 1 && pickerScale(doc) <= 1) {
+      if (responsive) return reset();
       if (iframe.style.width || iframe.style.height || win.scrollX || win.scrollY) return reset();
       layoutWidth = iframe.clientWidth;
-      unchanged = watchPickerBreakpoints(doc);
+      unchanged = viewport.prepare();
       if (!unchanged || !layoutWidth) return reset();
     }
     if (!scales.has(doc)) {
@@ -140,13 +144,18 @@ export function syncPickerScale(iframe: HTMLIFrameElement, doc: Document): () =>
       rootStyle.width = layoutWidth + 'px';
       rootStyle.height = inverse * 100 + '%';
       iframe.style.width = iframe.style.height = scale * 100 + '%';
-      if (!unchanged?.()) reset();
+      if (!unchanged?.()) return reset();
+      stopResponse = watchViewportResponse(doc, () => {
+        responsive = true;
+        reset();
+      });
     }
   };
   sync();
-  canvas.addEventListener(CANVAS_MOVED_EVENT, sync);
+  canvas.addEventListener(CANVAS_ZOOM_SETTLED_EVENT, sync);
   return () => {
-    canvas.removeEventListener(CANVAS_MOVED_EVENT, sync);
+    canvas.removeEventListener(CANVAS_ZOOM_SETTLED_EVENT, sync);
+    viewport.dispose();
     reset();
   };
 }

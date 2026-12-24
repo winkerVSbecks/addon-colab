@@ -56,16 +56,11 @@ try {
         async (route) => {
           const frame = route.request().frame();
           if (new URL(frame.url()).searchParams.get('id')?.startsWith('colab-collection-'))
-            await frame.evaluate((native) => {
+            await frame.evaluate(() => {
               const meta = document.createElement('meta');
               meta.name = 'colab-fit';
               document.head.append(meta);
-              if (native) {
-                const picker = document.createElement('meta');
-                picker.name = 'colab-native-picker';
-                document.head.append(picker);
-              }
-            }, scenario === 'native');
+            });
           await route.continue();
         },
       );
@@ -96,12 +91,7 @@ try {
       await photo.waitFor();
       if (scenario === 'comments' || scenario === 'native') {
         const rect = await photo.boundingBox();
-        if (scenario === 'comments') {
-          await page.mouse.move(rect.x + 100, rect.y + 225);
-          await page.waitForTimeout(350);
-          assert.equal(await f.locator('iframe[data-story-frame-iframe]').count(), 0);
-          await f.locator('[data-colab-comments-toggle]').click();
-        }
+        if (scenario === 'comments') await f.locator('[data-colab-comments-toggle]').click();
         await page.mouse.move(rect.x + 100, rect.y + 225);
         await page.mouse.move(rect.x - 15, rect.y);
         await page.waitForTimeout(350);
@@ -123,6 +113,12 @@ try {
           const { node } = await cdp.send('DOM.describeNode', { backendNodeId: hit.backendNodeId });
           assert.ok(node.attributes?.includes('chart'), node.nodeName);
         }
+        // A brief trip over the edge reuses the already rendered document.
+        const loaded = await child.elementHandle();
+        await page.mouse.move(rect.x - 15, rect.y);
+        await page.mouse.move(rect.x + 100, rect.y + 225);
+        await page.waitForTimeout(300);
+        assert.equal(await loaded.evaluate((iframe) => iframe.isConnected), true);
         await page.mouse.move(rect.x - 15, rect.y);
         await photo.waitFor();
         await child.waitFor({ state: 'detached' });

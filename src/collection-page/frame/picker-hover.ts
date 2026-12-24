@@ -11,15 +11,27 @@ export function usePickerHover(ref: RefObject<HTMLElement>, enabled: boolean, ke
     const canvas = body && body.closest('[data-colab-canvas]');
     if (!body || !canvas) return;
     let timer: number | undefined;
-    const cancel = () => window.clearTimeout(timer);
-    const leave = () => {
+    const cancel = () => {
+      window.clearTimeout(timer);
+      canvas.removeEventListener(CANVAS_MOVED_EVENT, cancel);
+    };
+    const release = () => {
       cancel();
       setHovered(false);
+    };
+    const leave = () => {
+      // Cancel pending work immediately. Reuse an already loaded document
+      // when the pointer briefly crosses the frame edge.
+      if (!body.querySelector('iframe[data-story-frame-open]')) return release();
+      cancel();
+      timer = window.setTimeout(release, 150);
     };
     const move = (event: PointerEvent) => {
       cancel();
       if (event.buttons || event.pointerType === 'touch' || !currentPhoto(body)) return;
+      canvas.addEventListener(CANVAS_MOVED_EVENT, cancel);
       timer = window.setTimeout(() => {
+        cancel();
         if (!body.matches(':hover') || !currentPhoto(body)) return;
         if (
           canvas.matches('[data-panning],[data-interacting],[data-selecting],[data-space],[data-colab-camera-moving]')
@@ -28,16 +40,16 @@ export function usePickerHover(ref: RefObject<HTMLElement>, enabled: boolean, ke
         setHovered(true);
       }, 200);
     };
+    body.addEventListener('pointerenter', cancel);
     body.addEventListener('pointermove', move);
     body.addEventListener('pointerdown', cancel);
     body.addEventListener('pointerleave', leave);
-    canvas.addEventListener(CANVAS_MOVED_EVENT, cancel);
     return () => {
-      leave();
+      release();
+      body.removeEventListener('pointerenter', cancel);
       body.removeEventListener('pointermove', move);
       body.removeEventListener('pointerdown', cancel);
       body.removeEventListener('pointerleave', leave);
-      canvas.removeEventListener(CANVAS_MOVED_EVENT, cancel);
     };
   }, [enabled, key, ref]);
   return enabled && hovered;

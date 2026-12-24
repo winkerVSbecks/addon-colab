@@ -20,6 +20,7 @@ export interface LoadHandle {
 export interface LoadQueue {
   enqueue: (start: () => void, yieldPassive?: () => void) => LoadHandle;
   hold: (ms: number, onSettled?: () => void) => void;
+  whenSettled: (callback: () => void) => void;
   cancelSettled: (callback: () => void) => void;
   stats: () => { active: number; queued: number };
 }
@@ -100,6 +101,10 @@ export function createLoadQueue({
         for (const settle of callbacks) settle();
         drain();
       }, ms);
+    },
+    whenSettled(callback) {
+      if (holdTimer === undefined) callback();
+      else settling.add(callback);
     },
     cancelSettled: (callback) => void settling.delete(callback),
     stats: () => ({ active: active.size, queued: queue.length }),
