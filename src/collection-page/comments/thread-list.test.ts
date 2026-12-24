@@ -131,6 +131,10 @@ describe('next and previous open thread', () => {
     expect(order).toEqual(['collection1', 'a1', 'a2', 'b1', 'gone1']);
   });
 
+  it('leaves out threads without a pin when asked', () => {
+    expect(openThreadOrder(threads, items, true)).toEqual(['a1', 'a2', 'b1']);
+  });
+
   it('steps and wraps', () => {
     expect(stepThread(order, 'a1', 1)).toBe('a2');
     expect(stepThread(order, 'a1', -1)).toBe('collection1');

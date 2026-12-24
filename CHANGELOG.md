@@ -4,6 +4,14 @@ All notable changes to `storybook-addon-colab` are recorded here. The format fol
 
 ## [Unreleased]
 
+### Added
+
+- **Comments without the sidebar.** The collection toolbar has a button for the thread sidebar next to **Comments**. Close the sidebar and pins, comment mode and the open thread stay: read, reply, resolve and re-pin at the pin. <kbd>J</kbd> and <kbd>K</kbd> then go between the open threads that have pins. The choice is remembered in your browser for every collection. See [The thread sidebar](https://github.com/winkerVSbecks/addon-colab#the-thread-sidebar).
+
+### Changed
+
+- **The sidebar's close button only closes the sidebar.** It used to turn Comments off too. Press **Comments**, <kbd>C</kbd> or <kbd>Esc</kbd> for that.
+
 ## [0.7.0] - 2026-12-23
 
 ### Added

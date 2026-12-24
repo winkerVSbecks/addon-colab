@@ -120,7 +120,7 @@ try {
   await row('spacing').click();
   await open('spacing');
   assert.equal(await reply.inputValue(), 'Keep this reply');
-  await f.locator('[data-colab-thread-sidebar-collapse]').click();
+  await f.locator('[data-colab-comments-toggle]').click();
   await f.locator('[data-colab-comments-toggle]').click();
   await row('spacing').click();
   await open('spacing');

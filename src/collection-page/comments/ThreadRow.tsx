@@ -8,7 +8,7 @@ import { NonModalPopover } from './NonModalPopover';
 import { SparkleIcon } from './SparkleIcon';
 import { describeTarget, timeAgo } from './comment-pins';
 import { repliesLabel, spokenExcerpt, waitingBadge } from './thread-list';
-import { authorLabel, handleComposerKey, isResolveKey, lengthHint } from './thread-ui';
+import { authorLabel, handleComposerKey, isResolveKey, lengthHint, useMinuteTick } from './thread-ui';
 
 const Card = styled.li(({ theme }) => ({
   position: 'relative',
@@ -475,33 +475,11 @@ interface RowProps {
   drafts: ReplyDrafts;
   onReply: (id: string, text: string, replyId: string) => Promise<boolean>;
 }
-export function ThreadRow({
-  thread,
-  about,
-  lead,
-  leadLabel,
-  note,
-  extra,
-  expanded,
-  pin,
-  readOnly,
-  onToggle,
-  onStatus,
-  drafts,
-  onReply,
-}: RowProps) {
-  const reply = useReply(thread, drafts, onReply);
+/** Resolve or Reopen: its button, and `R` for whatever contains it. */
+function useStatus(thread: Thread, readOnly: boolean, onStatus: RowProps['onStatus']) {
   const [saving, setSaving] = useState(false);
-  const [showAll, setShowAll] = useState(false);
-  const row = useRef<HTMLButtonElement>(null);
-  useLayoutEffect(() => {
-    if (!expanded && showAll) setShowAll(false);
-  }, [expanded, showAll]);
   const resolved = thread.status === 'resolved';
-  const count = thread.replies.length;
   const label = resolved ? 'Reopen' : 'Resolve';
-  const badge = waitingBadge(thread);
-  const region = useId();
   const changeStatus = async () => {
     if (saving) return;
     setSaving(true);
@@ -527,21 +505,131 @@ export function ThreadRow({
       {resolved ? 'Resolved' : 'Resolve'}
     </Action>
   );
+  const onKeyDown = (event: React.KeyboardEvent) => {
+    if (!canResolve || !isResolveKey(event.nativeEvent)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    void changeStatus();
+  };
+  return { status, onKeyDown };
+}
+
+interface DiscussionProps {
+  thread: Thread;
+  about: string;
+  pin: HTMLElement;
+  status: React.ReactNode;
+  /** First in the card, such as what to do about a detached pin. */
+  extra?: React.ReactNode;
+  /** Without it the thread can only be read. */
+  reply?: ReplyProps;
+  row: React.RefObject<HTMLButtonElement | null>;
+  onClose: () => void;
+}
+
+/** The whole conversation, in a card at its pin. */
+function Discussion({ thread, about, pin, status, extra, reply, row, onClose }: DiscussionProps) {
   const close = () => {
-    onToggle();
-    pin?.focus({ preventScroll: true });
+    onClose();
+    pin.focus({ preventScroll: true });
   };
   return (
-    <Card
-      data-thread-id={thread.id}
-      data-colab-thread={expanded ? thread.id : undefined}
-      onKeyDown={(event) => {
-        if (!canResolve || !isResolveKey(event.nativeEvent)) return;
-        event.preventDefault();
-        event.stopPropagation();
-        void changeStatus();
+    <NonModalPopover
+      anchor={pin}
+      clip={pin.closest('[data-colab-collection-scroller]')}
+      ariaLabel={'Discussion on ' + about}
+      discussion
+      onClose={(reason, target) => {
+        // The sidebar shows the same thread, so using it or opening and closing it keeps the card.
+        if (reason === 'outside' && target?.closest('[data-colab-thread-sidebar], [data-colab-thread-list-toggle]'))
+          return;
+        onClose();
       }}
     >
+      <Panel data-colab-discussion={thread.id}>
+        <div data-discussion-header="">
+          {status}
+          <Action type="button" style={{ marginLeft: 'auto' }} aria-label="Close thread" onClick={close}>
+            <CrossIcon size={14} />
+          </Action>
+        </div>
+        {extra}
+        <PinMessages thread={thread} />
+        {reply && <Reply {...reply} row={row} popup />}
+      </Panel>
+    </NonModalPopover>
+  );
+}
+
+type PinDiscussionProps = Pick<
+  RowProps,
+  'thread' | 'about' | 'extra' | 'readOnly' | 'onStatus' | 'drafts' | 'onReply'
+> & {
+  pin: HTMLElement;
+  onClose: () => void;
+};
+
+/** The open thread at its pin while the sidebar, whose row otherwise owns the card, is closed. */
+export function PinDiscussion({
+  thread,
+  about,
+  extra,
+  readOnly,
+  onStatus,
+  drafts,
+  onReply,
+  pin,
+  onClose,
+}: PinDiscussionProps) {
+  useMinuteTick();
+  const reply = useReply(thread, drafts, onReply);
+  const { status, onKeyDown } = useStatus(thread, readOnly, onStatus);
+  const row = useRef<HTMLButtonElement>(null);
+  return (
+    // The card is in a portal: its key presses still reach this element.
+    <div style={{ display: 'contents' }} onKeyDown={onKeyDown}>
+      <Discussion
+        thread={thread}
+        about={about}
+        pin={pin}
+        status={status}
+        extra={extra}
+        reply={readOnly ? undefined : reply}
+        row={row}
+        onClose={onClose}
+      />
+    </div>
+  );
+}
+
+export function ThreadRow({
+  thread,
+  about,
+  lead,
+  leadLabel,
+  note,
+  extra,
+  expanded,
+  pin,
+  readOnly,
+  onToggle,
+  onStatus,
+  drafts,
+  onReply,
+}: RowProps) {
+  const reply = useReply(thread, drafts, onReply);
+  const { status, onKeyDown } = useStatus(thread, readOnly, onStatus);
+  const [showAll, setShowAll] = useState(false);
+  const row = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    if (!expanded && showAll) setShowAll(false);
+  }, [expanded, showAll]);
+  const resolved = thread.status === 'resolved';
+  const count = thread.replies.length;
+  const badge = waitingBadge(thread);
+  const region = useId();
+  return (
+    <Card data-thread-id={thread.id} data-colab-thread={expanded ? thread.id : undefined} onKeyDown={onKeyDown}>
       <Row
         ref={row}
         type="button"
@@ -598,27 +686,15 @@ export function ThreadRow({
           <Replies thread={thread} showAll={showAll} toggle={() => setShowAll((v) => !v)} />
           {!readOnly && <Reply {...reply} row={row} />}
           {pin && (
-            <NonModalPopover
-              anchor={pin}
-              clip={pin.closest('[data-colab-collection-scroller]')}
-              ariaLabel={'Discussion on ' + about}
-              discussion
-              onClose={(reason, target) => {
-                if (reason === 'outside' && target?.closest('[data-colab-thread-sidebar]')) return;
-                onToggle();
-              }}
-            >
-              <Panel data-colab-discussion={thread.id}>
-                <div data-discussion-header="">
-                  {status}
-                  <Action type="button" style={{ marginLeft: 'auto' }} aria-label="Close thread" onClick={close}>
-                    <CrossIcon size={14} />
-                  </Action>
-                </div>
-                <PinMessages thread={thread} />
-                {!readOnly && <Reply {...reply} row={row} popup />}
-              </Panel>
-            </NonModalPopover>
+            <Discussion
+              thread={thread}
+              about={about}
+              pin={pin}
+              status={status}
+              reply={readOnly ? undefined : reply}
+              row={row}
+              onClose={onToggle}
+            />
           )}
         </div>
       )}

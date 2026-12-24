@@ -54,7 +54,7 @@ async function open(id = 'shared') {
   await field.waitFor();
 }
 async function leave(count = 1) {
-  await active.locator('[data-colab-thread-sidebar-collapse]').click();
+  await active.locator('[data-colab-comments-toggle]').click();
   for (const id of others.slice(0, count)) await go(id);
   await host('collection').waitFor({ state: 'detached' });
 }

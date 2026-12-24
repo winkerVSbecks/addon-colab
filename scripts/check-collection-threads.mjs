@@ -248,8 +248,9 @@ try {
 
   // ---- The list ---------------------------------------------------------------------------------------
   check(
-    'the bar has one comments control',
-    (await preview.locator('[data-colab-collection-toolbar] [role="switch"]').count()) === 1 &&
+    'the bar has one comments control, and one for the sidebar',
+    (await preview.locator('[data-colab-collection-toolbar] [role="switch"]').count()) === 2 &&
+      (await preview.locator('[data-colab-thread-list-toggle]').count()) === 1 &&
       (await preview.locator('[data-colab-collection-toolbar] [aria-label^="Comments"]').count()) === 1 &&
       (await preview.locator('[data-colab-threads-toggle]').count()) === 0,
   );
@@ -270,8 +271,7 @@ try {
     'the header and the toolbar button count open threads',
     (await preview.locator('[data-colab-thread-total]').getAttribute('data-colab-thread-total')) ===
       String(EXPECTED.open) &&
-      (await toggle.getAttribute('aria-label')) ===
-        `Comments: show threads and comment on stories, ${EXPECTED.open} open`,
+      (await toggle.getAttribute('aria-label')) === `Comments: show pins and comment on stories, ${EXPECTED.open} open`,
   );
   const groups = await page.evaluate(() =>
     [
@@ -636,8 +636,11 @@ try {
   check('and the open conversation was closed', (await openThreadId(page)) === null);
   await preview.locator('[data-colab-thread-sidebar-collapse]').click();
   await waitForCommenting(false);
-  check("the sidebar's close button hides it and leaves comment mode", await commenting(false));
-  await toggle.click();
+  check(
+    "the sidebar's close button hides it and keeps comment mode on",
+    (await commentMode(page)) && !(await sidebarShown()) && (await toggle.getAttribute('aria-checked')) === 'true',
+  );
+  await preview.locator('[data-colab-thread-list-toggle]').click();
   await waitForCommenting(true);
   await page.reload();
   await waitForCollection(page, ITEMS.length);

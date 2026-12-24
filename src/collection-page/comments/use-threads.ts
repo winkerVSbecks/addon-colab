@@ -1,7 +1,7 @@
 /**
  * Thread state for the collection page: which threads there are (the file's, plus ones just started here
- * that the store has not echoed back yet), commenting (`mode`: the thread sidebar shown and comment
- * mode on, always together), the thread being written (the draft), the thread open from its pin, and
+ * that the store has not echoed back yet), commenting (`mode`: pins shown and comment mode on; the
+ * thread sidebar shows with it unless it was closed, `thread-list-setting.ts`), the thread being written (the draft), the thread open from its pin, and
  * the actions, all saved through the collection channel. Opening a thread turns commenting on;
  * turning it off closes the open thread.
  *
@@ -290,7 +290,7 @@ export function useThreads({ collection, channel, onError, readOnly = false }: U
   const resolve = useCallback((threadId: string) => setStatus(threadId, 'resolveThread'), [setStatus]);
   const reopen = useCallback((threadId: string) => setStatus(threadId, 'reopenThread'), [setStatus]);
 
-  /** Opens a thread in the sidebar (turning commenting on), or closes the open one (`null`). */
+  /** Opens a thread (turning commenting on), or closes the open one (`null`). */
   const open = useCallback((threadId: string | null) => {
     if (threadId) setMode(true);
     setOpenId(threadId);
@@ -329,7 +329,7 @@ export function useThreads({ collection, channel, onError, readOnly = false }: U
     threads,
     byItem,
     /**
-     * Commenting: the thread sidebar is shown and a press on a story starts a thread instead of
+     * Commenting: pins are shown and a press on a story starts a thread instead of
      * reaching the story.
      */
     mode,
@@ -342,7 +342,7 @@ export function useThreads({ collection, channel, onError, readOnly = false }: U
     updateDraftAnchor,
     cancelDraft,
     submitDraft,
-    /** The thread shown in the sidebar (and whose pin is marked). */
+    /** The thread shown at its pin, which is marked, and in the sidebar. */
     openId,
     open,
     jump,

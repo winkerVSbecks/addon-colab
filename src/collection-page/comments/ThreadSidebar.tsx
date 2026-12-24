@@ -44,7 +44,7 @@ export interface ThreadSidebarProps {
   onReopen: (threadId: string) => Promise<boolean> | void;
   /** Threads can be read, not answered, resolved or reopened (a static build). */
   readOnly?: boolean;
-  /** Closes the sidebar; on the collection page this also leaves comment mode. */
+  /** Closes the sidebar. On the collection page, pins and the threads at them stay. */
   onCollapse?: () => void;
   initialFilter?: ThreadFilter;
   /** A story's name for headings; Storybook's index by default. */
@@ -67,8 +67,7 @@ export function detachedNote(match: ThreadMatch | undefined): string | undefined
   return undefined;
 }
 
-/** While re-pinning: what to do, and how to stop. */
-const RepinHint = styled.div(({ theme }) => ({
+const Hint = styled.div(({ theme }) => ({
   flex: 'none',
   display: 'flex',
   alignItems: 'center',
@@ -79,7 +78,33 @@ const RepinHint = styled.div(({ theme }) => ({
   fontSize: theme.typography.size.s2 - 1,
   color: theme.textMutedColor,
   boxShadow: `inset 3px 0 ${theme.color.secondary}`,
+  // Over the canvas, while the sidebar is closed.
+  '&[data-floating]': {
+    position: 'absolute',
+    top: 12,
+    left: '50%',
+    transform: 'translateX(-50%)',
+    zIndex: 5,
+    maxWidth: 'calc(100% - 24px)',
+    boxSizing: 'border-box',
+    border: `1px solid ${theme.appBorderColor}`,
+    borderRadius: theme.appBorderRadius,
+    background: theme.background.content,
+    fontFamily: theme.typography.fonts.base,
+  },
 }));
+
+/** While re-pinning: what to do, and how to stop. */
+export function RepinHint({ onCancel, floating = false }: { onCancel?: () => void; floating?: boolean }) {
+  return (
+    <Hint role="status" data-colab-repin-hint="" data-floating={floating ? '' : undefined}>
+      <span>Click the element this comment is about to re-pin it. Esc stops.</span>
+      <Button variant="ghost" size="small" ariaLabel={false} onClick={onCancel}>
+        Cancel
+      </Button>
+    </Hint>
+  );
+}
 
 const Aside = styled.aside(({ theme }) => ({
   position: 'relative',
@@ -230,7 +255,7 @@ function groupTitle(group: ThreadGroup, storyName: (storyId: string) => string):
 }
 
 /** What a thread is about: "button “Log in” in Header / Logged In", a story's name, or the collection. */
-function threadAbout(
+export function threadAbout(
   thread: Thread,
   items: readonly StoryItem[],
   storyName: (storyId: string) => string = defaultStoryName,
@@ -460,8 +485,8 @@ export function ThreadSidebar({
           <Button
             variant="ghost"
             padding="small"
-            ariaLabel="Hide threads and stop commenting"
-            tooltip="Hide threads and stop commenting (Esc)"
+            ariaLabel="Hide the thread sidebar"
+            tooltip="Hide the thread sidebar"
             data-colab-thread-sidebar-collapse=""
             onClick={onCollapse}
           >
@@ -469,14 +494,7 @@ export function ThreadSidebar({
           </Button>
         )}
       </Head>
-      {repinning && (
-        <RepinHint role="status" data-colab-repin-hint="">
-          <span>Click the element this comment is about to re-pin it. Esc stops.</span>
-          <Button variant="ghost" size="small" ariaLabel={false} onClick={onCancelRepin}>
-            Cancel
-          </Button>
-        </RepinHint>
-      )}
+      {repinning && <RepinHint onCancel={onCancelRepin} />}
       <FilterBar
         filter={filter}
         counts={counts}
