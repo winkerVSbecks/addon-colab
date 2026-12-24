@@ -141,6 +141,7 @@ describe('collection CSF stub', () => {
       const mod = await import(/* @vite-ignore */ url);
       const [exportName] = Object.keys(mod).filter((key) => key !== 'default');
       expect(mod.default.id).toBe(collectionMetaId(fileId));
+      expect(mod.default.globals).toEqual({ viewport: { value: '', isRotated: false } });
       expect(mod.default.parameters).toEqual({
         layout: 'fullscreen',
         colabCollection: fileId,
@@ -387,6 +388,7 @@ describe('collection entries in a static build', () => {
     expect(transform('export default {}', broken)!.code).toBe(collectionCsfStub('broken'));
     const code = collectionCsfStub('board', collection);
     const mod = await import(/* @vite-ignore */ `data:text/javascript;base64,${Buffer.from(code).toString('base64')}`);
+    expect(mod.default.globals).toEqual({ viewport: { value: '', isRotated: false } });
     expect(mod.default.parameters).toMatchObject({
       colabCollection: 'board',
       colabPublishedCollection: JSON.parse(serializeCollectionFile(collection)),

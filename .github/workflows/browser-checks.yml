@@ -39,7 +39,7 @@ jobs:
         add agent-presence canvas canvas-repin canvas-width clip-cases comment-handoff comments comments-reload edit external
         frame-geometry frame-links gestures guidance inspect layout live-inspect live-zoom menu new-from-story
         pan-paint paused return select shortcut-focus sidebar-count sidebar-icon story-comments story-marks story-repin
-        story-start tour undo viewport-reflow
+        story-start tour undo viewport-isolation viewport-reflow
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
