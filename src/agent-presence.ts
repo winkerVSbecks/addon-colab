@@ -18,11 +18,21 @@ export interface AgentPresence {
   state: 'working' | 'done';
   /** What it is doing, e.g. "Editing". */
   label: string;
+  /**
+   * The element it is working on, when the agent named one: a CSS selector under the story root. Only good for
+   * the one element it matches; the page looks for the element itself otherwise.
+   */
+  selector?: string;
 }
 
 const isPresence = (value: unknown): value is AgentPresence => {
   const entry = value as Partial<AgentPresence> | null;
-  return !!entry && typeof entry.storyId === 'string' && typeof entry.label === 'string';
+  return (
+    !!entry &&
+    typeof entry.storyId === 'string' &&
+    typeof entry.label === 'string' &&
+    (entry.selector === undefined || typeof entry.selector === 'string')
+  );
 };
 
 /** Asks for the current presence and calls `listener` with it and every later change; returns an unsubscribe. */

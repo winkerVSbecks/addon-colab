@@ -16,7 +16,9 @@ export function useAgentPresence(channel: ChannelLike, enabled: boolean): Readon
         return new Map(
           entries.map((entry) => {
             const known = current.get(entry.storyId);
-            return [entry.storyId, known?.state === entry.state && known.label === entry.label ? known : entry];
+            const same =
+              known?.state === entry.state && known.label === entry.label && known.selector === entry.selector;
+            return [entry.storyId, same ? known : entry];
           }),
         );
       }),

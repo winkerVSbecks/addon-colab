@@ -11,6 +11,7 @@ import { prepareOverview, expire } from './collection-page/frame/atlas';
 import { refreshFrozenFrames, requestFrozenUpdate, updateGeneration } from './collection-page/frame/frozen-update';
 import { rememberLiveFocus } from './collection-page/frame/live-focus';
 import { confirmLiveUpdate, expectLiveUpdate } from './collection-page/frame/live-update';
+import { watchStoryChanges } from './collection-page/frame/story-change';
 import { installEntryReady } from './collection-page/entry-ready';
 import { installPreviewChromeShortcut } from './preview-chrome-shortcut';
 
@@ -77,6 +78,17 @@ if (
   import.meta.hot.on('vite:afterUpdate', (payload) => {
     confirmLiveUpdate(window.frameElement, document, updateGeneration(payload));
   });
+}
+
+// For the agent's icon on the canvas: which element of this story a hot update changed. A paused frame
+// reloads instead, so there is nothing to compare.
+if (
+  typeof window !== 'undefined' &&
+  (globalThis as { CONFIG_TYPE?: string }).CONFIG_TYPE !== 'PRODUCTION' &&
+  window.frameElement?.closest('[data-colab-canvas]') &&
+  new URLSearchParams(location.search).get('freeze') !== 'finished'
+) {
+  watchStoryChanges(window.frameElement, document);
 }
 
 const preview: ProjectAnnotations<Renderer> = {

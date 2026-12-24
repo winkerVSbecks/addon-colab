@@ -3,9 +3,15 @@ import React from 'react';
 import type { Decorator, Meta, StoryObj } from '@storybook/react-vite';
 import { expect, waitFor } from 'storybook/test';
 
-import { AGENT_PRESENCE_CHANGED, AGENT_PRESENCE_REQUEST, encodeAgentPresence } from '../../agent-presence';
+import {
+  AGENT_PRESENCE_CHANGED,
+  AGENT_PRESENCE_REQUEST,
+  type AgentPresence,
+  encodeAgentPresence,
+} from '../../agent-presence';
 import { createCollectionFile } from '../../collection-file';
 import { withLightAndDark } from '../../stories-support';
+import { viewportStorageKey } from '../canvas/canvas-geometry';
 import { CollectionPage } from '../collection/CollectionPage';
 import { AgentPresenceBadge } from './AgentPresenceBadge';
 
@@ -38,24 +44,26 @@ export const LongMessage: Story = {
   args: { label: 'Restyling the header, its avatar and the sign up button' },
 };
 
-/** A collection server that says the agent is at two of the stories as soon as the page asks. */
-const listeners = new Set<(message: string) => void>();
-const withAgent = {
-  emit(event: string) {
-    if (event !== AGENT_PRESENCE_REQUEST) return;
-    const message = encodeAgentPresence([
-      { storyId: 'example-button--primary', state: 'done', label: 'Done' },
-      { storyId: 'example-button--secondary', state: 'working', label: 'Editing' },
-    ]);
-    listeners.forEach((listener) => listener(message));
-  },
-  on(event: string, listener: (message: string) => void) {
-    if (event === AGENT_PRESENCE_CHANGED) listeners.add(listener);
-  },
-  off(event: string, listener: (message: string) => void) {
-    if (event === AGENT_PRESENCE_CHANGED) listeners.delete(listener);
-  },
-};
+/** A collection server that says where the agent is as soon as the page asks. */
+function agentAt(...presence: AgentPresence[]) {
+  const listeners = new Set<(message: string) => void>();
+  return {
+    emit(event: string) {
+      if (event === AGENT_PRESENCE_REQUEST) listeners.forEach((listener) => listener(encodeAgentPresence(presence)));
+    },
+    on(event: string, listener: (message: string) => void) {
+      if (event === AGENT_PRESENCE_CHANGED) listeners.add(listener);
+    },
+    off(event: string, listener: (message: string) => void) {
+      if (event === AGENT_PRESENCE_CHANGED) listeners.delete(listener);
+    },
+  };
+}
+
+const withAgent = agentAt(
+  { storyId: 'example-button--primary', state: 'done', label: 'Done' },
+  { storyId: 'example-button--secondary', state: 'working', label: 'Editing' },
+);
 
 /** On the canvas, only at the stories the agent is on. */
 export const OnTheCanvas: Story = {
@@ -86,5 +94,97 @@ export const OnTheCanvas: Story = {
       expect(at).toHaveLength(2 * pages);
       expect(new Set(at)).toEqual(new Set(['example-button--primary', 'example-button--secondary']));
     });
+  },
+};
+
+const LANDING = 'checks-landing-page--long';
+
+/** A landing page at 100%, scrolled so that its quote is in view and its top is not. */
+const onLandingPage = (selector?: string): Story => {
+  const id = 'agent-on-landing-page';
+  const channel = agentAt({ storyId: LANDING, state: 'working', label: 'Rewording the quote', selector });
+  return {
+    parameters: { layout: 'fullscreen', paneHeight: 420 },
+    beforeEach: () => {
+      sessionStorage.setItem(viewportStorageKey(id), JSON.stringify({ x: 60, y: -1130, zoom: 1 }));
+      return () => sessionStorage.removeItem(viewportStorageKey(id));
+    },
+    render: () => (
+      <CollectionPage
+        channel={channel}
+        collection={{
+          ...createCollectionFile({ id, name: 'Landing page', now: new Date('2026-12-01T09:00:00Z') }),
+          // A saved height, or the frame is too short to be in view (and so to load) before it is measured.
+          items: [{ id: 'landing', storyId: LANDING, position: { x: 0, y: 0 }, height: 2560 }],
+        }}
+      />
+    ),
+  };
+};
+
+/** Each page's badge and canvas on the page, and an element of its story, once the story has rendered. */
+const measure = (canvasElement: HTMLElement, selector: string) =>
+  [...canvasElement.querySelectorAll('[data-colab-canvas]')].map((canvas) => {
+    const badge = canvas.querySelector<HTMLElement>('[data-colab-agent-presence]')!;
+    const iframe = canvas.querySelector<HTMLIFrameElement>('iframe[data-story-frame-iframe]')!;
+    const element = iframe.contentDocument!.querySelector(`#storybook-root ${selector}`)!.getBoundingClientRect();
+    const at = iframe.getBoundingClientRect();
+    return {
+      on: badge.dataset.on,
+      toward: badge.dataset.toward,
+      badge: badge.getBoundingClientRect(),
+      canvas: canvas.getBoundingClientRect(),
+      element: { left: at.left + element.left, top: at.top + element.top, bottom: at.top + element.bottom },
+    };
+  });
+
+const LOADS = { timeout: 10000 };
+
+const expectOnScreen = ({ badge, canvas }: ReturnType<typeof measure>[number]) => {
+  expect(badge.top).toBeGreaterThanOrEqual(canvas.top);
+  expect(badge.bottom).toBeLessThanOrEqual(canvas.bottom);
+};
+
+/** On the element it is changing, in the middle of a long page. */
+export const OnAnElement: Story = {
+  ...onLandingPage('blockquote'),
+  play: async ({ canvasElement }) => {
+    await waitFor(() => {
+      for (const page of measure(canvasElement, 'blockquote')) {
+        expect(page).toMatchObject({ on: 'element', toward: undefined });
+        expectOnScreen(page);
+        // The icon's middle is over the element's left edge, and it stands on its top edge.
+        expect(Math.abs(page.badge.left + 14 - page.element.left)).toBeLessThan(2);
+        expect(Math.abs(page.badge.bottom - page.element.top)).toBeLessThan(12);
+      }
+    }, LOADS);
+  },
+};
+
+/** The element is further down the page: the icon waits at the edge and says which way. */
+export const ElementOutOfView: Story = {
+  ...onLandingPage('.plan-team'),
+  play: async ({ canvasElement }) => {
+    await waitFor(() => {
+      for (const page of measure(canvasElement, '.plan-team')) {
+        expect(page).toMatchObject({ on: 'element', toward: 'down' });
+        expect(page.element.top).toBeGreaterThan(page.canvas.bottom);
+        expectOnScreen(page);
+      }
+    }, LOADS);
+  },
+};
+
+/** No one element (`section` matches three): at the frame, in the part of it that is on screen. */
+export const NoElement: Story = {
+  ...onLandingPage('section'),
+  play: async ({ canvasElement }) => {
+    await waitFor(() => {
+      for (const page of measure(canvasElement, 'h1')) {
+        expect(page).toMatchObject({ on: 'frame', toward: undefined });
+        expect(page.element.bottom).toBeLessThan(page.canvas.top);
+        expectOnScreen(page);
+      }
+    }, LOADS);
   },
 };

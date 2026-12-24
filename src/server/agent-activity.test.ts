@@ -50,6 +50,20 @@ describe('presence', () => {
     expect(activity.presence()).toEqual([]);
   });
 
+  it('says which element the agent named, through edits and until it is done', () => {
+    const selector = 'a.signup';
+    activity.announce(HEADER.storyIds, 'working', 'Restyling', selector);
+    activity.edited('src/Header.tsx', [HEADER]);
+    expect(activity.presence()).toEqual([
+      { storyId: 'header--default', state: 'working', label: 'Restyling', selector },
+    ]);
+    activity.announce(HEADER.storyIds, 'done', 'Done');
+    expect(activity.presence()).toEqual([{ storyId: 'header--default', state: 'done', label: 'Done', selector }]);
+    // New work without a selector is not at the old element.
+    activity.announce(HEADER.storyIds, 'working', 'Working');
+    expect(activity.presence()[0]).not.toHaveProperty('selector');
+  });
+
   it('counts an agent as active for a while after it is heard from, or until its turn ends', () => {
     expect(activity.active()).toBe(false);
     activity.contact();

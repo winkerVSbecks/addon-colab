@@ -7,6 +7,7 @@ All notable changes to `storybook-addon-colab` are recorded here. The format fol
 ### Changed
 
 - **The agent opens the thread it takes you to.** When a coding agent moves the canvas to a comment with local guidance (`colab-guide tour`, `tour-session` or `tour-mcp`), the thread now opens at its pin, with Comments turned on, instead of only outlining the pin. The move is confirmed once the thread is showing, and the tour's card keeps clear of it. A move is refused while you are typing a reply or have an unsent comment on the canvas. See [Walk through pinned comments](https://github.com/winkerVSbecks/addon-colab#walk-through-pinned-comments). ([#114](https://github.com/winkerVSbecks/addon-colab/pull/114))
+- **The agent's icon is on the element it is changing.** It used to sit on the story's frame, out of sight on a page longer than the screen. Now it moves to the element the agent names (the new `selector` of `show_presence`) or is commenting on, or that its last edit to markup or CSS changed. When that element is out of view, the icon waits at the edge of the screen with an arrow. When the element isn't known, the icon stays in the part of the frame that is on screen. See [See where the agent is working](https://github.com/winkerVSbecks/addon-colab#see-where-the-agent-is-working). ([#PRNUM](https://github.com/winkerVSbecks/addon-colab/pull/PRNUM))
 
 ### Fixed
 

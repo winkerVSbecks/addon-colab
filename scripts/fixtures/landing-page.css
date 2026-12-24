@@ -1,0 +1,42 @@
+.landing {
+  font: 16px/1.5 sans-serif;
+  color: #22262b;
+}
+
+.landing > * {
+  padding: 64px 40px;
+}
+
+.hero {
+  height: 480px;
+  background: #eaf4ff;
+}
+
+.features {
+  height: 420px;
+}
+
+.proof {
+  height: 320px;
+  background: #f5f2ec;
+}
+
+.landing blockquote {
+  margin: 60px 0 0;
+  font-size: 22px;
+}
+
+.pricing {
+  height: 700px;
+}
+
+.plan {
+  margin-top: 200px;
+  padding: 16px;
+  border: 1px solid #c8cdd3;
+  border-radius: 6px;
+}
+
+.plan-team {
+  border-color: #0069e0;
+}

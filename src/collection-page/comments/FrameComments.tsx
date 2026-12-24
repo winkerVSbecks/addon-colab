@@ -357,7 +357,7 @@ function pinLabel(thread: Thread, storyName: string, state: PinState, matches?: 
 }
 
 /** Calls `bump` at most once per animation frame. */
-function useFrameThrottle(bump: () => void) {
+export function useFrameThrottle(bump: () => void) {
   const pending = useRef(0);
   useEffect(() => () => cancelAnimationFrame(pending.current), []);
   return useCallback(() => {
@@ -374,7 +374,7 @@ function useFrameThrottle(bump: () => void) {
  * (render, state change, hot reload), its scroll position (the document or any scroller in it), its
  * size, a reload of the iframe, and the size of the frame body.
  */
-function useStoryChanges(iframe: HTMLIFrameElement | null, layer: HTMLElement | null, onChange: () => void) {
+export function useStoryChanges(iframe: HTMLIFrameElement | null, layer: HTMLElement | null, onChange: () => void) {
   const [loads, setLoads] = useState(0);
   useEffect(() => {
     if (!iframe) return;
