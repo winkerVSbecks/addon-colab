@@ -155,6 +155,7 @@ import { RepinHint, ThreadSidebar, detachedNote, threadAbout } from '../comments
 import { PinDiscussion } from '../comments/ThreadRow';
 import { RepinPrompt } from '../comments/RepinPrompt';
 import { setThreadListShown, useThreadListShown } from '../comments/thread-list-setting';
+import type { OpenThreadDetail } from '../../guidance/tour';
 import { replyDraftsFor } from '../comments/reply-drafts';
 import { openThreadOrder, stepThread } from '../comments/thread-list';
 import { type Draft, isTyping, useCommentModeKeys, useThreads } from '../comments/use-threads';
@@ -2112,7 +2113,8 @@ function LoadedPage({
     }
   }, [reveal, openId, openItem, revealed, storyFor, parked]);
 
-  // Let keyboard tours check the current status without exporting thread contents.
+  // Let tours check the current status, and open a thread, without exporting thread contents. The tour
+  // moves the canvas itself, so its thread is opened without a jump.
   useLayoutEffect(() => {
     const page = pageRef.current;
     if (!page?.ownerDocument.querySelector('meta[name="colab-guidance"]')) return;
@@ -2121,9 +2123,23 @@ function LoadedPage({
       if (query && typeof query.id === 'string')
         query.resolved = threadState.threads.some((t) => t.id === query.id && t.status === 'resolved');
     };
-    page?.addEventListener('colab-tour-status', status);
-    return () => page?.removeEventListener('colab-tour-status', status);
-  }, [threadState.threads]);
+    const openThread = (event: Event) => {
+      const request = (event as CustomEvent<OpenThreadDetail>).detail;
+      if (request?.close) {
+        if (request.id === openId) threadState.open(null);
+        return;
+      }
+      if (!threadState.threads.some((t) => t.id === request?.id && t.status === 'open')) return;
+      threadState.open(request.id);
+      request.opening = true;
+    };
+    page.addEventListener('colab-tour-status', status);
+    page.addEventListener('colab-tour-open', openThread);
+    return () => {
+      page.removeEventListener('colab-tour-status', status);
+      page.removeEventListener('colab-tour-open', openThread);
+    };
+  }, [threadState.threads, threadState.open, openId]);
 
   // J and K: the next and previous open thread, in the sidebar's order; those with a pin while it is closed.
   const threadOrder = useMemo(

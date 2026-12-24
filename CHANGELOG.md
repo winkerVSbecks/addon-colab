@@ -11,6 +11,11 @@ All notable changes to `storybook-addon-colab` are recorded here. The format fol
 ### Changed
 
 - **The sidebar's close button only closes the sidebar.** It used to turn Comments off too. Press **Comments**, <kbd>C</kbd> or <kbd>Esc</kbd> for that. ([#115](https://github.com/winkerVSbecks/addon-colab/pull/115))
+- **The agent opens the thread it takes you to.** When a coding agent moves the canvas to a comment with local guidance (`colab-guide tour`, `tour-session` or `tour-mcp`), the thread now opens at its pin, with Comments turned on, instead of only outlining the pin. The move is confirmed once the thread is showing, and the tour's card keeps clear of it. A move is refused while you are typing a reply or have an unsent comment on the canvas. See [Walk through pinned comments](https://github.com/winkerVSbecks/addon-colab#walk-through-pinned-comments). ([#114](https://github.com/winkerVSbecks/addon-colab/pull/114))
+
+### Fixed
+
+- **An agent can point at an element while Comments is on.** `show-collection` with an anchor, and staging a draft, failed with `not visible` because the comment layer was over the story. ([#114](https://github.com/winkerVSbecks/addon-colab/pull/114))
 
 ## [0.7.0] - 2026-12-23
 

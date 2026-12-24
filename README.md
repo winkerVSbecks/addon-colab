@@ -592,7 +592,9 @@ Send one JSON line at a time. Wait for each confirmed pin and use its ID as the 
 {"seq":3,"action":"end"}
 ```
 
-Use `previous` to go back. While viewing a tour, use the left and right arrow keys outside story controls and text fields, or Escape to leave it. End the session when done. It expires after 90 seconds idle or 10 minutes total.
+Each move takes the canvas to the pin and opens its thread there, turning Comments on, so you can read and answer it while you talk to the agent. The keyboard focus stays where it was. A move fails while you are typing a reply, or while a comment you started on the canvas is unsent. Threads on a whole story or a whole collection have no element to point at and can't be tour stops.
+
+Use `previous` to go back. While viewing a tour, use the left and right arrow keys outside story controls and text fields, or Escape to leave it. The last thread stays open until you close it or the agent shows something else. End the session when done. It expires after 90 seconds idle or 10 minutes total.
 
 Only with approval to resolve the prior thread, include `"resolve":"pin-a"` in the second line. The write starts after the new target is confirmed. Wait for a separate `"resolution":"confirmed"` result before reporting the change. Each sequence number runs at most once.
 

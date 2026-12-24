@@ -1,7 +1,7 @@
 /**
  * Where a guided tour's card goes on the canvas. It takes the spot along the canvas's edges that covers
- * the least: first of the outlined element and its pin, then of the frame's header, then of the floating
- * controls, then of the rest of the frame. All boxes are in the canvas's own pixels.
+ * the least: first of the outlined element and its pin, then of its open thread, then of the frame's
+ * header, then of the floating controls, then of the rest of the frame. All boxes are in the canvas's own pixels.
  */
 export interface Box {
   left: number;
@@ -23,16 +23,18 @@ function overlap(a: Box, b: Box, clearance = 0) {
 
 export interface CardSurroundings {
   target: Box;
+  /** The discussion open at the pin. */
+  thread?: Box;
   header?: Box;
   controls?: Box;
   frame: Box;
 }
 
-/** `current` is kept while it covers neither the target nor the header, so the card doesn't wander as the view moves. */
+/** `current` is kept while it covers none of what it must leave clear, so the card doesn't wander as the view moves. */
 export function placeCard(
   card: { width: number; height: number },
   area: { width: number; height: number },
-  { target, header, controls, frame }: CardSurroundings,
+  { target, thread, header, controls, frame }: CardSurroundings,
   current?: { left: number; top: number },
 ): { left: number; top: number } {
   const right = Math.max(INSET, area.width - card.width - INSET);
@@ -43,14 +45,20 @@ export function placeCard(
     const box = { ...spot, ...card };
     return [
       overlap(box, target, CLEARANCE),
+      thread ? overlap(box, thread) : 0,
       header ? overlap(box, header, CLEARANCE) : 0,
       controls ? overlap(box, controls) : 0,
       overlap(box, frame),
     ];
   };
   if (current && current.left <= right && current.top <= bottom) {
-    const [onTarget, onHeader, onControls] = cost(current);
-    if (!onTarget && !onHeader && !onControls) return current;
+    // All but the last: the rest of the frame may be covered.
+    if (
+      cost(current)
+        .slice(0, -1)
+        .every((covered) => !covered)
+    )
+      return current;
   }
   // In order of preference, for spots that cover equally little.
   const spots = [
