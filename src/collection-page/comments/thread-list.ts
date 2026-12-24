@@ -120,9 +120,15 @@ export function threadGroups(
   return groups;
 }
 
-/** Every open thread, in the order the sidebar lists them (as under the Open filter). */
-export function openThreadOrder(threads: readonly Thread[], items: readonly StoryItem[]): string[] {
-  return threadGroups(threads, items, 'open').flatMap((group) => group.threads.map((thread) => thread.id));
+/**
+ * Every open thread, in the order the sidebar lists them (as under the Open filter). `pinned`: only
+ * those with a pin on the canvas, not ones on the whole collection or on a story taken out of it.
+ */
+export function openThreadOrder(threads: readonly Thread[], items: readonly StoryItem[], pinned = false): string[] {
+  const groups = threadGroups(threads, items, 'open');
+  return (pinned ? groups.filter((group) => group.kind === 'story') : groups).flatMap((group) =>
+    group.threads.map((thread) => thread.id),
+  );
 }
 
 /**

@@ -233,7 +233,7 @@ A thread is a conversation pinned to one of three places:
 
 ### Adding a comment
 
-1. Pins are hidden by default. Turn on **Comments** or press <kbd>C</kbd> to see pins, pick a point or element and read threads in the sidebar. Press <kbd>I</kbd> on a story title to inspect just that story. Press <kbd>Esc</kbd> after closing the composer to exit inspection.
+1. Pins are hidden by default. Turn on **Comments** or press <kbd>C</kbd> to see pins, pick a point or element and read threads at their pins or in the sidebar. Press <kbd>I</kbd> on a story title to inspect just that story. Press <kbd>Esc</kbd> after closing the composer to exit inspection.
 2. Point at what you want to comment on. The highlight shows what a click would pick, with a label such as `button “Sign up”`. Interactive elements win over what is inside them: pointing at a button's icon picks the button. Hold <kbd>Alt</kbd>/<kbd>⌥</kbd> to pick the exact element under the pointer instead.
 3. Click. A new pin marks the spot and a box opens beside it. Write your comment and press **Comment** or <kbd>Enter</kbd> to send. Use <kbd>Shift</kbd>+<kbd>Enter</kbd> for a newline. **Cancel** throws the draft away.
 
@@ -247,7 +247,13 @@ Press <kbd>C</kbd>, or <kbd>Esc</kbd> once no thread is open, to turn Comments o
 
 ### The thread sidebar
 
-**Comments** in the collection toolbar shows the sidebar and turns on comment mode together, and hides both; the sidebar's close button turns both off too. A collection page opens with Comments off. The sidebar lists threads grouped by **Whole collection**, then each story in collection order, then **Removed stories**, with open threads first. Filters: **Open**, **Waiting on me** (the agent spoke last: marked **Agent replied**, or **Agent asked** on a thread the agent started), **Resolved** and **All**, each with its count.
+**Comments** in the collection toolbar shows pins and turns on comment mode, or turns both off. A collection page opens with Comments off. The sidebar shows with it, until you close it.
+
+**Comments without the sidebar.** The sidebar button next to **Comments**, or the one in the sidebar's header, closes the sidebar and leaves pins, comment mode and the open thread as they are. Press the toolbar button again to bring it back; with Comments off, it turns Comments on too. Your choice is remembered in this browser for every collection. It is not saved in the collection file, so teammates keep their own.
+
+With the sidebar closed, everything about a thread is at its pin: read it, reply, resolve it, and **Re-pin** it if its element is gone. <kbd>J</kbd> and <kbd>K</kbd> go between the open threads that have pins. Threads on the whole collection or on a removed story have no pin, so they are only in the sidebar. A link to one shows the sidebar while that thread is open.
+
+The sidebar lists threads grouped by **Whole collection**, then each story in collection order, then **Removed stories**, with open threads first. Filters: **Open**, **Waiting on me** (the agent spoke last: marked **Agent replied**, or **Agent asked** on a thread the agent started), **Resolved** and **All**, each with its count.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/winkerVSbecks/addon-colab/main/assets/screenshots/threads-dark.png">
@@ -264,7 +270,7 @@ On a collection page, and on a story page where the table says so:
 
 | Keys                                                                                     | Where                                                                 | What                                                                 |
 | ---------------------------------------------------------------------------------------- | --------------------------------------------------------------------- | -------------------------------------------------------------------- |
-| <kbd>C</kbd>                                                                             | the collection page, or a live story with focus                       | Turn Comments (the sidebar and comment mode) on or off               |
+| <kbd>C</kbd>                                                                             | the collection page, or a live story with focus                       | Turn Comments (pins and comment mode) on or off                      |
 | <kbd>Esc</kbd>                                                                           | the collection page                                                   | Close the open thread or the new-thread box, then turn Comments off  |
 | <kbd>Enter</kbd> / <kbd>Space</kbd>                                                      | a focused story, in comment mode                                      | Start a thread on the whole story                                    |
 | Hold <kbd>Alt</kbd>/<kbd>⌥</kbd>                                                         | comment mode, or picking on a story page                              | Pick the exact element under the pointer                             |
@@ -275,7 +281,7 @@ On a collection page, and on a story page where the table says so:
 | <kbd>Esc</kbd>                                                                           | a story page, while picking                                           | Stop picking                                                         |
 | <kbd>Enter</kbd> / <kbd>Space</kbd>                                                      | the **Comment on …** button over a story, while picking               | Start a thread on the whole story                                    |
 | <kbd>Esc</kbd>                                                                           | the Comments tab's list                                               | Close the open thread                                                |
-| <kbd>J</kbd> / <kbd>K</kbd>                                                              | the collection page, not while typing                                 | Next / previous open thread, fitted in view                          |
+| <kbd>J</kbd> / <kbd>K</kbd>                                                              | the collection page, not while typing                                 | Next / previous open thread (with a pin, if the sidebar is closed)   |
 | <kbd>↑</kbd> / <kbd>↓</kbd>                                                              | the sidebar's list                                                    | Move between threads                                                 |
 | <kbd>⌘</kbd>/<kbd>Ctrl</kbd>+<kbd>Z</kbd>                                                | the collection page, not while typing                                 | Undo the last layout change or removal                               |
 | <kbd>Shift</kbd>+<kbd>⌘</kbd>/<kbd>Ctrl</kbd>+<kbd>Z</kbd>, <kbd>Ctrl</kbd>+<kbd>Y</kbd> | the collection page, not while typing                                 | Redo                                                                 |

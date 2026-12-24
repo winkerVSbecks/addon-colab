@@ -6,7 +6,7 @@
 import React from 'react';
 
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { expect, userEvent, waitFor, within } from 'storybook/test';
+import { expect, spyOn, userEvent, waitFor, within } from 'storybook/test';
 
 import { COLLECTION_REQUEST, COLLECTION_RESPONSE, decodeCollectionMessage, encodeCollectionMessage } from '../channel';
 import { type Anchor, type StoryItem, type Thread, createCollectionFile } from '../collection-file';
@@ -16,6 +16,7 @@ import { createTour } from '../guidance/tour';
 import { viewportStorageKey } from './canvas/canvas-geometry';
 import { CollectionRouteView } from './CollectionRouteView';
 import { CollectionPage } from './collection/CollectionPage';
+import { resetThreadListCache } from './comments/thread-list-setting';
 
 const COLLECTION_ID = 'comment-review';
 const NOW = '2026-12-01T10:00:00.000Z';
@@ -540,6 +541,41 @@ export const AgentOpensAThread: Story = {
     }
     await expect(overlaps(card, button())).toBe(false);
     await expectInCanvas(page, button);
+  },
+};
+
+/**
+ * Comments with the thread sidebar closed: its button leaves pins and comment mode on, and the canvas gets
+ * the room. J goes to the next thread that has a pin and opens it there, with the whole discussion.
+ */
+export const WithoutTheSidebar: Story = {
+  ...jump,
+  name: 'Comments without the sidebar',
+  beforeEach: () => {
+    jump.beforeEach();
+    // Not stored: stories run side by side in one browser, and storage would close the sidebar in all of them.
+    const save = spyOn(Storage.prototype, 'setItem').mockImplementation(() => {});
+    return () => {
+      save.mockRestore();
+      resetThreadListCache();
+    };
+  },
+  play: async ({ canvasElement }) => {
+    const page = pageIn(canvasElement);
+    await page.openComments();
+    await userEvent.click(page.find('[data-colab-thread-list-toggle]'));
+    await waitFor(() => expect(page.find('[data-colab-thread-sidebar]')).toBeNull());
+    await expect(page.root).toHaveAttribute('data-colab-comment-mode');
+    await expect(page.find('[data-colab-comments-toggle]')).toHaveAttribute('aria-checked', 'true');
+
+    await userEvent.keyboard('j');
+    await waitFor(() => expect(focusedPins(page)).toEqual(['far']), LOADS);
+    await expectStill(page);
+    const body = within(canvasElement.ownerDocument.body);
+    const discussion = await body.findByRole('dialog', { name: /^Discussion on/ });
+    await expect(discussion).toBeVisible();
+    await expect(discussion).toHaveTextContent('Thread far');
+    await expect(page.find('[data-colab-thread-sidebar]')).toBeNull();
   },
 };
 

@@ -48,6 +48,7 @@ const meta = {
     count: 6,
     onArrange: fn(),
     onCommentingChange: fn(),
+    onThreadListChange: fn(),
     globals,
     globalValues: { theme: 'light', locale: 'en' },
     onGlobalChange: fn(),
@@ -85,5 +86,29 @@ export const NoGlobals: Story = {
   args: { globals: [], globalValues: {} },
   play: async ({ canvasElement }) => {
     await expect(canvasElement.querySelectorAll('[data-colab-global]')).toHaveLength(0);
+  },
+};
+
+/**
+ * Comments and the thread sidebar have a button each: here pins show and the sidebar is closed. Pressing
+ * one says nothing about the other.
+ */
+export const CommentsWithoutTheSidebar: Story = {
+  name: 'Comments without the sidebar',
+  // Narrow enough for the buttons to be inside each pane.
+  render: (args) => (
+    <div style={{ width: 540 }}>
+      <CollectionToolbar {...args} />
+    </div>
+  ),
+  args: { commenting: true, threadList: false, openThreads: 3, globals: [], globalValues: {} },
+  play: async ({ canvasElement, args }) => {
+    const bar = within(canvasElement.querySelector<HTMLElement>('[data-colab-collection-toolbar]')!);
+    await expect(bar.getAllByRole('switch', { name: /^Comments/ })[0]).toHaveAttribute('aria-checked', 'true');
+    const sidebar = bar.getAllByRole('switch', { name: 'Thread sidebar' })[0]!;
+    await expect(sidebar).toHaveAttribute('aria-checked', 'false');
+    await userEvent.click(sidebar);
+    await expect(args.onThreadListChange).toHaveBeenCalledWith(true);
+    await expect(args.onCommentingChange).not.toHaveBeenCalled();
   },
 };

@@ -28,11 +28,13 @@
  * in its URL, so only frames whose viewport changes reload.
  *
  * Pins are hidden until Comments is on, or until an explicit story inspection (I on its title).
- * On, the thread sidebar on the right (`ThreadSidebar`) is shown and a press on any story starts a
- * thread on the element under the pointer, or on the story as a whole; off, both go (the sidebar's
- * close button does the same). Each frame shows its open threads as pins and their count in its
+ * On, a press on any story starts a thread on the element under the pointer, or on the story as a
+ * whole, and the thread sidebar on the right (`ThreadSidebar`) shows unless it was closed, with its
+ * close button or the toolbar's (`thread-list-setting.ts`). Each frame shows its open threads as pins and their count in its
  * header. The sidebar lists every thread, jumps to one (fitting its story in view, which loads it,
- * then its pin) and shows its conversation; a pin opens its thread there too, turning commenting on.
+ * then its pin) and shows its conversation; a pin opens its thread too, turning commenting on. With
+ * the sidebar closed the conversation shows at the pin only (`PinDiscussion`); a thread without a pin
+ * (on the collection, or on a removed story) shows the sidebar while it is open.
  * J and K open the next and previous open thread; Escape closes the conversation, then leaves
  * commenting. Thread state lives in `useThreads`.
  *
@@ -149,7 +151,10 @@ import {
 import { type Reflow, reflowStep } from '../canvas/reflow';
 import { PageNotice, type PageNoticeContent } from './PageNotice';
 import { type FrameCommentActions, FrameComments, ThreadCount } from '../comments/FrameComments';
-import { ThreadSidebar } from '../comments/ThreadSidebar';
+import { RepinHint, ThreadSidebar, detachedNote, threadAbout } from '../comments/ThreadSidebar';
+import { PinDiscussion } from '../comments/ThreadRow';
+import { RepinPrompt } from '../comments/RepinPrompt';
+import { setThreadListShown, useThreadListShown } from '../comments/thread-list-setting';
 import type { OpenThreadDetail } from '../../guidance/tour';
 import { replyDraftsFor } from '../comments/reply-drafts';
 import { openThreadOrder, stepThread } from '../comments/thread-list';
@@ -2011,9 +2016,30 @@ function LoadedPage({
   useEffect(() => {
     if (inspection && (parked || commentMode || !byId.has(inspection))) setInspection(null);
   }, [inspection, parked, commentMode, byId]);
-  const openAnchor = openId ? threadState.threads.find((thread) => thread.id === openId)?.anchor : undefined;
+  const openThread = openId ? threadState.threads.find((thread) => thread.id === openId) : undefined;
+  const openAnchor = openThread?.anchor;
   const openItem =
     openAnchor && openAnchor.type !== 'collection' && byId.has(openAnchor.itemId) ? openAnchor.itemId : null;
+
+  // The thread sidebar: as it was left, or for as long as a thread that has no pin is open.
+  const listShown = useThreadListShown();
+  const showList = commentMode && (listShown || (!!openThread && !openItem));
+  const showThreadList = (shown: boolean) => {
+    setThreadListShown(shown);
+    if (shown) return setCommentMode(true);
+    if (openThread && !openItem) threadState.open(null);
+    // Its close button goes away with it.
+    if (pageRef.current?.querySelector('[data-colab-thread-sidebar]')?.contains(document.activeElement))
+      pageRef.current.querySelector<HTMLElement>('[data-colab-thread-list-toggle]')?.focus({ preventScroll: true });
+  };
+  // Without the sidebar's filter to take it away, a thread resolved while it is open closes here.
+  const openStatus = useRef<{ id: string; status: Thread['status'] } | null>(null);
+  useEffect(() => {
+    const before = openStatus.current;
+    openStatus.current = openThread ? { id: openThread.id, status: openThread.status } : null;
+    if (!showList && openThread?.status === 'resolved' && before?.id === openThread.id && before.status === 'open')
+      threadState.open(null);
+  }, [openThread, showList, threadState.open]);
 
   const storyFor = useCallback(
     (itemId: string) => pageRef.current?.querySelector<HTMLElement>(`[data-colab-item="${CSS.escape(itemId)}"]`),
@@ -2034,12 +2060,23 @@ function LoadedPage({
     [collection.id, collection.createdAt],
   );
   const threadNavigation = useRef<((step: 1 | -1) => void) | null>(null);
+  // J and K without the sidebar, whose row would take focus: the pin takes it once it is there (and
+  // gives it to the messages), unless the user has moved focus meanwhile.
+  const focusPin = useRef<{ id: string; from: Element | null } | null>(null);
   const commentActions = useRef<FrameCommentActions | null>(null);
   commentActions.current = {
     ...threadState,
     resolve: readOnly ? undefined : threadState.resolve,
     openThread: (id) => (id === openId ? threadState.open(null) : threadState.jump(id)),
-    setThreadPin,
+    setThreadPin: (pin) => {
+      const wanted = focusPin.current;
+      if (pin && wanted && pin.dataset.colabPin === wanted.id) {
+        focusPin.current = null;
+        const active = document.activeElement;
+        if (!active || active === document.body || active === wanted.from) pin.focus({ preventScroll: true });
+      }
+      setThreadPin(pin);
+    },
     pressPreview: (id, toggle, inspect, frozen) => {
       actions.current?.select(id, toggle);
       if (inspect) {
@@ -2104,8 +2141,11 @@ function LoadedPage({
     };
   }, [threadState.threads, threadState.open, openId]);
 
-  // J and K: the next and previous open thread, in the sidebar's order.
-  const threadOrder = useMemo(() => openThreadOrder(threadState.threads, items), [threadState.threads, items]);
+  // J and K: the next and previous open thread, in the sidebar's order; those with a pin while it is closed.
+  const threadOrder = useMemo(
+    () => openThreadOrder(threadState.threads, items, !showList),
+    [threadState.threads, items, showList],
+  );
   const keys = useRef({ threadOrder, openId, jump: threadState.jump });
   keys.current = { threadOrder, openId, jump: threadState.jump };
   useEffect(() => {
@@ -2124,6 +2164,7 @@ function LoadedPage({
       const next = stepThread(current.threadOrder, current.openId, key === 'j' ? 1 : -1);
       if (!next) return;
       event.preventDefault();
+      if (next !== current.openId) focusPin.current = { id: next, from: document.activeElement };
       current.jump(next);
     };
     document.addEventListener('keydown', onKeyDown);
@@ -2300,6 +2341,8 @@ function LoadedPage({
           readOnly={readOnly}
           commenting={commentMode}
           onCommentingChange={setCommentMode}
+          threadList={showList}
+          onThreadListChange={showThreadList}
           openThreads={threadState.threads.filter((thread) => thread.status === 'open').length}
           globals={onGlobalChange ? toolbar : undefined}
           globalValues={globals?.values}
@@ -2370,7 +2413,7 @@ function LoadedPage({
           {domOrder.map(renderItem)}
           <SnapGuides guides={drag ? drag.guides : resizeGuides} />
         </CanvasSurface>
-        {commentMode && (
+        {showList && (
           <ThreadSidebar
             navigation={threadNavigation}
             drafts={replyDrafts}
@@ -2388,7 +2431,31 @@ function LoadedPage({
             onRepin={threadState.repin}
             repinning={threadState.repinning}
             onCancelRepin={threadState.cancelRepin}
-            onCollapse={() => setCommentMode(false)}
+            onCollapse={() => showThreadList(false)}
+          />
+        )}
+        {!showList && threadState.repinning && <RepinHint floating onCancel={threadState.cancelRepin} />}
+        {!showList && openThread && threadPin?.dataset.colabPin === openThread.id && !threadState.repinning && (
+          <PinDiscussion
+            key={openThread.id}
+            thread={openThread}
+            about={threadAbout(openThread, items)}
+            pin={threadPin}
+            extra={
+              !readOnly &&
+              openThread.status === 'open' &&
+              openThread.anchor.type === 'element' &&
+              detachedNote(threadState.matches.get(openThread.id)) && (
+                <RepinPrompt onRepin={() => threadState.repin(openThread.id)} />
+              )
+            }
+            readOnly={readOnly}
+            drafts={replyDrafts}
+            onReply={threadState.reply}
+            onStatus={() =>
+              (openThread.status === 'resolved' ? threadState.reopen : threadState.resolve)(openThread.id)
+            }
+            onClose={() => threadState.open(null)}
           />
         )}
       </Main>

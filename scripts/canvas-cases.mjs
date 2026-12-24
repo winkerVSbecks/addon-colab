@@ -17,6 +17,7 @@ export const cases = [
   ['PIN-03-INLINE', 'reply-retention'],
   ['PIN-04_KEY-01', 'inline-threads'],
   ['PIN-04', 'threads'],
+  ['PIN-04_KEY-01', 'thread-list'],
   ['KEY-01', 'pin-focus'],
   ['RET-04', 'frame-links'],
   ['RET-04', 'return'],

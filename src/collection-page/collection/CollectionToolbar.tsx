@@ -2,8 +2,9 @@
  * The bar at the top of the collection page: the collection name (the button of the collection menu,
  * `CollectionNameMenu`, which switches, creates, renames and deletes collections and adds stories), its description (when it has one) and how
  * many stories it holds (those two hide in a narrow bar, `NARROW_BAR`); then, on the right, the layout controls: the Section menu (named
- * groups of the selected stories; see `SectionMenu`) and the Arrange menu (Grid, Rows, Columns; see `ArrangeMenu`); a divider (Storybook's toolbar `Separator`); and the Comments button (also `C`), which shows the
- * thread sidebar and turns comment mode on together, or turns both off, and counts open threads. Nothing in it moves when the stories are
+ * groups of the selected stories; see `SectionMenu`) and the Arrange menu (Grid, Rows, Columns; see `ArrangeMenu`); a divider (Storybook's toolbar `Separator`); the Comments button (also `C`), which shows
+ * pins and turns comment mode on, or turns both off, and counts open threads; and the thread sidebar's button, which shows or
+ * closes the sidebar without touching the pins. Nothing in it moves when the stories are
  * arranged or the canvas zooms (the canvas's zoom floats on the canvas, `CanvasZoomControls`). Before them, when the project
  * has toolbar globals (theme, locale, …), a menu for each, as Storybook's hidden toolbar has (`GlobalsMenus`).
  *
@@ -13,7 +14,7 @@
 import React from 'react';
 
 import { Separator, ToggleButton } from 'storybook/internal/components';
-import { CommentsIcon } from '@storybook/icons';
+import { CommentsIcon, SidebarAltIcon } from '@storybook/icons';
 import { styled } from 'storybook/theming/emotion';
 
 import type { Arrangement } from '../canvas/canvas-geometry';
@@ -35,9 +36,12 @@ interface CollectionToolbarProps {
   section?: SectionMenuProps;
   /** Says the collection can't be changed here (a static build), and why. */
   readOnly?: boolean;
-  /** Commenting (the thread sidebar and comment mode): shows the Comments button when `onCommentingChange` is given. */
+  /** Commenting (pins and comment mode): shows the Comments button when `onCommentingChange` is given. */
   commenting?: boolean;
   onCommentingChange?: (on: boolean) => void;
+  /** Whether the thread sidebar shows: its button is there when `onThreadListChange` is given. */
+  threadList?: boolean;
+  onThreadListChange?: (shown: boolean) => void;
   /** Open threads in the collection, counted on the Comments button. */
   openThreads?: number;
   /** The project's toolbar globals (theme, locale, …), shown as menus when `onGlobalChange` is given. */
@@ -74,18 +78,18 @@ const visuallyHidden = {
  * read out, so the button keeps its name and its tooltip says it: Section's and Arrange's names go
  * first, then Comments'.
  *
- * The globals' titles (when the project has toolbar globals with icons) hide first, below a 730px bar.
- * Section's and Arrange's names hide below a 600px bar and Comments' below 480px, which leaves the name
+ * The globals' titles (when the project has toolbar globals with icons) hide first, below a 770px bar.
+ * Section's and Arrange's names hide below a 640px bar and Comments' below 520px, which leaves the name
  * room before each step (a description shares that room) and nothing overflows down to 300px. Re-measure them when the
  * right-hand controls grow.
  */
-const COLLAPSE_AT = { globals: 730, first: 600, later: 480 } as const;
+const COLLAPSE_AT = { globals: 770, first: 640, later: 520 } as const;
 
 const Label = styled.span<{ collapse: keyof typeof COLLAPSE_AT }>(({ collapse }) => ({
   [`@container (max-width: ${COLLAPSE_AT[collapse]}px)`]: visuallyHidden,
 }));
 
-/** The globals' menus (theme, locale, …) are icons first, below a 730px bar, so the name keeps its room. */
+/** The globals' menus (theme, locale, …) are icons first, below a 770px bar, so the name keeps its room. */
 const GlobalLabel = ({ children }: { children: React.ReactNode }) => <Label collapse="globals">{children}</Label>;
 
 const ArrangeLabel = ({ children }: { children: React.ReactNode }) => <Label collapse="first">{children}</Label>;
@@ -106,7 +110,7 @@ const Title = styled.h1(({ theme }) => ({
  * Below this bar width the description and the story count are hidden (still read out), so the name
  * keeps room for several characters next to the icon-only buttons.
  */
-const NARROW_BAR = 400;
+const NARROW_BAR = 440;
 
 const narrow = `@container (max-width: ${NARROW_BAR}px)`;
 
@@ -149,7 +153,15 @@ const ReadOnlyBadge = styled.span(({ theme }) => ({
 /** Why a deployed collection can't be changed. */
 export const READ_ONLY_HINT = 'Read-only in a deployed Storybook. Run storybook dev to edit this collection.';
 
-const Right = styled.div({ marginLeft: 'auto', flex: 'none', display: 'flex', alignItems: 'center', gap: 8 });
+const Right = styled.div({
+  marginLeft: 'auto',
+  flex: 'none',
+  display: 'flex',
+  alignItems: 'center',
+  gap: 8,
+  // Closer together, without dividers, so that every button and some of the name fit at 300px.
+  [narrow]: { gap: 2, '& [data-colab-toolbar-divider]': { display: 'none' } },
+});
 
 const Tally = styled.span(({ theme }) => ({
   minWidth: 16,
@@ -179,6 +191,8 @@ export function CollectionToolbar({
   readOnly = false,
   commenting = false,
   onCommentingChange,
+  threadList = false,
+  onThreadListChange,
   openThreads = 0,
   globals = [],
   globalValues = {},
@@ -218,18 +232,18 @@ export function CollectionToolbar({
               ariaLabel={false}
               aria-label={
                 readOnly
-                  ? `Comments: show threads, ${openThreads} open`
-                  : `Comments: show threads and comment on stories, ${openThreads} open`
+                  ? `Comments: show pins, ${openThreads} open`
+                  : `Comments: show pins and comment on stories, ${openThreads} open`
               }
               aria-keyshortcuts="C"
               tooltip={
                 readOnly
                   ? commenting
-                    ? 'Hide threads (C or Esc)'
-                    : 'Show threads (C)'
+                    ? 'Hide pins (C or Esc)'
+                    : 'Show pins (C)'
                   : commenting
-                    ? 'Hide threads and stop commenting (C or Esc)'
-                    : 'Show threads and comment on stories (C)'
+                    ? 'Hide pins and stop commenting (C or Esc)'
+                    : 'Show pins and comment on stories (C)'
               }
               data-colab-comments-toggle=""
               onClick={() => onCommentingChange(!commenting)}
@@ -238,6 +252,20 @@ export function CollectionToolbar({
               <Label collapse="later">Comments</Label>
               {openThreads > 0 && <Tally aria-hidden>{openThreads}</Tally>}
             </ToggleButton>
+            {onThreadListChange && (
+              <ToggleButton
+                variant="ghost"
+                padding="small"
+                pressed={threadList}
+                ariaLabel={false}
+                aria-label="Thread sidebar"
+                tooltip={threadList ? 'Hide the thread sidebar' : 'Show the thread sidebar'}
+                data-colab-thread-list-toggle=""
+                onClick={() => onThreadListChange(!threadList)}
+              >
+                <SidebarAltIcon />
+              </ToggleButton>
+            )}
           </>
         )}
       </Right>
