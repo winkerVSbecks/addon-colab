@@ -44,8 +44,8 @@ interface NonModalPopoverProps {
   clip?: Element | null;
   /** Escape was pressed in it, or a press landed outside it and its anchor (`target`). */
   onClose: (reason: CloseReason, target?: Element) => void;
-  /** The corresponding inline disclosure, available even when the pin card cannot fit. */
-  discussionRow?: React.RefObject<HTMLButtonElement | null>;
+  /** A posted discussion uses the canvas bounds and a scrollable message area. */
+  discussion?: boolean;
   children?: ReactNode;
 }
 
@@ -62,7 +62,7 @@ export function popoverPosition(
   return { left, top };
 }
 
-/** Keep the review rail free and choose the first side with room for the pinned discussion. */
+/** Choose the first side with room inside the discussion bounds. */
 export function discussionPosition(a: DOMRect, box: DOMRect, right: number, bottom: number, ceiling = 12) {
   const x = Math.max(12, Math.min(a.left, right - box.width));
   const y = Math.max(ceiling, Math.min(a.top, bottom - box.height));
@@ -73,8 +73,14 @@ export function discussionPosition(a: DOMRect, box: DOMRect, right: number, bott
   return { left: a.left > right - a.right ? 12 : Math.max(12, right - box.width), top: y };
 }
 
-export function NonModalPopover({ anchor, ariaLabel, clip, onClose, discussionRow, children }: NonModalPopoverProps) {
-  const discussion = !!discussionRow;
+export function NonModalPopover({
+  anchor,
+  ariaLabel,
+  clip,
+  onClose,
+  discussion = false,
+  children,
+}: NonModalPopoverProps) {
   const box = useRef<HTMLDivElement>(null);
   const latestClose = useRef(onClose);
   latestClose.current = onClose;
@@ -86,14 +92,9 @@ export function NonModalPopover({ anchor, ariaLabel, clip, onClose, discussionRo
     const win = doc.defaultView;
     if (!element || !win) return;
     const zoomControls = discussion ? doc.querySelector('[data-colab-canvas-zoom]') : null;
-    // The canvas can cross the card's fit threshold several times during a single reveal.
-    // Follow that transition only for a keyboard-opened pin, while focus is still ours.
-    let owner: HTMLElement | null =
-      discussion && doc.activeElement === anchor && anchor.matches(':focus-visible') ? anchor : null;
-    const releaseFocus = (event: FocusEvent) => {
-      if (event.target !== owner) owner = null;
-    };
-    if (owner) doc.addEventListener('focusin', releaseFocus);
+    let focusMessages = discussion && doc.activeElement === anchor && anchor.matches(':focus-visible');
+    const releaseFocus = () => (focusMessages = false);
+    if (focusMessages) doc.addEventListener('focusin', releaseFocus);
     let frame = 0;
     const place = () => {
       frame = 0;
@@ -102,23 +103,20 @@ export function NonModalPopover({ anchor, ariaLabel, clip, onClose, discussionRo
       const view = { width: doc.documentElement.clientWidth, height: doc.documentElement.clientHeight };
       const area = clip?.getBoundingClientRect();
       const ceiling = (area?.top ?? 0) + 12;
-      const right = Math.min(view.width - 12, (area?.right ?? view.width) - 8);
+      const viewportRight = view.width - 12;
+      let right = Math.min(viewportRight, Math.max(252, (area?.right ?? view.width) - 8));
       const toolbarTop = zoomControls?.getBoundingClientRect().top;
       const bottom = Math.min(view.height, area?.bottom ?? view.height, toolbarTop || view.height) - 12;
-      let compact = false;
       if (discussion) {
         const width = Math.max(0, Math.min(320, right - 12));
-        const beside = a.right + 24 + width <= right || a.left >= width + 24;
-        const room = beside ? bottom - ceiling : Math.max(a.top - ceiling - 12, bottom - a.bottom - 12);
-        // At phone widths the rail already contains the same discussion. Avoid covering
-        // its trigger or squeezing a second composer into the remaining strip of canvas.
-        compact = width < 232 || room < 224;
+        const rightEdge = a.right + 24 + width;
+        const vertical = Math.max(a.top - ceiling - 12, bottom - a.bottom - 12);
+        // On a short canvas, use space over the log if that keeps the pin beside the messages.
+        if (vertical < 240 && rightEdge <= viewportRight) right = Math.max(right, rightEdge);
+        const beside = rightEdge <= right || a.left >= width + 24;
+        const room = !beside && vertical >= 160 ? vertical : bottom - ceiling;
         element.style.setProperty('--discussion-width', width + 'px');
-        const height = Math.min(560, Math.max(224, Math.floor(room))) + 'px';
-        if (element.style.getPropertyValue('--discussion-height') !== height) {
-          element.style.setProperty('--discussion-height', height);
-          element.dispatchEvent(new Event('discussion-resize'));
-        }
+        element.style.setProperty('--discussion-height', Math.min(560, Math.max(0, Math.floor(room))) + 'px');
       }
       const b = element.getBoundingClientRect();
       const { left, top } = discussion ? discussionPosition(a, b, right, bottom, ceiling) : popoverPosition(a, b, view);
@@ -130,31 +128,9 @@ export function NonModalPopover({ anchor, ariaLabel, clip, onClose, discussionRo
         (area &&
           (Math.max(a.left, area.left) >= Math.min(a.right, area.right) ||
             Math.max(a.top, area.top) >= Math.min(a.bottom, area.bottom)));
-      const hidden = compact || !!outside;
-      const active = doc.activeElement;
-      element.toggleAttribute('data-hidden', hidden);
-      const row = discussionRow?.current;
-      if (
-        !row ||
-        !row.isConnected ||
-        !anchor.isConnected ||
-        row.dataset.colabThreadRow !== anchor.dataset.colabPin ||
-        row.getAttribute('aria-expanded') !== 'true'
-      )
-        return;
-      if (owner !== active) owner = null;
-      if (owner) {
-        const target = hidden ? row : element.querySelector<HTMLElement>('[data-pin-messages]');
-        if (target && target !== owner) {
-          owner = target;
-          target.focus({ preventScroll: true });
-        }
-      } else if (hidden && active instanceof HTMLTextAreaElement && element.contains(active)) {
-        // If the preview disappears mid-edit, keep typing in the same thread and selection.
-        const editor = row.parentElement?.querySelector<HTMLTextAreaElement>('[data-colab-composer="reply"]');
-        editor?.focus({ preventScroll: true });
-        editor?.setSelectionRange(active.selectionStart, active.selectionEnd, active.selectionDirection);
-      }
+      element.toggleAttribute('data-hidden', !!outside);
+      if (focusMessages && !outside)
+        element.querySelector<HTMLElement>('[data-pin-messages]')?.focus({ preventScroll: true });
     };
     const schedule = () => {
       if (!frame) frame = win.requestAnimationFrame(place);
@@ -188,7 +164,7 @@ export function NonModalPopover({ anchor, ariaLabel, clip, onClose, discussionRo
       doc.removeEventListener(CANVAS_MOVED_EVENT, onScroll, true);
       win.removeEventListener('resize', schedule);
     };
-  }, [anchor, doc, clip, discussion, discussionRow]);
+  }, [anchor, doc, clip, discussion]);
 
   // A press outside: the press goes on to its target; the owner decides what closes.
   useEffect(() => {

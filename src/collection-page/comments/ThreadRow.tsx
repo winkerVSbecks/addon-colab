@@ -8,7 +8,7 @@ import { NonModalPopover } from './NonModalPopover';
 import { SparkleIcon } from './SparkleIcon';
 import { describeTarget, timeAgo } from './comment-pins';
 import { repliesLabel, spokenExcerpt, waitingBadge } from './thread-list';
-import { authorLabel, lengthHint } from './thread-ui';
+import { authorLabel, handleComposerKey, isResolveKey, lengthHint } from './thread-ui';
 
 const Card = styled.li(({ theme }) => ({
   position: 'relative',
@@ -120,10 +120,9 @@ const Panel = styled.div(({ theme }) => ({
   width: 320,
   maxWidth: 'var(--discussion-width, calc(100vw - 24px))',
   maxHeight: 'var(--discussion-height, min(560px, 100vh - 24px))',
+  overflowY: 'auto',
   '& > *': { flexShrink: 0 },
   '@media (max-width: 640px)': { '& [data-discussion-header] button': { padding: '4px', fontSize: 11 } },
-  '& [data-full-thread]': { display: 'none' },
-  '&[data-preview] [data-full-thread]': { display: 'inline-flex' },
   fontFamily: theme.typography.fonts.base,
   fontSize: 14,
   fontWeight: 400,
@@ -156,11 +155,12 @@ const History = styled.div(({ theme }) => ({
     '& [data-author]': { padding: '0 8px 8px 36px' },
     '& [data-author] > div': { height: '24px', paddingTop: 0 },
   },
-  '&[data-pin-messages] p': {
-    display: '-webkit-box',
-    WebkitBoxOrient: 'vertical',
-    WebkitLineClamp: 'var(--lines, 4)',
-    overflow: 'clip',
+  '&[data-pin-messages]': {
+    flexShrink: 1,
+    minHeight: 64,
+    overflowY: 'auto',
+    overscrollBehaviorY: 'contain',
+    '&:focus-visible': { outline: '2px solid #0069e0', outlineOffset: -2 },
   },
 }));
 
@@ -289,51 +289,10 @@ function Replies({ thread, showAll, toggle }: { thread: Thread; showAll: boolean
   );
 }
 
-// The pin is a preview, not a second scrolling conversation. Budget the space left
-// after the controls and draft, keeping the latest exchange in a short viewport.
 function PinMessages({ thread }: { thread: Thread }) {
-  const ref = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    const history = ref.current!;
-    const panel = history.parentElement!;
-    const header = panel.firstElementChild!;
-    const form = history.nextElementSibling;
-    const positioner = panel.parentElement!;
-    const fit = () => {
-      const room = parseFloat(getComputedStyle(panel).maxHeight) - header.clientHeight - 1 - (form?.clientHeight ?? 0);
-      const items = Array.from(history.children) as HTMLElement[];
-      const bodies = items.map((item) => item.querySelector('p')!);
-      for (const item of items) if (item.hidden) item.hidden = false;
-      const heights = bodies.map((body) => body.scrollHeight);
-      const spacing = items.map((item, i) => item.offsetHeight - bodies[i]!.offsetHeight);
-      let start = 0;
-      const height = (lines: number) =>
-        heights.slice(start).reduce((h, v, i) => h + spacing[start + i]! + Math.min(v, 20 * lines), 0);
-      while (start < items.length && height(1) > room) start++;
-      let lines = 4;
-      while (lines > 1 && height(lines) > room) lines--;
-      items.forEach((item, i) => {
-        item.hidden = i < start;
-      });
-      history.style.setProperty('--lines', String(lines));
-      panel.toggleAttribute(
-        'data-preview',
-        start > 0 || thread.replies.length > PREVIEW_REPLIES || heights.some((v) => v > lines * 20),
-      );
-    };
-    fit();
-    const observer = new ResizeObserver(fit);
-    observer.observe(panel);
-    if (form) observer.observe(form);
-    positioner.addEventListener('discussion-resize', fit);
-    return () => {
-      observer.disconnect();
-      positioner.removeEventListener('discussion-resize', fit);
-    };
-  }, [thread]);
   return (
-    <History ref={ref} data-pin-messages="" role="region" aria-label="Messages" tabIndex={-1}>
-      {[thread, ...thread.replies.slice(-PREVIEW_REPLIES)].map((message) => (
+    <History data-pin-messages="" role="region" aria-label="Messages" tabIndex={0}>
+      {[thread, ...thread.replies].map((message) => (
         <Message key={message.id} message={message} popup />
       ))}
     </History>
@@ -345,9 +304,17 @@ interface ReplyProps {
   busy: boolean;
   error?: string;
   onChange: (text: string) => void;
-  onSend: () => void;
+  onSend: () => Promise<boolean | undefined> | undefined;
 }
-function Reply({ text, busy, error, onChange, onSend, popup = false }: ReplyProps & { popup?: boolean }) {
+function Reply({
+  text,
+  busy,
+  error,
+  onChange,
+  onSend,
+  row,
+  popup = false,
+}: ReplyProps & { row: React.RefObject<HTMLButtonElement | null>; popup?: boolean }) {
   const field = useRef<HTMLTextAreaElement>(null);
   const hint = lengthHint(text);
   const message = error ? 'Reply not confirmed. Try again.' : hint?.message;
@@ -368,6 +335,24 @@ function Reply({ text, busy, error, onChange, onSend, popup = false }: ReplyProp
   }, [text]);
   const disabled = busy || !text.trim() || !!hint?.over;
   const name = popup ? 'pin-reply' : 'reply';
+  const focusThread = () => {
+    const messages = field.current
+      ?.closest('[data-colab-discussion]')
+      ?.querySelector<HTMLElement>('[data-pin-messages]');
+    const target = popup ? messages : row.current;
+    target?.focus({ preventScroll: true });
+    return target;
+  };
+  const send = (retryFocusFrom?: HTMLElement | null) => {
+    const editor = field.current;
+    if (disabled || !editor) return;
+    void onSend()?.then((ok) => {
+      const active = editor.ownerDocument.activeElement;
+      if (ok && active === editor) focusThread();
+      // Keep a failed draft ready to edit if the user is still at the focus target we chose.
+      if (ok === false && active === retryFocusFrom) editor.focus({ preventScroll: true });
+    });
+  };
   return (
     <ReplyBox data-colab-reply-box={popup ? undefined : ''} data-expanded={text ? '' : undefined}>
       <Avatar author="user" />
@@ -383,14 +368,7 @@ function Reply({ text, busy, error, onChange, onSend, popup = false }: ReplyProp
           aria-invalid={hint?.over}
           data-colab-composer={name}
           onChange={(e) => onChange(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Escape' && !e.nativeEvent.isComposing) return;
-            e.stopPropagation();
-            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
-              e.preventDefault();
-              if (!disabled) onSend();
-            }
-          }}
+          onKeyDown={(event) => handleComposerKey(event, send)}
         />
         {message && (
           <small
@@ -409,10 +387,10 @@ function Reply({ text, busy, error, onChange, onSend, popup = false }: ReplyProp
           title="Reply (Enter)"
           data-colab-submit={name}
           disabled={disabled}
-          onClick={() => {
-            // Sending disables this button, and a disabled button drops the focus to the page.
-            field.current?.focus({ preventScroll: true });
-            onSend();
+          onClick={(event) => {
+            // The button becomes disabled while saving. Keep keyboard focus in the conversation.
+            const button = event.currentTarget;
+            send(button.ownerDocument.activeElement === button ? focusThread() : undefined);
           }}
         >
           <ArrowUpIcon
@@ -457,17 +435,23 @@ function useReply(thread: Thread, drafts: ReplyDrafts, onReply: RowProps['onRepl
       draft.replyId ??= newReplyId();
       draft.pending = onReply(thread.id, draft.text, draft.replyId)
         .then((ok) => {
-          if (ok && drafts.get(thread) === draft) drafts.delete(thread);
-          else if (!ok) draft.error = 'Reply not saved';
+          if (!ok) {
+            draft.error = 'Reply not saved';
+            return drafts.get(thread) === draft ? false : undefined;
+          }
+          if (drafts.get(thread) === draft) drafts.delete(thread);
+          return drafts.get(thread) ? undefined : true;
         })
         .catch((error: unknown) => {
           // This feedback belongs to the submitted buffer, even after leaving the page.
           draft.error = error instanceof Error ? error.message : 'Reply not saved';
+          return drafts.get(thread) === draft ? false : undefined;
         })
         .finally(() => {
           delete draft.pending;
         });
       refresh();
+      return draft.pending;
     },
   };
 }
@@ -513,38 +497,31 @@ export function ThreadRow({
   useLayoutEffect(() => {
     if (!expanded && showAll) setShowAll(false);
   }, [expanded, showAll]);
-  const fullThread = () => {
-    setShowAll(true);
-    const target = row.current;
-    target?.focus({ preventScroll: true });
-    const list = target?.closest('[data-colab-thread-list]');
-    if (target && list)
-      list.scrollTop +=
-        ((target.getBoundingClientRect().top - list.getBoundingClientRect().top - 36) * list.clientHeight) /
-        list.getBoundingClientRect().height;
-  };
   const resolved = thread.status === 'resolved';
   const count = thread.replies.length;
   const label = resolved ? 'Reopen' : 'Resolve';
   const badge = waitingBadge(thread);
   const region = useId();
+  const changeStatus = async () => {
+    if (saving) return;
+    setSaving(true);
+    try {
+      await onStatus();
+    } finally {
+      setSaving(false);
+    }
+  };
+  const canResolve = !readOnly && !resolved;
   const status = !readOnly && (
     <Action
       type="button"
       aria-pressed={resolved}
       aria-label={label}
-      title={label}
+      title={canResolve ? 'Resolve (R)' : label}
+      aria-keyshortcuts={canResolve ? 'R' : undefined}
       aria-disabled={saving}
       data-colab-thread-status-toggle={resolved ? 'reopen' : 'resolve'}
-      onClick={async () => {
-        if (saving) return;
-        setSaving(true);
-        try {
-          await onStatus();
-        } finally {
-          setSaving(false);
-        }
-      }}
+      onClick={changeStatus}
     >
       <CheckIcon size={14} />
       {resolved ? 'Resolved' : 'Resolve'}
@@ -555,7 +532,16 @@ export function ThreadRow({
     pin?.focus({ preventScroll: true });
   };
   return (
-    <Card data-thread-id={thread.id} data-colab-thread={expanded ? thread.id : undefined}>
+    <Card
+      data-thread-id={thread.id}
+      data-colab-thread={expanded ? thread.id : undefined}
+      onKeyDown={(event) => {
+        if (!canResolve || !isResolveKey(event.nativeEvent)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        void changeStatus();
+      }}
+    >
       <Row
         ref={row}
         type="button"
@@ -610,13 +596,13 @@ export function ThreadRow({
         <div id={region} style={{ display: 'contents' }}>
           {extra}
           <Replies thread={thread} showAll={showAll} toggle={() => setShowAll((v) => !v)} />
-          {!readOnly && <Reply {...reply} />}
+          {!readOnly && <Reply {...reply} row={row} />}
           {pin && (
             <NonModalPopover
               anchor={pin}
               clip={pin.closest('[data-colab-collection-scroller]')}
               ariaLabel={'Discussion on ' + about}
-              discussionRow={row}
+              discussion
               onClose={(reason, target) => {
                 if (reason === 'outside' && target?.closest('[data-colab-thread-sidebar]')) return;
                 onToggle();
@@ -625,15 +611,12 @@ export function ThreadRow({
               <Panel data-colab-discussion={thread.id}>
                 <div data-discussion-header="">
                   {status}
-                  <Action type="button" data-full-thread="" onClick={fullThread}>
-                    {count > PREVIEW_REPLIES ? 'View all ' + repliesLabel(count) : 'View full thread'}
-                  </Action>
                   <Action type="button" style={{ marginLeft: 'auto' }} aria-label="Close thread" onClick={close}>
                     <CrossIcon size={14} />
                   </Action>
                 </div>
                 <PinMessages thread={thread} />
-                {!readOnly && <Reply {...reply} popup />}
+                {!readOnly && <Reply {...reply} row={row} popup />}
               </Panel>
             </NonModalPopover>
           )}

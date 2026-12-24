@@ -244,11 +244,56 @@ export function parseStoredViewport(text: string | null | undefined): Viewport |
   }
 }
 
-/** A story as the layout sees it: its stored position (if any) and its frame's size. */
+/** Space between a section's stories and the edge of its box (world px). */
+export const SECTION_PADDING = 24;
+/** Space between sections laid out automatically: room for the name, which is above the box. */
+export const SECTION_GAP = LAYOUT_GAP * 2;
+
+/** A story as the layout sees it: its stored position (if any), its frame's size and its section. */
 export interface LayoutItem {
   id: string;
   position?: Position;
   size: Size;
+  sectionId?: string;
+}
+
+/** The box drawn around some stories' boxes when they are a section. */
+export function sectionBox(boxes: readonly Rect[]): Rect | undefined {
+  const bounds = boundsOf(boxes);
+  return bounds && inflate(bounds, SECTION_PADDING);
+}
+
+function inflate(rect: Rect, by: number): Rect {
+  return { x: rect.x - by, y: rect.y - by, width: rect.width + by * 2, height: rect.height + by * 2 };
+}
+
+/** Whether two boxes overlap (touching edges do not). */
+export function intersects(a: Rect, b: Rect): boolean {
+  return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+}
+
+export function containsPoint(rect: Rect, point: Point): boolean {
+  return point.x >= rect.x && point.x <= rect.x + rect.width && point.y >= rect.y && point.y <= rect.y + rect.height;
+}
+
+/** Each section's box, by section id, in the order the sections first appear in the list. */
+export function sectionBoxes(boxes: readonly (Rect & { sectionId?: string })[]): Map<string, Rect> {
+  return new Map(
+    [...groupBySection(boxes)].flatMap(([id, members]) => {
+      const box = id === undefined ? undefined : sectionBox(members);
+      return box ? [[id!, box] as const] : [];
+    }),
+  );
+}
+
+function groupBySection<T extends { sectionId?: string }>(items: readonly T[]): Map<string | undefined, T[]> {
+  const groups = new Map<string | undefined, T[]>();
+  for (const item of items) {
+    const group = groups.get(item.sectionId);
+    if (group) group.push(item);
+    else groups.set(item.sectionId, [item]);
+  }
+  return groups;
 }
 
 /**
@@ -256,15 +301,115 @@ export interface LayoutItem {
  * wrapping rows by default), in list order, below every placed story (from the origin when none is
  * placed), so they never overlap a placed story or each other. Stories added later go at the end, so
  * earlier ones keep their spots.
+ *
+ * Sections stay together: each section with no placed story is laid out as a block of its own, one
+ * under the other, and the stories in no section come after them. A story whose section has placed
+ * stories goes next to those (`besideSection`).
  */
 export function autoPositions(items: readonly LayoutItem[], arrangement: Arrangement = 'grid'): Map<string, Position> {
-  const placed = boundsOf(items.flatMap((item) => (item.position ? [{ ...item.position, ...item.size }] : [])));
-  const origin = placed ? { x: placed.x, y: placed.y + placed.height + LAYOUT_GAP * 2 } : { x: 0, y: 0 };
-  return arrangePositions(
-    items.filter((item) => !item.position),
-    arrangement,
-    { origin },
+  const result = new Map<string, Position>();
+  const place = (block: ReadonlyMap<string, Position>) => block.forEach((position, id) => result.set(id, position));
+  const boxesNow = () =>
+    items.flatMap((item) => {
+      const position = item.position ?? result.get(item.id);
+      return position ? [{ ...position, ...item.size, sectionId: item.sectionId }] : [];
+    });
+  const groups = groupBySection(items);
+  const loose = groups.get(undefined) ?? [];
+  groups.delete(undefined);
+
+  const whole: LayoutItem[][] = [];
+  for (const members of groups.values()) {
+    const unplaced = members.filter((item) => !item.position);
+    if (unplaced.length === members.length) whole.push(members);
+    else if (unplaced.length) place(besideSection(unplaced, members[0]!.sectionId!, boxesNow(), arrangement));
+  }
+
+  const now = boxesNow();
+  const placed = boundsOf([...now, ...sectionBoxes(now).values()]);
+  const origin = placed ? { x: placed.x, y: placed.y + placed.height + SECTION_GAP } : { x: 0, y: 0 };
+  for (const members of whole) {
+    const block = arrangePositions(members, arrangement, {
+      origin: { x: origin.x + SECTION_PADDING, y: origin.y + SECTION_PADDING },
+    });
+    place(block);
+    const box = sectionBox(members.map((item) => ({ ...block.get(item.id)!, ...item.size })))!;
+    origin.y = Math.round(box.y + box.height) + SECTION_GAP;
+  }
+  place(
+    arrangePositions(
+      loose.filter((item) => !item.position),
+      arrangement,
+      { origin },
+    ),
   );
+  return result;
+}
+
+/**
+ * Positions for a section's unplaced stories next to its placed ones: under them, else to their right,
+ * else as far under them as it takes to be clear of every story and section that is not its own.
+ */
+function besideSection(
+  unplaced: readonly LayoutItem[],
+  sectionId: string,
+  boxes: readonly (Rect & { sectionId?: string })[],
+  arrangement: Arrangement,
+): Map<string, Position> {
+  const own = boundsOf(boxes.filter((box) => box.sectionId === sectionId))!;
+  const others = boxes.filter((box) => box.sectionId !== sectionId);
+  const obstacles = [...others, ...sectionBoxes(others).values()];
+  const at = (origin: Point) => arrangePositions(unplaced, arrangement, { origin });
+  const hits = (positions: ReadonlyMap<string, Position>) => {
+    const block = sectionBox(unplaced.map((item) => ({ ...positions.get(item.id)!, ...item.size })))!;
+    return obstacles.filter((box) => intersects(block, box));
+  };
+  const under = { x: own.x, y: own.y + own.height + LAYOUT_GAP };
+  for (const origin of [under, { x: own.x + own.width + LAYOUT_GAP, y: own.y }]) {
+    const positions = at(origin);
+    if (hits(positions).length === 0) return positions;
+  }
+  for (;;) {
+    const positions = at(under);
+    const hit = hits(positions);
+    if (hit.length === 0) return positions;
+    under.y = Math.ceil(Math.max(...hit.map((box) => box.y + box.height))) + LAYOUT_GAP;
+  }
+}
+
+/**
+ * Whether stories can become a section where they are: the box around them would touch no other story
+ * and no other section's box.
+ */
+export function canSectionInPlace(ids: ReadonlySet<string>, boxes: readonly (Rect & LayoutBoxInfo)[]): boolean {
+  const box = sectionBox(boxes.filter((entry) => ids.has(entry.id)));
+  const others = boxes.filter((entry) => !ids.has(entry.id));
+  return !!box && ![...others, ...sectionBoxes(others).values()].some((other) => intersects(box, other));
+}
+
+interface LayoutBoxInfo {
+  id: string;
+  sectionId?: string;
+}
+
+/**
+ * The section a story is in after being dropped at `dropped`. `boxes` are the sections' boxes as they
+ * were when the drag started. Its own section keeps it while the two still touch, so it can be moved
+ * around inside (and stretch the box); another section takes it when its middle is inside that box.
+ * A section's only story stays in it wherever it goes, and takes the section along.
+ */
+export function sectionAfterDrop(
+  dropped: Rect,
+  own: string | undefined,
+  boxes: ReadonlyMap<string, Rect>,
+  onlyStory = false,
+): string | undefined {
+  if (own !== undefined && onlyStory) return own;
+  const middle = { x: dropped.x + dropped.width / 2, y: dropped.y + dropped.height / 2 };
+  const home = own === undefined ? undefined : boxes.get(own);
+  if (home && containsPoint(home, middle)) return own;
+  for (const [id, box] of boxes) if (id !== own && containsPoint(box, middle)) return id;
+  return home && intersects(home, dropped) ? own : undefined;
 }
 
 /**

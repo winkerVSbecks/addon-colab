@@ -14,6 +14,8 @@ import type { TLSSocket } from 'node:tls';
 
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 
+import type { AgentActivity } from '../agent-activity';
+import { answerAgentHook } from '../agent-hook';
 import type { CollectionStore } from '../collection-store';
 import { createColabMcpServer, type StoryIndexSource } from './tools';
 
@@ -25,6 +27,8 @@ export const MAX_BODY_BYTES = 1024 * 1024;
 
 interface McpHandlerOptions {
   store: CollectionStore;
+  /** Told when an agent calls a tool. */
+  activity?: AgentActivity;
   stories?: StoryIndexSource;
   /** See `ColabMcpServerOptions.waitForCollection`. */
   waitForCollection?: (collectionId: string) => Promise<unknown>;
@@ -42,26 +46,12 @@ type Handler = (req: IncomingMessage, res: ServerResponse) => Promise<void>;
 /** Handles every method on the endpoint path. */
 export function createMcpRequestHandler(options: McpHandlerOptions): Handler {
   return async (req, res) => {
-    if (!originAllowed(req.headers.origin, options.isAllowedOriginHost)) {
-      return sendText(res, 403, 'Invalid origin');
-    }
-    if (req.method !== 'POST') {
-      res.setHeader('Allow', 'POST');
-      return sendText(res, 405, 'Method not allowed: this MCP endpoint is stateless and only accepts POST');
-    }
-    const contentType = req.headers['content-type']?.split(';')[0]?.trim().toLowerCase();
-    if (contentType !== 'application/json') {
-      return sendText(res, 415, 'Unsupported Media Type: Content-Type must be application/json');
-    }
-
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(await readBody(req, MAX_BODY_BYTES));
-    } catch (error) {
-      if (error instanceof BodyTooLargeError) {
-        return sendJsonRpcError(res, 413, -32600, `Request body larger than ${MAX_BODY_BYTES} bytes`);
-      }
-      return sendJsonRpcError(res, 400, -32700, 'Parse error: body is not valid JSON');
+    const body = await readJsonPost(req, res, options.isAllowedOriginHost);
+    if (!body) return;
+    const { parsed } = body;
+    // Clients connect and list tools on their own, so only a tool call says an agent is at work.
+    if ([parsed].flat().some((message) => (message as { method?: unknown } | null)?.method === 'tools/call')) {
+      options.activity?.contact();
     }
 
     const server = createColabMcpServer({ ...options, baseUrl: requestOrigin(req) });
@@ -80,6 +70,54 @@ export function createMcpRequestHandler(options: McpHandlerOptions): Handler {
       }
     }
   };
+}
+
+/** Handles `COLAB_AGENT_HOOK_ENDPOINT` (see `../agent-hook`), with the same request checks as the MCP endpoint. */
+export function createAgentHookHandler({
+  store,
+  activity,
+  isAllowedOriginHost,
+}: Required<Pick<McpHandlerOptions, 'store' | 'activity' | 'isAllowedOriginHost'>>): Handler {
+  return async (req, res) => {
+    const body = await readJsonPost(req, res, isAllowedOriginHost);
+    if (!body) return;
+    let answer = {};
+    try {
+      answer = await answerAgentHook(body.parsed, { activity, store });
+    } catch (error) {
+      // A hook that fails must not hold the agent up.
+      console.error('[addon-colab] agent hook failed', error);
+    }
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify(answer));
+  };
+}
+
+/** The JSON body of an acceptable POST; answers any other request itself and returns `undefined`. */
+async function readJsonPost(
+  req: IncomingMessage,
+  res: ServerResponse,
+  isAllowedOriginHost: (host: string) => boolean,
+): Promise<{ parsed: unknown } | undefined> {
+  if (!originAllowed(req.headers.origin, isAllowedOriginHost)) {
+    return sendText(res, 403, 'Invalid origin');
+  }
+  if (req.method !== 'POST') {
+    res.setHeader('Allow', 'POST');
+    return sendText(res, 405, 'Method not allowed: this endpoint is stateless and only accepts POST');
+  }
+  const contentType = req.headers['content-type']?.split(';')[0]?.trim().toLowerCase();
+  if (contentType !== 'application/json') {
+    return sendText(res, 415, 'Unsupported Media Type: Content-Type must be application/json');
+  }
+  try {
+    return { parsed: JSON.parse(await readBody(req, MAX_BODY_BYTES)) };
+  } catch (error) {
+    if (error instanceof BodyTooLargeError) {
+      return sendJsonRpcError(res, 413, -32600, `Request body larger than ${MAX_BODY_BYTES} bytes`);
+    }
+    return sendJsonRpcError(res, 400, -32700, 'Parse error: body is not valid JSON');
+  }
 }
 
 /**
@@ -126,12 +164,12 @@ function readBody(req: IncomingMessage, limit: number): Promise<string> {
   });
 }
 
-function sendText(res: ServerResponse, status: number, text: string): void {
+function sendText(res: ServerResponse, status: number, text: string): undefined {
   res.writeHead(status, { 'Content-Type': 'text/plain; charset=utf-8' });
   res.end(text);
 }
 
-function sendJsonRpcError(res: ServerResponse, status: number, code: number, message: string): void {
+function sendJsonRpcError(res: ServerResponse, status: number, code: number, message: string): undefined {
   res.writeHead(status, { 'Content-Type': 'application/json' });
   res.end(JSON.stringify({ jsonrpc: '2.0', error: { code, message }, id: null }));
 }

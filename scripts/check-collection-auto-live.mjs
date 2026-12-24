@@ -151,13 +151,13 @@ try {
   assert.equal(await draft.inputValue(), 'Keep this unsent draft');
   await commentSwitch.click();
   assert.deepEqual(readCollection().threads, [saved]);
-  // A different passive iframe is allowed to leave; re-entry must not run its script.
+  // A different passive iframe leaves once it is over three screens away; re-entry must not run its script.
   const bounds = await p.locator('[data-colab-canvas]').boundingBox();
   assert(bounds);
   await page.mouse.move(bounds.x + 160, bounds.y + bounds.height - 75);
-  await page.mouse.wheel(5500, 0);
+  await page.mouse.wheel(10000, 0);
   await item('right').locator('iframe').waitFor({ state: 'detached' });
-  await page.mouse.wheel(-5500, 0);
+  await page.mouse.wheel(-10000, 0);
   await frame('right').waitFor();
   assert.equal(await rightButton.innerText(), 'Count: 0');
   // Explicit Pause is still available and remains active after the camera settles.

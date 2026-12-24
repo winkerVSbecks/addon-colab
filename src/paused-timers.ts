@@ -10,8 +10,8 @@
  * animation library imported from `.storybook/preview`: GSAP's ticker, framer-motion's frame loop)
  * calls the browser's own function directly, so its loop keeps running and the tab stays busy.
  *
- * `pausedTimers` runs first instead, from a `<script>` the preset adds to the preview's `<head>`
- * (`previewHead`), before any module. In a frame loaded with `freeze=finished` it wraps those
+ * `pausedTimers` runs before the preview modules, from a `<script>` the preset adds to the preview's `<head>`
+ * (`previewHead`). In a frame loaded with `freeze=finished` it wraps those
  * functions, and `requestIdleCallback`, so that a callback due after the story is frozen is dropped
  * (an interval is cleared), whoever holds the reference. It also pauses `<video>`, `<audio>` and
  * SVG (SMIL) animations when the story freezes. Frozen means Storybook has added its freeze style

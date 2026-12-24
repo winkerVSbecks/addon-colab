@@ -87,6 +87,20 @@ describe('createLoadQueue', () => {
     expect(queue.stats()).toEqual({ active: 2, queued: 1 });
   });
 
+  it('starts stories out of view only after every one in view', () => {
+    const queue = createLoadQueue({ concurrency: 1 });
+    const started: string[] = [];
+    const first = queue.enqueue(() => started.push('first'));
+    const ahead = queue.enqueue(() => started.push('ahead'));
+    ahead.prioritize('lookahead');
+    const seen = queue.enqueue(() => started.push('seen'));
+    seen.prioritize('visible');
+    first.release();
+    expect(started).toEqual(['first', 'seen']);
+    seen.release();
+    expect(started).toEqual(['first', 'seen', 'ahead']);
+  });
+
   it('leaves the queue when a queued task is released, without starting it', () => {
     const queue = createLoadQueue({ concurrency: 1, ...fakeTimers() });
     const started: string[] = [];

@@ -9,7 +9,9 @@
  * (`items`), shown as a grid, as full-size rows, as full-size columns side by side, or placed freely
  * on a canvas that pans and zooms (`view`), with discussion `threads`. List order is the order in the
  * grid, rows and columns views; the canvas view places each story at its optional `position`. Story
- * anchor offsets are CSS pixels from the story's top-left corner.
+ * anchor offsets are CSS pixels from the story's top-left corner. Stories can be grouped into named
+ * `sections` ("Loading states"): each item names its section (`sectionId`), and the canvas draws a
+ * box around the section's stories, wherever they are.
  *
  * Files written by older versions of the addon (versions 1 and 2, when a collection was called a
  * canvas) are not read or upgraded: they are reported as invalid with an error that says so, and
@@ -26,6 +28,7 @@ const ID_PATTERN = /^[A-Za-z0-9_-]+$/;
 const MAX_COLLECTION_NAME_LENGTH = 200;
 const MAX_COLLECTION_DESCRIPTION_LENGTH = 2000;
 const MAX_ITEM_NOTE_LENGTH = 500;
+export const MAX_SECTION_NAME_LENGTH = 100;
 /**
  * The longest message (a thread's first message or a reply), in characters after trimming. About
  * 1,500 words: room for a detailed review, short enough to read in the sidebar. The file, the store,
@@ -57,6 +60,9 @@ export const collectionNameSchema = z.string().trim().min(1).max(MAX_COLLECTION_
 export const collectionDescriptionSchema = z.string().trim().min(1).max(MAX_COLLECTION_DESCRIPTION_LENGTH);
 /** Short text from whoever added the story, for example what to look at. */
 export const itemNoteSchema = z.string().trim().min(1).max(MAX_ITEM_NOTE_LENGTH);
+
+/** What a section of the canvas is called, for example "Loading states". */
+export const sectionNameSchema = z.string().trim().min(1).max(MAX_SECTION_NAME_LENGTH);
 
 /** What a person or an agent is told about a message over `MAX_MESSAGE_LENGTH` characters long. */
 export function messageTooLong(length: number): string {
@@ -92,6 +98,12 @@ const coordinate = z.number().int().min(-MAX_POSITION).max(MAX_POSITION);
  */
 export const positionSchema = z.strictObject({ x: coordinate, y: coordinate });
 
+/**
+ * A named group of stories on the canvas. Its stories are the items whose `sectionId` is its id, and its
+ * box is drawn around them, so it has no position or size of its own. One without stories is not drawn.
+ */
+export const storySectionSchema = z.object({ id, name: sectionNameSchema });
+
 /** One story in the collection. */
 export const storyItemSchema = z.object({
   id,
@@ -106,6 +118,8 @@ export const storyItemSchema = z.object({
    * bottom or corner resize handle; the story scrolls inside it. Absent: as tall as the story renders.
    */
   height: z.number().int().min(MIN_STORY_HEIGHT).max(MAX_STORY_HEIGHT).optional(),
+  /** The section it is in: the id of one of the collection's `sections`. Absent: in none. */
+  sectionId: id.optional(),
 });
 
 /** Identifies one DOM node inside a rendered story, robustly enough for an agent to find it in source. */
@@ -232,6 +246,8 @@ export const collectionFileSchema = z
     viewport: viewportChoiceSchema.optional(),
     createdAt: timestamp,
     updatedAt: timestamp,
+    /** Named groups of stories on the canvas. Absent when there are none. */
+    sections: z.array(storySectionSchema).optional(),
     /** The stories, in grid, rows and columns order (and the canvas view's automatic layout order). */
     items: z.array(storyItemSchema),
     threads: z.array(threadSchema),
@@ -246,7 +262,18 @@ export const collectionFileSchema = z
         seen.set(itemId, formatPath(path));
       }
     };
-    collection.items.forEach((item, i) => check(item.id, ['items', i, 'id']));
+    collection.sections?.forEach((section, i) => check(section.id, ['sections', i, 'id']));
+    const sectionIds = new Set(collection.sections?.map((section) => section.id));
+    collection.items.forEach((item, i) => {
+      check(item.id, ['items', i, 'id']);
+      if (item.sectionId !== undefined && !sectionIds.has(item.sectionId)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['items', i, 'sectionId'],
+          message: `no section "${item.sectionId}" in sections`,
+        });
+      }
+    });
     collection.threads.forEach((thread, i) => {
       check(thread.id, ['threads', i, 'id']);
       thread.replies.forEach((reply, j) => check(reply.id, ['threads', i, 'replies', j, 'id']));
@@ -257,6 +284,7 @@ export type Author = z.infer<typeof authorSchema>;
 export type CollectionView = z.infer<typeof collectionViewSchema>;
 export type ViewportChoice = z.infer<typeof viewportChoiceSchema>;
 export type Position = z.infer<typeof positionSchema>;
+export type StorySection = z.infer<typeof storySectionSchema>;
 export type StoryItem = z.infer<typeof storyItemSchema>;
 export type ElementTarget = z.infer<typeof elementTargetSchema>;
 export type ElementAnchor = z.infer<typeof elementAnchorSchema>;
@@ -397,15 +425,17 @@ type StoryItemInput = Omit<StoryItem, 'id'> & { id?: string };
 
 /**
  * Inserts story items at `index` (clamped; the end when absent), in the given order. Items without an
- * id get a new one. Returns the collection and the items as inserted.
+ * id get a new one. `sections` are ones the items name that may not be in the collection yet; a section
+ * already there keeps its name. Returns the collection and the items as inserted.
  */
 export function addStoryItems(
   collection: CollectionFile,
   inputs: readonly StoryItemInput[],
   index?: number,
+  sections: readonly StorySection[] = [],
 ): { collection: CollectionFile; items: StoryItem[] } {
-  const items = inputs.map(({ id: itemId, storyId, note, viewport, position }) =>
-    dropUndefined({ id: itemId ?? createId('item'), storyId, note, viewport, position }),
+  const items = inputs.map(({ id: itemId, storyId, note, viewport, position, sectionId }) =>
+    dropUndefined({ id: itemId ?? createId('item'), storyId, note, viewport, position, sectionId }),
   );
   const taken = new Set(collection.items.map((item) => item.id));
   for (const item of items) {
@@ -414,20 +444,82 @@ export function addStoryItems(
     taken.add(item.id);
   }
   const at = clampIndex(index, collection.items.length);
-  return { collection: { ...collection, items: collection.items.toSpliced(at, 0, ...items) }, items };
+  const known = new Set(collection.sections?.map((section) => section.id));
+  const used = new Set(items.map((item) => item.sectionId));
+  const added = sections.filter((section) => used.has(section.id) && !known.has(section.id));
+  return {
+    collection: {
+      ...collection,
+      ...(added.length ? { sections: [...(collection.sections ?? []), ...added] } : {}),
+      items: collection.items.toSpliced(at, 0, ...items),
+    },
+    items,
+  };
 }
 
-/** Removes a story item. Threads anchored to it are kept; their anchors still name the story. */
+/**
+ * Removes a story item. Threads anchored to it are kept; their anchors still name the story. A section
+ * goes with its last story; `section` is the one the item was in, to put it back with (`addStoryItems`).
+ */
 export function removeStoryItem(
   collection: CollectionFile,
   itemId: string,
-): { collection: CollectionFile; item: StoryItem; index: number } {
+): { collection: CollectionFile; item: StoryItem; index: number; section?: StorySection } {
   const index = itemIndex(collection, itemId);
+  const item = collection.items[index]!;
+  const section = collection.sections?.find((entry) => entry.id === item.sectionId);
+  const rest = { ...collection, items: collection.items.toSpliced(index, 1) };
   return {
-    collection: { ...collection, items: collection.items.toSpliced(index, 1) },
-    item: collection.items[index]!,
+    collection: section ? pruneSections(rest, [section.id]) : rest,
+    item,
     index,
+    ...(section ? { section } : {}),
   };
+}
+
+/** What `setStorySections` changes: only the sections and items it names. */
+export interface SectionChange {
+  /** Sections to add, or to rename when the id is in the collection. */
+  sections?: readonly StorySection[];
+  /** The section each item goes into; `null` takes it out of its section. */
+  items?: readonly { itemId: string; sectionId: string | null }[];
+}
+
+/**
+ * Creates and renames sections and moves stories in and out of them, in one edit. A section left
+ * without stories is removed, so ungrouping a section is taking every story out of it. Unknown item
+ * and section ids throw.
+ */
+export function setStorySections(
+  collection: CollectionFile,
+  { sections = [], items = [] }: SectionChange,
+): CollectionFile {
+  const byId = new Map(collection.sections?.map((section) => [section.id, section]));
+  for (const { id: sectionId, name } of sections) byId.set(sectionId, { id: sectionId, name });
+  const wanted = new Map(items.map(({ itemId, sectionId }) => [itemId, sectionId]));
+  for (const [itemId, sectionId] of wanted) {
+    itemIndex(collection, itemId);
+    if (sectionId !== null && !byId.has(sectionId))
+      throw new CollectionEditError('NOT_FOUND', `No section "${sectionId}" in collection "${collection.id}"`);
+  }
+  const left = collection.items.flatMap((item) => (wanted.has(item.id) && item.sectionId ? [item.sectionId] : []));
+  return pruneSections(
+    {
+      ...collection,
+      sections: [...byId.values()],
+      items: collection.items.map((item) =>
+        wanted.has(item.id) ? dropUndefined({ ...item, sectionId: wanted.get(item.id) ?? undefined }) : item,
+      ),
+    },
+    [...left, ...sections.map((section) => section.id)],
+  );
+}
+
+/** Removes those of the sections `ids` that have no stories, and `sections` itself when none is left. */
+function pruneSections(collection: CollectionFile, ids: readonly string[]): CollectionFile {
+  const used = new Set(collection.items.map((item) => item.sectionId));
+  const sections = collection.sections?.filter((section) => used.has(section.id) || !ids.includes(section.id));
+  return dropUndefined({ ...collection, sections: sections?.length ? sections : undefined }) as CollectionFile;
 }
 
 /** Moves one story item to `index` in the list (clamped), shifting the others. */
@@ -709,8 +801,8 @@ export function collectionIdFromName(name: string): string {
     .replace(/-+$/, '');
 }
 
-/** Creates an id for a story item, thread or reply, e.g. `thread-1f3a9c0b2e4d`. */
-export function createId(prefix: 'item' | 'thread' | 'reply'): string {
+/** Creates an id for a story item, section, thread or reply, e.g. `thread-1f3a9c0b2e4d`. */
+export function createId(prefix: 'item' | 'section' | 'thread' | 'reply'): string {
   return `${prefix}-${globalThis.crypto.randomUUID().replace(/-/g, '').slice(0, 12)}`;
 }
 

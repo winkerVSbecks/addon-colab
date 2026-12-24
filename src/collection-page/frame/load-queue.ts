@@ -9,8 +9,9 @@ interface LoadQueueOptions {
   clearTimer?: (timer: unknown) => void;
 }
 
-export type LoadPriority = 'focus' | 'adjacent' | 'zoom' | 'visible';
-const rank = { focus: 0, adjacent: 1, zoom: 2, visible: 3 };
+/** `lookahead` is a story just outside the canvas: it only starts when nothing in view is waiting. */
+export type LoadPriority = 'focus' | 'adjacent' | 'zoom' | 'visible' | 'lookahead';
+const rank = { focus: 0, adjacent: 1, zoom: 2, visible: 3, lookahead: 4 };
 
 export interface LoadHandle {
   prioritize: (priority: LoadPriority, live?: boolean) => void;
@@ -74,7 +75,7 @@ export function createLoadQueue({
           if (task.state !== 'queued') return;
           if (live && priority === 'focus' && active.size === concurrency) {
             for (const running of active) {
-              if (running.priority !== 'visible' || !running.yieldPassive) continue;
+              if (rank[running.priority] < rank.visible || !running.yieldPassive) continue;
               running.yieldPassive();
               break;
             }

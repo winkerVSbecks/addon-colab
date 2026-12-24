@@ -1,7 +1,8 @@
 /**
  * One story in its own iframe (`iframe.html?id=…&viewMode=story`), cheap enough to put many on a page:
  * - it loads only when near the viewport, through a shared queue that boots one frame at a time,
- *   and unloads when far away, leaving a placeholder of the same size;
+ *   and unloads when far away, leaving a placeholder of the same size. On the canvas, stories just
+ *   out of view load too, after those in view and only while the camera is still;
  * - the collection requests Live by default, using any validated still under the boot. Explicit
  *   Pause and ordered review use the frozen story. Once frozen, element pickers can see into it
  *   (`paused-frame.ts`; the iframe is then marked `data-story-frame-open`).
@@ -28,7 +29,7 @@ import { openPausedFrame } from './paused-frame';
 import { overviewFrame, regionalOverview, PhotoLayer, usePhoto, useProfileCover } from './atlas';
 import { TourSlot, LiveOnly, ReturnFrames } from '../keep-alive';
 import { useNearViewport } from './use-near-viewport';
-import { needsDetailPool, rememberPaused } from './paused-return';
+import { keepReturning, needsDetailPool, rememberPaused } from './paused-return';
 import { listenToStory } from '../canvas/frame-input';
 import { forwardZoomWheel } from './zoom-wheel';
 
@@ -192,7 +193,7 @@ export function StoryFrame({
   const retained = React.useContext(ReturnFrames);
   const protectedOnly = React.useContext(LiveOnly);
   const liveOnly = protectedOnly || !!(!slot && retained && itemId && !retained.has(itemId));
-  const { near: classic, visible } = useNearViewport(rootRef, !!slot);
+  const { near: classic, visible, ahead, returnable } = useNearViewport(rootRef, !!slot);
   const [load, setLoad] = useState<{ key: string; status: FrameStatus }>({ key: '', status: { kind: 'idle' } });
   const [measurement, setMeasurement] = useState<{ size: string; height: number }>();
   const size = JSON.stringify([storyId, width, viewport, globals]);
@@ -302,7 +303,20 @@ export function StoryFrame({
   const started = load.key === key && load.status.kind !== 'idle' && load.status.kind !== 'queued';
   // Use hysteresis for already mounted documents, never for issuing new work.
   // A Live document or an active draft must survive a pan outside the canvas.
-  const eligible = visible || (started && (classic || pinnedLive || inUse || activeComment || inspecting));
+  // A frame with a signed image already has pixels to show on entry, so only others look ahead.
+  const lookahead = ahead && !photo && !parkOverview;
+  const leaving = started && load.status.kind === 'ready' && !classic && returnable && !photo && !parkOverview;
+  const [dropped, setDropped] = useState(false);
+  const returnArea = width * (height ?? measured ?? 0);
+  useLayoutEffect(() => {
+    if (!leaving) return setDropped(false);
+    return keepReturning(document, () => setDropped(true), returnArea);
+  }, [leaving, returnArea]);
+  const eligible =
+    visible ||
+    lookahead ||
+    (leaving && !dropped) ||
+    (started && (classic || pinnedLive || inUse || activeComment || inspecting));
   // An incoming canvas is inert under the outgoing paint, but may boot
   // visible stories through the same queue before input ownership changes.
   const incoming = parkOverview && !!rootRef.current?.closest('[data-colab-incoming]');
@@ -409,10 +423,18 @@ export function StoryFrame({
   useEffect(() => {
     if (!near || hold) return;
     handleRef.current?.prioritize(
-      focused ? 'focus' : slot || touring || reviewing ? 'adjacent' : photo?.zoomTarget ? 'zoom' : 'visible',
+      focused
+        ? 'focus'
+        : slot || touring || reviewing
+          ? 'adjacent'
+          : photo?.zoomTarget
+            ? 'zoom'
+            : visible
+              ? 'visible'
+              : 'lookahead',
       pinnedLive,
     );
-  }, [focused, touring, reviewing, slot, near, hold, key, queue, photo?.zoomTarget, pinnedLive, attempt]);
+  }, [focused, touring, reviewing, slot, near, hold, key, queue, photo?.zoomTarget, visible, pinnedLive, attempt]);
 
   useEffect(() => {
     if (status.kind === 'ready' || status.kind === 'missing' || status.kind === 'error') handleRef.current?.release();

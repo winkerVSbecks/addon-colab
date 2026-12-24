@@ -88,9 +88,10 @@ await savedPaused(page);
 //   "Error loading story index:" then "TypeError: Failed to fetch" (with or without a stack). Each
 //   aborted index.json fetch in a paused frame excuses one such pair.
 // - Storybook's React renderer re-renders the collection story inside an async act(), which sets
-//   IS_REACT_ACT_ENVIRONMENT for the whole document (about a second, starting a second or more after
-//   the write), so a comment layer updating from a frame's load event meanwhile gets React's "not
-//   wrapped in act(...)" warning. Excused for FrameComments within 8 seconds of a write.
+//   IS_REACT_ACT_ENVIRONMENT for the whole document, so any component updating meanwhile gets React's
+//   "not wrapped in act(...)" warning. It is usually on for about a second, but each act() puts back
+//   the value it found: when two overlap, the second finds and puts back `true`, and it stays on until
+//   the page reloads. Excused for every component from the first write on, never before it.
 // Any other error, or the same ones at another time, still fails the check.
 let abortedIndexFetches = 0;
 page.on('requestfailed', (request) => {
@@ -98,26 +99,20 @@ page.on('requestfailed', (request) => {
   if (new URL(request.url()).pathname === '/index.json' && new URL(frame).searchParams.get('freeze') === 'finished')
     abortedIndexFetches += 1;
 });
-const writes = [];
+let written = false;
 const writeFixture = (text) => {
-  writes.push(Date.now());
+  written = true;
   writeFileSync(FIXTURE, text);
 };
-const isActWarning = (text) => text.includes('not wrapped in act(') && text.includes('FrameComments');
-let actWarningsNearWrites = 0;
+const isActWarning = (text) => text.includes('not wrapped in act(');
+let actWarningsAfterWrite = 0;
 page.on('console', (message) => {
-  const now = Date.now();
-  if (
-    message.type() === 'error' &&
-    isActWarning(message.text()) &&
-    writes.some((at) => now - at >= 0 && now - at < 8000)
-  )
-    actWarningsNearWrites += 1;
+  if (message.type() === 'error' && isActWarning(message.text()) && written) actWarningsAfterWrite += 1;
 });
 const unexcused = () => {
   let headers = abortedIndexFetches,
     causes = abortedIndexFetches,
-    acts = actWarningsNearWrites;
+    acts = actWarningsAfterWrite;
   return errors.list().filter((text) => {
     if (headers > 0 && text === 'Error loading story index:') return ((headers -= 1), false);
     const fetchFailed =

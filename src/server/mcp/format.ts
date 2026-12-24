@@ -82,6 +82,16 @@ interface StorySummary {
   viewport?: string | number;
   /** Where it sits on the canvas (set_story_positions); absent when the page lays it out. */
   position?: { x: number; y: number };
+  /** The section it is in (sections[].sectionId); absent when in none. */
+  sectionId?: string;
+}
+
+/** A named group of stories on the canvas (set_section). */
+interface SectionSummary {
+  sectionId: string;
+  name: string;
+  /** The item ids of its stories, in list order. */
+  itemIds: string[];
 }
 
 export type ThreadLocation =
@@ -147,6 +157,8 @@ interface CollectionOverview {
   /** The collection page in Storybook; give it to the user. */
   url: string;
   updatedAt: string;
+  /** Absent when the collection has no sections. */
+  sections?: SectionSummary[];
   stories: StorySummary[];
   threadCount: number;
   openThreadCount: number;
@@ -170,6 +182,7 @@ function summarizeStory(item: CollectionFile['items'][number], context: FormatCo
     ...(item.note ? { note: item.note } : {}),
     ...(item.viewport ? { viewport: viewportValue(item.viewport) } : {}),
     ...(item.position ? { position: { x: item.position.x, y: item.position.y } } : {}),
+    ...(item.sectionId ? { sectionId: item.sectionId } : {}),
   };
 }
 
@@ -270,6 +283,15 @@ export function summarizeOverview(collection: CollectionFile, context: FormatCon
     ...(collection.viewport ? { viewport: viewportValue(collection.viewport) } : {}),
     url: context.collectionUrl(collection.id),
     updatedAt: collection.updatedAt,
+    ...(collection.sections?.length
+      ? {
+          sections: collection.sections.map(({ id, name }) => ({
+            sectionId: id,
+            name,
+            itemIds: collection.items.filter((item) => item.sectionId === id).map((item) => item.id),
+          })),
+        }
+      : {}),
     stories: collection.items.map((item) => summarizeStory(item, context)),
     threadCount: collection.threads.length,
     openThreadCount: collection.threads.filter((thread) => thread.status === 'open').length,
