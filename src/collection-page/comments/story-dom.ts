@@ -8,6 +8,7 @@
  * `elementAtStoryPoint` lifts `inert` for the duration of the call (synchronously, so nothing renders
  * or can be focused in between) and puts it back as it was.
  */
+import { pickerScale, storyViewport } from '../frame/picker-scale';
 import type { TargetStory } from './element-target';
 import { pickTarget } from './element-target';
 import {
@@ -57,14 +58,20 @@ export function storyRendered(doc: Document): boolean {
   return !!root && doc.body.classList.contains('sb-show-main') && !!root.firstElementChild;
 }
 
-function rectOf(element: Element): Rect {
+export function rectOf(element: Element): Rect {
   const r = element.getBoundingClientRect();
-  return { left: r.left, top: r.top, width: r.width, height: r.height };
+  const scale = pickerScale(element.ownerDocument);
+  return { left: r.left / scale, top: r.top / scale, width: r.width / scale, height: r.height / scale };
 }
 
 export function measureFrame(iframe: HTMLIFrameElement, layer: Element): FrameMeasure {
   const iframeRect = rectOf(iframe);
-  const scale = frameScale(iframeRect, iframe.offsetWidth);
+  const viewport = storyViewport(iframe);
+  const innerScale = pickerScale(iframe.contentDocument);
+  // An enlarged iframe already spans the painted story. Its offsetWidth
+  // rounds fractional zoom to a whole pixel, shifting picks near the far edge.
+  const scale =
+    innerScale > 1 ? frameScale(iframeRect, viewport.width) : frameScale(iframeRect, iframe.offsetWidth) * innerScale;
   const win = iframe.contentWindow;
   const layerRect = rectOf(layer);
   return {
@@ -72,7 +79,7 @@ export function measureFrame(iframe: HTMLIFrameElement, layer: Element): FrameMe
     layerRect,
     scale,
     layerScale: frameScale(layerRect, (layer as HTMLElement).offsetWidth ?? 0),
-    viewport: { width: iframe.clientWidth, height: iframe.clientHeight },
+    viewport,
     scroll: { x: win?.scrollX ?? 0, y: win?.scrollY ?? 0 },
   };
 }
@@ -86,9 +93,12 @@ export function elementAtStoryPoint(doc: Document, point: Point): Element | null
   const inert = body.getAttribute('inert');
   if (inert !== null) body.removeAttribute('inert');
   try {
-    const hit = doc.elementFromPoint(point.x, point.y);
+    const scale = pickerScale(doc);
+    const hit = doc.elementFromPoint(point.x * scale, point.y * scale);
     if (!hit?.closest(HIGHLIGHTS)) return hit;
-    return doc.elementsFromPoint(point.x, point.y).find((element) => !element.closest(HIGHLIGHTS)) ?? null;
+    return (
+      doc.elementsFromPoint(point.x * scale, point.y * scale).find((element) => !element.closest(HIGHLIGHTS)) ?? null
+    );
   } finally {
     if (inert !== null) body.setAttribute('inert', inert);
   }
@@ -271,15 +281,16 @@ function insideOf(box: Element): Rect {
   if (matrix) {
     // An svg in an svg has no client size, and its bounding rect is that of its shapes.
     const svg = box as SVGSVGElement;
+    const scale = pickerScale(box.ownerDocument);
     const [x, y, width, height] = [svg.x, svg.y, svg.width, svg.height].map(({ baseVal }) => baseVal.value);
     return {
-      left: matrix.e + matrix.a * x!,
-      top: matrix.f + matrix.d * y!,
-      width: matrix.a * width!,
-      height: matrix.d * height!,
+      left: (matrix.e + matrix.a * x!) / scale,
+      top: (matrix.f + matrix.d * y!) / scale,
+      width: (matrix.a * width!) / scale,
+      height: (matrix.d * height!) / scale,
     };
   }
-  const r = box.getBoundingClientRect();
+  const r = rectOf(box);
   return {
     left: r.left + box.clientLeft,
     top: r.top + box.clientTop,

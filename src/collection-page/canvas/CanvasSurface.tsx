@@ -34,7 +34,12 @@ import { ThemeProvider, styled, useTheme } from 'storybook/theming/emotion';
 
 import { resolveTheme } from '../../ui-theme';
 
-import { CANVAS_MOVED_EVENT, PAN_EVENT, type PanEventDetail } from '../comments/frame-geometry';
+import {
+  CANVAS_MOVED_EVENT,
+  CANVAS_ZOOM_SETTLED_EVENT,
+  PAN_EVENT,
+  type PanEventDetail,
+} from '../comments/frame-geometry';
 import { framePointInPage } from '../frame/zoom-wheel';
 import { startMarquee } from './marquee';
 import { canvasInputs } from './frame-input';
@@ -339,7 +344,17 @@ export const CanvasSurface = forwardRef<CanvasHandle, CanvasSurfaceProps>(functi
   // The existing boot hold defines the same moving/settled boundary for passive Live
   // previews. Keep the marker on the single canvas root, not one React write per frame.
   const canParkLive = useMemo(() => !!document.querySelector('meta[name="colab-park-live"]'), []);
-  const settlePreviewMotion = useCallback(() => rootRef.current?.removeAttribute('data-colab-camera-moving'), []);
+  const zoomPending = useRef(false);
+  const settlePreviewMotion = useCallback(() => {
+    const root = rootRef.current;
+    root?.removeAttribute('data-colab-camera-moving');
+    // Keep the previous pair of inverse transforms through the gesture.
+    // The canvas draws intermediate zooms without updating every preview.
+    if (zoomPending.current) {
+      zoomPending.current = false;
+      root?.dispatchEvent(new Event(CANVAS_ZOOM_SETTLED_EVENT));
+    }
+  }, []);
   const paint = useCallback(
     (inGesture = false) => {
       paintFrame.current = null;
@@ -349,6 +364,7 @@ export const CanvasSurface = forwardRef<CanvasHandle, CanvasSurfaceProps>(functi
       surfaceRef.current.style.transform = transformOf(next);
       if (next.zoom !== painted.current.zoom) {
         root.style.setProperty('--colab-unzoom', String(1 / next.zoom));
+        zoomPending.current = true;
         setLevel(next.zoom);
       }
       painted.current = next;
@@ -358,7 +374,7 @@ export const CanvasSurface = forwardRef<CanvasHandle, CanvasSurfaceProps>(functi
       if (!isCollectionParked(collectionId)) {
         if (canParkLive && !root.hasAttribute('data-colab-camera-moving'))
           root.setAttribute('data-colab-camera-moving', '');
-        storyFrameQueue.hold(MOVE_SETTLE_MS, canParkLive ? settlePreviewMotion : undefined);
+        storyFrameQueue.hold(MOVE_SETTLE_MS, canParkLive || zoomPending.current ? settlePreviewMotion : undefined);
       }
       if (inGesture) scheduleSave();
       else flushSave();

@@ -23,6 +23,22 @@ function fakeTimers() {
 }
 
 describe('createLoadQueue', () => {
+  it('prepares visible previews without extending the hold or preparing ones that left', () => {
+    const timers = fakeTimers();
+    const queue = createLoadQueue(timers);
+    const prepared: string[] = [];
+    queue.whenSettled(() => prepared.push('idle'));
+    queue.hold(150);
+    const left = () => prepared.push('left');
+    queue.whenSettled(left);
+    queue.whenSettled(() => prepared.push('visible'));
+    queue.cancelSettled(left);
+    expect(prepared).toEqual(['idle']);
+    expect(timers.count()).toBe(1);
+    timers.fireAll();
+    expect(prepared).toEqual(['idle', 'visible']);
+  });
+
   it('settles all moving canvases once before the coalesced boot queue resumes', () => {
     const timers = fakeTimers();
     const queue = createLoadQueue({ ...timers });

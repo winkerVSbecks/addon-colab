@@ -181,6 +181,7 @@ export const PAN_EVENT = 'colab-pan-by';
  * whatever follows an element on the canvas (a popover next to its pin) listens for this too.
  */
 export const CANVAS_MOVED_EVENT = 'colab-canvas-moved';
+export const CANVAS_ZOOM_SETTLED_EVENT = 'colab-canvas-zoom-settled';
 export interface PanEventDetail {
   dx: number;
   dy: number;
