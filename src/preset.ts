@@ -1,3 +1,4 @@
+import { SHARE_PREVIEW_SOCKETS } from './collection-page/frame/dev-sockets';
 import { PARK_LIVE_SCRIPT } from './collection-page/frame/park-live';
 // Node-side preset: collection storage over Storybook's server channel. The MCP endpoint is added here too.
 import { fileURLToPath } from 'node:url';
@@ -8,10 +9,12 @@ import type { Options } from 'storybook/internal/types';
 import { enabled, registerOverview, type OverviewProvider } from './server/overview';
 import type { ChannelLike } from './channel';
 import { PAUSED_TIMERS_SCRIPT } from './paused-timers';
-import { registerCollectionChannel } from './server/collection-channel';
+import { getAgentActivity } from './server/agent-activity';
+import { agentEditsPlugin } from './server/agent-edits';
+import { registerAgentPresence, registerCollectionChannel } from './server/collection-channel';
 import { collectionEntryPresets, STORIES_MODULE_ID } from './server/collection-index';
 import { getCollectionStore } from './server/collection-store';
-import { type DevServerApp, guidanceEnabled, registerColabMcp } from './server/mcp/dev-server';
+import { type DevServerApp, guidanceEnabled, indexedStories, registerColabMcp } from './server/mcp/dev-server';
 
 /** Addon options, set in `.storybook/main` as `{ name: 'storybook-addon-colab', options: { collectionDir } }`. */
 export interface ColabAddonOptions {
@@ -21,6 +24,8 @@ export interface ColabAddonOptions {
   overview?: OverviewProvider;
   /** Dev only. Scan the collection document with axe and leave nested stories to their own checks. */
   collectionA11y?: 'document';
+  /** Dev only. Set to false when a Vite plugin needs a separate HMR socket for each preview. */
+  sharePreviewSockets?: boolean;
   /**
    * Whether a static build (`storybook build`) includes the collections, read-only. Default `true`;
    * `false` leaves them out. The dev server always has them.
@@ -55,6 +60,7 @@ export const experimental_serverChannel = async <C extends ChannelLike>(
   }
   if (enabled(options)) channels.set(scope(options), channel);
   registerCollectionChannel(channel, store);
+  registerAgentPresence(channel, getAgentActivity(store.dir));
   return channel;
 };
 
@@ -98,7 +104,17 @@ export const {
 );
 
 export async function viteFinal<C extends { plugins?: unknown[] }>(config: C, options: Options & ColabAddonOptions) {
-  const base = await entriesViteFinal(config, options);
+  const entries = await entriesViteFinal(config, options);
+  const base =
+    options.configType === 'PRODUCTION'
+      ? entries
+      : {
+          ...entries,
+          plugins: [
+            ...(entries.plugins ?? []),
+            agentEditsPlugin(getAgentActivity(collectionDirFor(options)), { stories: () => indexedStories(options) }),
+          ],
+        };
   if (!enabled(options)) return base;
   const key = scope(options);
   const dir = resolve(collectionDirFor(options));
@@ -137,10 +153,10 @@ body.sb-show-preparing-story:has(>[data-colab-handoff])>.sb-preparing-story.sb-w
 </style>`;
 
 // Paused story frames stop JavaScript animations too, including loops that hold the browser's timer
-// functions from before Storybook's freezer replaced them. Must run before any module, so it goes
-// first in the preview's <head>. See src/paused-timers.ts.
+// functions from before Storybook's freezer replaced them. Run before any preview module so imports
+// capture the guarded timers. See src/paused-timers.ts.
 export const previewHead = (head = '', options?: Options & ColabAddonOptions) =>
-  `${PAUSED_TIMERS_SCRIPT}\n${options && guidanceEnabled(options) ? '<meta name="colab-guidance">' : ''}${options && enabled(options) ? '<meta name="colab-fit">' + HANDOFF_STYLE : ''}${options && parkLiveEnabled(options) ? PARK_LIVE_SCRIPT + '<meta name="colab-park-live">' : ''}${head}`;
+  `${options?.configType === 'DEVELOPMENT' && options.sharePreviewSockets !== false ? SHARE_PREVIEW_SOCKETS : ''}${PAUSED_TIMERS_SCRIPT}\n${options && guidanceEnabled(options) ? '<meta name="colab-guidance">' : ''}${options && enabled(options) ? '<meta name="colab-fit">' + HANDOFF_STYLE : ''}${options && parkLiveEnabled(options) ? PARK_LIVE_SCRIPT + '<meta name="colab-park-live">' : ''}${head}`;
 
 export const managerEntries = (entries: string[], options: Options) =>
   guidanceEnabled(options) ? [...entries, fileURLToPath(new URL('./guide-manager.js', import.meta.url))] : entries;

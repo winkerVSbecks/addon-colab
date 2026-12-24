@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { needsDetailPool, rememberPaused } from './paused-return';
+import { keepReturning, needsDetailPool, rememberPaused } from './paused-return';
 
 it('keeps a mixed row of recent paused stories without evicting another canvas', () => {
   const canvas = {} as Element;
@@ -93,4 +93,30 @@ it('keeps small return canvases from evicting a full measured row', () => {
   for (const lease of leases) expect(lease.mock.calls).toEqual([[true]]);
   expect(needsDetailPool(canvas(2), 5 * 1024 * 1024)).toBe(true);
   expect(needsDetailPool(canvas(7), area)).toBe(true);
+});
+
+it('unloads the story that left the view longest ago once too many are kept for a return', () => {
+  const owner = {} as Document;
+  const drops = Array.from({ length: 13 }, () => vi.fn());
+  const releases = drops.slice(0, 12).map((drop) => keepReturning(owner, drop, 1));
+  for (const drop of drops) expect(drop).not.toHaveBeenCalled();
+  // Back in view: it no longer counts.
+  releases[0]!();
+  keepReturning(owner, drops[12]!, 1);
+  for (const drop of drops) expect(drop).not.toHaveBeenCalled();
+  keepReturning(owner, vi.fn(), 1);
+  expect(drops.map((drop) => drop.mock.calls.length)).toEqual([0, 1, ...Array(11).fill(0)]);
+});
+
+it('bounds the area kept for a return', () => {
+  const owner = {} as Document;
+  const oldest = vi.fn();
+  const newest = vi.fn();
+  keepReturning(owner, oldest, 13_000_000);
+  keepReturning(owner, newest, 13_000_000);
+  expect(oldest).toHaveBeenCalledOnce();
+  expect(newest).not.toHaveBeenCalled();
+  const huge = vi.fn();
+  keepReturning(owner, huge, 26_000_000);
+  expect(huge).toHaveBeenCalledOnce();
 });

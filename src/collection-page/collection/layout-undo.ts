@@ -5,8 +5,8 @@
  * undo a viewport the agent set since.
  *
  * The layout is everything about where and how big the stories are drawn: the arrangement (`view`),
- * the list order (the arrangement follows it), the collection viewport, each story's position, own
- * viewport and saved height, and the temporary widths of this tab (`../canvas/temporary-widths`).
+ * the list order (the arrangement follows it), the collection viewport, the sections and their names,
+ * each story's section, position, own viewport and saved height, and the temporary widths of this tab (`../canvas/temporary-widths`).
  *
  * One gesture is one entry. A change that belongs to an earlier one (the second half of a corner
  * drag, or the stories a viewport change moves out of each other's way as they take their new sizes)
@@ -16,10 +16,12 @@ import {
   type CollectionFile,
   type CollectionView,
   type Position,
+  type StorySection,
   type ViewportChoice,
   arrangeCollection,
   samePosition,
   sameViewport,
+  setStorySections,
 } from '../../collection-file';
 import type { CollectionOperationArgs } from '../../channel';
 import type { TemporaryWidths } from '../canvas/temporary-widths';
@@ -29,6 +31,7 @@ export interface ItemLayout {
   position: Position | undefined;
   viewport: ViewportChoice | undefined;
   height: number | undefined;
+  sectionId: string | undefined;
 }
 
 export interface LayoutSnapshot {
@@ -37,6 +40,8 @@ export interface LayoutSnapshot {
   /** Item ids in list order. */
   order: readonly string[];
   items: ReadonlyMap<string, ItemLayout>;
+  /** The sections' names, by id. */
+  sections: ReadonlyMap<string, string>;
   widths: TemporaryWidths;
 }
 
@@ -47,9 +52,10 @@ export function snapshotLayout(collection: CollectionFile, widths: TemporaryWidt
     order: collection.items.map((item) => item.id),
     items: new Map(
       collection.items.map(
-        (item) => [item.id, { position: item.position, viewport: item.viewport, height: item.height }] as const,
+        ({ id, position, viewport, height, sectionId }) => [id, { position, viewport, height, sectionId }] as const,
       ),
     ),
+    sections: new Map(collection.sections?.map((section) => [section.id, section.name])),
     widths,
   };
 }
@@ -99,6 +105,8 @@ export function applyLayoutChange(
     }),
   };
 
+  collection = applySections(collection, from, to);
+
   const present = new Set(collection.items.map((item) => item.id));
   let widths = current.widths;
   for (const id of new Set([...from.widths.keys(), ...to.widths.keys()])) {
@@ -110,6 +118,27 @@ export function applyLayoutChange(
     widths = copy;
   }
   return { collection, widths };
+}
+
+/** The sections part of `applyLayoutChange`: names that changed, and stories that changed section. */
+function applySections(collection: CollectionFile, from: LayoutSnapshot, to: LayoutSnapshot): CollectionFile {
+  const present = new Map(collection.sections?.map((section) => [section.id, section]));
+  const items: { itemId: string; sectionId: string | null }[] = [];
+  const needed = new Set<string>();
+  for (const item of collection.items) {
+    const was = from.items.get(item.id);
+    const next = to.items.get(item.id);
+    if (!was || !next || was.sectionId === next.sectionId) continue;
+    items.push({ itemId: item.id, sectionId: next.sectionId ?? null });
+    if (next.sectionId) needed.add(next.sectionId);
+  }
+  const sections: StorySection[] = [];
+  for (const [id, name] of to.sections) {
+    // A section that is gone comes back only with a story; one that is there gets only a changed name.
+    if (present.has(id) ? from.sections.has(id) && from.sections.get(id) !== name : needed.has(id))
+      sections.push({ id, name });
+  }
+  return items.length || sections.length ? setStorySections(collection, { sections, items }) : collection;
 }
 
 /**
@@ -143,6 +172,7 @@ export function mergeLayoutChange(base: LayoutSnapshot, from: LayoutSnapshot, to
       position: samePosition(was.position, next.position) ? kept.position : next.position,
       viewport: sameViewport(was.viewport, next.viewport) ? kept.viewport : next.viewport,
       height: was.height === next.height ? kept.height : next.height,
+      sectionId: was.sectionId === next.sectionId ? kept.sectionId : next.sectionId,
     });
   }
   let widths = base.widths;
@@ -154,7 +184,15 @@ export function mergeLayoutChange(base: LayoutSnapshot, from: LayoutSnapshot, to
     else copy.set(id, next);
     widths = copy;
   }
+  const sections = new Map(base.sections);
+  for (const id of new Set([...from.sections.keys(), ...to.sections.keys()])) {
+    const next = to.sections.get(id);
+    if (from.sections.get(id) === next) continue;
+    if (next === undefined) sections.delete(id);
+    else sections.set(id, next);
+  }
   return {
+    sections,
     view: from.view === to.view ? base.view : to.view,
     viewport: sameViewport(from.viewport, to.viewport) ? base.viewport : to.viewport,
     order: sameOrder(from.order, to.order) ? base.order : to.order,
@@ -169,6 +207,7 @@ export type LayoutRequest =
   | { op: 'setViewport'; args: CollectionOperationArgs<'setViewport'> }
   | { op: 'setItemViewport'; args: CollectionOperationArgs<'setItemViewport'> }
   | { op: 'setItemHeight'; args: CollectionOperationArgs<'setItemHeight'> }
+  | { op: 'setSections'; args: CollectionOperationArgs<'setSections'> }
   | { op: 'setItemPositions'; args: CollectionOperationArgs<'setItemPositions'> };
 
 /**
@@ -191,6 +230,17 @@ export function layoutRequests(saved: CollectionFile, target: CollectionFile): L
     base = arrangeCollection(base, target.view, targetOrder);
   } else if (base.view !== target.view) {
     requests.push({ op: 'setView', args: { id, view: target.view } });
+  }
+  // Before the positions, which show at once whatever the file says: a story is in its section by the
+  // time the file has it there.
+  const names = new Map(saved.sections?.map((section) => [section.id, section.name]));
+  const homes = new Map(saved.items.map((item) => [item.id, item.sectionId]));
+  const sections = (target.sections ?? []).filter((section) => names.get(section.id) !== section.name);
+  const moves = target.items
+    .filter((item) => homes.has(item.id) && homes.get(item.id) !== item.sectionId)
+    .map((item) => ({ itemId: item.id, sectionId: item.sectionId ?? null }));
+  if (sections.length || moves.length) {
+    requests.push({ op: 'setSections', args: { collectionId: id, sections, items: moves } });
   }
   const wanted = new Map(target.items.map((item) => [item.id, item]));
   const positions: { itemId: string; position: Position | null }[] = [];

@@ -20,6 +20,8 @@ import type {
   RepinInput,
   StoryInCollection,
   StoryItem,
+  StorySection,
+  SectionChange,
   TargetIdentityFacts,
   Thread,
   ThreadMatch,
@@ -135,22 +137,27 @@ export interface CollectionOperations {
   /**
    * Adds stories at `index` in the list (clamped; the end when absent), in the given order, in one
    * write. The same story may be added more than once. `items` in the result are the added ones.
+   * `sections` are ones the items name (`sectionId`) that may not be in the collection yet.
    */
   addItems: {
-    args: { collectionId: string; items: StoryItemInput[]; index?: number };
+    args: { collectionId: string; items: StoryItemInput[]; index?: number; sections?: StorySection[] };
     result: { collection: CollectionFile; items: StoryItem[] };
   };
-  /** Threads anchored to the item are kept; their anchors still name the story. `index` is where it was. */
+  /**
+   * Threads anchored to the item are kept; their anchors still name the story. `index` is where it was
+   * and `section` the section it was in, which goes with its last story.
+   */
   removeItem: {
     args: { collectionId: string; itemId: string };
-    result: { collection: CollectionFile; item: StoryItem; index: number };
+    result: { collection: CollectionFile; item: StoryItem; index: number; section?: StorySection };
   };
   /**
    * Puts a removed item back with the same id (undo of `removeItem`), at `index` in the list
-   * (clamped; the end when absent). Fails with `ALREADY_EXISTS` when the id is in the collection.
+   * (clamped; the end when absent), and its `section` when that is gone. Without `section`, an item whose
+   * section is gone comes back in none. Fails with `ALREADY_EXISTS` when the id is in the collection.
    */
   restoreItem: {
-    args: { collectionId: string; item: StoryItem; index?: number };
+    args: { collectionId: string; item: StoryItem; index?: number; section?: StorySection };
     result: { collection: CollectionFile; item: StoryItem };
   };
   /** Moves an item to `index` in the list (clamped), shifting the others. */
@@ -185,6 +192,12 @@ export interface CollectionOperations {
     args: { collectionId: string; positions: { itemId: string; position: Position | null }[] };
     result: { collection: CollectionFile; items: StoryItem[] };
   };
+  /**
+   * Creates and renames sections and moves stories in and out of them, in one write (see
+   * `setStorySections`). Sections and items not named keep what they have; a section left without
+   * stories is removed.
+   */
+  setSections: { args: { collectionId: string } & SectionChange; result: { collection: CollectionFile } };
   addThread: {
     args: { collectionId: string; thread: ThreadInput };
     result: { collection: CollectionFile; thread: Thread };
@@ -278,6 +291,7 @@ export const COLLECTION_OPERATIONS = [
   'setItemViewport',
   'setItemHeight',
   'setItemPositions',
+  'setSections',
   'addThread',
   'addInboxThread',
   'addReply',

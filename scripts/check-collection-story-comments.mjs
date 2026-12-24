@@ -107,7 +107,7 @@ await list.locator('[data-colab-composer="reply"]').press('Enter');
 await soon('a reply on the canvas is in the panel', panel.getByText('From the canvas'));
 await page.screenshot({ path: `${OUT}/story-comments-light.png` });
 
-// The Send button, in the panel, the canvas's list and the pin's card: the focus ends in the reply box.
+// The Send button, in the panel, the canvas's list and the pin's card: focus stays with the conversation.
 for (const [name, scope, composer] of [
   ['panel', panel, 'reply'],
   ['canvas list', canvas, 'reply'],
@@ -118,9 +118,12 @@ for (const [name, scope, composer] of [
   await scope.locator(`[data-colab-submit="${composer}"]`).click();
   await soon(`${name}: a reply sent with the button is in the panel`, panel.getByText(`Sent with the button: ${name}`));
   await scope.locator(`[data-colab-composer="${composer}"]:not([readonly])`).waitFor();
+  const focusTarget =
+    composer === 'pin-reply' ? scope.getByRole('region', { name: 'Messages' }) : row(scope, LOG_OUT.id);
+  check(`${name}: the successful send clears the reply box`, (await box.inputValue()) === '');
   check(
-    `${name}: the focus is in the empty reply box`,
-    await box.evaluate((el) => el.ownerDocument.activeElement === el && el.value === ''),
+    `${name}: focus returns to the conversation`,
+    await focusTarget.evaluate((el) => el.ownerDocument.activeElement === el),
   );
 }
 

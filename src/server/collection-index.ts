@@ -193,6 +193,9 @@ export function collectionCsfStub(fileId: string, published?: CollectionFile, co
   const meta = {
     id: collectionMetaId(fileId),
     title: COLLECTION_TITLE,
+    // Keep the canvas responsive without changing the user's viewport for ordinary stories.
+    // Even a 100% viewport adds Storybook's fixed-viewport gutters.
+    globals: { viewport: { value: '', isRotated: false } },
     parameters: {
       layout: 'fullscreen',
       [COLLECTION_PARAMETER]: fileId,

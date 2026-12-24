@@ -4,7 +4,7 @@ import { act } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { Channel } from 'storybook/internal/channels';
-import { SET_CURRENT_STORY, STORY_RENDER_PHASE_CHANGED } from 'storybook/internal/core-events';
+import { SET_CURRENT_STORY, STORY_MISSING, STORY_RENDER_PHASE_CHANGED } from 'storybook/internal/core-events';
 
 import { COLLECTION_RETARGET } from '../constants';
 import {
@@ -240,6 +240,51 @@ describe('keep-alive', () => {
       expect(isCollectionParked('b')).toBe(true);
       expect(source.hasAttribute('inert')).toBe(false);
       expect(source.hasAttribute('data-colab-handoff')).toBe(false);
+    });
+  });
+
+  it('keeps a focused draft mounted during an edit to the selected collection', async () => {
+    await withHandoff(async (source) => {
+      select('a');
+      await show('a');
+      const retiring = document.createElement('span');
+      retiring.dataset.colabRetiring = '';
+      shown()!.append(retiring);
+      const popover = document.createElement('div');
+      popover.dataset.colabPopover = '';
+      const draft = document.createElement('textarea');
+      draft.value = 'Unsent note';
+      popover.append(draft);
+      source.append(popover);
+      try {
+        draft.focus();
+        await park('a');
+        expect(source.hasAttribute('inert')).toBe(false);
+        expect(isCollectionParked('a')).toBe(false);
+        expect(document.activeElement).toBe(draft);
+        expect(draft.value).toBe('Unsent note');
+
+        channel.emit(STORY_MISSING);
+        channel.emit(STORY_MISSING, 'a-nested-story');
+        expect(source.hasAttribute('inert')).toBe(false);
+
+        channel.emit(STORY_RENDER_PHASE_CHANGED, { storyId: 'colab-collection-a--collection', newPhase: 'errored' });
+        expect(source.hasAttribute('inert')).toBe(true);
+      } finally {
+        popover.remove();
+        retiring.remove();
+      }
+    });
+  });
+
+  it('releases a collection when navigation interrupts its refresh', async () => {
+    await withHandoff(async (source) => {
+      select('a');
+      await show('a');
+      await park('a');
+      expect(source.hasAttribute('inert')).toBe(false);
+      channel.emit(SET_CURRENT_STORY, { storyId: 'outside', viewMode: 'story' });
+      expect(source.hasAttribute('inert')).toBe(true);
     });
   });
 

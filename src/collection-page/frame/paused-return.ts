@@ -37,3 +37,22 @@ export function rememberPaused(canvas: Element, lease: Lease, area: number, regi
     if (entries.delete(lease)) lease(false);
   };
 }
+
+// Loaded stories that have left the ordinary margin but are still a short pan away. The newest to
+// leave are the nearest, so a sweep back meets them first; the oldest unload beyond these limits.
+const returning = new WeakMap<Document, Map<() => void, number>>();
+const MAX_RETURNING = 12;
+
+export function keepReturning(owner: Document, drop: () => void, area: number) {
+  const entries = returning.get(owner) ?? new Map<() => void, number>();
+  returning.set(owner, entries);
+  entries.set(drop, area);
+  let used = [...entries.values()].reduce((sum, size) => sum + size, 0);
+  while (entries.size > MAX_RETURNING || used > MAX_AREA) {
+    const [oldest, size] = entries.entries().next().value!;
+    entries.delete(oldest);
+    used -= size;
+    oldest();
+  }
+  return () => void entries.delete(drop);
+}
