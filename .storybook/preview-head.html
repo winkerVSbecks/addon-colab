@@ -1,0 +1,29 @@
+<!--
+  In Chromatic, keeps the stories framed on a collection page from reporting their progress as the page's.
+
+  Each framed story runs its own preview, which posts to `window.parent`: here, the preview of the story that
+  shows the collection page. That puts a framed story's `storyFinished` on this page's channel while this
+  page's own play function is still running, so Chromatic can take the snapshot partway through it. Other
+  messages from the frames still arrive, as the page uses them.
+
+  In the head because it has to listen before Storybook's channel does: listeners on `window` run in the order
+  they were added. The user agent and `chromatic=true` are what `chromatic/isChromatic` looks at.
+-->
+<script>
+  (() => {
+    if (!/Chromatic/.test(navigator.userAgent) && !/chromatic=true/.test(location.href)) return;
+    const progress = ['storyRenderPhaseChanged', 'storyRendered', 'storyFinished', 'playFunctionThrewException'];
+    window.addEventListener('message', (event) => {
+      if (!event.source || event.source === window || event.source === window.parent) return;
+      if (typeof event.data !== 'string' || !event.data.includes('storybook-channel')) return;
+      try {
+        const message = JSON.parse(event.data);
+        if (message.key === 'storybook-channel' && progress.includes(message.event?.type)) {
+          event.stopImmediatePropagation();
+        }
+      } catch {
+        // Not a message from a preview.
+      }
+    });
+  })();
+</script>
