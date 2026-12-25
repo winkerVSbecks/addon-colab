@@ -443,10 +443,8 @@ const focusedPins = (page: ReturnType<typeof pageIn>) =>
 
 /**
  * Choosing a thread in the sidebar takes the canvas to it and loads its story. A thread on an element
- * brings the element and its focused pin into view, at 100%; one on a whole story fits the story, zoomed out
- * when it is wider than the canvas. K and J do the
- * same for the previous and next thread. A thread on the collection, or on a removed story, leaves the
- * canvas where it is.
+ * brings the element and its focused pin into view, at 100%. Short, for its snapshot: `MoveBetweenThreads`
+ * has the rest.
  */
 export const JumpToAThread: Story = {
   ...jump,
@@ -456,6 +454,33 @@ export const JumpToAThread: Story = {
     await page.openComments();
     await expect(page.zoom()).toBe(0.1);
     await expect(page.item('far').querySelector('iframe')).toBeNull();
+
+    await userEvent.click(page.row('far'));
+    await expectAtFarThread(page);
+    // The dark pane stays zoomed out, with the far story out of view: the snapshot shows its other two.
+    await waitFor(() => {
+      for (const id of ['near', 'wide']) {
+        const frame = canvasElement.querySelector(`[data-theme="dark"] [data-colab-item="${id}"] [data-story-frame]`);
+        expect(frame).toHaveAttribute('data-story-frame-status', 'ready');
+      }
+    }, LOADS);
+  },
+};
+
+/**
+ * From one thread to the next. A thread on a whole story fits the story, zoomed out when it is wider than the
+ * canvas. K and J go to the previous and next thread. A thread on the collection, or on a removed story,
+ * leaves the canvas where it is.
+ *
+ * No snapshot: it ends as `JumpToAThread` does, and takes most of the 15 seconds Chromatic gives a play function.
+ */
+export const MoveBetweenThreads: Story = {
+  ...jump,
+  name: 'Move between threads',
+  parameters: { chromatic: { disableSnapshot: true } },
+  play: async ({ canvasElement }) => {
+    const page = pageIn(canvasElement);
+    await page.openComments();
 
     const expectWide = async () => {
       await page.ready('wide');

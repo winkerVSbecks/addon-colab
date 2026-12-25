@@ -841,6 +841,7 @@ The **Chromatic** workflow ([`.github/workflows/chromatic.yml`](.github/workflow
 - **Baselines.** Changes merged into `main` are accepted automatically (`autoAcceptChanges`), so `main` stays the baseline for new branches.
 - **What is snapshotted.** Every story in the static build, in Chromatic's capture browser. The repository's own collections are in the static build, read-only, with snapshots turned off; the **Addon/Collection page** stories show the page with fixed data, including its read-only state. Stories that exist for the browser checks (**Addon/Story frame › Many**, **Animated target**) have `chromatic: { disableSnapshot: true }`.
 - **Animations.** Chromatic pauses CSS animations on their last frame, so spinners in loading stories are stable.
+- **Framed stories.** A story on a collection page reports its progress to the page around it, which can end a capture before the page's own play function does. [`.storybook/preview-head.html`](.storybook/preview-head.html) stops that in Chromatic.
 
 The published Storybook for `main` is at the link in the badge above. Each branch gets its own at `https://<branch>--6b084d0ac639954a18641c7a.chromatic.com`.
 
