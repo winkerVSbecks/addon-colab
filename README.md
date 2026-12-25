@@ -46,7 +46,7 @@ Each collection is a JSON file in your repository, so collections can be committ
 
    <picture>
      <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/winkerVSbecks/addon-colab/main/assets/screenshots/thread-dark.png">
-     <img src="https://raw.githubusercontent.com/winkerVSbecks/addon-colab/main/assets/screenshots/thread.png" alt="The thread sidebar open on the thread about the Sign up button: the user's question, the agent's reply explaining what it changed, and the reply box with Resolve. The Header story is fitted in view beside the sidebar, its pin marked with a ring." width="800">
+     <img src="https://raw.githubusercontent.com/winkerVSbecks/addon-colab/main/assets/screenshots/thread.png" alt="The thread about the Header's Sign up button, open beside its pin on the canvas: the user's question, the agent's reply explaining what it changed, a reply box and Resolve. The same thread is expanded in the thread sidebar on the right." width="800">
    </picture>
 
 ## Requirements
