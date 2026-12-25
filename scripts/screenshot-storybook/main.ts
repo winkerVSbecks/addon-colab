@@ -14,6 +14,8 @@ const config = defineMain({
     { name: import.meta.resolve('../check-storybook/local-preset.ts'), options: { collectionDir } },
   ],
   framework: '@storybook/react-vite',
+  // Storybook's "Get started" checklist would push the collections down in every shot.
+  features: { sidebarOnboardingChecklist: false },
 });
 
 export default config;

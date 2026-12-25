@@ -15,7 +15,7 @@
 // Storybook's light theme (<name>.png) and its dark theme (<name>-dark.png):
 //   hero              the stories placed on the canvas, with Comments on and the thread sidebar
 //   threads           the thread sidebar's list, close up
-//   thread            a conversation open in the sidebar, its story fitted in view and its pin focused
+//   thread            a conversation open at its pin and in the sidebar
 //   commenting        comment mode: the new-thread box on the Page story's heading
 //   arrange-menu      the Arrange menu, open
 //   viewport-menu     a story's viewport menu, open, with Apply to all stories
@@ -282,7 +282,6 @@ try {
   await composer.pressSequentially('Brand purple here?', { delay: 5 });
   await preview.locator('[data-colab-submit="thread"]').click();
   await preview.locator('[data-colab-draft]').waitFor({ state: 'detached' });
-  await page.keyboard.press('Escape');
 
   // 3. The agent answers, and asks a question of its own on the Button story.
   const { threads } = await mcp('list_threads', { collectionId: COLLECTION_ID, waitingOn: 'agent' });
