@@ -157,6 +157,8 @@ export function createTour(
     const stop = tour.stops[index];
     if (!stop || (stop.collectionId && stop.collectionId !== canvas.dataset.colabCollectionId) || resolved(stop.pinId))
       throw Error('not found');
+    // Pins the person hid stay hidden, and a stop is its pin.
+    if (canvas.closest('[data-colab-pins-hidden]')) throw Error('pins hidden');
     if (tour.action === 'show') close();
     else {
       cancel();

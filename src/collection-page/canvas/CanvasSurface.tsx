@@ -59,6 +59,8 @@ import {
   focusPinViewport,
   focusViewport,
   panBy,
+  KEY_PAN,
+  KEY_PAN_LARGE,
   parseStoredViewport,
   screenToWorld,
   stepZoom,
@@ -73,9 +75,6 @@ import {
 const MOVE_SETTLE_MS = 150;
 /** Save a pointer/wheel gesture only after it settles, not once per repaint. */
 const PERSIST_SETTLE_MS = 150;
-/** The arrow keys pan this far (screen px), and with Shift. */
-const KEY_PAN = 50;
-const KEY_PAN_LARGE = 200;
 /** Margin kept around something brought into view (screen px). */
 const REVEAL_MARGIN = 24;
 /** How long `focus` takes to move the view. */
@@ -96,12 +95,16 @@ export interface CanvasHandle {
   /** Keep the same point of the story at the centre when a provisional layout settles. */
   preserveAnchor: (before: (Rect & { id: string })[], after: ReadonlyMap<string, Point>) => void;
   /** Pans so that a client rect is in view (with a margin), moving as little as possible. */
-  reveal: (client: ClientBox) => void;
+  reveal: (client: ClientBox, ephemeral?: boolean) => void;
   /**
    * Fits a story, or centres a pin with its element at 100% or the current closer zoom: a short move,
    * or at once with reduced motion. Any other pan or zoom stops it.
    */
-  focus: (client: ClientBox, element?: ClientBox) => void;
+  focus: (client: ClientBox, element?: ClientBox, ephemeral?: boolean) => void;
+  /** The painted transform, canvas area and whether a manual move is still pending. */
+  camera: () => { view: Viewport; area: Size; pending: boolean };
+  /** Like ephemeral focus, apply the transform without replacing the saved manual camera. */
+  guide: (next: Viewport) => void;
 }
 
 type ClientBox = { left: number; top: number; width: number; height: number };
@@ -460,8 +463,19 @@ export const CanvasSurface = forwardRef<CanvasHandle, CanvasSurfaceProps>(functi
     [setView, size],
   );
 
+  const guide = useCallback(
+    (next: Viewport) => {
+      // A manual gesture may still be waiting for its delayed save.
+      if (persist.current.timer !== null || paintFrame.current !== null) flushSave();
+      const current = viewRef.current;
+      transient.current = current.x === next.x && current.y === next.y && current.zoom === next.zoom ? current : next;
+      setView(next);
+    },
+    [flushSave, setView],
+  );
+
   const reveal = useCallback(
-    (client: ClientBox) => {
+    (client: ClientBox, ephemeral = false) => {
       const root = rootRef.current;
       if (!root) return;
       const box = root.getBoundingClientRect();
@@ -474,9 +488,9 @@ export const CanvasSurface = forwardRef<CanvasHandle, CanvasSurfaceProps>(functi
       };
       const dx = along(client.left, client.width, box.left, root.clientWidth);
       const dy = along(client.top, client.height, box.top, root.clientHeight);
-      if (dx || dy) setView(panBy(viewRef.current, dx, dy));
+      if (dx || dy) (ephemeral ? guide : setView)(panBy(viewRef.current, dx, dy));
     },
-    [setView],
+    [guide, setView],
   );
 
   const focus = useCallback(
@@ -495,10 +509,7 @@ export const CanvasSurface = forwardRef<CanvasHandle, CanvasSurfaceProps>(functi
       const to = element
         ? focusPinViewport(world(client), world(element), area, from.zoom)
         : focusViewport(world(client), area);
-      if (ephemeral) {
-        transient.current = to;
-        return setView(to);
-      }
+      if (ephemeral) return guide(to);
       const near = (a: Viewport, b: Viewport) =>
         Math.abs(a.x - b.x) < 0.5 && Math.abs(a.y - b.y) < 0.5 && Math.abs(a.zoom - b.zoom) < 1e-3;
       if (move.current && near(move.current.to, to)) return;
@@ -514,7 +525,7 @@ export const CanvasSurface = forwardRef<CanvasHandle, CanvasSurfaceProps>(functi
       };
       move.current = { frame: requestAnimationFrame(step), to };
     },
-    [applyView, setView, size],
+    [applyView, setView, size, guide],
   );
 
   useImperativeHandle(
@@ -528,6 +539,8 @@ export const CanvasSurface = forwardRef<CanvasHandle, CanvasSurfaceProps>(functi
         const box = rootRef.current?.getBoundingClientRect();
         return screenToWorld(viewRef.current, { x: client.x - (box?.left ?? 0), y: client.y - (box?.top ?? 0) });
       },
+      camera: () => ({ view: painted.current, area: size(), pending: paintFrame.current !== null || !!move.current }),
+      guide,
       zoom: () => viewRef.current.zoom,
       preserveAnchor: (before, after) => {
         const view = viewRef.current;
@@ -557,7 +570,7 @@ export const CanvasSurface = forwardRef<CanvasHandle, CanvasSurfaceProps>(functi
       reveal,
       focus,
     }),
-    [zoomAround, fit, reveal, focus, panning, interacting, size, setView],
+    [zoomAround, fit, reveal, focus, panning, interacting, size, setView, guide],
   );
 
   // While a story's width or height is set (drag or keys) its size label shows; the floating controls fade

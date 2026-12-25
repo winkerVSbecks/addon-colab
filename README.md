@@ -233,7 +233,7 @@ A thread is a conversation pinned to one of three places:
 
 ### Adding a comment
 
-1. Pins are hidden by default. Turn on **Comments** or press <kbd>C</kbd> to see pins, pick a point or element and read threads at their pins or in the sidebar. Press <kbd>I</kbd> on a story title to inspect just that story. Press <kbd>Esc</kbd> after closing the composer to exit inspection.
+1. Pins are hidden by default. Turn on **Comments** or press <kbd>C</kbd> to see pins, pick a point or element and read threads at their pins or in the sidebar. To see pins and go on using the stories, press [<kbd>Shift</kbd>+<kbd>C</kbd>](#pins-while-you-use-a-story). Press <kbd>I</kbd> on a story title to inspect just that story. Press <kbd>Esc</kbd> after closing the composer to exit inspection.
 2. Point at what you want to comment on. The highlight shows what a click would pick, with a label such as `button “Sign up”`. Interactive elements win over what is inside them: pointing at a button's icon picks the button. Hold <kbd>Alt</kbd>/<kbd>⌥</kbd> to pick the exact element under the pointer instead.
 3. Click. A new pin marks the spot and a box opens beside it. Write your comment and press **Comment** or <kbd>Enter</kbd> to send. Use <kbd>Shift</kbd>+<kbd>Enter</kbd> for a newline. **Cancel** throws the draft away.
 
@@ -244,6 +244,12 @@ A thread is a conversation pinned to one of three places:
 4. To comment on a whole story, click its empty area, or press <kbd>Tab</kbd> until the story is focused and press <kbd>Enter</kbd> or <kbd>Space</kbd>.
 
 Press <kbd>C</kbd>, or <kbd>Esc</kbd> once no thread is open, to turn Comments off. Pins and the sidebar hide, and the same live story gets pointer and keyboard input again. Unsent drafts are still there when you turn Comments back on.
+
+### Pins while you use a story
+
+Press <kbd>Shift</kbd>+<kbd>C</kbd> to show pins without turning Comments on. Stories stay clickable, except under a pin itself, and clicking a pin opens its thread. These pins stay when you turn Comments on and off again.
+
+Press <kbd>Shift</kbd>+<kbd>C</kbd> again to hide them, in or out of Comments. That also stops picking, and leaves the sidebar, the open thread and anything you were writing as they are. With pins hidden, a thread opens in the sidebar and the canvas goes to its story. Turning Comments on brings pins back, and so does opening a thread while the sidebar is closed. The choice lasts until you reload the page.
 
 ### The thread sidebar
 
@@ -271,6 +277,7 @@ On a collection page, and on a story page where the table says so:
 | Keys                                                                                     | Where                                                                 | What                                                                 |
 | ---------------------------------------------------------------------------------------- | --------------------------------------------------------------------- | -------------------------------------------------------------------- |
 | <kbd>C</kbd>                                                                             | the collection page, or a live story with focus                       | Turn Comments (pins and comment mode) on or off                      |
+| <kbd>Shift</kbd>+<kbd>C</kbd>                                                            | the collection page, or a live story with focus, not while typing     | Show or hide pins; the story stays clickable                         |
 | <kbd>Esc</kbd>                                                                           | the collection page                                                   | Close the open thread or the new-thread box, then turn Comments off  |
 | <kbd>Enter</kbd> / <kbd>Space</kbd>                                                      | a focused story, in comment mode                                      | Start a thread on the whole story                                    |
 | Hold <kbd>Alt</kbd>/<kbd>⌥</kbd>                                                         | comment mode, or picking on a story page                              | Pick the exact element under the pointer                             |
@@ -481,6 +488,10 @@ A hot update does not say who saved the file. An edit counts as the agent's only
 
 It stays in the part of the frame that is on screen. If the element is out of view, the icon waits at the edge nearest to it, with an arrow.
 
+It keeps clear of comment pins and open threads: it moves along the element or the frame, and drops its message where only the icon fits. If there is no room at all, it stays where it is.
+
+**Screen readers** announce when the agent starts on a story, says something new about it, or is done, such as "Agent working on Button / Primary: Rewording the label."
+
 An edit can only be placed once it has rendered, so until then the icon is at the frame or at the edit before it. An edit can't be placed when:
 
 - the preview is paused, because the story reloads instead of updating;
@@ -592,6 +603,33 @@ Both forms accept `heading` plus an exact accessible name or `id` plus a stable 
 - Visibility means the browser reports a visible top-level manager on this exact origin. Other windows count even when unfocused. No visible tab, several visible tabs, a nonresponding manager or a change of tabs fails the request. Reload a disconnected manager after restarting the server.
 - Commands expire in ten seconds. Only trusted local code should use this mode. Both CLI forms share the same owner-private Unix socket. The toolset rejects SDK and MCP transport. Guidance is unavailable through the collection MCP endpoint. Sandboxed clients need local socket access. No guidance endpoint runs in a static build.
 
+#### Control the active collection
+
+Use `canvas` after opening a collection. It never switches collections. Find the exact frame and section IDs with `get_collection` and thread IDs with `list_threads`.
+
+```sh
+node_modules/.bin/storybook tools --attach --port 7178 --json colab-guide canvas --collectionId review --action state
+node_modules/.bin/storybook tools --attach --port 7178 --json colab-guide canvas --collectionId review --action fit --sectionId section-1 --zoomOut
+```
+
+| Action        | Arguments and effect                                                                                                                                                                                                                    |
+| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `state`       | Read the zoom, world center, ordered selection, primary frame, sidebar, discussion and collection revision.                                                                                                                             |
+| `fit`         | Fit all, or give one of `--sectionId`, `--itemId` or `--selection`. Add `--zoomOut` to cap the fit at the next lower zoom level. Check `clipped` at the 10% minimum.                                                                    |
+| `pan`         | Give `--direction left`, `right`, `up` or `down` for 50 screen pixels, or add `--large` for 200.                                                                                                                                        |
+| `zoom`        | Give `--step in` or `out`, or `--scale` from 0.1 to 4.                                                                                                                                                                                  |
+| `select`      | Give `--itemIds a,b`. The last item becomes the primary frame in the URL.                                                                                                                                                               |
+| `pins`        | Give `--mode show` or `hide` for pins and the threads open at them, as <kbd>Shift</kbd>+<kbd>C</kbd> does. The list stays as it is.                                                                                                     |
+| `sidebar`     | Give `--mode open` or `close` for the list only. This is the person's own setting, kept in their browser. For a toggle, read the current state first. `sidebar` is the setting and `sidebarVisible` says whether the list is on screen. |
+| `discussion`  | Give `--threadId` and `--mode open` or `close`. Closing a discussion leaves the setting for the list as it was. Check `discussion`: `pin` for a thread open at its pin, `sidebar` for one that is only in the list.                     |
+| `plan-layout` | Give `--revision` from state, `--itemIds a,b` in order, `--view grid`, `rows` or `columns`, and `--placement here`, `right` or `below`. Returns proposed positions without writing.                                                     |
+
+Pins, the thread list and comment mode are independent, and `canvas` never turns comment mode on, so stories stay clickable. Opening a thread shows pins, unless the person or the agent hid them: then it fails with `pins hidden`. Show pins, or open the list first to read the thread there. A thread with no pin opens in the list, which shows while that thread is open even if it is set to closed.
+
+Camera moves preserve the manually saved view. Stop on interruption and read state again. Commands can be refused during editing, reflow, a live replay risk or when a selector-only pin could cause an automatic file edit. Lists accept up to eight IDs and 200 characters including commas. If `selectionCount` exceeds the returned list length, the selection was omitted. Never act on it as a complete list.
+
+For a request like “group all error screens”, match exact IDs using collection metadata. Use `set_section` alone for ordinary grouping. It replaces membership and can clear positions before saving membership. For custom layouts, plan after any membership change. Rows stack vertically and columns run horizontally. Plans require settled measurements without temporary widths and reject movement of other frames or collisions. A conflict can return `affectedNeighbors` without positions. Stop there. Recheck the revision, selection and positions before an authorized `set_story_positions` write. Use `reorder_stories` for list order. Whole-collection `update_collection` with a view clears every saved position. These writes have no atomic revision check or guaranteed browser Undo. Reread after each write, report partial changes before proceeding and verify settled layout, membership, anchors and replies.
+
 #### Walk through pinned comments
 
 Open the collection first. For a foreground tour, supply its ID and an ordered list of up to 20 thread IDs from that collection. Use the same project directory, account and opt-in as above.
@@ -608,7 +646,7 @@ Send one JSON line at a time. Wait for each confirmed pin and use its ID as the 
 {"seq":3,"action":"end"}
 ```
 
-Each move takes the canvas to the pin and opens its thread there, turning Comments on, so you can read and answer it while you talk to the agent. The keyboard focus stays where it was. A move fails while you are typing a reply, or while a comment you started on the canvas is unsent. Threads on a whole story or a whole collection have no element to point at and can't be tour stops.
+Each move takes the canvas to the pin and opens its thread there, turning Comments on, so you can read and answer it while you talk to the agent. The keyboard focus stays where it was. If you had shown pins with <kbd>Shift</kbd>+<kbd>C</kbd>, Comments stays off and the stories stay clickable. A move fails while you are typing a reply, while a comment you started on the canvas is unsent, or with `pins hidden` if you hid pins. Threads on a whole story or a whole collection have no element to point at and can't be tour stops.
 
 Use `previous` to go back. While viewing a tour, use the left and right arrow keys outside story controls and text fields, or Escape to leave it. The last thread stays open until you close it or the agent shows something else. End the session when done. It expires after 90 seconds idle or 10 minutes total.
 

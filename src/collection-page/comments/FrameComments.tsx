@@ -11,7 +11,8 @@
  *   and as the frame is scaled, resized or switched to another view. A pin whose element is gone is
  *   shown dashed at its fallback point (detached); one whose element is scrolled out of the frame, or out
  *   of a scrolling box inside the story, sits at the nearest edge of what hides it, dimmed. On a
- *   live story outside comment mode, pins let presses through to the story under them;
+ *   live story outside comment mode, pins let presses through to the story under them unless they were
+ *   asked for (`pressable`);
  * - the composer for a new thread, in a non-modal popover next to its pin (`NonModalPopover`), so the
  *   sidebar and the rest of the page stay usable while it is open. Pressing a thread's pin opens
  *   the thread in the sidebar (`ThreadSidebar`); the open thread's pin is marked. When the sidebar
@@ -75,7 +76,7 @@ import { isResolveKey } from './thread-ui';
 import type { CloseReason } from './NonModalPopover';
 import { Avatar } from './ThreadRow';
 import { authorLabel } from './thread-ui';
-import { type Draft, type ThreadState, isTyping } from './use-threads';
+import { type Draft, type ThreadState, isPinsKey, isTyping } from './use-threads';
 
 /** What frames call back with; one stable object (a ref), so frames only re-render for their own threads. */
 export type FrameCommentActions = Pick<
@@ -91,6 +92,12 @@ export type FrameCommentActions = Pick<
   | 'fillTarget'
   | 'reportMatch'
 > & {
+  /** Whether comment mode is on. Without it, Escape in a story is the story's own. */
+  mode?: boolean;
+  /** Shift+C. Left out where pins can't be shown on their own: a story's own page. */
+  togglePins?: () => void;
+  /** Check the current request before deferred scrolling or camera focus. */
+  canReveal?: (n: number) => boolean;
   /** Client bounds after scrolling inside the story. Without an attached pin the page fits the story. */
   revealed: (n: number, target?: { pin: Rect; element: Rect }) => void;
   resolve?: ThreadState['resolve'];
@@ -110,9 +117,12 @@ export interface FrameCommentsProps {
   status: FrameStatus;
   /**
    * Whether the story is live (takes the pointer). Outside comment mode its thread pins then let
-   * presses through to the story under them; they stay focusable, and open from the sidebar.
+   * presses through to the story under them, unless `pressable`; they stay focusable, and open from the
+   * sidebar.
    */
   live?: boolean;
+  /** Pins were asked for: they take presses on a live story too, which gets every other press. */
+  pressable?: boolean;
   parked?: boolean;
   still?: boolean;
   renderKey?: string;
@@ -424,8 +434,8 @@ export function useStoryChanges(iframe: HTMLIFrameElement | null, layer: HTMLEle
 }
 
 /**
- * `C` and Escape in a story that has focus (a live one; a frozen story is inert and never has it) do
- * what they do on the page: toggle and leave comment mode.
+ * `C`, `Shift+C` and Escape in a story that has focus (a live one; a frozen story is inert and never has
+ * it) do what they do on the page: toggle comment mode, toggle pins and leave comment mode.
  */
 function useStoryKeys(iframe: HTMLIFrameElement | null, actions: FrameCommentsProps['actions']) {
   const [loads, setLoads] = useState(0);
@@ -440,11 +450,16 @@ function useStoryKeys(iframe: HTMLIFrameElement | null, actions: FrameCommentsPr
     if (!doc) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || isTyping(event)) return;
-      if ((event.key === 'c' || event.key === 'C') && !event.shiftKey) {
+      const act = actions.current;
+      if (isPinsKey(event)) {
+        if (!act?.togglePins) return;
         event.preventDefault();
-        actions.current?.setMode((on) => !on);
-      } else if (event.key === 'Escape') {
-        actions.current?.setMode(false);
+        act.togglePins();
+      } else if ((event.key === 'c' || event.key === 'C') && !event.shiftKey) {
+        event.preventDefault();
+        act?.setMode((on) => !on);
+      } else if (event.key === 'Escape' && act?.mode !== false) {
+        act?.setMode(false);
       }
     };
     doc.addEventListener('keydown', onKeyDown);
@@ -562,6 +577,7 @@ export const FrameComments = memo(function FrameComments({
   iframe,
   status,
   live = false,
+  pressable = false,
   parked = false,
   still = false,
   renderKey,
@@ -1141,7 +1157,7 @@ export const FrameComments = memo(function FrameComments({
   useLayoutEffect(() => {
     if (reveal === null || !openId || !layer || !ready || !placed || !anchor || anchor.type === 'collection') return;
     const pin = layer.querySelector<HTMLElement>('[data-colab-pin][data-open]');
-    if (!pin || pin.dataset.colabPin !== openId) return;
+    if (!pin || pin.dataset.colabPin !== openId || actions.current?.canReveal?.(reveal) === false) return;
     if (pin.dataset.state === 'hidden' && anchor.type === 'element') {
       const element = placeAnchor(anchor, iframe, layer)?.element;
       const root = element?.ownerDocument.scrollingElement;
@@ -1156,6 +1172,7 @@ export const FrameComments = memo(function FrameComments({
       }
     }
     const frame = requestAnimationFrame(() => {
+      if (actions.current?.canReveal?.(reveal) === false) return;
       const element =
         anchor.type === 'element' && pin.dataset.state === 'attached'
           ? placeAnchor(anchor, iframe, layer)?.element
@@ -1188,7 +1205,7 @@ export const FrameComments = memo(function FrameComments({
       ref={setLayer}
       data-colab-comment-layer={itemId}
       data-mode={mode && (ready || still) ? '' : undefined}
-      data-pass-through={live && !mode ? '' : undefined}
+      data-pass-through={live && !mode && !pressable ? '' : undefined}
       onPointerMove={onPointerMove}
       onPointerLeave={() => {
         cancelAnimationFrame(hoverFrame.current);

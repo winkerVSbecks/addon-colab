@@ -2,7 +2,8 @@
  * The agent at a story: an icon with what it is doing beside it, on the element it is changing, or at the
  * frame's top left corner, above the title bar so the title stays readable. It stays in the part of the frame
  * that is on screen (`agent-place.ts`). A ring turns while it works; a check replaces it when it is done. It
- * keeps its size on screen when the canvas is zoomed out and never takes the pointer.
+ * keeps its size on screen when the canvas is zoomed out and never takes the pointer. It keeps clear of pins
+ * and open threads, without its label where only the icon fits.
  *
  * The element is the one the agent named, else the one the last hot update changed (`story-change.ts`).
  */
@@ -38,6 +39,8 @@ const Badge = styled.div(({ theme }) => ({
   transform: 'scale(clamp(1, var(--colab-unzoom, 1), 4))',
   transformOrigin: `${SIZE / 2}px 100%`,
   fontFamily: theme.typography.fonts.base,
+  // Still laid out, so there is a size to tell when it fits again.
+  '&[data-compact] > span:last-child': { visibility: 'hidden' },
 }));
 
 const Avatar = styled.span(({ theme }) => ({
@@ -133,9 +136,47 @@ function elementRect(iframe: HTMLIFrameElement | null, selector: string | undefi
   return undefined;
 }
 
+const PINS = '[data-colab-pin], [data-colab-draft-pin]';
+/** Where open threads and the new-comment box are drawn (`NonModalPopover`). */
+const popoverHost = (canvas: Element) => canvas.closest('[data-colab-kept]') ?? canvas.ownerDocument.body;
+const obstaclesOn = (canvas: Element) =>
+  [
+    ...canvas.querySelectorAll(PINS),
+    ...popoverHost(canvas).querySelectorAll('[data-colab-popover]:not([data-hidden])'),
+  ].map(rectOf);
+
+/** Calls `onChange` when a pin or an open thread comes, goes, moves or changes size. */
+function watchObstacles(item: Element, canvas: Element, onChange: () => void) {
+  const pins = new MutationObserver(onChange);
+  // Any story's pins as they come and go, and this story's as they move.
+  pins.observe(canvas, { subtree: true, childList: true });
+  const layer = item.querySelector('[data-colab-comment-layer]');
+  if (layer) pins.observe(layer, { subtree: true, childList: true, attributes: true, attributeFilter: ['style'] });
+
+  const host = popoverHost(canvas);
+  const sizes = new ResizeObserver(onChange);
+  const moves = new MutationObserver(onChange);
+  const follow = () => {
+    sizes.disconnect();
+    moves.disconnect();
+    for (const popover of host.querySelectorAll('[data-colab-popover]')) {
+      sizes.observe(popover);
+      moves.observe(popover, { attributes: true, attributeFilter: ['style', 'data-hidden'] });
+    }
+  };
+  follow();
+  const popovers = new MutationObserver(() => {
+    follow();
+    onChange();
+  });
+  popovers.observe(host, { childList: true });
+  return () => [pins, sizes, moves, popovers].forEach((observer) => observer.disconnect());
+}
+
 /** Keeps the badge in its place on the canvas, and says what it is on. */
 function useAgentPlace(badge: HTMLElement | null, iframe: HTMLIFrameElement | null, selector: string | undefined) {
-  const [shown, setShown] = useState<Pick<AgentPlace, 'on' | 'toward'>>({ on: 'frame' });
+  const [shown, setShown] = useState<Pick<AgentPlace, 'on' | 'toward' | 'compact'>>({ on: 'frame' });
+  const latest = useRef(shown);
   const since = useRef(Date.now());
   const place = useCallback(() => {
     const item = badge?.offsetParent as HTMLElement | null | undefined;
@@ -151,15 +192,23 @@ function useAgentPlace(badge: HTMLElement | null, iframe: HTMLIFrameElement | nu
       target: elementRect(iframe, selector, since.current),
       size: { width, height },
       icon: (SIZE * height) / badge.offsetHeight,
+      obstacles: obstaclesOn(canvas),
     });
     // From where the stylesheet puts it, in the canvas's own pixels.
     const zoom = frame.width / item.offsetWidth;
     badge.style.translate = `${(next.x - frame.left) / zoom}px ${(next.y - frame.top) / zoom}px`;
-    setShown((now) => (now.on === next.on && now.toward === next.toward ? now : { on: next.on, toward: next.toward }));
+    const { on, toward, compact } = next;
+    const now = latest.current;
+    if (now.on === on && now.toward === toward && now.compact === compact) return;
+    // Set only on a change, and not from an updater: this runs after every render, and while React holds an earlier
+    // update back, an updater would make a new object each time and never settle.
+    latest.current = { on, toward, compact };
+    setShown(latest.current);
   }, [badge, iframe, selector]);
+  const placeSoon = useFrameThrottle(place);
 
   useLayoutEffect(place);
-  useStoryChanges(iframe, badge, useFrameThrottle(place));
+  useStoryChanges(iframe, badge, placeSoon);
   useEffect(() => {
     const item = badge?.offsetParent;
     const canvas = item?.closest('[data-colab-canvas]');
@@ -169,11 +218,13 @@ function useAgentPlace(badge: HTMLElement | null, iframe: HTMLIFrameElement | nu
     const sizes = new ResizeObserver(place);
     sizes.observe(canvas);
     sizes.observe(item);
+    const unwatch = watchObstacles(item, canvas, placeSoon);
     return () => {
+      unwatch();
       canvas.removeEventListener(CANVAS_MOVED_EVENT, place);
       sizes.disconnect();
     };
-  }, [badge, place]);
+  }, [badge, place, placeSoon]);
   return shown;
 }
 
@@ -199,7 +250,7 @@ interface AgentPresenceBadgeProps extends Pick<AgentPresence, 'state' | 'label' 
 
 export function AgentPresenceBadge({ state, label, selector, iframe = null }: AgentPresenceBadgeProps) {
   const [badge, setBadge] = useState<HTMLElement | null>(null);
-  const { on, toward } = useAgentPlace(badge, iframe, selector);
+  const { on, toward, compact } = useAgentPlace(badge, iframe, selector);
   return (
     <Badge
       ref={setBadge}
@@ -207,6 +258,7 @@ export function AgentPresenceBadge({ state, label, selector, iframe = null }: Ag
       data-state={state}
       data-on={on}
       data-toward={toward}
+      data-compact={compact ? '' : undefined}
       role="img"
       aria-label={`Agent: ${label}${toward ? `, ${DIRECTIONS[toward]}` : ''}`}
     >
