@@ -21,12 +21,12 @@ import {
   waitForIds,
   writeCollection,
 } from './collection-lib.mjs';
+import { waitForFramesReady } from './comments-lib.mjs';
 
 await writeCollection({ view: 'rows' });
 const { browser, page, errors } = await launch({ dpr: 1, width: 1440, height: 900 });
 await page.goto(COLLECTION_URL);
 await waitForCollection(page, 4);
-await page.waitForTimeout(1500);
 
 const row = (id) => page.locator(`[role="row"][data-item-id="${id}"]`);
 const positions = () =>
@@ -39,7 +39,15 @@ const positions = () =>
   );
 
 // Drop on an empty part of the canvas: right of the stories (Rows keeps them in one column).
-const shownBefore = await positions();
+// Stories move down as those above them are measured, which on a slow machine takes longer than any fixed wait.
+await waitForFramesReady(page);
+let shownBefore;
+for (let same = 0; same < 10; ) {
+  const now = await positions();
+  same = JSON.stringify(now) === JSON.stringify(shownBefore) ? same + 1 : 0;
+  shownBefore = now;
+  await page.waitForTimeout(50);
+}
 const area = await boxInPage(page, '[data-colab-canvas]');
 const column = await boxInPage(page, '[data-colab-item="item-0"]');
 const at = { x: Math.min(column.x + column.width + 200, area.x + area.width - 200), y: area.y + 120 };

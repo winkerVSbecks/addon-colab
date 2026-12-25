@@ -71,6 +71,7 @@ import { DragIcon } from '@storybook/icons';
 import { styled, useTheme } from 'storybook/theming/emotion';
 
 import { CHROME_HIDDEN_ATTRIBUTE, COLLECTION_CHROME } from '../../chrome-shortcut';
+import { useCanvasGuide } from '../../guidance/use-canvas-guide';
 import { STORY_DRAG_EVENT, STORY_DRAG_TYPE } from '../../constants';
 import {
   DEFAULT_VIEWPORT_OPTIONS,
@@ -160,6 +161,7 @@ import { replyDraftsFor } from '../comments/reply-drafts';
 import { openThreadOrder, stepThread } from '../comments/thread-list';
 import { type Draft, isTyping, useCommentModeKeys, useThreads } from '../comments/use-threads';
 import { isCollectionParked, onCollectionShown, useParked } from '../parked';
+import { agentAnnouncement } from '../frame/agent-announcement';
 import { AgentPresenceBadge, StoryIframe } from '../frame/AgentPresenceBadge';
 import { frameSizeKey, readFrameSize, rememberFrameSize } from '../frame/frame-size';
 import { storyFrameUrl } from '../frame/frame-url';
@@ -418,6 +420,36 @@ const Announcer = styled.div({
   border: 0,
 });
 
+/**
+ * Tells screen readers what the agent is doing, once each time that changes. Its own live region, so it never
+ * replaces what the page says about the person's own actions.
+ */
+function AgentAnnouncer({
+  presence,
+  items,
+}: {
+  presence: ReadonlyMap<string, AgentPresence>;
+  items: readonly StoryItem[];
+}) {
+  const [text, setText] = useState('');
+  const before = useRef<ReadonlyMap<string, AgentPresence>>(new Map());
+  useEffect(() => {
+    const last = before.current;
+    before.current = presence;
+    if (last === presence) return;
+    const news = agentAnnouncement(last, presence, (storyId) =>
+      items.some((item) => item.storyId === storyId) ? storyFrameTitles(storyId).short : undefined,
+    );
+    // Emptied once the agent is gone, so the same work is said again next time.
+    if (news || !presence.size) setText(news ?? '');
+  }, [presence, items]);
+  return (
+    <Announcer role="status" aria-label="Agent activity" data-colab-agent-announcer="">
+      {text}
+    </Announcer>
+  );
+}
+
 const Grip = styled.button(({ theme }) => ({
   flex: 'none',
   display: 'inline-flex',
@@ -592,6 +624,10 @@ interface CollectionItemProps extends ReturnType<typeof resizeSpace> {
   threads: readonly Thread[] | undefined;
   parked: boolean;
   commentMode: boolean;
+  /** Whether pins are drawn on every story. */
+  pinsVisible: boolean;
+  /** Pins were hidden on their own, so nothing else brings them back on this story either. */
+  pinsHidden: boolean;
   inspecting: boolean;
   /** The thread being written, when it is on this item. */
   draft: Draft | null;
@@ -629,6 +665,8 @@ const CollectionItem = memo(function CollectionItem({
   threads,
   parked,
   commentMode,
+  pinsVisible,
+  pinsHidden,
   inspecting,
   draft,
   openThread,
@@ -785,7 +823,7 @@ const CollectionItem = memo(function CollectionItem({
         inspecting={inspecting}
         commenting={commentMode && !readOnly}
         autoPlay={live === undefined}
-        requireReal={(commentMode && openCount > 0) || !!openThread || moving || !!draft}
+        requireReal={(pinsVisible && openCount > 0) || !!openThread || moving || !!draft}
         activeComment={!!openThread || !!draft || moving}
         parkOverview={parked && !!document.querySelector('meta[name="colab-fit"]')}
         overlay={(frame) => (
@@ -802,7 +840,8 @@ const CollectionItem = memo(function CollectionItem({
               status={frame.status}
               live={frame.live}
               threads={threads}
-              showAnnotations={commentMode || inspecting || frame.guided || !!draft?.agent}
+              showAnnotations={!pinsHidden && (pinsVisible || inspecting || frame.guided || !!draft?.agent)}
+              pressable={pinsVisible}
               mode={(commentMode || inspecting) && !readOnly}
               inspection={
                 readOnly || commentMode ? undefined : inspecting ? 'inspect' : frame.live ? undefined : 'select'
@@ -1050,6 +1089,7 @@ function LoadedPage({
   // The selection to restore (the URL's `frame`, or Back from a story). It is fitted in view once it is
   // drawn, keeping a restored camera when the requested frame is already in view.
   const revealSelection = useRef<string | null>(null);
+  const restoringSelection = useRef(false);
   const [keepView] = useState(() => {
     try {
       return !!parseStoredViewport(sessionStorage.getItem(viewportStorageKey(collection.id)));
@@ -2020,26 +2060,29 @@ function LoadedPage({
 
   // Threads: comment mode, the draft, the open thread, and their actions.
   const showError = useCallback((message: string) => setNotice({ tone: 'error', message }), []);
-  const threadState = useThreads({ collection: shown, channel, onError: showError, readOnly });
+  const listShown = useThreadListShown();
+  const threadState = useThreads({ collection: shown, channel, onError: showError, readOnly, listShown });
   const { mode: commentMode, setMode: setCommentMode, draft, openId, byItem, reveal, revealed } = threadState;
+  const pinsHidden = threadState.pinPreference === false;
   useLayoutEffect(() => {
     jumpToThread.current = threadState.jump;
   }, [threadState.jump]);
   useEffect(() => {
-    if (inspection && (parked || commentMode || !byId.has(inspection))) setInspection(null);
-  }, [inspection, parked, commentMode, byId]);
+    if (inspection && (parked || commentMode || pinsHidden || !byId.has(inspection))) setInspection(null);
+  }, [inspection, parked, commentMode, pinsHidden, byId]);
   const openThread = openId ? threadState.threads.find((thread) => thread.id === openId) : undefined;
   const openAnchor = openThread?.anchor;
   const openItem =
     openAnchor && openAnchor.type !== 'collection' && byId.has(openAnchor.itemId) ? openAnchor.itemId : null;
 
   // The thread sidebar: as it was left, or for as long as a thread that has no pin is open.
-  const listShown = useThreadListShown();
-  const showList = commentMode && (listShown || (!!openThread && !openItem));
-  const showThreadList = (shown: boolean) => {
+  const showList = threadState.showing && (listShown || (!!openThread && !openItem));
+  const showThreadList = (shown: boolean, guided = false) => {
     setThreadListShown(shown);
-    if (shown) return setCommentMode(true);
-    if (openThread && !openItem) threadState.open(null);
+    // The agent shows the list alone. It never changes comment mode.
+    if (shown) return guided ? threadState.setShowing(true) : threadState.showComments();
+    // With its pin hidden, or none, the open thread would be nowhere.
+    if (openThread && (!openItem || pinsHidden)) threadState.open(null);
     // Its close button goes away with it.
     if (pageRef.current?.querySelector('[data-colab-thread-sidebar]')?.contains(document.activeElement))
       pageRef.current.querySelector<HTMLElement>('[data-colab-thread-list-toggle]')?.focus({ preventScroll: true });
@@ -2059,9 +2102,9 @@ function LoadedPage({
   );
 
   const focusStory = useCallback(
-    (itemId: string) => {
+    (itemId: string, ephemeral = false) => {
       const story = storyFor(itemId);
-      if (story) canvasRef.current?.focus(story.getBoundingClientRect());
+      if (story) canvasRef.current?.focus(story.getBoundingClientRect(), undefined, ephemeral);
     },
     [storyFor],
   );
@@ -2075,9 +2118,14 @@ function LoadedPage({
   // J and K without the sidebar, whose row would take focus: the pin takes it once it is there (and
   // gives it to the messages), unless the user has moved focus meanwhile.
   const focusPin = useRef<{ id: string; from: Element | null } | null>(null);
+  const togglePins = () => {
+    setAnnouncement(threadState.pinsVisible ? 'Pins hidden' : 'Pins shown');
+    threadState.togglePins();
+  };
   const commentActions = useRef<FrameCommentActions | null>(null);
   commentActions.current = {
     ...threadState,
+    togglePins,
     resolve: readOnly ? undefined : threadState.resolve,
     openThread: (id) => (id === openId ? threadState.open(null) : threadState.jump(id)),
     setThreadPin: (pin) => {
@@ -2097,6 +2145,7 @@ function LoadedPage({
         const alreadyLive = storyFor(id)?.querySelector('[data-story-frame-live]');
         if (!frozen && !alreadyLive)
           setLive((current) => (current.get(id) === true ? current : new Map(current).set(id, true)));
+        threadState.unhidePins();
         setInspection(id);
         setAnnouncement(
           frozen
@@ -2106,24 +2155,33 @@ function LoadedPage({
       }
     },
     exitInspection: () => setInspection(null),
+    canReveal: (n) => reveal?.n === n && (!reveal.active || reveal.active()),
     revealed: (n, target) => {
       if (!openItem || reveal?.n !== n || reveal.id !== openId) return;
-      if (target) canvasRef.current?.focus(target.pin, target.element);
-      else focusStory(openItem);
+      if (reveal.active && !reveal.active()) return;
+      if (target) canvasRef.current?.focus(target.pin, target.element, !!reveal.active);
+      else focusStory(openItem, !!reveal.active);
       revealed(n);
     },
   };
   useEffect(() => {
-    if (!reveal || parked) return;
+    if (!reveal || parked || (reveal.active && !reveal.active())) return;
     const story = openItem && storyFor(openItem);
     if (reveal.id !== openId || !story) return revealed(reveal.n);
-    // Offscreen frames need to mount first. Keep the current zoom until the actual pin is known.
-    const status = story.querySelector('[data-story-frame-status]')?.getAttribute('data-story-frame-status');
-    if (status === 'idle') {
-      // Move towards the frame as it wakes. The measured pin refines the destination.
-      canvasRef.current?.reveal(story.getBoundingClientRect());
+    if (pinsHidden) {
+      // No pin to centre: the thread is in the sidebar, and the canvas goes to its story.
+      focusStory(openItem);
+      return revealed(reveal.n);
     }
-  }, [reveal, openId, openItem, revealed, storyFor, parked]);
+    // Offscreen frames need to mount before the actual pin is known.
+    const status = story.querySelector('[data-story-frame-status]')?.getAttribute('data-story-frame-status');
+    if (status === 'missing' || status === 'error') return revealed(reveal.n);
+    if (status === 'idle') {
+      // Manual reveal keeps zoom. Guided reveal temporarily fits the waking frame.
+      if (reveal.active) canvasRef.current?.focus(story.getBoundingClientRect(), undefined, true);
+      else canvasRef.current?.reveal(story.getBoundingClientRect());
+    }
+  }, [reveal, openId, openItem, revealed, storyFor, focusStory, parked, pinsHidden]);
 
   // Let tours check the current status, and open a thread, without exporting thread contents. The tour
   // moves the canvas itself, so its thread is opened without a jump.
@@ -2240,7 +2298,9 @@ function LoadedPage({
   useEffect(() => {
     const itemId = revealSelection.current;
     if (!itemId || itemId !== selected) return;
+    restoringSelection.current = true;
     const frame = requestAnimationFrame(() => {
+      restoringSelection.current = false;
       if (revealSelection.current !== itemId || selectedNow.current !== itemId || isCollectionParked(collection.id))
         return;
       revealSelection.current = null;
@@ -2259,13 +2319,15 @@ function LoadedPage({
       if (overlapX < Math.min(rect.width, area.width) / 2 || overlapY < Math.min(rect.height, area.height) / 2)
         canvasRef.current?.reveal(rect);
     });
-    return () => cancelAnimationFrame(frame);
+    return () => {
+      restoringSelection.current = false;
+      cancelAnimationFrame(frame);
+    };
   }, [selected, focusStory, keepView, storyFor, collection.id]);
 
   useCommentModeKeys(
     typeof document === 'undefined' ? null : document,
-    () => setCommentMode((on) => !on),
-    threadState.escape,
+    { toggle: () => setCommentMode((on) => !on), togglePins, leave: threadState.escape },
     collection.id,
   );
 
@@ -2279,6 +2341,34 @@ function LoadedPage({
       return { ...box, ...(settledOf(item) ?? made.get(item.id)) };
     }),
   );
+  useCanvasGuide(pageRef, () => ({
+    camera: canvasRef.current,
+    collection: shown,
+    boxes,
+    automatic: made,
+    selection,
+    choose,
+    threads: threadState,
+    list: { shown: listShown, show: showThreadList },
+    unstable:
+      parked ||
+      shown !== collection ||
+      !!pendingPositions.current.size ||
+      !!drag ||
+      restoringSelection.current ||
+      !!(reflow.current && Date.now() <= reflow.current.until),
+    editing: !!(inspection || naming || draft || threadState.repinning),
+    temporary: !!temporary.widths.size,
+    measured: (id: string) => {
+      const frame = frames.get(id);
+      return (
+        !!frame &&
+        !frame.pending &&
+        sizes.has(frame.sizeKey) &&
+        sizes.get(frame.sizeKey) === measuredSizes.current.get(frame.sizeKey)
+      );
+    },
+  }));
   const room = new Map(boxes.map((box) => [box.id, resizeSpace(box, boxes)]));
   const renderItem = (id: string) => {
     const entry = byId.get(id);
@@ -2302,6 +2392,8 @@ function LoadedPage({
         threads={byItem.get(id)}
         parked={parked}
         commentMode={commentMode}
+        pinsVisible={threadState.pinsVisible}
+        pinsHidden={pinsHidden}
         inspecting={inspection === id && !commentMode}
         draft={draft?.anchor.itemId === id ? draft : null}
         openThread={openItem === id ? openId : null}
@@ -2339,6 +2431,7 @@ function LoadedPage({
       data-colab-collection-name={shown.name}
       data-colab-collection-arrangement={arrangementOf(shown.view)}
       data-colab-comment-mode={commentMode ? '' : undefined}
+      data-colab-pins-hidden={pinsHidden ? '' : undefined}
     >
       <ToolbarEdge>
         <CollectionToolbar
@@ -2354,7 +2447,7 @@ function LoadedPage({
           commenting={commentMode}
           onCommentingChange={setCommentMode}
           threadList={showList}
-          onThreadListChange={showThreadList}
+          onThreadListChange={(shown) => showThreadList(shown)}
           openThreads={threadState.threads.filter((thread) => thread.status === 'open').length}
           globals={onGlobalChange ? toolbar : undefined}
           globalValues={globals?.values}
@@ -2475,6 +2568,7 @@ function LoadedPage({
       <Announcer aria-live="polite" data-colab-announcer="">
         {announcement}
       </Announcer>
+      {!parked && <AgentAnnouncer presence={agentPresence} items={items} />}
     </Page>
   );
 }

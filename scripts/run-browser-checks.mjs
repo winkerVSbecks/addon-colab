@@ -212,7 +212,11 @@ try {
         // A check killed before it could put back the collections it set aside.
         const back = putBackAll(COLLECTION_DIR);
         if (back.length) console.log(`Put back ${back.join(', ')}`);
-        const guide = name === 'check-collection-tour.mjs' || name === 'check-collection-guidance.mjs';
+        const guide = [
+          'check-collection-tour.mjs',
+          'check-collection-guidance.mjs',
+          'check-collection-canvas-control.mjs',
+        ].includes(name);
         if (gate && (skipped || (guide && !completed))) console.error('Skipped check or missing guide receipt', name);
         resolve(gate && (skipped || (guide && !completed)) ? 1 : (exitCode ?? 1));
       });

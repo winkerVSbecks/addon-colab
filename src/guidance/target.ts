@@ -1,3 +1,5 @@
+import { canvasRevision } from './canvas-layout';
+import { canvasCommand, type CanvasRequest } from './canvas-command';
 import { z } from 'zod';
 import { isBareTarget, isCollectionId } from '../collection-file';
 import { collectionStoryId, INVALID_COLLECTION_TAG, isCollectionEntry } from '../collection-entry';
@@ -37,6 +39,7 @@ export type Tour = {
   transfer?: { source: string; destination: string };
 };
 export type GuideTarget = {
+  canvas?: CanvasRequest;
   tour?: Tour;
   draft?: string;
   storyId: string;
@@ -122,11 +125,18 @@ export async function resolveGuide(
     check(storyId, false);
     return { storyId, anchor: rest.length ? anchor.parse(rest) : undefined };
   }
-  if (!kind || !['collection', 'tour', 'draft'].includes(kind) || !id || !isCollectionId(id))
+  if (!kind || !['collection', 'tour', 'draft', 'canvas'].includes(kind) || !id || !isCollectionId(id))
     throw Error('Invalid collection');
   const storyId = collectionStoryId(id);
   check(storyId, true);
   const target: GuideTarget = { storyId, collectionId: id };
+  if (kind === 'canvas') {
+    const [raw] = z.tuple([z.string().max(700)]).parse(rest);
+    const command = canvasCommand.parse(JSON.parse(raw));
+    const revision = await canvasRevision(await store.get({ id }));
+    if (command.action === 'plan-layout' && command.revision !== revision) throw Error('Stale layout');
+    return { ...target, canvas: { command, revision } };
+  }
   if (kind === 'tour') {
     const [action, list, pinId, session, from] = z
       .union([

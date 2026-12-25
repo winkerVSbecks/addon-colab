@@ -77,3 +77,78 @@ describe('on an element', () => {
     expect(placeAgent(at(900, { top: 100 }))).toEqual({ on: 'frame', x: 100, y: 900 });
   });
 });
+
+describe('around pins and open threads', () => {
+  const badge = ({ x, y, compact }: { x: number; y: number; compact?: boolean }) => ({
+    left: x - 14,
+    top: y - 34,
+    right: x - 14 + (compact ? 28 : 120),
+    bottom: y,
+  });
+  const clear = (
+    place: Parameters<typeof badge>[0],
+    rect: { left: number; top: number; width: number; height: number },
+  ) => {
+    const box = badge(place);
+    return (
+      box.right <= rect.left ||
+      box.left >= rect.left + rect.width ||
+      box.bottom <= rect.top ||
+      box.top >= rect.top + rect.height
+    );
+  };
+  // The quote: 200 by 60 at 150, 340. The icon stands on it at 150, 347.
+  const quote = at(-1500, { top: 1800 });
+  const pin = { left: 140, top: 325, width: 20, height: 24 };
+
+  it('stays where it was with none in the way', () => {
+    const away = { left: 600, top: 100, width: 20, height: 24 };
+    expect(placeAgent({ ...quote, obstacles: [away] })).toEqual(placeAgent(quote));
+  });
+
+  it("moves along the element's edge, clear of a pin on its corner", () => {
+    const place = placeAgent({ ...quote, obstacles: [pin] });
+    expect(place).toMatchObject({ on: 'element', y: 347 });
+    expect(place.compact).toBeUndefined();
+    expect(place.x).toBe(179);
+    expect(clear(place, pin)).toBe(true);
+  });
+
+  it('goes to the other side of the element from a thread open over it', () => {
+    const thread = { left: 100, top: 100, width: 320, height: 260 };
+    const place = placeAgent({ ...quote, obstacles: [thread, pin] });
+    expect(place.on).toBe('element');
+    expect(clear(place, thread) && clear(place, pin)).toBe(true);
+    // Still touching it.
+    expect(badge(place).top).toBeLessThan(400);
+    expect(badge(place).bottom).toBeGreaterThan(340);
+  });
+
+  it('drops its label where only the icon fits', () => {
+    const left = { left: 0, top: 0, width: 200, height: 800 };
+    const right = { left: 260, top: 0, width: 740, height: 800 };
+    const place = placeAgent({ ...quote, obstacles: [left, right] });
+    expect(place.compact).toBe(true);
+    expect(clear(place, left) && clear(place, right)).toBe(true);
+  });
+
+  it('stays at the edge it points from', () => {
+    const input = at(-1500, { top: 2900 });
+    const thread = { left: 120, top: 500, width: 320, height: 290 };
+    const place = placeAgent({ ...input, obstacles: [thread] });
+    expect(place).toMatchObject({ y: 794, toward: 'down' });
+    expect(clear(place, thread)).toBe(true);
+  });
+
+  it('moves along the frame when it is on no element', () => {
+    const thread = { left: 90, top: 60, width: 100, height: 200 };
+    const place = placeAgent({ ...at(100), obstacles: [thread] });
+    expect(place).toMatchObject({ on: 'frame', y: 100 });
+    expect(clear(place, thread)).toBe(true);
+  });
+
+  it('stays where it was when everything is covered', () => {
+    const all = { left: 0, top: 0, width: 1000, height: 800 };
+    expect(placeAgent({ ...quote, obstacles: [all] })).toEqual(placeAgent(quote));
+  });
+});

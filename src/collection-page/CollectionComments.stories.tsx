@@ -604,6 +604,58 @@ export const WithoutTheSidebar: Story = {
   },
 };
 
+/**
+ * Shift+C shows pins on their own: no sidebar and no comment mode, so a press reaches the story. A pin
+ * still opens its thread, and Shift+C hides pins and brings them back.
+ */
+export const PinsWhileUsingAStory: Story = {
+  name: 'Pins while using a story',
+  args: {
+    state: {
+      kind: 'ready',
+      collection: collection(
+        [{ id: 'draft', storyId: 'checks-comment-targets--hot-label', position: { x: 0, y: 0 } }],
+        [
+          thread('corner', {
+            type: 'story',
+            itemId: 'draft',
+            storyId: 'checks-comment-targets--hot-label',
+            x: 220,
+            y: 60,
+          }),
+        ],
+      ),
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const page = pageIn(canvasElement);
+    await page.ready('draft');
+    const pins = () => page.root.querySelectorAll('[data-colab-pin]').length;
+    const press = async () => {
+      page.find('[data-colab-canvas]').focus();
+      await userEvent.keyboard('{Shift>}C{/Shift}');
+    };
+    await expect(pins()).toBe(0);
+    await press();
+    await waitFor(() => expect(pins()).toBe(1));
+    await expect(page.root).not.toHaveAttribute('data-colab-comment-mode');
+    await expect(page.find('[data-colab-thread-sidebar]')).toBeNull();
+
+    // What is under the pointer beside the pin is the story, and at the pin it is the pin.
+    const doc = canvasElement.ownerDocument;
+    const button = middle(page.inStory('draft', '#storybook-root button'));
+    await expect(doc.elementFromPoint(button.x, button.y)).toBe(page.item('draft').querySelector('iframe'));
+    const pin = middle(page.pin('corner').getBoundingClientRect());
+    await expect(page.pin('corner').contains(doc.elementFromPoint(pin.x, pin.y))).toBe(true);
+
+    await press();
+    await waitFor(() => expect(pins()).toBe(0));
+    await press();
+    await waitFor(() => expect(pins()).toBe(1));
+    await expectAllLoaded(canvasElement);
+  },
+};
+
 /** With reduced motion the canvas goes to the thread's story at once, with no frames in between. */
 export const JumpWithReducedMotion: Story = {
   ...jump,

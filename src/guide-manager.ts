@@ -11,6 +11,7 @@ import {
 } from './collection-page/comments/story-dom';
 import { FRAME_QUERY_PARAM, FRAME_SELECTION, type FrameSelectionAnswer } from './frame-selection';
 import { createTour, type DraftDetail } from './guidance/tour';
+import type { CanvasDetail } from './guidance/use-canvas-guide';
 import type { GuideTarget } from './guidance/target';
 
 function preview(frame: HTMLIFrameElement | null) {
@@ -116,7 +117,7 @@ function install(api: API) {
   async function guide(id: string, expires: number, target: GuideTarget) {
     const managerReceived = Date.now();
     const { storyId, collectionId, frame, anchor } = target;
-    if (!target.tour) {
+    if (!target.tour && !target.canvas) {
       tour.close();
       tour.closeThread();
     }
@@ -126,6 +127,40 @@ function install(api: API) {
       if (document.hidden || preview(managerFrame()) !== outer) throw Error('navigation changed');
     };
     const selected = () => api.getUrlState().path === '/story/' + storyId && api.getCurrentStoryData()?.id === storyId;
+    if (target.canvas) {
+      const canvas = unique(
+        Array.from(outer.querySelectorAll<HTMLElement>('[data-colab-kept]:not([inert]) [data-colab-canvas]')),
+      );
+      const url = location.href;
+      const request = target.canvas;
+      const checkCanvas = () => {
+        check();
+        if (
+          !selected() ||
+          rendered !== storyId ||
+          new URL(outer.URL).searchParams.get('id') !== storyId ||
+          !canvas.isConnected ||
+          canvas.closest('[inert]') ||
+          canvas.dataset.colabCollectionId !== collectionId ||
+          (request.command.action !== 'select' && location.href !== url)
+        )
+          throw Error('navigation changed');
+        if (!visible(managerFrame()!)) throw Error('not visible');
+      };
+      checkCanvas();
+      const detail: CanvasDetail = {
+        request,
+        check: checkCanvas,
+        // The broker's ten-second deadline starts before the tab census. Intervening input wins too.
+        started: expires - 10000,
+        linked: (itemId) => new URLSearchParams(location.search).get(FRAME_QUERY_PARAM) === itemId,
+      };
+      canvas.dispatchEvent(new CustomEvent('colab-guide-canvas', { bubbles: true, detail }));
+      if (!detail.result) throw Error('frame unavailable');
+      const state = await detail.result;
+      checkCanvas();
+      return { ok: true, visible: true, storyId, collectionId, canvas: { command: request.command, state } };
+    }
     // A cross-collection turn must continue the exact route and cursor
     // already confirmed in this visible manager. A bare show cannot switch.
     const step = target.tour;
@@ -351,6 +386,7 @@ function install(api: API) {
       if (target.draft && inner) {
         const layer = inner.closest('[data-story-frame]')?.querySelector<HTMLElement>('[data-colab-comment-layer]');
         if (!layer || outer.querySelector('[data-colab-draft-pin]')) throw Error('frame unavailable');
+        if (layer.closest('[data-colab-pins-hidden]')) throw Error('pins hidden');
         const detail: DraftDetail = { element, caption: target.draft };
         layer.dispatchEvent(new CustomEvent('colab-stage-pin', { detail }));
         if (!detail.staged) throw Error('frame unavailable');
@@ -393,6 +429,7 @@ function install(api: API) {
     };
   }
 
+  let canvasId: string | undefined;
   const socket = new WebSocket('ws://' + location.host + '/__colab-guide');
   const reset = () => {
     active = undefined;
@@ -408,16 +445,18 @@ function install(api: API) {
   socket.onclose = reset;
   socket.onmessage = async ({ data }) => {
     const message = JSON.parse(data);
-    if (message.probe) return socket.send(JSON.stringify({ id: message.probe, visible: !document.hidden }));
+    if (message.probe) return socket.send(JSON.stringify({ id: message.probe, visible: !document.hidden, canvas: 1 }));
     if (message.cancel) {
-      if (active === message.cancel) reset();
+      if (active === message.cancel && canvasId === active) active = undefined;
+      else if (active === message.cancel) reset();
       return;
     }
     const { id, expires, target } = message;
     active = id;
+    canvasId = target.canvas ? id : undefined;
     const response = await guide(id, expires, target).catch((error) => {
       if (transferring === id) tour.close();
-      if (active === id) clear();
+      if (active === id && !target.canvas) clear();
       return { ok: false, error: error.message };
     });
     if (transferring === id) transferring = undefined;

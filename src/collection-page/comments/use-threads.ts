@@ -1,9 +1,15 @@
 /**
  * Thread state for the collection page: which threads there are (the file's, plus ones just started here
- * that the store has not echoed back yet), commenting (`mode`: pins shown and comment mode on; the
- * thread sidebar shows with it unless it was closed, `thread-list-setting.ts`), the thread being written (the draft), the thread open from its pin, and
- * the actions, all saved through the collection channel. Opening a thread turns commenting on;
- * turning it off closes the open thread.
+ * that the store has not echoed back yet), commenting, the thread being written (the draft), the thread
+ * open from its pin, and the actions, all saved through the collection channel.
+ *
+ * Commenting is three things that can differ:
+ * - `mode`: a press on a story starts a thread instead of reaching the story;
+ * - `pinsVisible`: pins are drawn. They come and go with `mode` and the open thread until they are shown
+ *   or hidden on their own (`pinPreference`, Shift+C), which leaves the story clickable;
+ * - `showing`: the thread sidebar may show (unless it was closed, `thread-list-setting.ts`).
+ * Opening a thread turns `mode` on unless pins were shown or hidden on their own. Turning `mode` off, or
+ * Escape, ends `showing`, which closes the open thread.
  *
  * One instance lives in `CollectionPage`; frames read it through `FrameComments` (pins, the draft's
  * composer) and the thread sidebar (`ThreadSidebar`) lists `threads`, shows the open one (`openId`)
@@ -46,6 +52,8 @@ interface UseThreadsOptions {
   onError: (message: string) => void;
   /** Nothing is sent to the channel (a static build): threads can be read, not started or changed. */
   readOnly?: boolean;
+  /** The thread sidebar shows with comments, so a thread can be read there while pins are hidden. */
+  listShown?: boolean;
 }
 
 const describe = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -57,13 +65,46 @@ function sameThreads(a: readonly Thread[], b: readonly Thread[]): boolean {
   );
 }
 
-export function useThreads({ collection, channel, onError, readOnly = false }: UseThreadsOptions) {
-  const [mode, setMode] = useState(false);
+export function useThreads({ collection, channel, onError, readOnly = false, listShown = true }: UseThreadsOptions) {
+  const [mode, setPicking] = useState(false);
+  const [showing, setShowing] = useState(false);
+  // Whether pins were shown or hidden on their own; undefined while they follow comment mode.
+  const [pinPreference, setPinPreference] = useState<boolean | undefined>(undefined);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
+  const pinsVisible = pinPreference ?? (mode || !!openId);
+  const pins = useRef({ mode, visible: pinsVisible, preference: pinPreference, listShown });
+  pins.current = { mode, visible: pinsVisible, preference: pinPreference, listShown };
+
+  /** Shows or hides pins and nothing else. Hiding them also stops picking, which needs them. */
+  const setPinsVisible = useCallback((visible: boolean) => {
+    if (!visible) setPicking(false);
+    setPinPreference(visible);
+  }, []);
+  const togglePins = useCallback(() => setPinsVisible(!pins.current.visible), [setPinsVisible]);
+  /** Something that needs pins was asked for: they are no longer hidden. */
+  const unhidePins = useCallback(() => setPinPreference((now) => (now === false ? undefined : now)), []);
+
+  const setMode = useCallback(
+    (next: boolean | ((on: boolean) => boolean)) => {
+      const on = typeof next === 'function' ? next(pins.current.mode) : next;
+      if (on) unhidePins();
+      setPicking(on);
+      setShowing(on);
+    },
+    [unhidePins],
+  );
+  /**
+   * Shows comments for a thread or the sidebar. Comment mode comes on with them, except when pins were
+   * shown or hidden on their own: the story then stays as it is.
+   */
+  const showComments = useCallback(() => {
+    if (pins.current.preference === undefined) setPicking(true);
+    setShowing(true);
+  }, []);
   // A request to bring the open thread into view; `n` tells one request from the next.
   const sequence = useRef(0);
-  const [reveal, setReveal] = useState<{ id: string; n: number } | null>(null);
+  const [reveal, setReveal] = useState<{ id: string; n: number; active?: () => boolean } | null>(null);
   // Threads started here, shown until the store's change event brings them in the file.
   const [pending, setPending] = useState<readonly Thread[]>([]);
   // What each element thread's target matched where its pin was last placed (`reportMatch`), by thread id.
@@ -132,7 +173,7 @@ export function useThreads({ collection, channel, onError, readOnly = false }: U
         void savePinRef.current(repinningRef.current, anchor);
         return false;
       }
-      if (caption && (readOnly || draftRef.current)) return false;
+      if (caption && (readOnly || draftRef.current || pins.current.preference === false)) return false;
       if (draftRef.current?.text.trim()) {
         nudgeDraft();
         return false;
@@ -271,7 +312,7 @@ export function useThreads({ collection, channel, onError, readOnly = false }: U
       setRepinning(threadId);
       if (draftRef.current && !draftRef.current.text.trim()) setDraft(null);
     },
-    [readOnly],
+    [readOnly, setMode],
   );
   const cancelRepin = useCallback(() => setRepinning(null), []);
 
@@ -290,27 +331,43 @@ export function useThreads({ collection, channel, onError, readOnly = false }: U
   const resolve = useCallback((threadId: string) => setStatus(threadId, 'resolveThread'), [setStatus]);
   const reopen = useCallback((threadId: string) => setStatus(threadId, 'reopenThread'), [setStatus]);
 
-  /** Opens a thread (turning commenting on), or closes the open one (`null`). */
-  const open = useCallback((threadId: string | null) => {
-    if (threadId) setMode(true);
-    setOpenId(threadId);
-  }, []);
+  /**
+   * Opens a thread, or closes the open one (`null`). With pins hidden it shows in the sidebar; when that
+   * is closed too, the pins come back for it. `guided`: for the agent, which never changes comment mode.
+   */
+  const open = useCallback(
+    (threadId: string | null, guided = false) => {
+      if (threadId && guided) setShowing(true);
+      else if (threadId && pins.current.preference === false && !pins.current.listShown) setMode(true);
+      else if (threadId) showComments();
+      setOpenId(threadId);
+    },
+    [setMode, showComments],
+  );
 
-  /** Opens a thread and brings it into view: its story, then its pin. */
-  const jump = useCallback((threadId: string) => {
-    setMode(true);
-    setOpenId(threadId);
-    setReveal({ id: threadId, n: ++sequence.current });
-  }, []);
+  /**
+   * Opens a thread and brings it into view: its story, then its pin. `active`: for the agent, whether its
+   * request still stands; once it doesn't, nothing moves any more.
+   */
+  const jump = useCallback(
+    (threadId: string, active?: () => boolean) => {
+      open(threadId, !!active);
+      setReveal({ id: threadId, n: ++sequence.current, active });
+    },
+    [open],
+  );
 
   /** The page has brought request `n` into view (or given up on it). */
   const revealed = useCallback((n: number) => setReveal((current) => (current?.n === n ? null : current)), []);
 
-  // Leaving commenting closes the open thread and drops an empty draft (one with text stays until it
-  // is sent or cancelled).
+  // Leaving comments closes the open thread.
+  useEffect(() => {
+    if (!showing) setOpenId(null);
+  }, [showing]);
+  // Without comment mode nothing can be picked: re-pinning stops, and an empty draft is dropped (one with
+  // text stays until it is sent or cancelled).
   useEffect(() => {
     if (mode) return;
-    setOpenId(null);
     setRepinning(null);
     if (draftRef.current && !draftRef.current.text.trim()) setDraft(null);
   }, [mode]);
@@ -322,18 +379,25 @@ export function useThreads({ collection, channel, onError, readOnly = false }: U
     if (repinningRef.current) setRepinning(null);
     else if (openIdRef.current) setOpenId(null);
     else setMode(false);
-  }, []);
+  }, [setMode]);
 
   return {
     /** Every thread: the file's, then ones started here that the file does not have yet. */
     threads,
     byItem,
-    /**
-     * Commenting: pins are shown and a press on a story starts a thread instead of
-     * reaching the story.
-     */
+    /** Comment mode: a press on a story starts a thread instead of reaching the story. */
     mode,
     setMode,
+    /** Whether comments are showing: the thread sidebar may show, and a thread be open. */
+    showing,
+    setShowing,
+    showComments,
+    pinsVisible,
+    /** Whether pins were shown or hidden on their own (`setPinsVisible`); undefined: they follow `mode`. */
+    pinPreference,
+    setPinsVisible,
+    togglePins,
+    unhidePins,
     escape,
     draft,
     startDraft,
@@ -372,20 +436,32 @@ export function isTyping(event: KeyboardEvent): boolean {
   return !!target.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"]');
 }
 
+/** Whether a key press is Shift+C, which shows and hides pins. */
+export function isPinsKey(event: KeyboardEvent): boolean {
+  return event.key.toLowerCase() === 'c' && event.shiftKey && !event.repeat && !event.isComposing;
+}
+
 /**
- * `C` toggles commenting and Escape steps out of it (`escape`), on the collection page's document, in
+ * `C` toggles commenting, `Shift+C` pins, and Escape steps out of it (`escape`), on the collection page's document, in
  * every story frame on it (a live story has focus once it is pressed), and in Storybook's manager. Escape is left to whatever
  * handles it first (a composer, a popover, the sidebar's open conversation).
  */
-export function useCommentModeKeys(doc: Document | null, toggle: () => void, leave: () => void, collectionId: string) {
-  const latest = useRef({ toggle, leave });
-  latest.current = { toggle, leave };
+export function useCommentModeKeys(
+  doc: Document | null,
+  keys: { toggle: () => void; togglePins: () => void; leave: () => void },
+  collectionId: string,
+) {
+  const latest = useRef(keys);
+  latest.current = keys;
   useEffect(() => {
     if (!doc) return;
     const onKeyDown = (event: KeyboardEvent) => {
       // A parked page (kept while another story is shown, `keep-alive.tsx`) leaves the story's keys alone.
       if (event.defaultPrevented || isTyping(event) || isCollectionParked(collectionId)) return;
-      if (event.key === 'c' || event.key === 'C') {
+      if (isPinsKey(event)) {
+        event.preventDefault();
+        latest.current.togglePins();
+      } else if (event.key === 'c' || event.key === 'C') {
         if (event.shiftKey) return;
         event.preventDefault();
         latest.current.toggle();

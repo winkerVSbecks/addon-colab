@@ -1,7 +1,7 @@
 import React from 'react';
 
 import type { Decorator, Meta, StoryObj } from '@storybook/react-vite';
-import { expect, waitFor } from 'storybook/test';
+import { expect, userEvent, waitFor } from 'storybook/test';
 
 import {
   AGENT_PRESENCE_CHANGED,
@@ -9,7 +9,7 @@ import {
   type AgentPresence,
   encodeAgentPresence,
 } from '../../agent-presence';
-import { createCollectionFile } from '../../collection-file';
+import { type Thread, createCollectionFile } from '../../collection-file';
 import { withLightAndDark } from '../../stories-support';
 import { viewportStorageKey } from '../canvas/canvas-geometry';
 import { CollectionPage } from '../collection/CollectionPage';
@@ -98,9 +98,11 @@ export const OnTheCanvas: Story = {
 };
 
 const LANDING = 'checks-landing-page--long';
+/** The top left corner of its quote, in the story. */
+const QUOTE = { x: 40, y: 1280 };
 
 /** A landing page at 100%, scrolled so that its quote is in view and its top is not. */
-const onLandingPage = (selector?: string): Story => {
+const onLandingPage = (selector?: string, threads: Thread[] = []): Story => {
   const id = 'agent-on-landing-page';
   const channel = agentAt({ storyId: LANDING, state: 'working', label: 'Rewording the quote', selector });
   return {
@@ -116,6 +118,7 @@ const onLandingPage = (selector?: string): Story => {
           ...createCollectionFile({ id, name: 'Landing page', now: new Date('2026-12-01T09:00:00Z') }),
           // A saved height, or the frame is too short to be in view (and so to load) before it is measured.
           items: [{ id: 'landing', storyId: LANDING, position: { x: 0, y: 0 }, height: 2560 }],
+          threads,
         }}
       />
     ),
@@ -186,5 +189,38 @@ export const NoElement: Story = {
         expectOnScreen(page);
       }
     }, LOADS);
+  },
+};
+
+/** A pin on the element's corner: the icon moves along the element, and screen readers hear what the agent does. */
+export const BesideAPin: Story = {
+  ...onLandingPage('blockquote', [
+    {
+      id: 'quote',
+      author: 'user',
+      body: 'Whose quote is this?',
+      status: 'open',
+      createdAt: '2026-12-01T09:00:00.000Z',
+      replies: [],
+      anchor: { type: 'story', itemId: 'landing', storyId: LANDING, x: QUOTE.x, y: QUOTE.y },
+    },
+  ]),
+  play: async ({ canvasElement }) => {
+    // One page takes the key: the light one.
+    const light = canvasElement.querySelector<HTMLElement>('[data-colab-canvas]')!;
+    light.focus();
+    await userEvent.keyboard('{Shift>}C{/Shift}');
+    await waitFor(() => {
+      const [{ on, badge, element }] = measure(canvasElement, 'blockquote') as [ReturnType<typeof measure>[number]];
+      const pin = light.querySelector('[data-colab-pin]')!.getBoundingClientRect();
+      expect(on).toBe('element');
+      // The pin is where the icon would be.
+      expect(Math.abs(pin.left + pin.width / 2 - element.left)).toBeLessThan(20);
+      expect(badge.left).toBeGreaterThan(pin.right);
+      expect(Math.abs(badge.bottom - element.top)).toBeLessThan(12);
+    }, LOADS);
+    for (const said of canvasElement.querySelectorAll('[data-colab-agent-announcer]')) {
+      await expect(said).toHaveTextContent(/^Agent working on .+: Rewording the quote\.$/);
+    }
   },
 };

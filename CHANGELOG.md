@@ -4,6 +4,21 @@ All notable changes to `storybook-addon-colab` are recorded here. The format fol
 
 ## [Unreleased]
 
+### Added
+
+- **Pins while you use a story.** Press <kbd>Shift</kbd>+<kbd>C</kbd> to show pins without turning Comments on: the stories stay clickable, and clicking a pin opens its thread. Press it again to hide pins, also while commenting. The sidebar, the open thread and unsent text stay. See [Pins while you use a story](https://github.com/winkerVSbecks/addon-colab#pins-while-you-use-a-story). ([#123](https://github.com/winkerVSbecks/addon-colab/pull/123))
+- **The agent controls the canvas.** With local guidance on, `colab-guide canvas` lets a coding agent read what the canvas shows, fit, pan and zoom, select stories, show or hide pins and the sidebar, open a thread, and plan a layout without saving it. Its camera moves don't replace the view you left, and it never turns comment mode on. See [Control the active collection](https://github.com/winkerVSbecks/addon-colab#control-the-active-collection). ([#123](https://github.com/winkerVSbecks/addon-colab/pull/123))
+- **Screen readers announce the agent.** They hear when an agent starts on a story, what it says it is doing and when it is done. ([#123](https://github.com/winkerVSbecks/addon-colab/pull/123))
+
+### Changed
+
+- **The agent's icon keeps clear of comments.** It moves along the element or frame it is on to avoid pins and open threads, and drops its message where only the icon fits. See [See where the agent is working](https://github.com/winkerVSbecks/addon-colab#see-where-the-agent-is-working). ([#123](https://github.com/winkerVSbecks/addon-colab/pull/123))
+- **A tour respects your pins.** If you hid pins with <kbd>Shift</kbd>+<kbd>C</kbd>, `colab-guide tour` fails with `pins hidden`. If you showed them, it leaves Comments off, so the stories stay clickable. ([#123](https://github.com/winkerVSbecks/addon-colab/pull/123))
+
+### Fixed
+
+- **A tour no longer blanks the collection page.** Taking you to a comment on a story where the agent's icon was showing could crash the page with "Maximum update depth exceeded". ([#123](https://github.com/winkerVSbecks/addon-colab/pull/123))
+
 ## [0.8.0] - 2026-12-24
 
 ### Added

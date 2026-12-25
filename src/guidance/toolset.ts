@@ -4,6 +4,7 @@ import { z } from 'zod';
 
 import { collectionStoryId } from '../collection-entry';
 import { COLLECTION_ID_PATTERN, MAX_VIEWPORT_WIDTH, MIN_VIEWPORT_WIDTH } from '../collection-file';
+import { canvasCommand, readCanvasAck } from './canvas-command';
 import { requestGuide } from './client';
 
 const key = z
@@ -72,6 +73,13 @@ const ack = z.object({
   anchor: anchor.optional(),
 });
 const reasons = new Set([
+  'unsupported manager',
+  'pins hidden',
+  'unsafe view',
+  'layout changed',
+  'layout conflict',
+  'interrupted',
+  'unmeasured',
   'no visible tab',
   'ambiguous tabs',
   'invalid target',
@@ -179,6 +187,137 @@ export function createGuideToolset(send: typeof requestGuide = requestGuide) {
     id: 'colab-guide',
     description: 'Guide one visible local Storybook manager without stealing input focus.',
     methods: {
+      canvas: {
+        title: 'Control the visible collection canvas',
+        description:
+          'Read state, fit a section, item, selection or collection, pan, zoom, select items, show or hide pins, open or close the sidebar or a discussion, or plan a measured layout without saving it.',
+        requiresDevServer: true,
+        input: v.strictObject({
+          collectionId: collectionIdArg,
+          action: v.pipe(
+            v.picklist(['state', 'fit', 'pan', 'zoom', 'select', 'sidebar', 'pins', 'discussion', 'plan-layout']),
+            v.description(
+              'One action on the active collection. Zoom needs either step or scale. Plan-layout needs itemIds, view, placement and revision.',
+            ),
+          ),
+          itemId: v.optional(keyArg('Fit this frame.', 100)),
+          sectionId: v.optional(keyArg('Fit this section.', 100)),
+          selection: v.optional(v.pipe(v.boolean(), v.description('Fit the current selection.'))),
+          zoomOut: v.optional(
+            v.pipe(v.boolean(), v.description('Cap fit at the lower of 100% and the next zoom level down.')),
+          ),
+          direction: v.optional(
+            v.pipe(v.picklist(['left', 'right', 'up', 'down']), v.description('Pan in this direction.')),
+          ),
+          large: v.optional(v.pipe(v.boolean(), v.description('Pan 200 instead of 50 screen pixels.'))),
+          scale: v.optional(
+            v.pipe(v.number(), v.minValue(0.1), v.maxValue(4), v.description('Absolute zoom from 0.1 to 4.')),
+          ),
+          step: v.optional(v.pipe(v.picklist(['in', 'out']), v.description('Move one zoom level.'))),
+          itemIds: v.optional(
+            v.pipe(v.string(), v.maxLength(200), v.description('Up to 8 exact item IDs in order, comma-separated.')),
+          ),
+          threadId: v.optional(keyArg('Exact discussion ID.', 100)),
+          mode: v.optional(
+            v.pipe(
+              v.picklist(['open', 'close', 'show', 'hide']),
+              v.description('Open or close the list or discussion, show or hide pins.'),
+            ),
+          ),
+          view: v.optional(
+            v.pipe(v.picklist(['grid', 'rows', 'columns']), v.description('Plan a scoped arrangement.')),
+          ),
+          placement: v.optional(
+            v.pipe(
+              v.picklist(['here', 'below', 'right']),
+              v.description('Start at the group origin, below or right of the collection.'),
+            ),
+          ),
+          revision: v.optional(
+            v.pipe(v.string(), v.description('Revision from canvas state, required for plan-layout.')),
+          ),
+        }),
+        output: v.strictObject({
+          confirmed: v.boolean(),
+          reason: v.optional(v.string()),
+          collectionId: outputKey,
+          state: v.optional(
+            v.strictObject({
+              revision: v.string(),
+              zoom: v.number(),
+              center: v.strictObject({ x: v.number(), y: v.number() }),
+              selection: v.pipe(
+                v.array(v.string()),
+                v.description(
+                  'Use only if its length equals selectionCount. Omitted IDs beyond eight items or 200 characters yield an empty list.',
+                ),
+              ),
+              selectionCount: v.number(),
+              primary: v.nullable(v.string()),
+              sidebar: v.pipe(
+                v.boolean(),
+                v.description('Whether the list is open, including while Storybook chrome is hidden.'),
+              ),
+              sidebarVisible: v.boolean(),
+              pinsVisible: v.pipe(
+                v.boolean(),
+                v.description(
+                  'Global canvas markers. A guide can highlight one tour stop while global markers are off.',
+                ),
+              ),
+              threadId: v.pipe(
+                v.nullable(v.string()),
+                v.description('The open thread, even when its popup is offscreen.'),
+              ),
+              discussion: v.pipe(
+                v.nullable(v.picklist(['sidebar', 'pin'])),
+                v.description('Visible presentation of the open thread, or null when hidden or closed.'),
+              ),
+              clipped: v.optional(v.boolean()),
+              affectedNeighbors: v.optional(v.array(v.string())),
+              positions: v.optional(
+                v.array(
+                  v.strictObject({ itemId: v.string(), position: v.strictObject({ x: v.number(), y: v.number() }) }),
+                ),
+              ),
+            }),
+          ),
+        }),
+        async handler({ collectionId, ...args }, ctx) {
+          const port = loopbackPort(ctx);
+          if (!port) return failure('requires an opted-in attached loopback CLI');
+          const cmd = canvasCommand.safeParse(args);
+          if (!cmd.success) return failure('invalid target');
+          try {
+            const reply = JSON.parse(await send(port, ['canvas', collectionId, JSON.stringify(cmd.data)]));
+            if (reply?.ok === false && reasons.has(reply.error)) return failure(reply.error);
+            const result = readCanvasAck(reply?.canvas, cmd.data);
+            if (
+              !result ||
+              reply.ok !== true ||
+              reply.visible !== true ||
+              reply.collectionId !== collectionId ||
+              reply.storyId !== collectionStoryId(collectionId)
+            )
+              return failure('not confirmed');
+            if (result.state.affectedNeighbors?.length) {
+              const reason = 'layout conflict';
+              return {
+                ok: false as const,
+                data: { confirmed: false, collectionId, reason, state: result.state },
+                markdown: 'Would affect other frames: ' + result.state.affectedNeighbors.join(', '),
+              };
+            }
+            return {
+              ok: true as const,
+              data: { confirmed: true, collectionId, state: result.state },
+              markdown: JSON.stringify(result.state),
+            };
+          } catch {
+            return failure('broker unavailable');
+          }
+        },
+      },
       tour: {
         title: 'Show a pinned comment and open its thread',
         description:

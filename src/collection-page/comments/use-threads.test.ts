@@ -13,7 +13,7 @@ import {
   decodeCollectionMessage,
   encodeCollectionMessage,
 } from '../../channel';
-import { type ThreadState, useThreads } from './use-threads';
+import { type ThreadState, isPinsKey, useThreads } from './use-threads';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -44,8 +44,9 @@ const channel: ChannelLike = {
   },
 } as ChannelLike;
 
+let listShown = true;
 function Probe() {
-  state = useThreads({ collection, channel, onError: (message) => void errors.push(message) });
+  state = useThreads({ collection, channel, listShown, onError: (message) => void errors.push(message) });
   return null;
 }
 
@@ -165,6 +166,109 @@ describe('useThreads: commenting (the sidebar and comment mode together)', () =>
     act(() => state.setDraftText('Keep me'));
     act(() => state.setMode(false));
     expect(state.draft?.text).toBe('Keep me');
+  });
+});
+
+describe('useThreads: pins on their own (Shift+C)', () => {
+  beforeEach(() => {
+    const at = { status: 'open' as const, createdAt: '2026-12-03T00:00:00.000Z', replies: [], author: 'user' as const };
+    collection = {
+      ...createCollectionFile({ id: 'c', name: 'C' }),
+      threads: [{ id: 't-a', body: 'A', anchor: storyA, ...at }],
+    };
+    act(() => root.render(createElement(Probe)));
+  });
+  afterEach(() => {
+    collection = createCollectionFile({ id: 'c', name: 'C' });
+    listShown = true;
+  });
+  const now = () => ({ mode: state.mode, pins: state.pinsVisible, showing: state.showing, open: state.openId });
+
+  it('shows pins with the story still clickable, and nothing else', () => {
+    expect(now()).toEqual({ mode: false, pins: false, showing: false, open: null });
+    act(() => state.togglePins());
+    expect(now()).toEqual({ mode: false, pins: true, showing: false, open: null });
+    act(() => state.togglePins());
+    expect(now()).toEqual({ mode: false, pins: false, showing: false, open: null });
+  });
+
+  it('follows comment mode until then', () => {
+    act(() => state.setMode(true));
+    expect(now()).toMatchObject({ mode: true, pins: true });
+    act(() => state.setMode(false));
+    expect(now()).toMatchObject({ mode: false, pins: false });
+  });
+
+  it('keeps pins once comment mode is over, and a thread opened from one leaves the story clickable', () => {
+    act(() => state.togglePins());
+    act(() => state.setMode(true));
+    act(() => state.setMode(false));
+    expect(now()).toMatchObject({ mode: false, pins: true });
+    act(() => state.jump('t-a'));
+    expect(now()).toEqual({ mode: false, pins: true, showing: true, open: 't-a' });
+    act(() => state.escape());
+    act(() => state.escape());
+    expect(now()).toEqual({ mode: false, pins: true, showing: false, open: null });
+  });
+
+  it('hides pins without closing the thread or the sidebar, and brings them back', () => {
+    act(() => state.open('t-a'));
+    act(() => state.togglePins());
+    expect(now()).toEqual({ mode: false, pins: false, showing: true, open: 't-a' });
+    act(() => state.togglePins());
+    expect(now()).toEqual({ mode: false, pins: true, showing: true, open: 't-a' });
+  });
+
+  it('keeps an unsent comment while its pin is hidden', () => {
+    act(() => state.setMode(true));
+    act(() => void state.startDraft(storyB, 'B'));
+    act(() => state.setDraftText('Keep me'));
+    act(() => state.togglePins());
+    expect(state.draft?.text).toBe('Keep me');
+  });
+
+  it('brings hidden pins back for what needs them', () => {
+    act(() => state.setPinsVisible(false));
+    act(() => state.setMode(true));
+    expect(now()).toMatchObject({ mode: true, pins: true });
+    // And from then on they follow comment mode again.
+    act(() => state.setMode(false));
+    expect(now()).toMatchObject({ pins: false });
+  });
+
+  it('opens a thread in the sidebar while pins are hidden, and at its pin when that is closed too', () => {
+    act(() => state.setPinsVisible(false));
+    act(() => state.jump('t-a'));
+    expect(now()).toEqual({ mode: false, pins: false, showing: true, open: 't-a' });
+    act(() => state.setMode(false));
+    act(() => state.setPinsVisible(false));
+    listShown = false;
+    act(() => root.render(createElement(Probe)));
+    act(() => state.jump('t-a'));
+    expect(now()).toMatchObject({ mode: true, pins: true, open: 't-a' });
+  });
+
+  it('refuses a comment from the agent, which would be out of sight', () => {
+    act(() => state.setPinsVisible(false));
+    let started = true;
+    act(() => void (started = state.startDraft(storyA, 'A', 'From the agent')));
+    expect(started).toBe(false);
+    expect(state.draft).toBeNull();
+  });
+
+  it('never turns comment mode on for the agent', () => {
+    act(() => state.jump('t-a', () => true));
+    expect(now()).toEqual({ mode: false, pins: true, showing: true, open: 't-a' });
+    act(() => state.open(null));
+    expect(now()).toMatchObject({ mode: false, pins: false });
+  });
+
+  it('is Shift+C, once per press', () => {
+    const key = (init: KeyboardEventInit) => isPinsKey(new KeyboardEvent('keydown', init));
+    expect(key({ key: 'C', shiftKey: true })).toBe(true);
+    expect(key({ key: 'c', shiftKey: true })).toBe(true);
+    expect(key({ key: 'C' })).toBe(false);
+    expect(key({ key: 'C', shiftKey: true, repeat: true })).toBe(false);
   });
 });
 

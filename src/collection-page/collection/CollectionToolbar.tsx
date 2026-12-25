@@ -239,11 +239,11 @@ export function CollectionToolbar({
               tooltip={
                 readOnly
                   ? commenting
-                    ? 'Hide pins (C or Esc)'
-                    : 'Show pins (C)'
+                    ? 'Hide comments (C or Esc). Shift+C: pins only'
+                    : 'Show comments (C). Shift+C: pins only'
                   : commenting
-                    ? 'Hide pins and stop commenting (C or Esc)'
-                    : 'Show pins and comment on stories (C)'
+                    ? 'Stop commenting (C or Esc). Shift+C: pins only'
+                    : 'Show pins and comment on stories (C). Shift+C: pins only'
               }
               data-colab-comments-toggle=""
               onClick={() => onCommentingChange(!commenting)}

@@ -26,6 +26,7 @@ export const cases = [
   ['RET-05', 'live-inspect'],
   ['RET-06-SESSION', 'tour'],
   ['RET-06', 'guidance'],
+  ['RET-06-CANVAS', 'canvas-control'],
   ['KEY-02-SNAP', 'snap'],
   ['SIZE-01', 'viewport-menu'],
 ].map(([id, name]) => ({ id, name: 'check-collection-' + name + '.mjs' }));
