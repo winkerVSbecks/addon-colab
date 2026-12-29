@@ -8,6 +8,10 @@ All notable changes to `storybook-addon-colab` are recorded here. The format fol
 
 - **The agent can control the canvas without a flag.** `colab-guide` now works in any Storybook dev server that listens on `127.0.0.1` only, which is Storybook's default: `COLAB_GUIDANCE=1` and `--host 127.0.0.1` are no longer needed, and `COLAB_GUIDANCE` is ignored. The protections are the same: only programs run by your OS account from the project's directory can use it, only a tab at `http://127.0.0.1:<port>/` is guided, and it is never part of a static build. macOS and Linux only, as before. See [Guide the visible local Storybook](https://github.com/winkerVSbecks/addon-colab#guide-the-visible-local-storybook).
 
+### Fixed
+
+- **The send button in a reply box is round again.** The text box squeezed it, so its circle was drawn as an oval.
+
 ## [0.9.0] - 2026-12-29
 
 ### Added
