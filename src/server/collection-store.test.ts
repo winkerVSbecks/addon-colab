@@ -678,6 +678,41 @@ describe('threads', () => {
     expect(second.thread.replies).toEqual([first.reply, second.reply]);
   });
 
+  it('changes and deletes a message for its author only', async () => {
+    const { thread } = await store.addThread({
+      collectionId: 'board',
+      thread: { author: 'user', body: 'First', anchor: elementAnchor },
+    });
+    const at = { collectionId: 'board', threadId: thread.id };
+    const { reply: mine } = await store.addReply({ ...at, reply: { author: 'user', body: 'Mine' } });
+    const { reply: theirs } = await store.addReply({ ...at, reply: { author: 'agent', body: 'Theirs' } });
+
+    tick();
+    const edited = await store.editMessage({ ...at, messageId: mine.id, author: 'user', body: ' Mine, better ' });
+    const better = { ...mine, body: 'Mine, better', editedAt: clock.toISOString() };
+    expect(edited.thread.replies).toEqual([better, theirs]);
+    const first = await store.editMessage({ ...at, messageId: thread.id, author: 'user', body: 'First, better' });
+    expect(first.thread).toMatchObject({ body: 'First, better', editedAt: clock.toISOString() });
+    tick();
+    const same = await store.editMessage({ ...at, messageId: thread.id, author: 'user', body: 'First, better' });
+    expect(same.collection).toEqual(first.collection);
+
+    const agents = { ...at, messageId: theirs.id, author: 'user' as const };
+    await expectStoreError(store.editMessage({ ...agents, body: 'No' }), 'INVALID_INPUT');
+    await expectStoreError(store.deleteMessage(agents), 'INVALID_INPUT');
+    await expectStoreError(
+      store.editMessage({ ...at, messageId: mine.id, author: 'user', body: ' ' }),
+      'INVALID_INPUT',
+    );
+    await expectStoreError(store.deleteMessage({ ...at, messageId: 'reply-x', author: 'user' }), 'NOT_FOUND');
+
+    const shorter = await store.deleteMessage({ ...at, messageId: mine.id, author: 'user' });
+    expect(shorter.thread!.replies).toEqual([theirs]);
+    const gone = await store.deleteMessage({ ...at, messageId: thread.id, author: 'user' });
+    expect(gone.thread).toBeNull();
+    expect(gone.collection.threads).toEqual([]);
+  });
+
   it('adds a thread, replies, resolves, reopens and deletes', async () => {
     tick();
     const { thread } = await store.addThread({

@@ -23,7 +23,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Anchor, CollectionFile, TargetIdentityFacts, Thread, ThreadMatch } from '../../collection-file';
 import { type ChannelLike, requestCollection } from '../../channel';
 import { isCollectionParked } from '../parked';
-import { saveReply, saveThreadStatus } from './thread-actions';
+import { removeMessage, saveMessage, saveReply, saveThreadStatus } from './thread-actions';
 
 /** A thread being written: what it is about. Its text is kept here so a closed composer keeps it. */
 export interface Draft {
@@ -225,6 +225,22 @@ export function useThreads({ collection, channel, onError, readOnly = false, lis
     [collectionId, channel],
   );
 
+  /** Changes the text of one of the user's messages (the thread's id: its first); rejects with why. */
+  const editMessage = useCallback(
+    (threadId: string, messageId: string, body: string) =>
+      saveMessage(channel, collectionId, threadId, messageId, body),
+    [collectionId, channel],
+  );
+  /** Deletes one of the user's messages, with its first the whole thread; rejects with why. */
+  const deleteMessage = useCallback(
+    async (threadId: string, messageId: string) => {
+      await removeMessage(channel, collectionId, threadId, messageId);
+      if (messageId === threadId) setPending((list) => list.filter((thread) => thread.id !== threadId));
+      return true;
+    },
+    [collectionId, channel],
+  );
+
   // Bare targets already asked for, so each is filled once per page however often its pin is placed.
   const filling = useRef(new Set<string>());
   /** Fills in a selector-only element target from the element its selector found (see `isBareTarget`). */
@@ -413,6 +429,8 @@ export function useThreads({ collection, channel, onError, readOnly = false, lis
     reveal,
     revealed,
     reply,
+    editMessage,
+    deleteMessage,
     resolve,
     reopen,
     fillTarget,

@@ -139,7 +139,8 @@ const Empty = styled.div(({ theme }) => ({
   '& > div': { display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: 6, marginTop: 12 },
 }));
 
-export interface CommentsPanelProps extends Pick<StoryThreads, 'select' | 'reply' | 'setStatus' | 'reload'> {
+export interface CommentsPanelProps
+  extends Pick<StoryThreads, 'select' | 'reply' | 'editMessage' | 'deleteMessage' | 'setStatus' | 'reload'> {
   state: StoryThreadsState;
   /** Threads can be read, not answered, resolved or reopened (a static build). */
   readOnly?: boolean;
@@ -180,6 +181,8 @@ function CollectionThreads({
   readOnly = false,
   select,
   reply,
+  editMessage,
+  deleteMessage,
   setStatus,
   onOpenCollection,
   marks,
@@ -234,6 +237,8 @@ function CollectionThreads({
                 return true;
               }}
               onReply={(_, body, replyId) => reply(ref, body, replyId)}
+              onEdit={(_, messageId, body) => editMessage(ref, messageId, body)}
+              onDelete={(_, messageId) => deleteMessage(ref, messageId)}
             />
           );
         })}

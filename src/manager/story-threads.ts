@@ -19,7 +19,7 @@ import {
   type StoryInCollection,
   storyInCollection,
 } from '../collection-file';
-import { saveReply, saveThreadStatus } from '../collection-page/comments/thread-actions';
+import { removeMessage, saveMessage, saveReply, saveThreadStatus } from '../collection-page/comments/thread-actions';
 
 /** A thread, by the collection it is in: a copied collection file repeats its thread ids. */
 export interface ThreadRef {
@@ -63,6 +63,10 @@ export interface StoryThreads {
   start: (collectionId: string | null, anchor: StoryAnchor, body: string) => Promise<SavedThread>;
   /** Saves a reply; rejects when not confirmed. Retry with the same `replyId` (see `saveReply`). */
   reply: (thread: ThreadRef, body: string, replyId: string) => Promise<true>;
+  /** Changes the text of one of the user's messages (the thread's id: its first); rejects with why. */
+  editMessage: (thread: ThreadRef, messageId: string, body: string) => Promise<true>;
+  /** Deletes one of the user's messages, with its first the whole thread; rejects with why. */
+  deleteMessage: (thread: ThreadRef, messageId: string) => Promise<true>;
   /**
    * Pins an element thread to another element of its story (a detached pin put back on its element). Rejects
    * with a message to show.
@@ -233,6 +237,9 @@ export function createStoryThreads(channel: ChannelLike): StoryThreads {
     },
     start,
     reply: ({ collectionId, threadId }, body, replyId) => saveReply(channel, collectionId, threadId, body, replyId),
+    editMessage: ({ collectionId, threadId }, messageId, body) =>
+      saveMessage(channel, collectionId, threadId, messageId, body),
+    deleteMessage: ({ collectionId, threadId }, messageId) => removeMessage(channel, collectionId, threadId, messageId),
     repin: async ({ collectionId, threadId }, pin) => {
       try {
         await requestCollection(channel, 'repinThread', { collectionId, threadId, pin });

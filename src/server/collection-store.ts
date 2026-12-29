@@ -69,6 +69,8 @@ import {
   targetIdentitySchema,
   type ThreadMatch,
   threadMatchSchema,
+  type Author,
+  type Reply,
   type Thread,
   threadSchema,
   validateCollectionFile,
@@ -413,6 +415,15 @@ export function createCollectionStore(options: CollectionStoreOptions): Collecti
     const index = items.findIndex((item) => item.id === id);
     if (index === -1) throw new CollectionStoreError('NOT_FOUND', `No ${what} "${id}" in collection "${collectionId}"`);
     return index;
+  }
+
+  /** The thread's first message (its own id) or one of its replies, which `author` must have written. */
+  function ownMessage(thread: Thread, messageId: string, author: Author, collectionId: string): Thread | Reply {
+    const message =
+      messageId === thread.id ? thread : thread.replies[findIndex(thread.replies, messageId, 'message', collectionId)]!;
+    if (message.author !== author)
+      throw new CollectionStoreError('INVALID_INPUT', `Message "${messageId}" was not written by the ${author}`);
+    return message;
   }
 
   function summarize(collection: CollectionFile): CollectionSummary {
@@ -915,6 +926,37 @@ export function createCollectionStore(options: CollectionStoreOptions): Collecti
         };
       });
       return { collection: collection, ...result };
+    },
+
+    async editMessage({ collectionId, threadId, messageId, author, body }) {
+      const input = parseInput(replyInputSchema, { author, body }, 'message');
+      const { collection, result } = await mutate(collectionId, (current) => {
+        const index = findIndex(current.threads, threadId, 'thread', collectionId);
+        const target = current.threads[index]!;
+        const message = ownMessage(target, messageId, input.author, collectionId);
+        if (message.body === input.body) return { collection: current, result: target, unchanged: true };
+        const change = { body: input.body, editedAt: now().toISOString() };
+        const updated: Thread =
+          message === target
+            ? { ...target, ...change }
+            : { ...target, replies: target.replies.map((r) => (r === message ? { ...r, ...change } : r)) };
+        return { collection: { ...current, threads: current.threads.with(index, updated) }, result: updated };
+      });
+      return { collection, thread: result };
+    },
+
+    async deleteMessage({ collectionId, threadId, messageId, author }) {
+      const by = parseInput(authorSchema, author, 'author');
+      const { collection, result } = await mutate(collectionId, (current) => {
+        const index = findIndex(current.threads, threadId, 'thread', collectionId);
+        const target = current.threads[index]!;
+        const message = ownMessage(target, messageId, by, collectionId);
+        if (message === target)
+          return { collection: { ...current, threads: current.threads.toSpliced(index, 1) }, result: null };
+        const updated: Thread = { ...target, replies: target.replies.filter((r) => r !== message) };
+        return { collection: { ...current, threads: current.threads.with(index, updated) }, result: updated };
+      });
+      return { collection, thread: result };
     },
 
     async fillThreadTarget({ collectionId, threadId, facts }) {

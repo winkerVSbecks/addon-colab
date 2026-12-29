@@ -133,6 +133,8 @@ export interface ThreadSummary {
   author: Author;
   body: string;
   createdAt: string;
+  /** When its first message's text was last changed. */
+  editedAt?: string;
   resolvedAt?: string;
   /** Who wrote the last message (the first message when there are no replies). */
   lastAuthor: Author;
@@ -140,7 +142,7 @@ export interface ThreadSummary {
   /** For an open thread, who is expected to answer next: the other side from `lastAuthor`. */
   waitingOn?: Author;
   location: ThreadLocation;
-  replies: { replyId: string; author: Author; body: string; createdAt: string }[];
+  replies: { replyId: string; author: Author; body: string; createdAt: string; editedAt?: string }[];
 }
 
 /** What every collection tool returns: the collection, its link and its stories in order. */
@@ -259,6 +261,7 @@ export function summarizeThread(
     author: thread.author,
     body: thread.body,
     createdAt: thread.createdAt,
+    ...(thread.editedAt ? { editedAt: thread.editedAt } : {}),
     ...(thread.resolvedAt ? { resolvedAt: thread.resolvedAt } : {}),
     lastAuthor: last.author,
     lastMessageAt: last.createdAt,
@@ -269,6 +272,7 @@ export function summarizeThread(
       author: reply.author,
       body: reply.body,
       createdAt: reply.createdAt,
+      ...(reply.editedAt ? { editedAt: reply.editedAt } : {}),
     })),
   };
 }

@@ -2529,6 +2529,8 @@ function LoadedPage({
             onJump={threadState.jump}
             onClose={() => threadState.open(null)}
             onReply={threadState.reply}
+            onEdit={threadState.editMessage}
+            onDelete={threadState.deleteMessage}
             onResolve={threadState.resolve}
             onReopen={threadState.reopen}
             readOnly={readOnly}
@@ -2557,6 +2559,8 @@ function LoadedPage({
             readOnly={readOnly}
             drafts={replyDrafts}
             onReply={threadState.reply}
+            onEdit={threadState.editMessage}
+            onDelete={threadState.deleteMessage}
             onStatus={() =>
               (openThread.status === 'resolved' ? threadState.reopen : threadState.resolve)(openThread.id)
             }

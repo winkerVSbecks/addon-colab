@@ -20,6 +20,7 @@ import {
 } from './thread-list';
 import { Muted, revealInList, useMinuteTick } from './thread-ui';
 import { RepinPrompt } from './RepinPrompt';
+import type { OwnMessageProps } from './OwnMessage';
 import { ThreadRow } from './ThreadRow';
 import { replyDraftsFor, type ReplyDrafts } from './reply-drafts';
 import { isTyping } from './use-threads';
@@ -27,7 +28,7 @@ import { isTyping } from './use-threads';
 /** The sidebar's width on screen, in CSS px at Storybook zoom 100%. */
 const THREAD_SIDEBAR_WIDTH = 360;
 
-export interface ThreadSidebarProps {
+export interface ThreadSidebarProps extends OwnMessageProps {
   threads: readonly Thread[];
   items: readonly StoryItem[];
   /** The thread whose conversation is shown. */
@@ -329,6 +330,8 @@ export function ThreadSidebar({
   onJump,
   onClose,
   onReply,
+  onEdit,
+  onDelete,
   onResolve,
   onReopen,
   readOnly = false,
@@ -548,6 +551,8 @@ export function ThreadSidebar({
                         onStatus={() => (thread.status === 'resolved' ? onReopen(thread.id) : onResolve(thread.id))}
                         drafts={replyDrafts}
                         onReply={onReply}
+                        onEdit={onEdit}
+                        onDelete={onDelete}
                       />
                     );
                   })}

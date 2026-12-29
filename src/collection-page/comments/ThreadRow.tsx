@@ -5,6 +5,15 @@ import { styled } from 'storybook/theming/emotion';
 import type { Author, Thread } from '../../collection-file';
 import { newReplyId, type ReplyDrafts } from './reply-drafts';
 import { NonModalPopover } from './NonModalPopover';
+import {
+  Edited,
+  type MessageView,
+  OwnMessageBody,
+  OwnMessageButtons,
+  type OwnMessageProps,
+  type OwnMessages,
+  useOwnMessages,
+} from './OwnMessage';
 import { SparkleIcon } from './SparkleIcon';
 import { describeTarget, timeAgo } from './comment-pins';
 import { repliesLabel, spokenExcerpt, waitingBadge } from './thread-list';
@@ -25,13 +34,19 @@ const Card = styled.li(({ theme }) => ({
     background: theme.background.content,
     boxShadow: theme.base === 'dark' ? '0 0 0 1px ' + theme.appBorderColor : '0 3px 10px rgba(0,0,0,.08)',
   },
-  '& [data-colab-thread-status-toggle]': { position: 'absolute', top: 4, right: 4, opacity: 0, pointerEvents: 'none' },
-  '&:hover [data-colab-thread-status-toggle], &:focus-within [data-colab-thread-status-toggle]': {
-    opacity: 1,
-    pointerEvents: 'auto',
+  '& [data-row-actions]': {
+    position: 'absolute',
+    top: 4,
+    right: 4,
+    display: 'flex',
+    alignItems: 'center',
+    opacity: 0,
+    pointerEvents: 'none',
   },
+  '&:hover [data-row-actions], &:focus-within [data-row-actions]': { opacity: 1, pointerEvents: 'auto' },
+  '& [data-first-message]': { padding: '0 8px 0 36px', '&:not(:empty)': { paddingBottom: 8 } },
   '@media (hover: none), (any-pointer: coarse)': {
-    '& [data-colab-thread-status-toggle]': { opacity: 1, pointerEvents: 'auto' },
+    '& [data-row-actions]': { opacity: 1, pointerEvents: 'auto' },
   },
 }));
 
@@ -67,6 +82,7 @@ const Row = styled.button({
     overflow: 'hidden',
   },
   '&[aria-expanded="true"] [data-colab-thread-excerpt]': { display: 'block', overflow: 'visible' },
+  '&[data-editing] [data-colab-thread-excerpt]': { display: 'none' },
 });
 
 const Face = styled.span({
@@ -154,6 +170,10 @@ const History = styled.div(({ theme }) => ({
   '& time': { color: 'var(--muted)' },
   '& p': { margin: 0, whiteSpace: 'pre-wrap' },
   '& [data-author]': { padding: '0 12px 12px 40px' },
+  // A message's own buttons show when it is pointed at or used.
+  '& [data-own-message]': { marginLeft: 'auto', opacity: 0 },
+  '& [data-author]:hover [data-own-message], & [data-own-message]:focus-within': { opacity: 1 },
+  '@media (hover: none), (any-pointer: coarse)': { '& [data-own-message]': { opacity: 1 } },
   '& > div:last-child': { paddingBottom: 16 },
   '&[data-colab-thread-messages]': {
     marginLeft: 16,
@@ -257,7 +277,18 @@ function When({ iso }: { iso: string }) {
 
 const PREVIEW_REPLIES = 3;
 
-function Message({ message, popup = false }: { message: Thread['replies'][number]; popup?: boolean }) {
+interface MessagesProps {
+  thread: Thread;
+  own?: OwnMessages;
+}
+
+function Message({
+  message,
+  popup = false,
+  thread,
+  own,
+}: MessagesProps & { message: Thread['replies'][number]; popup?: boolean }) {
+  const view: MessageView = popup ? 'pin' : 'row';
   return (
     <div
       data-colab-message={popup ? undefined : ''}
@@ -268,13 +299,19 @@ function Message({ message, popup = false }: { message: Thread['replies'][number
         <Avatar author={message.author} />
         <b>{authorLabel(message.author)}</b>
         <When iso={message.createdAt} />
+        <Edited at={message.editedAt} />
+        {own?.can(message) && (
+          <OwnMessageButtons own={own} message={message} view={view} first={message.id === thread.id} />
+        )}
       </Byline>
-      <p>{message.body}</p>
+      <OwnMessageBody own={own} thread={thread} messageId={message.id} view={view}>
+        <p>{message.body}</p>
+      </OwnMessageBody>
     </div>
   );
 }
 
-function Replies({ thread, showAll, toggle }: { thread: Thread; showAll: boolean; toggle: () => void }) {
+function Replies({ thread, own, showAll, toggle }: MessagesProps & { showAll: boolean; toggle: () => void }) {
   const id = useId();
   const earlier = thread.replies.length - PREVIEW_REPLIES;
   if (!thread.replies.length) return null;
@@ -287,21 +324,24 @@ function Replies({ thread, showAll, toggle }: { thread: Thread; showAll: boolean
       )}
       {earlier > 0 && (
         <div id={id} hidden={!showAll} style={{ padding: 0 }}>
-          {showAll && thread.replies.slice(0, earlier).map((message) => <Message key={message.id} message={message} />)}
+          {showAll &&
+            thread.replies
+              .slice(0, earlier)
+              .map((message) => <Message key={message.id} message={message} thread={thread} own={own} />)}
         </div>
       )}
       {thread.replies.slice(-PREVIEW_REPLIES).map((message) => (
-        <Message key={message.id} message={message} />
+        <Message key={message.id} message={message} thread={thread} own={own} />
       ))}
     </History>
   );
 }
 
-function PinMessages({ thread }: { thread: Thread }) {
+function PinMessages({ thread, own }: MessagesProps) {
   return (
     <History data-pin-messages="" role="region" aria-label="Messages" tabIndex={0}>
       {[thread, ...thread.replies].map((message) => (
-        <Message key={message.id} message={message} popup />
+        <Message key={message.id} message={message} thread={thread} own={own} popup />
       ))}
     </History>
   );
@@ -464,7 +504,7 @@ function useReply(thread: Thread, drafts: ReplyDrafts, onReply: RowProps['onRepl
   };
 }
 
-interface RowProps {
+interface RowProps extends OwnMessageProps {
   thread: Thread;
   about: string;
   /** Before what the thread is about. */
@@ -531,12 +571,13 @@ interface DiscussionProps {
   extra?: React.ReactNode;
   /** Without it the thread can only be read. */
   reply?: ReplyProps;
+  own: OwnMessages;
   row: React.RefObject<HTMLButtonElement | null>;
   onClose: () => void;
 }
 
 /** The whole conversation, in a card at its pin. */
-function Discussion({ thread, about, pin, status, extra, reply, row, onClose }: DiscussionProps) {
+function Discussion({ thread, about, pin, status, extra, reply, own, row, onClose }: DiscussionProps) {
   const close = () => {
     onClose();
     pin.focus({ preventScroll: true });
@@ -571,7 +612,7 @@ function Discussion({ thread, about, pin, status, extra, reply, row, onClose }: 
           </Action>
         </div>
         {extra}
-        <PinMessages thread={thread} />
+        <PinMessages thread={thread} own={own} />
         {reply && <Reply {...reply} row={row} popup />}
       </Panel>
     </NonModalPopover>
@@ -580,7 +621,7 @@ function Discussion({ thread, about, pin, status, extra, reply, row, onClose }: 
 
 type PinDiscussionProps = Pick<
   RowProps,
-  'thread' | 'about' | 'extra' | 'readOnly' | 'onStatus' | 'drafts' | 'onReply'
+  'thread' | 'about' | 'extra' | 'readOnly' | 'onStatus' | 'drafts' | 'onReply' | 'onEdit' | 'onDelete'
 > & {
   pin: HTMLElement;
   onClose: () => void;
@@ -595,11 +636,14 @@ export function PinDiscussion({
   onStatus,
   drafts,
   onReply,
+  onEdit,
+  onDelete,
   pin,
   onClose,
 }: PinDiscussionProps) {
   useMinuteTick();
   const reply = useReply(thread, drafts, onReply);
+  const own = useOwnMessages(thread, drafts, readOnly, { onEdit, onDelete });
   const { status, onKeyDown } = useStatus(thread, readOnly, onStatus);
   const row = useRef<HTMLButtonElement>(null);
   return (
@@ -612,6 +656,7 @@ export function PinDiscussion({
         status={status}
         extra={extra}
         reply={readOnly ? undefined : reply}
+        own={own}
         row={row}
         onClose={onClose}
       />
@@ -633,8 +678,11 @@ export function ThreadRow({
   onStatus,
   drafts,
   onReply,
+  onEdit,
+  onDelete,
 }: RowProps) {
   const reply = useReply(thread, drafts, onReply);
+  const own = useOwnMessages(thread, drafts, readOnly, { onEdit, onDelete });
   const { status, onKeyDown } = useStatus(thread, readOnly, onStatus);
   const [showAll, setShowAll] = useState(false);
   const row = useRef<HTMLButtonElement>(null);
@@ -645,6 +693,8 @@ export function ThreadRow({
   const count = thread.replies.length;
   const badge = waitingBadge(thread);
   const region = useId();
+  const ownButtons = expanded && own.can(thread);
+  const editingFirst = expanded && own.edit?.messageId === thread.id && own.edit.view === 'row';
   return (
     <Card data-thread-id={thread.id} data-colab-thread={expanded ? thread.id : undefined} onKeyDown={onKeyDown}>
       <Row
@@ -652,6 +702,7 @@ export function ThreadRow({
         type="button"
         data-colab-thread-row={thread.id}
         data-status={thread.status}
+        data-editing={editingFirst ? '' : undefined}
         data-waiting={badge ? '' : undefined}
         aria-expanded={expanded}
         aria-controls={expanded ? region : undefined}
@@ -671,9 +722,9 @@ export function ThreadRow({
         onClick={onToggle}
       >
         <Avatar author={thread.author} large />
-        <span style={{ paddingRight: readOnly ? 0 : 76 }}>
+        <span style={{ paddingRight: readOnly ? 0 : ownButtons ? 124 : 76 }}>
           <b>{authorLabel(thread.author)}</b>
-          <When iso={thread.createdAt} />
+          <When iso={thread.createdAt} /> <Edited at={thread.editedAt} />
         </span>
         <span data-colab-thread-excerpt="" data-colab-message={expanded ? '' : undefined} data-author={thread.author}>
           {thread.body}
@@ -696,11 +747,19 @@ export function ThreadRow({
             .join(' · ') || about}
         </span>
       </Row>
-      {status}
+      {(status || ownButtons) && (
+        <div data-row-actions="">
+          {ownButtons && <OwnMessageButtons own={own} message={thread} view="row" first />}
+          {status}
+        </div>
+      )}
       {expanded && (
         <div id={region} style={{ display: 'contents' }}>
+          <div data-first-message="">
+            <OwnMessageBody own={own} thread={thread} messageId={thread.id} view="row" />
+          </div>
           {extra}
-          <Replies thread={thread} showAll={showAll} toggle={() => setShowAll((v) => !v)} />
+          <Replies thread={thread} own={own} showAll={showAll} toggle={() => setShowAll((v) => !v)} />
           {!readOnly && <Reply {...reply} row={row} />}
           {pin && (
             <Discussion
@@ -709,6 +768,7 @@ export function ThreadRow({
               pin={pin}
               status={status}
               reply={readOnly ? undefined : reply}
+              own={own}
               row={row}
               onClose={onToggle}
             />

@@ -189,6 +189,22 @@ function Stateful(props: ThreadSidebarProps) {
           }));
           return true;
         }}
+        onEdit={async (id, messageId, body) => {
+          if (!(await props.onEdit?.(id, messageId, body))) return false;
+          const change = { body, editedAt: ago(0) };
+          update(id, (entry) =>
+            messageId === id
+              ? { ...entry, ...change }
+              : { ...entry, replies: entry.replies.map((r) => (r.id === messageId ? { ...r, ...change } : r)) },
+          );
+          return true;
+        }}
+        onDelete={async (id, messageId) => {
+          if (!(await props.onDelete?.(id, messageId))) return false;
+          if (messageId === id) setThreads((list) => list.filter((entry) => entry.id !== id));
+          else update(id, (entry) => ({ ...entry, replies: entry.replies.filter((r) => r.id !== messageId) }));
+          return true;
+        }}
         onResolve={(id) => {
           void props.onResolve(id);
           update(id, (entry) => ({ ...entry, status: 'resolved', resolvedAt: ago(0) }));
@@ -220,6 +236,8 @@ const meta = {
     onJump: fn(),
     onClose: fn(),
     onReply: fn(async () => true),
+    onEdit: fn(async () => true),
+    onDelete: fn(async () => true),
     onResolve: fn(),
     onReopen: fn(),
     onCollapse: fn(),
@@ -341,6 +359,107 @@ export const Repinning: Story = {
 
 /** A conversation open, with Resolve, the agent's messages set apart, and the reply box. */
 export const Conversation: Story = { args: { openId: 't-logout' } };
+
+/** A comment's buttons show while its thread is pointed at or has focus. */
+const pressOwn = async (pane: HTMLElement, name: string) => {
+  const button = within(pane).getByRole('button', { name });
+  button.focus();
+  await userEvent.click(button);
+};
+
+/** The user's own comment being changed in place. Only their messages have Edit and Delete. */
+export const EditComment: Story = {
+  args: { openId: 't-logout' },
+  play: async ({ canvasElement, args }) => {
+    for (const pane of sidebars(canvasElement)) {
+      const ui = within(pane);
+      await expect(ui.getAllByRole('button', { name: 'Edit reply' })).toHaveLength(1);
+      await pressOwn(pane, 'Edit comment');
+      const box = ui.getByRole('textbox', { name: 'Edit comment' });
+      await expect(box).toHaveFocus();
+      await userEvent.type(box, ' Like Cancel is.');
+    }
+    await expect(args.onEdit).not.toHaveBeenCalled();
+  },
+};
+
+/** Enter saves the change, marks the comment as edited and goes back to its Edit button; Escape drops it. */
+export const SaveEdit: Story = {
+  args: { openId: 't-logout' },
+  play: async ({ canvasElement, args }) => {
+    const [light] = sidebars(canvasElement);
+    const ui = within(light!);
+    await pressOwn(light!, 'Edit comment');
+    await userEvent.type(ui.getByRole('textbox', { name: 'Edit comment' }), ' Dropped.{Escape}');
+    await expect(ui.queryByText(/Dropped/)).toBeNull();
+    await expect(ui.getByRole('button', { name: 'Edit comment' })).toHaveFocus();
+    await expect(light!.querySelector('[data-colab-thread="t-logout"]')).not.toBeNull();
+
+    await pressOwn(light!, 'Edit comment');
+    const box = ui.getByRole('textbox', { name: 'Edit comment' });
+    await userEvent.clear(box);
+    await expect(ui.getByRole('button', { name: 'Save' })).toBeDisabled();
+    await userEvent.type(box, 'Log out is a secondary button.{Enter}');
+    await waitFor(() => expect(ui.getByText('(edited)')).toBeVisible());
+    await expect(args.onEdit).toHaveBeenCalledWith('t-logout', 't-logout', 'Log out is a secondary button.');
+    await expect(ui.getByText('Log out is a secondary button.')).toBeVisible();
+    await waitFor(() => expect(ui.getByRole('button', { name: 'Edit comment' })).toHaveFocus());
+  },
+};
+
+/** A change that was not saved says so and keeps the text. */
+export const EditFails: Story = {
+  args: {
+    openId: 't-logout',
+    onEdit: fn(async () => {
+      throw new Error("Couldn't save the change: The dev server is not answering");
+    }),
+  },
+  parameters: { chromatic: { disableSnapshot: true } },
+  play: async ({ canvasElement }) => {
+    const [light] = sidebars(canvasElement);
+    const ui = within(light!);
+    await pressOwn(light!, 'Edit comment');
+    await userEvent.type(ui.getByRole('textbox', { name: 'Edit comment' }), ' More.{Enter}');
+    await waitFor(() => expect(ui.getByText(/not answering/)).toBeVisible());
+    await expect(ui.getByRole('textbox', { name: 'Edit comment' })).toHaveValue(
+      'Log out should be a secondary button. More.',
+    );
+  },
+};
+
+/** Deleting the first comment deletes the thread, so it says how many replies go with it. */
+export const DeleteComment: Story = {
+  args: { openId: 't-logout' },
+  play: async ({ canvasElement, args }) => {
+    const [light, dark] = sidebars(canvasElement);
+    await pressOwn(dark!, 'Delete comment');
+    const ui = within(light!);
+    await pressOwn(light!, 'Delete comment');
+    const question = within(ui.getByRole('group', { name: /^Delete this comment and its/ }));
+    await expect(question.getByRole('button', { name: 'Cancel' })).toHaveFocus();
+    await expect(args.onDelete).not.toHaveBeenCalled();
+  },
+};
+
+/** Confirmed, a reply goes and its thread stays; the first comment takes the thread with it. */
+export const DeleteConfirmed: Story = {
+  args: { openId: 't-logout' },
+  parameters: { chromatic: { disableSnapshot: true } },
+  play: async ({ canvasElement, args }) => {
+    const [light] = sidebars(canvasElement);
+    const ui = within(light!);
+    await userEvent.type(ui.getByRole('textbox', { name: 'Reply' }), 'Never mind.{Enter}');
+    await waitFor(() => expect(ui.getAllByRole('button', { name: 'Delete reply' })).toHaveLength(2));
+    await userEvent.click(ui.getAllByRole('button', { name: 'Delete reply' })[1]!);
+    await userEvent.click(ui.getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(ui.queryByText('Never mind.')).toBeNull());
+    await pressOwn(light!, 'Delete comment');
+    await userEvent.click(ui.getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(light!.querySelector('[data-thread-id="t-logout"]')).toBeNull());
+    await expect(args.onDelete).toHaveBeenCalledTimes(2);
+  },
+};
 
 /** Sending with the button returns focus to the thread. */
 export const SendWithButton: Story = {
