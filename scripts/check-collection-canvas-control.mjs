@@ -3,7 +3,15 @@ import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { promisify } from 'node:util';
-import { SB, COLLECTION_FILE, COLLECTION_URL, launch, waitForCollection, savedPaused } from './collection-lib.mjs';
+import {
+  SB,
+  COLLECTION_FILE,
+  COLLECTION_URL,
+  launch,
+  waitForCollection,
+  waitForOnScreenReady,
+  savedPaused,
+} from './collection-lib.mjs';
 if (process.env.COLAB_GUIDANCE !== '1') process.exit(0);
 const port = new URL(SB).port;
 const run = promisify(execFile);
@@ -351,6 +359,8 @@ try {
   assert.equal(clipped.clipped, true);
   const far = preview.locator('[data-colab-item=far]');
   const delayed = async (signal) => {
+    // The other stories have the same URL and load one at a time: one still waiting would be taken for `far`.
+    await waitForOnScreenReady(page);
     const block = Promise.withResolvers();
     const loading = Promise.withResolvers();
     const handler = async (route) => {
