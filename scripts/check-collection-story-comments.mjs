@@ -275,7 +275,11 @@ check('a story in no collection: no count', (await count.count()) === 0);
 await page.goto(`${SB}/?path=/docs/example-button--docs`);
 await page.waitForTimeout(1000);
 check('a docs page has no Comments panel', (await panel.count()) === 0);
-check('no page errors', errors.length === 0, errors);
+// Storybook's React renderer draws the collection page inside an async act(), which sets
+// IS_REACT_ACT_ENVIRONMENT for the whole document. An answer from the server or the manager that arrives
+// meanwhile makes React warn "not wrapped in act(...)". CoLab never sets that flag; see comments-reload.
+const pageErrors = errors.list().filter((text) => !text.includes('not wrapped in act('));
+check('no page errors', pageErrors.length === 0, pageErrors);
 await browser.close();
 
 // --- Dark ---------------------------------------------------------------------------------------------------
