@@ -4,6 +4,8 @@ All notable changes to `storybook-addon-colab` are recorded here. The format fol
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-29
+
 ### Added
 
 - **Pins while you use a story.** Press <kbd>Shift</kbd>+<kbd>C</kbd> to show pins without turning Comments on: the stories stay clickable, and clicking a pin opens its thread. Press it again to hide pins, also while commenting. The sidebar, the open thread and unsent text stay. See [Pins while you use a story](https://github.com/winkerVSbecks/addon-colab#pins-while-you-use-a-story). ([#123](https://github.com/winkerVSbecks/addon-colab/pull/123))
@@ -270,7 +272,8 @@ The first pre-release. Install it with `npm install -D storybook-addon-colab@nex
 
 See [Known limitations](https://github.com/winkerVSbecks/addon-colab#known-limitations) and [How comment pins find their element](https://github.com/winkerVSbecks/addon-colab#how-comment-pins-find-their-element-and-when-they-dont) in the README for the full list.
 
-[Unreleased]: https://github.com/winkerVSbecks/addon-colab/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/winkerVSbecks/addon-colab/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/winkerVSbecks/addon-colab/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/winkerVSbecks/addon-colab/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/winkerVSbecks/addon-colab/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/winkerVSbecks/addon-colab/compare/v0.5.0...v0.6.0
