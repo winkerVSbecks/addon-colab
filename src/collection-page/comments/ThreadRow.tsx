@@ -41,17 +41,17 @@ const Card = styled.li(({ theme }) => ({
     right: 4,
     display: 'flex',
     alignItems: 'center',
-    opacity: 0,
     pointerEvents: 'none',
   },
-  '&:hover [data-row-actions], &:focus-within [data-row-actions]': { opacity: 1, pointerEvents: 'auto' },
+  '& [data-row-actions] > *': { opacity: 0 },
+  '&:hover [data-row-actions] > *, &:focus-within [data-row-actions] > *': { opacity: 1, pointerEvents: 'auto' },
   '& [data-first-message]': {
     padding: '0 8px 0 36px',
     '& p': { margin: '-4px 0 0', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', lineHeight: 1.45 },
     '&:not(:empty)': { paddingBottom: 8 },
   },
   '@media (hover: none), (any-pointer: coarse)': {
-    '& [data-row-actions]': { opacity: 1, pointerEvents: 'auto' },
+    '& [data-row-actions] > *': { opacity: 1, pointerEvents: 'auto' },
   },
 }));
 
