@@ -4,6 +4,12 @@ All notable changes to `storybook-addon-colab` are recorded here. The format fol
 
 ## [Unreleased]
 
+### Changed
+
+- **An open thread keeps clear of its element.** Its box goes beside, below or above the element the thread is about instead of over it. When the element is too large for that, the box goes where it covers the least text and controls.
+- **Move an open thread.** Drag it by its header, or use the arrow keys on its grip. It stays where you put it while you pan and zoom. Double-click the header, or press <kbd>Enter</kbd> on the grip, to put it back.
+- **One highlight at a time in a tour.** The tour's highlight marks the element on its own, without a second outline from its pin or its frame.
+
 ### Fixed
 
 - **The send button in a reply box is round again.** The text box squeezed it, so its circle was drawn as an oval.

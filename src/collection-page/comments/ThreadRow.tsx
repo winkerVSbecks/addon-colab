@@ -1,6 +1,6 @@
 /** A single conversation owns the controlled draft in both the list and the pin card. */
 import React, { useId, useLayoutEffect, useRef, useState } from 'react';
-import { ArrowUpIcon, CheckIcon, CrossIcon } from '@storybook/icons';
+import { ArrowUpIcon, CheckIcon, CrossIcon, DragIcon } from '@storybook/icons';
 import { styled } from 'storybook/theming/emotion';
 import type { Author, Thread } from '../../collection-file';
 import { newReplyId, type ReplyDrafts } from './reply-drafts';
@@ -139,6 +139,12 @@ const Panel = styled.div(({ theme }) => ({
     minHeight: 40,
     padding: '0 6px',
     borderBottom: '1px solid ' + theme.appBorderColor,
+    // The header moves the card (`NonModalPopover`).
+    cursor: 'grab',
+    userSelect: 'none',
+    touchAction: 'none',
+    '[data-moving] > &': { cursor: 'grabbing' },
+    '& [data-discussion-grip]': { cursor: 'inherit', minWidth: 20, padding: '6px 3px' },
   },
 }));
 
@@ -550,6 +556,15 @@ function Discussion({ thread, about, pin, status, extra, reply, row, onClose }: 
     >
       <Panel data-colab-discussion={thread.id}>
         <div data-discussion-header="">
+          <Action
+            type="button"
+            aria-label="Move this discussion"
+            aria-description="Arrow keys move it, Enter puts it back beside its pin"
+            title="Drag to move. Double-click to put it back"
+            data-discussion-grip=""
+          >
+            <DragIcon size={12} />
+          </Action>
           {status}
           <Action type="button" style={{ marginLeft: 'auto' }} aria-label="Close thread" onClick={close}>
             <CrossIcon size={14} />
