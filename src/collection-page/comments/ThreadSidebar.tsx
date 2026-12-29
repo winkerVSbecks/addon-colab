@@ -20,6 +20,7 @@ import {
 } from './thread-list';
 import { Muted, revealInList, useMinuteTick } from './thread-ui';
 import { RepinPrompt } from './RepinPrompt';
+import type { DraftImage } from './message-images';
 import { ThreadRow } from './ThreadRow';
 import { replyDraftsFor, type ReplyDrafts } from './reply-drafts';
 import { isTyping } from './use-threads';
@@ -39,7 +40,7 @@ export interface ThreadSidebarProps {
   navigation?: React.MutableRefObject<((step: 1 | -1) => void) | null>;
   /** Collapse without leaving the list. */
   onClose: () => void;
-  onReply: (threadId: string, body: string, replyId?: string) => Promise<boolean>;
+  onReply: (threadId: string, body: string, replyId?: string, images?: readonly DraftImage[]) => Promise<boolean>;
   onResolve: (threadId: string) => Promise<boolean> | void;
   onReopen: (threadId: string) => Promise<boolean> | void;
   /** Threads can be read, not answered, resolved or reopened (a static build). */

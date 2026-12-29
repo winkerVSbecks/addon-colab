@@ -404,8 +404,10 @@ export const SendWithButton: Story = {
     await waitFor(() => expect(ui.getByText('Looks right now.')).toBeVisible());
     await expect(box).toHaveValue('');
     await expect(row).toHaveFocus();
-    // The same from the keyboard: Tab to the button and press it.
+    // The same from the keyboard: Tab past the image button to this one and press it.
     await userEvent.type(box, 'One more thing.');
+    await userEvent.tab();
+    await expect(ui.getByRole('button', { name: 'Add image' })).toHaveFocus();
     await userEvent.tab();
     await expect(ui.getByRole('button', { name: 'Reply' })).toHaveFocus();
     await userEvent.keyboard('{Enter}');

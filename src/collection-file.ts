@@ -19,6 +19,8 @@
  */
 import { z } from 'zod';
 
+import { commentImagesSchema } from './comment-images';
+
 export const COLLECTION_SCHEMA_VERSION = 3;
 
 /** Collection ids double as file names, so they are lowercase slugs: `design-review`, `sprint-12`. */
@@ -209,6 +211,8 @@ export const replySchema = z.object({
   id,
   author: authorSchema,
   body: messageBodySchema,
+  /** Files in the collection's images folder (`comment-images.ts`). */
+  images: commentImagesSchema.optional(),
   createdAt: timestamp,
 });
 
@@ -221,6 +225,8 @@ export const threadSchema = z
     id,
     author: authorSchema,
     body: messageBodySchema,
+    /** The first message's images (`replySchema`'s are each reply's own). */
+    images: commentImagesSchema.optional(),
     status: threadStatusSchema,
     anchor: anchorSchema,
     createdAt: timestamp,

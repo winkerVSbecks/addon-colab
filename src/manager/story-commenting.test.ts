@@ -181,7 +181,7 @@ describe('saving', () => {
     const first = actions.submitDraft('Text');
     expect(commenting.getState().saving).toBe(true);
     expect(await actions.submitDraft('Text')).toBe(false);
-    expect(saves.map(({ args }) => args)).toEqual([['one', anchor(), 'Text']]);
+    expect(saves.map(({ args }) => args)).toEqual([['one', anchor(), 'Text', undefined]]);
     saves[0]!.resolve(SAVED);
     expect(await first).toBe(true);
     expect(commenting.getState()).toMatchObject({ picking: false, draft: null, saving: false, saved: SAVED });

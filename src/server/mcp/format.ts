@@ -55,6 +55,7 @@ export interface FormatContext {
   collectionUrl: (collectionId: string) => string;
   /** What a collection page last reported an element thread's target matched (`CollectionStore.threadMatch`). */
   matchOf?: MatchLookup;
+  imagePath?: ImagePath;
 }
 
 export type MatchLookup = (collectionId: string, threadId: string) => ThreadMatch | undefined;
@@ -140,8 +141,20 @@ export interface ThreadSummary {
   /** For an open thread, who is expected to answer next: the other side from `lastAuthor`. */
   waitingOn?: Author;
   location: ThreadLocation;
-  replies: { replyId: string; author: Author; body: string; createdAt: string }[];
+  images?: ImageSummary[];
+  replies: { replyId: string; author: Author; body: string; images?: ImageSummary[]; createdAt: string }[];
 }
+
+/** An image on a message. `path` is the file on the dev server's machine. */
+export interface ImageSummary {
+  path: string;
+  width: number;
+  height: number;
+  name?: string;
+}
+
+/** Where an image's file is. */
+export type ImagePath = (collectionId: string, file: string) => string;
 
 /** What every collection tool returns: the collection, its link and its stories in order. */
 interface CollectionOverview {
@@ -250,14 +263,22 @@ export function summarizeThread(
   collection: CollectionFile,
   lookup: StoryLookup,
   matchOf?: MatchLookup,
+  imagePath: ImagePath = (_, file) => file,
 ): ThreadSummary {
   const last = lastMessage(thread);
+  const images = (message: Pick<Thread, 'images'>) =>
+    message.images
+      ? {
+          images: message.images.map(({ file, ...facts }) => ({ path: imagePath(collection.id, file), ...facts })),
+        }
+      : {};
   return {
     collectionId: collection.id,
     threadId: thread.id,
     status: thread.status,
     author: thread.author,
     body: thread.body,
+    ...images(thread),
     createdAt: thread.createdAt,
     ...(thread.resolvedAt ? { resolvedAt: thread.resolvedAt } : {}),
     lastAuthor: last.author,
@@ -268,6 +289,7 @@ export function summarizeThread(
       replyId: reply.id,
       author: reply.author,
       body: reply.body,
+      ...images(reply),
       createdAt: reply.createdAt,
     })),
   };
@@ -304,6 +326,8 @@ export function summarizeCollection(collection: CollectionFile, context: FormatC
     ...overview,
     createdAt: collection.createdAt,
     updatedAt,
-    threads: collection.threads.map((thread) => summarizeThread(thread, collection, context.lookup, context.matchOf)),
+    threads: collection.threads.map((thread) =>
+      summarizeThread(thread, collection, context.lookup, context.matchOf, context.imagePath),
+    ),
   };
 }

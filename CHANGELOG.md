@@ -4,6 +4,10 @@ All notable changes to `storybook-addon-colab` are recorded here. The format fol
 
 ## [Unreleased]
 
+### Added
+
+- **Images in comments.** Add up to four images to a comment or a reply with the image button, by pasting or by dropping them. They show in the thread, and your agent gets them when it reads it (`list_threads`, and a new tool, `view_thread_images`). They are files in an `images` folder beside your collections: commit it with them. Deployed Storybooks include them. See [Images in comments](https://github.com/winkerVSbecks/addon-colab#images-in-comments).
+
 ## [0.9.0] - 2026-12-29
 
 ### Added
