@@ -8,12 +8,14 @@ import { Badge, Button, Form, ToggleButton } from 'storybook/internal/components
 import { CommentAddIcon } from '@storybook/icons';
 import { styled } from 'storybook/theming/emotion';
 
+import { collectionLink } from '../colab-links';
 import type { StoryInCollection, Thread } from '../collection-file';
 import { describeTarget, sortComments } from '../collection-page/comments/comment-pins';
 import { replyDraftsFor } from '../collection-page/comments/reply-drafts';
 import { openCountLabel } from '../collection-page/comments/thread-list';
 import { revealInList, useMinuteTick } from '../collection-page/comments/thread-ui';
 import { RepinPrompt } from '../collection-page/comments/RepinPrompt';
+import { type LinkActions, LinkProvider, commentLabel, linkKind } from '../collection-page/comments/MessageText';
 import { ThreadRow } from '../collection-page/comments/ThreadRow';
 import type { FrameSelectionAnswer } from '../frame-selection';
 import { MARK_COLORS } from './mark-style';
@@ -146,6 +148,10 @@ export interface CommentsPanelProps
   readOnly?: boolean;
   /** The story is from a composed Storybook (a ref): no collection here has it, and none can get a comment on it. */
   composed?: boolean;
+  /** Opens a story, or a docs page, that a comment links to. */
+  onOpenStory?: (storyId: string) => void;
+  /** Names an entry of Storybook's index. */
+  storyName?: (storyId: string) => string | undefined;
   /** Opens a collection on a thread, or with the story's frame selected. */
   onOpenCollection: (target: FrameSelectionAnswer) => void;
   /** The threads' marks on the story, with the switch that shows them. Without it, no switch. */
@@ -228,6 +234,7 @@ function CollectionThreads({
                 !readOnly &&
                 thread.status === 'open' && <RepinPrompt onRepin={() => onRepin(ref)} />
               }
+              link={collectionLink(ref, document.baseURI)}
               expanded={expanded}
               readOnly={readOnly}
               drafts={drafts}
@@ -337,6 +344,30 @@ export function CommentsPanel({ state, reload, setStatus, commenting, ...props }
     }
   };
 
+  // What a comment links to: the story's own threads are known here, other things by their kind.
+  const { onOpenStory, storyName } = props;
+  const links: LinkActions | null = onOpenStory
+    ? {
+        describe: (link) => {
+          const name = storyName?.(link.storyId);
+          const thread =
+            link.threadId &&
+            collections.find(({ id }) => id === link.collectionId)?.threads.find(({ id }) => id === link.threadId);
+          if (thread) return { label: commentLabel(thread.body) };
+          const kind = linkKind(link);
+          if (kind === 'Story' || kind === 'Collection') return { label: name ?? kind };
+          return { label: name ? `${kind} in ${name}` : kind };
+        },
+        open: ({ storyId: to, collectionId, threadId, itemId, sectionId }) => {
+          const ref = collectionId && threadId ? { collectionId, threadId } : null;
+          const here = collections.find(({ id }) => id === collectionId)?.threads.some(({ id }) => id === threadId);
+          if (ref && here) select(ref);
+          else if (collectionId) onOpenCollection({ collectionId, itemId: itemId ?? null, threadId, sectionId });
+          else onOpenStory(to);
+        },
+      }
+    : null;
+
   // Resolving moves a row below the open ones, and moving an element in the document drops its focus.
   const focused = typeof document === 'undefined' ? null : document.activeElement;
   useLayoutEffect(() => {
@@ -370,137 +401,139 @@ export function CommentsPanel({ state, reload, setStatus, commenting, ...props }
   }, [selectedKey, shown]);
 
   return (
-    <Root data-colab-comments-panel={status}>
-      {readOnly && <Note>Read-only: comments can be added and answered where this Storybook is developed.</Note>}
-      {failure && failure.storyId === storyId && (
-        <Note role="alert">
-          {failure.message}
-          <Button variant="ghost" size="small" ariaLabel={false} onClick={() => setFailure(null)}>
-            Dismiss
-          </Button>
-        </Note>
-      )}
-      {status === 'error' && (
-        <Note role="alert">
-          Couldn’t load the comments: {error}
-          <Button variant="outline" size="small" ariaLabel={false} onClick={reload}>
-            Try again
-          </Button>
-        </Note>
-      )}
-      {(commenting || hasMarks) && (
-        <Header>
-          {commenting && (
-            <ToggleButton
-              variant="ghost"
-              size="small"
-              ariaLabel={false}
-              pressed={commenting.picking}
-              data-colab-new-comment=""
-              onClick={commenting.toggle}
-            >
-              <CommentAddIcon aria-hidden />
-              New comment
-            </ToggleButton>
-          )}
-          {marks && hasMarks && (
-            <label>
-              <Form.Checkbox
-                role="switch"
-                checked={marks.show}
-                data-colab-show-marks=""
-                onChange={(event: React.ChangeEvent<HTMLInputElement>) => marks.setShow(event.target.checked)}
-              />
-              Show marks
-            </label>
-          )}
-        </Header>
-      )}
-      {commenting?.picking && commenting.repinning && (
-        <Note role="status" data-colab-repin-hint="">
-          Click the element this comment is about to re-pin it. Esc stops.
-        </Note>
-      )}
-      {commenting?.repinError && (
-        <Note role="alert">
-          {commenting.repinError}
-          <Button variant="ghost" size="small" ariaLabel={false} onClick={commenting.dismissRepinError}>
-            Dismiss
-          </Button>
-        </Note>
-      )}
-      {commenting?.picking && !commenting.repinning && !commenting.draft && !commenting.writing && (
-        <Note role="status" data-colab-picking-hint="">
-          Click an element in the story to comment on it, or empty space for the whole story. Esc stops.
-        </Note>
-      )}
-      {commenting?.draft && !commenting.picking && (
-        <Note role="status" data-colab-kept-draft="">
-          <span>Unsent comment on {commenting.draft.label}</span>
-          <NoteActions>
-            <Button variant="outline" size="small" ariaLabel={false} onClick={commenting.resumeDraft}>
-              Continue
-            </Button>
-            <Button variant="ghost" size="small" ariaLabel={false} onClick={commenting.discardDraft}>
-              Discard
-            </Button>
-          </NoteActions>
-        </Note>
-      )}
-      {saved && (
-        <Note role="status" data-colab-comment-saved={saved.threadId}>
-          <span>Saved to {saved.collectionName}</span>
-          <NoteActions>
-            <Button
-              variant="outline"
-              size="small"
-              ariaLabel={false}
-              onClick={() =>
-                onOpenCollection({ collectionId: saved.collectionId, itemId: null, threadId: saved.threadId })
-              }
-            >
-              Open {saved.collectionName}
-            </Button>
-            <Button variant="ghost" size="small" ariaLabel={false} onClick={commenting?.dismissSaved}>
+    <LinkProvider value={links}>
+      <Root data-colab-comments-panel={status}>
+        {readOnly && <Note>Read-only: comments can be added and answered where this Storybook is developed.</Note>}
+        {failure && failure.storyId === storyId && (
+          <Note role="alert">
+            {failure.message}
+            <Button variant="ghost" size="small" ariaLabel={false} onClick={() => setFailure(null)}>
               Dismiss
             </Button>
-          </NoteActions>
-        </Note>
-      )}
-      <List
-        ref={listRef}
-        data-colab-thread-list=""
-        role="region"
-        aria-label="Comments on this story"
-        aria-busy={status === 'loading'}
-        tabIndex={-1}
-        onKeyDown={(event) => {
-          if (event.key !== 'Escape' || event.defaultPrevented || event.nativeEvent.isComposing || !selected) return;
-          // While picking (Re-pin starts it from here), Escape ends picking first.
-          if (commenting?.picking) return;
-          event.preventDefault();
-          event.stopPropagation();
-          listRef.current
-            ?.querySelector<HTMLElement>('[data-colab-thread-row][aria-expanded="true"]')
-            ?.focus({ preventScroll: true });
-          select(null);
-        }}
-      >
-        {status === 'ready' && withThreads.length === 0 && (
-          <NoThreads collections={collections} readOnly={readOnly} composed={composed} onOpen={onOpenCollection} />
+          </Note>
         )}
-        {withThreads.map((collection) => (
-          <CollectionThreads
-            key={collection.id}
-            {...props}
-            onRepin={commenting?.repin}
-            setStatus={saveStatus}
-            collection={collection}
-            selectedId={selected?.collectionId === collection.id ? selected.threadId : null}
-          />
-        ))}
-      </List>
-    </Root>
+        {status === 'error' && (
+          <Note role="alert">
+            Couldn’t load the comments: {error}
+            <Button variant="outline" size="small" ariaLabel={false} onClick={reload}>
+              Try again
+            </Button>
+          </Note>
+        )}
+        {(commenting || hasMarks) && (
+          <Header>
+            {commenting && (
+              <ToggleButton
+                variant="ghost"
+                size="small"
+                ariaLabel={false}
+                pressed={commenting.picking}
+                data-colab-new-comment=""
+                onClick={commenting.toggle}
+              >
+                <CommentAddIcon aria-hidden />
+                New comment
+              </ToggleButton>
+            )}
+            {marks && hasMarks && (
+              <label>
+                <Form.Checkbox
+                  role="switch"
+                  checked={marks.show}
+                  data-colab-show-marks=""
+                  onChange={(event: React.ChangeEvent<HTMLInputElement>) => marks.setShow(event.target.checked)}
+                />
+                Show marks
+              </label>
+            )}
+          </Header>
+        )}
+        {commenting?.picking && commenting.repinning && (
+          <Note role="status" data-colab-repin-hint="">
+            Click the element this comment is about to re-pin it. Esc stops.
+          </Note>
+        )}
+        {commenting?.repinError && (
+          <Note role="alert">
+            {commenting.repinError}
+            <Button variant="ghost" size="small" ariaLabel={false} onClick={commenting.dismissRepinError}>
+              Dismiss
+            </Button>
+          </Note>
+        )}
+        {commenting?.picking && !commenting.repinning && !commenting.draft && !commenting.writing && (
+          <Note role="status" data-colab-picking-hint="">
+            Click an element in the story to comment on it, or empty space for the whole story. Esc stops.
+          </Note>
+        )}
+        {commenting?.draft && !commenting.picking && (
+          <Note role="status" data-colab-kept-draft="">
+            <span>Unsent comment on {commenting.draft.label}</span>
+            <NoteActions>
+              <Button variant="outline" size="small" ariaLabel={false} onClick={commenting.resumeDraft}>
+                Continue
+              </Button>
+              <Button variant="ghost" size="small" ariaLabel={false} onClick={commenting.discardDraft}>
+                Discard
+              </Button>
+            </NoteActions>
+          </Note>
+        )}
+        {saved && (
+          <Note role="status" data-colab-comment-saved={saved.threadId}>
+            <span>Saved to {saved.collectionName}</span>
+            <NoteActions>
+              <Button
+                variant="outline"
+                size="small"
+                ariaLabel={false}
+                onClick={() =>
+                  onOpenCollection({ collectionId: saved.collectionId, itemId: null, threadId: saved.threadId })
+                }
+              >
+                Open {saved.collectionName}
+              </Button>
+              <Button variant="ghost" size="small" ariaLabel={false} onClick={commenting?.dismissSaved}>
+                Dismiss
+              </Button>
+            </NoteActions>
+          </Note>
+        )}
+        <List
+          ref={listRef}
+          data-colab-thread-list=""
+          role="region"
+          aria-label="Comments on this story"
+          aria-busy={status === 'loading'}
+          tabIndex={-1}
+          onKeyDown={(event) => {
+            if (event.key !== 'Escape' || event.defaultPrevented || event.nativeEvent.isComposing || !selected) return;
+            // While picking (Re-pin starts it from here), Escape ends picking first.
+            if (commenting?.picking) return;
+            event.preventDefault();
+            event.stopPropagation();
+            listRef.current
+              ?.querySelector<HTMLElement>('[data-colab-thread-row][aria-expanded="true"]')
+              ?.focus({ preventScroll: true });
+            select(null);
+          }}
+        >
+          {status === 'ready' && withThreads.length === 0 && (
+            <NoThreads collections={collections} readOnly={readOnly} composed={composed} onOpen={onOpenCollection} />
+          )}
+          {withThreads.map((collection) => (
+            <CollectionThreads
+              key={collection.id}
+              {...props}
+              onRepin={commenting?.repin}
+              setStatus={saveStatus}
+              collection={collection}
+              selectedId={selected?.collectionId === collection.id ? selected.threadId : null}
+            />
+          ))}
+        </List>
+      </Root>
+    </LinkProvider>
   );
 }
 

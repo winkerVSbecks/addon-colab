@@ -4,6 +4,7 @@ import { ArrowUpIcon, CheckIcon, CrossIcon, DragIcon } from '@storybook/icons';
 import { styled } from 'storybook/theming/emotion';
 import type { Author, Thread } from '../../collection-file';
 import { newReplyId, type ReplyDrafts } from './reply-drafts';
+import { CopyLink, MessageText, hasLinks, useSpokenText } from './MessageText';
 import { NonModalPopover } from './NonModalPopover';
 import {
   Edited,
@@ -44,7 +45,11 @@ const Card = styled.li(({ theme }) => ({
     pointerEvents: 'none',
   },
   '&:hover [data-row-actions], &:focus-within [data-row-actions]': { opacity: 1, pointerEvents: 'auto' },
-  '& [data-first-message]': { padding: '0 8px 0 36px', '&:not(:empty)': { paddingBottom: 8 } },
+  '& [data-first-message]': {
+    padding: '0 8px 0 36px',
+    '& p': { margin: '-4px 0 0', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', lineHeight: 1.45 },
+    '&:not(:empty)': { paddingBottom: 8 },
+  },
   '@media (hover: none), (any-pointer: coarse)': {
     '& [data-row-actions]': { opacity: 1, pointerEvents: 'auto' },
   },
@@ -70,6 +75,7 @@ const Row = styled.button({
   '&[data-status="resolved"]:not([aria-expanded="true"])': { opacity: 0.6 },
   '& > span': { gridColumn: 2, minWidth: 0, overflowWrap: 'anywhere' },
   '& > span:first-of-type': { gridColumn: 1 },
+  '& > [data-row-byline]': { whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' },
   '&[aria-expanded="true"] [data-colab-thread-about]:not([data-context])': { display: 'none' },
   '& [data-colab-thread-about]': { minWidth: 0, whiteSpace: 'nowrap', textOverflow: 'ellipsis', overflow: 'hidden' },
   '& time': { marginLeft: 8, color: 'var(--muted)' },
@@ -82,7 +88,7 @@ const Row = styled.button({
     overflow: 'hidden',
   },
   '&[aria-expanded="true"] [data-colab-thread-excerpt]': { display: 'block', overflow: 'visible' },
-  '&[data-editing] [data-colab-thread-excerpt]': { display: 'none' },
+  '&[data-text-below] [data-colab-thread-excerpt]': { display: 'none' },
 });
 
 const Face = styled.span({
@@ -305,7 +311,9 @@ function Message({
         )}
       </Byline>
       <OwnMessageBody own={own} thread={thread} messageId={message.id} view={view}>
-        <p>{message.body}</p>
+        <p>
+          <MessageText text={message.body} />
+        </p>
       </OwnMessageBody>
     </div>
   );
@@ -515,6 +523,8 @@ interface RowProps extends OwnMessageProps {
   note?: string;
   /** Shown first in the expanded thread, such as what to do about `note`. */
   extra?: React.ReactNode;
+  /** The link to the thread. Without it, no Copy link. */
+  link?: string;
   expanded: boolean;
   pin?: HTMLElement | null;
   readOnly: boolean;
@@ -567,6 +577,7 @@ interface DiscussionProps {
   about: string;
   pin: HTMLElement;
   status: React.ReactNode;
+  link?: string;
   /** First in the card, such as what to do about a detached pin. */
   extra?: React.ReactNode;
   /** Without it the thread can only be read. */
@@ -577,7 +588,7 @@ interface DiscussionProps {
 }
 
 /** The whole conversation, in a card at its pin. */
-function Discussion({ thread, about, pin, status, extra, reply, own, row, onClose }: DiscussionProps) {
+function Discussion({ thread, about, pin, status, link, extra, reply, own, row, onClose }: DiscussionProps) {
   const close = () => {
     onClose();
     pin.focus({ preventScroll: true });
@@ -607,7 +618,20 @@ function Discussion({ thread, about, pin, status, extra, reply, own, row, onClos
             <DragIcon size={12} />
           </Action>
           {status}
-          <Action type="button" style={{ marginLeft: 'auto' }} aria-label="Close thread" onClick={close}>
+          {link && (
+            <CopyLink
+              url={link}
+              what="this comment"
+              size={14}
+              style={{ marginLeft: 'auto', minWidth: 28, height: 28 }}
+            />
+          )}
+          <Action
+            type="button"
+            style={{ marginLeft: link ? undefined : 'auto' }}
+            aria-label="Close thread"
+            onClick={close}
+          >
             <CrossIcon size={14} />
           </Action>
         </div>
@@ -621,7 +645,7 @@ function Discussion({ thread, about, pin, status, extra, reply, own, row, onClos
 
 type PinDiscussionProps = Pick<
   RowProps,
-  'thread' | 'about' | 'extra' | 'readOnly' | 'onStatus' | 'drafts' | 'onReply' | 'onEdit' | 'onDelete'
+  'thread' | 'about' | 'link' | 'extra' | 'readOnly' | 'onStatus' | 'drafts' | 'onReply' | 'onEdit' | 'onDelete'
 > & {
   pin: HTMLElement;
   onClose: () => void;
@@ -631,6 +655,7 @@ type PinDiscussionProps = Pick<
 export function PinDiscussion({
   thread,
   about,
+  link,
   extra,
   readOnly,
   onStatus,
@@ -654,6 +679,7 @@ export function PinDiscussion({
         about={about}
         pin={pin}
         status={status}
+        link={link}
         extra={extra}
         reply={readOnly ? undefined : reply}
         own={own}
@@ -671,6 +697,7 @@ export function ThreadRow({
   leadLabel,
   note,
   extra,
+  link,
   expanded,
   pin,
   readOnly,
@@ -695,6 +722,9 @@ export function ThreadRow({
   const region = useId();
   const ownButtons = expanded && own.can(thread);
   const editingFirst = expanded && own.edit?.messageId === thread.id && own.edit.view === 'row';
+  // The row is a button, which can't hold links: with any, its text is under it while it is open.
+  const linked = expanded && hasLinks(thread.body);
+  const spoken = useSpokenText();
   return (
     <Card data-thread-id={thread.id} data-colab-thread={expanded ? thread.id : undefined} onKeyDown={onKeyDown}>
       <Row
@@ -702,7 +732,7 @@ export function ThreadRow({
         type="button"
         data-colab-thread-row={thread.id}
         data-status={thread.status}
-        data-editing={editingFirst ? '' : undefined}
+        data-text-below={editingFirst || linked ? '' : undefined}
         data-waiting={badge ? '' : undefined}
         aria-expanded={expanded}
         aria-controls={expanded ? region : undefined}
@@ -710,7 +740,7 @@ export function ThreadRow({
           (leadLabel ? leadLabel + '. ' : '') +
           authorLabel(thread.author) +
           ': ' +
-          spokenExcerpt(thread.body) +
+          spokenExcerpt(spoken(thread.body)) +
           '. ' +
           about +
           (note ? ', ' + note.toLowerCase() : '') +
@@ -722,12 +752,19 @@ export function ThreadRow({
         onClick={onToggle}
       >
         <Avatar author={thread.author} large />
-        <span style={{ paddingRight: readOnly ? 0 : ownButtons ? 124 : 76 }}>
+        <span
+          data-row-byline=""
+          style={{ paddingRight: (readOnly ? 0 : 76) + (ownButtons ? 48 : 0) + (expanded && link ? 34 : 0) }}
+        >
           <b>{authorLabel(thread.author)}</b>
           <When iso={thread.createdAt} /> <Edited at={thread.editedAt} />
         </span>
-        <span data-colab-thread-excerpt="" data-colab-message={expanded ? '' : undefined} data-author={thread.author}>
-          {thread.body}
+        <span
+          data-colab-thread-excerpt=""
+          data-colab-message={expanded && !linked ? '' : undefined}
+          data-author={thread.author}
+        >
+          <MessageText text={thread.body} plain />
         </span>
         <span
           style={{ fontSize: 12, lineHeight: '16px', color: 'var(--muted)', marginTop: 2 }}
@@ -747,16 +784,23 @@ export function ThreadRow({
             .join(' · ') || about}
         </span>
       </Row>
-      {(status || ownButtons) && (
+      {(status || ownButtons || (expanded && link)) && (
         <div data-row-actions="">
           {ownButtons && <OwnMessageButtons own={own} message={thread} view="row" first />}
+          {expanded && link && <CopyLink url={link} what="this comment" />}
           {status}
         </div>
       )}
       {expanded && (
         <div id={region} style={{ display: 'contents' }}>
           <div data-first-message="">
-            <OwnMessageBody own={own} thread={thread} messageId={thread.id} view="row" />
+            <OwnMessageBody own={own} thread={thread} messageId={thread.id} view="row">
+              {linked && (
+                <p data-colab-message="" data-author={thread.author}>
+                  <MessageText text={thread.body} />
+                </p>
+              )}
+            </OwnMessageBody>
           </div>
           {extra}
           <Replies thread={thread} own={own} showAll={showAll} toggle={() => setShowAll((v) => !v)} />
@@ -767,6 +811,7 @@ export function ThreadRow({
               about={about}
               pin={pin}
               status={status}
+              link={link}
               reply={readOnly ? undefined : reply}
               own={own}
               row={row}

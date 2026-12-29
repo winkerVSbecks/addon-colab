@@ -6,7 +6,8 @@ import {
   FRAME_SELECTION,
   FRAME_SELECTION_REQUEST,
   OPEN_FROM_COLLECTION,
-  frameParam,
+  OPEN_PLACE,
+  idParam,
 } from '../frame-selection';
 import { type FrameSelectionApi, installFrameSelection } from './frame-selection';
 
@@ -105,6 +106,35 @@ describe('frame selection in the manager', () => {
     ]);
   });
 
+  it("goes to a link's thread or section once, and takes it out of the URL", () => {
+    const { url, channel, answers } = setup(collectionStoryId('board'), { thread: 'thread-1' });
+    channel.emit(FRAME_SELECTION_REQUEST, { collectionId: 'board' });
+    expect(url.query.thread).toBeUndefined();
+    url.query.section = 'section-1';
+    channel.emit(FRAME_SELECTION_REQUEST, { collectionId: 'board' });
+    channel.emit(FRAME_SELECTION_REQUEST, { collectionId: 'board' });
+    expect(answers()).toEqual([
+      { collectionId: 'board', itemId: null, threadId: 'thread-1' },
+      { collectionId: 'board', itemId: null, sectionId: 'section-1' },
+      { collectionId: 'board', itemId: null },
+    ]);
+  });
+
+  it('tells a collection that is already open where a link goes', () => {
+    const { api, channel, answers } = setup();
+    channel.emit(OPEN_PLACE, { collectionId: 'board', itemId: null, threadId: 'thread-1' });
+    expect(api.selectStory).not.toHaveBeenCalled();
+    expect(answers()).toEqual([{ collectionId: 'board', itemId: null, threadId: 'thread-1' }]);
+  });
+
+  it('follows a link to another collection, without the frame selected in this one', () => {
+    const { api, channel, answers } = setup(collectionStoryId('board'), { frame: 'item-1' });
+    channel.emit(OPEN_PLACE, { collectionId: 'other', itemId: null, sectionId: 'section-1' });
+    expect(api.selectStory).toHaveBeenLastCalledWith(collectionStoryId('other'));
+    channel.emit(FRAME_SELECTION_REQUEST, { collectionId: 'other' });
+    expect(answers()).toEqual([{ collectionId: 'other', itemId: null, sectionId: 'section-1' }]);
+  });
+
   it('does not open a thread on another collection than the one asked for', () => {
     const { channel, selection, answers } = setup('example-button--primary');
     selection.open({ collectionId: 'board', itemId: null, threadId: 'thread-1' });
@@ -126,12 +156,12 @@ describe('frame selection in the manager', () => {
   });
 });
 
-describe('frameParam', () => {
+describe('idParam', () => {
   it('reads an item id from a query parameter', () => {
-    expect(frameParam('item-1')).toBe('item-1');
-    expect(frameParam(' item-1 ')).toBe('item-1');
-    expect(frameParam('')).toBeNull();
-    expect(frameParam(undefined)).toBeNull();
-    expect(frameParam(['item-1'])).toBeNull();
+    expect(idParam('item-1')).toBe('item-1');
+    expect(idParam(' item-1 ')).toBe('item-1');
+    expect(idParam('')).toBeNull();
+    expect(idParam(undefined)).toBeNull();
+    expect(idParam(['item-1'])).toBeNull();
   });
 });

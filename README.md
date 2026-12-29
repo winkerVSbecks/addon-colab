@@ -276,6 +276,24 @@ Deleting a reply leaves the rest of the thread. Deleting the first comment delet
 
 You can't change or delete the agent's messages. CoLab doesn't know people apart: everything people write shows as **You**, so a teammate working on the same collection file can edit your comments too. A published Storybook is read-only.
 
+#### Link to a comment, a frame or a section
+
+**Copy link** (the chain icon) copies a link to:
+
+- a comment: at the top of an open thread, at its pin or in the sidebar;
+- a frame: in the story's title bar;
+- a section: next to its name, when you point at it.
+
+Paste the link in a comment. It shows as the start of the linked comment, or the name of the story or section, and clicking it goes there without reloading Storybook. If what it points to is gone, the link is crossed out. Links to a story or a docs page of the same Storybook work the same way. Links to other sites open in a new tab.
+
+A link is a normal Storybook URL, so you can also share it in a chat or a pull request:
+
+```
+http://localhost:6006/?path=/story/colab-collection-design-review--collection&thread=thread-login01
+```
+
+`thread` takes a thread's id, `frame` an item's and `section` a section's. In a comment, a link to any local Storybook (`localhost`) opens in the one you are reading it in, so links still work for a teammate on another port and in a published Storybook. Outside comments, share the URL of a Storybook others can reach.
+
 ### Keyboard shortcuts
 
 Press <kbd>⌥</kbd>/<kbd>Alt</kbd>+<kbd>.</kbd> to hide Storybook's toolbar, sidebar, and addon panel. Press it again to restore their prior visibility and sizes. On collection pages it also hides the collection toolbar, floating zoom controls, and comment sidebar, leaving the canvas and its story state intact.

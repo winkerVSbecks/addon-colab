@@ -7,6 +7,7 @@ import React, { useEffect, useSyncExternalStore } from 'react';
 import { AddonPanel } from 'storybook/internal/components';
 import { useStorybookApi, useStorybookState } from 'storybook/manager-api';
 
+import { COLLECTION_TITLE } from '../collection-entry';
 import { COMMENTS_PANEL_ID } from '../constants';
 import { CommentsPanel, type CommentsPanelProps, CommentsTitle } from './CommentsPanel';
 import { type StoryCommenting, type StoryCommentingState, commentingOf } from './story-commenting';
@@ -25,6 +26,12 @@ function useViewedThreads(threads: StoryThreads): StoryThreadsState {
 
 const never = () => () => {};
 const NOT_COMMENTING = commentingOf({} as StoryCommentingState, undefined);
+
+/** An index entry as links name it: a collection by its name, a story with its component. */
+function nameOf(entry: { title?: string; name?: string } | undefined): string | undefined {
+  if (!entry?.title || !entry.name) return undefined;
+  return entry.title === COLLECTION_TITLE ? entry.name : `${entry.title.split('/').pop()} / ${entry.name}`;
+}
 
 /** The tab in the addon panel. */
 export function CommentsTitleHost({ threads }: { threads: StoryThreads }) {
@@ -84,6 +91,8 @@ export function CommentsPanelHost({
           readOnly={!commenting}
           composed={viewMode === 'story' && !!refId}
           onOpenCollection={onOpenCollection}
+          onOpenStory={(id) => api.selectStory(id)}
+          storyName={(id) => nameOf(api.getData(id))}
           {...threads}
         />
       ) : (

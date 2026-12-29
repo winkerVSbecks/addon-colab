@@ -8,6 +8,8 @@ All notable changes to `storybook-addon-colab` are recorded here. The format fol
 
 - **Edit and delete your comments.** Point at one of your messages in an open thread for its buttons, on the canvas and in a story page's **Comments** tab. A changed message says "(edited)". Deleting the first comment deletes its thread, and asks first. Agent messages can't be changed or deleted.
 
+- **Link to a comment, a frame or a section.** **Copy link** is on an open thread, in a story's title bar and next to a section's name. Paste the link in a comment and it reads as what it points to, such as a story's name or the start of the comment, and opens it in place. The same link works in the address bar, a chat or a pull request. Links to stories and docs pages work too, and links to other sites open in a new tab.
+
 ### Changed
 
 - **An open thread keeps clear of its element.** Its box goes beside, below or above the element the thread is about instead of over it. When the element is too large for that, the box goes where it covers the least text and controls.

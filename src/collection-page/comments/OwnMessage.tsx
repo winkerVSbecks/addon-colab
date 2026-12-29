@@ -113,6 +113,7 @@ const IconButton = styled.button(({ theme }) => ({
   placeItems: 'center',
   width: 24,
   height: 24,
+  margin: 0,
   padding: 0,
   border: 0,
   borderRadius: 4,
@@ -211,6 +212,7 @@ const Choices = styled.div({ display: 'flex', justifyContent: 'flex-end', gap: 6
 
 const Choice = styled.button(({ theme }) => ({
   minHeight: 28,
+  margin: 0,
   padding: '0 10px',
   border: `1px solid ${theme.appBorderColor}`,
   borderRadius: 4,

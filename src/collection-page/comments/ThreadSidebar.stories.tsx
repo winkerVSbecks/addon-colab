@@ -5,8 +5,10 @@ import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 import { styled } from 'storybook/theming/emotion';
 
 import { type Anchor, type Author, MAX_MESSAGE_LENGTH, type StoryItem, type Thread } from '../../collection-file';
+import type { ColabLink } from '../../colab-links';
 import { withLightAndDark } from '../../stories-support';
 import { LONG_AGENT_REPLY, LONG_DRAFT, LONG_URL, LONG_USER_COMMENT, URL_COMMENT } from './long-comment-text';
+import { LinkProvider, commentLabel } from './MessageText';
 import { ThreadSidebar, type ThreadSidebarProps } from './ThreadSidebar';
 
 const items: StoryItem[] = [
@@ -365,6 +367,51 @@ const pressOwn = async (pane: HTMLElement, name: string) => {
   const button = within(pane).getByRole('button', { name });
   button.focus();
   await userEvent.click(button);
+};
+
+const HERE = new URL('./', document.baseURI).href;
+const board = (query: string) => `${HERE}?path=/story/colab-collection-board--collection${query}`;
+const linkActions = {
+  describe: (link: ColabLink) => {
+    if (link.threadId === 't-gone') return { label: 'Deleted comment', missing: true };
+    if (link.threadId) return { label: commentLabel('Header height jumps between logged in and out.') };
+    if (link.sectionId) return { label: 'Checkout' };
+    return { label: 'Button / Primary' };
+  },
+  open: fn(),
+};
+
+/** Links to a comment, a frame, a section and another site, in the first comment and in a reply. */
+export const Links: Story = {
+  args: {
+    openId: 't-links',
+    linkTo: (id) => board(`&thread=${id}`),
+    threads: [
+      thread(
+        't-links',
+        logIn,
+        'user',
+        `Same problem as ${board('&thread=t-header')}. Compare ${board('&frame=item-button')} in ${board('&section=s1')}.`,
+        90,
+        [message('l1', 'agent', `See https://example.com/spec, and ${board('&thread=t-gone')}`, 60)],
+      ),
+    ],
+  },
+  render: (args) => (
+    <LinkProvider value={linkActions}>
+      <Stateful {...args} />
+    </LinkProvider>
+  ),
+  play: async ({ canvasElement }) => {
+    const [light] = sidebars(canvasElement);
+    const ui = within(light!);
+    await userEvent.click(ui.getByRole('link', { name: /Header height/ }));
+    await expect(linkActions.open).toHaveBeenCalledWith(expect.objectContaining({ threadId: 't-header' }));
+    await expect(ui.getByRole('link', { name: 'Checkout' })).toHaveAttribute('href', board('&section=s1'));
+    await expect(ui.getByRole('link', { name: 'https://example.com/spec' })).toHaveAttribute('target', '_blank');
+    // Links can't be in the row, which is a button.
+    await expect(light!.querySelector('[data-colab-thread-row] a')).toBeNull();
+  },
 };
 
 /** The user's own comment being changed in place. Only their messages have Edit and Delete. */

@@ -40,6 +40,8 @@ export interface ThreadSidebarProps extends OwnMessageProps {
   navigation?: React.MutableRefObject<((step: 1 | -1) => void) | null>;
   /** Collapse without leaving the list. */
   onClose: () => void;
+  /** The link to a thread. Without it, no Copy link. */
+  linkTo?: (threadId: string) => string;
   onReply: (threadId: string, body: string, replyId?: string) => Promise<boolean>;
   onResolve: (threadId: string) => Promise<boolean> | void;
   onReopen: (threadId: string) => Promise<boolean> | void;
@@ -329,6 +331,7 @@ export function ThreadSidebar({
   openId,
   onJump,
   onClose,
+  linkTo,
   onReply,
   onEdit,
   onDelete,
@@ -536,6 +539,7 @@ export function ThreadSidebar({
                         thread={thread}
                         about={threadAbout(thread, items, storyName)}
                         note={note}
+                        link={linkTo?.(thread.id)}
                         extra={
                           note &&
                           onRepin &&

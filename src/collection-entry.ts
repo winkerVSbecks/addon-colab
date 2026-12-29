@@ -64,6 +64,12 @@ export function collectionStoryId(fileId: string): string {
   return `${collectionMetaId(fileId)}--${collectionExportName(fileId).toLowerCase()}`;
 }
 
+/** The collection file id a collection's story id is for; undefined for other stories, and for broken files. */
+export function collectionIdOfStory(storyId: string): string | undefined {
+  const fileId = storyId.slice(META_PREFIX.length, storyId.lastIndexOf('--'));
+  return isCollectionId(fileId) && collectionStoryId(fileId) === storyId ? fileId : undefined;
+}
+
 /** The key two collection names are compared by: people read "Board" and "board " as the same name. */
 export function collectionNameKey(name: string): string {
   return name.trim().toLocaleLowerCase();
