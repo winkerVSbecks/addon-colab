@@ -40,8 +40,10 @@ const Card = styled.li(({ theme }) => ({
     top: 4,
     right: 4,
     display: 'flex',
-    alignItems: 'center',
+    // Kept to the row's first line: a press in the middle of even a short row still closes it.
+    alignItems: 'flex-start',
     pointerEvents: 'none',
+    '& [data-own-message] button, & > [data-colab-copy-link]': { height: 20 },
   },
   '& [data-row-actions] > *': { opacity: 0 },
   '&:hover [data-row-actions] > *, &:focus-within [data-row-actions] > *': { opacity: 1, pointerEvents: 'auto' },
@@ -347,7 +349,25 @@ function Replies({ thread, own, showAll, toggle }: MessagesProps & { showAll: bo
 
 function PinMessages({ thread, own }: MessagesProps) {
   return (
-    <History data-pin-messages="" role="region" aria-label="Messages" tabIndex={0}>
+    <History
+      data-pin-messages=""
+      role="region"
+      aria-label="Messages"
+      aria-description={
+        own ? 'Tab goes to Reply. Shift+Tab from there goes to the buttons and links in messages' : undefined
+      }
+      tabIndex={0}
+      onKeyDown={(event) => {
+        // Past the messages' own buttons and links, however many there are: they come before Reply, latest first.
+        if (event.key !== 'Tab' || event.shiftKey || event.target !== event.currentTarget) return;
+        const reply = event.currentTarget
+          .closest('[data-colab-discussion]')
+          ?.querySelector<HTMLElement>('[data-colab-composer="pin-reply"]');
+        if (!reply) return;
+        event.preventDefault();
+        reply.focus({ preventScroll: true });
+      }}
+    >
       {[thread, ...thread.replies].map((message) => (
         <Message key={message.id} message={message} thread={thread} own={own} popup />
       ))}
