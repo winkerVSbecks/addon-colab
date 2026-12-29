@@ -40,6 +40,7 @@ import {
   INBOX_COLLECTION_ID,
   INBOX_COLLECTION_NAME,
   isCollectionId,
+  itemNameSchema,
   itemNoteSchema,
   messageBodySchema,
   moveStoryItem,
@@ -776,7 +777,8 @@ export function createCollectionStore(options: CollectionStoreOptions): Collecti
 
     async setItemName({ collectionId, itemId, name }) {
       assertItemId(itemId, 'itemId');
-      const input = parseInput(z.string().nullable(), name, 'name');
+      const input = parseInput(z.string().max(MAX_NOTE_INPUT).nullable(), name, 'name');
+      if (input !== null && input.trim()) parseInput(itemNameSchema, input, 'name');
       const { collection, result } = await mutate(collectionId, (current) => {
         const next = setStoryItemName(current, itemId, input);
         const item = next.items.find((i) => i.id === itemId)!;
