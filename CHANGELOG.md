@@ -4,6 +4,10 @@ All notable changes to `storybook-addon-colab` are recorded here. The format fol
 
 ## [Unreleased]
 
+### Fixed
+
+- **The send button in a reply box is round again.** The text box squeezed it, so its circle was drawn as an oval.
+
 ## [0.9.0] - 2026-12-29
 
 ### Added
