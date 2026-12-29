@@ -5,6 +5,7 @@ import { Button, ToggleButton } from 'storybook/internal/components';
 import { ChevronDownIcon, ChevronUpIcon, CommentIcon, SidebarAltIcon } from '@storybook/icons';
 import { styled } from 'storybook/theming/emotion';
 
+import { AgentBar, useDelivery } from './AgentBar';
 import { describeTarget } from './comment-pins';
 import type { StoryItem, Thread, ThreadMatch } from '../../collection-file';
 import { storyFrameTitles } from '../frame/StoryFrame';
@@ -58,6 +59,8 @@ export interface ThreadSidebarProps {
   /** The thread being re-pinned, while the user picks its element. */
   repinning?: string | null;
   onCancelRepin?: () => void;
+  /** With it, threads say what became of their last comment on its way to the agent. */
+  collectionId?: string;
 }
 
 /** Why a thread's pin is detached, for its row; undefined when it is not. */
@@ -343,7 +346,9 @@ export function ThreadSidebar({
   onRepin,
   repinning,
   onCancelRepin,
+  collectionId,
 }: ThreadSidebarProps) {
+  const deliveryOf = useDelivery();
   useMinuteTick();
   const measuredZoom = useFrameZoom();
   const zoom = zoomProp ?? measuredZoom;
@@ -494,6 +499,7 @@ export function ThreadSidebar({
           </Button>
         )}
       </Head>
+      {!readOnly && <AgentBar />}
       {repinning && <RepinHint onCancel={onCancelRepin} />}
       <FilterBar
         filter={filter}
@@ -533,6 +539,7 @@ export function ThreadSidebar({
                         thread={thread}
                         about={threadAbout(thread, items, storyName)}
                         note={note}
+                        delivery={collectionId && deliveryOf(collectionId, thread.id)}
                         extra={
                           note &&
                           onRepin &&

@@ -4,6 +4,11 @@ All notable changes to `storybook-addon-colab` are recorded here. The format fol
 
 ## [Unreleased]
 
+### Added
+
+- **Comments go straight to the agent.** Press <kbd>Enter</kbd> and a listening agent gets your comment at once. Threads show **Sent**, then **Picked up**, and the sidebar says whether an agent is listening. Claude Code can listen in the background with the new `colab-wait` hook command; other agents wait with the new `wait_for_comments` tool. See [Send comments straight to the agent](https://github.com/winkerVSbecks/addon-colab#send-comments-straight-to-the-agent).
+- **Batch.** Hold comments back while you review, then send them to the agent together.
+
 ### Fixed
 
 - **The send button in a reply box is round again.** The text box squeezed it, so its circle was drawn as an oval.

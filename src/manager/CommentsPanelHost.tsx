@@ -7,6 +7,8 @@ import React, { useEffect, useSyncExternalStore } from 'react';
 import { AddonPanel } from 'storybook/internal/components';
 import { useStorybookApi, useStorybookState } from 'storybook/manager-api';
 
+import type { AgentInbox } from '../agent-inbox';
+import { AgentInboxContext } from '../collection-page/comments/AgentBar';
 import { COMMENTS_PANEL_ID } from '../constants';
 import { CommentsPanel, type CommentsPanelProps, CommentsTitle } from './CommentsPanel';
 import { type StoryCommenting, type StoryCommentingState, commentingOf } from './story-commenting';
@@ -36,6 +38,7 @@ export function CommentsPanelHost({
   threads,
   marks,
   commenting,
+  inbox,
   onOpenCollection,
 }: {
   active: boolean;
@@ -43,6 +46,7 @@ export function CommentsPanelHost({
   marks: StoryMarks;
   /** Null in a static build, where nothing can be saved. */
   commenting: StoryCommenting | null;
+  inbox: AgentInbox;
 } & Pick<CommentsPanelProps, 'onOpenCollection'>) {
   const state = useViewedThreads(threads);
   const { viewMode, refId } = useStorybookState();
@@ -60,32 +64,34 @@ export function CommentsPanelHost({
   return (
     <AddonPanel active={active} hasScrollbar={false}>
       {active ? (
-        <CommentsPanel
-          state={state}
-          marks={{ show, places, setShow: marks.setShow }}
-          commenting={
-            commenting && state.storyId
-              ? {
-                  picking,
-                  draft: draft?.text.trim() ? draft : null,
-                  writing: !!draft,
-                  saved,
-                  toggle: commenting.toggle,
-                  resumeDraft: commenting.resumeDraft,
-                  discardDraft: commenting.discardDraft,
-                  dismissSaved: commenting.dismissSaved,
-                  repinning,
-                  repinError,
-                  repin: commenting.repin,
-                  dismissRepinError: commenting.dismissRepinError,
-                }
-              : undefined
-          }
-          readOnly={!commenting}
-          composed={viewMode === 'story' && !!refId}
-          onOpenCollection={onOpenCollection}
-          {...threads}
-        />
+        <AgentInboxContext.Provider value={inbox}>
+          <CommentsPanel
+            state={state}
+            marks={{ show, places, setShow: marks.setShow }}
+            commenting={
+              commenting && state.storyId
+                ? {
+                    picking,
+                    draft: draft?.text.trim() ? draft : null,
+                    writing: !!draft,
+                    saved,
+                    toggle: commenting.toggle,
+                    resumeDraft: commenting.resumeDraft,
+                    discardDraft: commenting.discardDraft,
+                    dismissSaved: commenting.dismissSaved,
+                    repinning,
+                    repinError,
+                    repin: commenting.repin,
+                    dismissRepinError: commenting.dismissRepinError,
+                  }
+                : undefined
+            }
+            readOnly={!commenting}
+            composed={viewMode === 'story' && !!refId}
+            onOpenCollection={onOpenCollection}
+            {...threads}
+          />
+        </AgentInboxContext.Provider>
       ) : (
         <></>
       )}

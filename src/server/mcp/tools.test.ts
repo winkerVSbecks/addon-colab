@@ -121,6 +121,7 @@ describe('tool list', () => {
       'show_presence',
       'start_thread',
       'update_collection',
+      'wait_for_comments',
     ]);
     for (const tool of tools) {
       expect(tool.description?.length).toBeGreaterThan(40);

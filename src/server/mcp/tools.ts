@@ -37,6 +37,7 @@ import type { UnplacedAnchor } from '../../channel';
 import { parseViewportInput, viewportSize } from '../../viewports';
 import { readingOrder } from '../../collection-page/canvas/canvas-geometry';
 import type { AgentActivity } from '../agent-activity';
+import type { ServerAgentInbox } from '../agent-inbox';
 import { CollectionStoreError, type CollectionStore } from '../collection-store';
 import {
   arrangementOf,
@@ -63,6 +64,10 @@ export interface ColabMcpServerOptions {
   store: CollectionStore;
   /** Where the agent is and what it changed. Without it, the presence tools do nothing and list nothing. */
   activity?: AgentActivity;
+  /** The user's comments on their way to the agent. Without it, `wait_for_comments` finds none. */
+  inbox?: ServerAgentInbox;
+  /** Aborted when the caller has gone. */
+  signal?: AbortSignal;
   /**
    * The story index. Adds title and story file to results, and is how new stories are checked.
    * Without it (or when it fails) those fields are left out and tools that add stories refuse.
@@ -98,6 +103,8 @@ Ask the user something about a story or an element: start_thread anchored to the
 Comment on any story, in a collection or not: give the anchor a storyId in place of itemId ({ type: "story", storyId } or { type: "element", storyId, target: { selector } }). Without collectionId the thread goes to the one collection that contains the story, or to the Inbox collection (id "inbox") when none does; a story in several collections needs collectionId. list_threads { storyId } lists one story's threads from every collection.
 
 Work through feedback: list_threads with waitingOn "agent" (open threads whose last message is from the user) → find the code from each thread's location (storyFile, storyId, selector, html, text, role/name, context) → fix it → reply_to_thread to say what changed → resolve_thread when done. waitingOn "user" lists the threads where you are waiting for an answer.
+
+Comments as the user sends them: when the user asks you to listen, watch or wait for comments, call wait_for_comments. It returns as soon as the user sends one, with the threads to work through as above; when done, call it again. When it returns no threads, call it again straight away, without a message to the user, and stay in the turn; stop when the user asks you to. Do not start it on your own when the user has not asked for it.
 
 While you change code: call show_presence with the stories you are about to work on (state "working", and a short message such as "Restyling the header"), and again with state "done" when finished. When the work is on one element, give its selector too (a thread's location has one): the user sees you at that element, which matters on a long page, and otherwise at the story's frame. Call it again when you move to another element.
 After you change code that a story in a collection renders, always say what changed, without being asked: the user may not have been watching. Before you finish, call list_uncommented_changes; for each entry leave one short comment, with reply_to_thread when an open thread asked for the change and otherwise with start_thread on the story or element that changed. Say what looks or behaves differently and why, not which lines you edited. Skip changes that are not yours or cannot be seen.
@@ -217,6 +224,8 @@ interface IndexSnapshot {
 export function createColabMcpServer({
   store,
   activity,
+  inbox,
+  signal,
   stories,
   baseUrl,
   waitForCollection,
@@ -783,6 +792,8 @@ export function createColabMcpServer({
             if (status && thread.status !== status) continue;
             if (author && thread.author !== author) continue;
             if (waitingOn && (thread.status !== 'open' || lastMessage(thread).author === waitingOn)) continue;
+            // The user is still writing a batch.
+            if (waitingOn === 'agent' && inbox?.isHeld(collection.id, thread.id)) continue;
             threads.push({
               ...summarizeThread(thread, collection, lookup, matchOf),
               url: collectionUrl(collection.id),
@@ -790,7 +801,49 @@ export function createColabMcpServer({
           }
         }
         threads.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+        inbox?.seen(threads);
         return { count: threads.length, threads };
+      }),
+  );
+
+  server.registerTool(
+    'wait_for_comments',
+    {
+      title: 'Wait for comments',
+      description:
+        'Waits until the user sends a comment from Storybook, then returns the threads to work through, as list_threads does. Returns at once when comments are already there. Each comment is returned once. When nothing comes within "seconds" it returns no threads: call it again to go on waiting. Use it when the user asks you to listen for comments, and call it in the foreground.',
+      inputSchema: {
+        seconds: z
+          .number()
+          .int()
+          .min(1)
+          .max(240)
+          .optional()
+          .describe(
+            'How long to wait. Default 45, as many clients give up on a tool call after 60. Give more only when your client allows it.',
+          ),
+      },
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    ({ seconds = 45 }) =>
+      run(async () => {
+        // While it waits, an edit is not the agent's.
+        activity?.endTurn();
+        const result = await inbox?.next(store, { ms: seconds * 1000, signal });
+        if (result?.status !== 'comments') {
+          return { count: 0, threads: [], next: 'No comments yet. Call wait_for_comments again to go on waiting.' };
+        }
+        activity?.contact();
+        const { lookup } = await readIndex();
+        const threads = result.taken.map(({ thread, collection }) => ({
+          ...summarizeThread(thread, collection, lookup, matchOf),
+          url: collectionUrl(collection.id),
+        }));
+        return {
+          count: threads.length,
+          threads,
+          next: 'Work through these, reply in each thread, then call wait_for_comments again.',
+        };
       }),
   );
 

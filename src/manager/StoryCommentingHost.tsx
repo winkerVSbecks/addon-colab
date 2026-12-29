@@ -14,6 +14,8 @@ import { CommentAddIcon } from '@storybook/icons';
 import { useStorybookApi, useStorybookState } from 'storybook/manager-api';
 import { styled } from 'storybook/theming/emotion';
 
+import type { AgentInbox } from '../agent-inbox';
+import { AgentInboxContext } from '../collection-page/comments/AgentBar';
 import { ADDON_ID } from '../constants';
 import { FrameComments } from '../collection-page/comments/FrameComments';
 import { storyDocument, storyRoot } from '../collection-page/comments/story-dom';
@@ -109,6 +111,7 @@ function useIframeBox(iframe: HTMLIFrameElement | null, cover: HTMLElement | nul
 
 interface HostProps {
   commenting: StoryCommenting;
+  inbox: AgentInbox;
   threads: Pick<StoryThreads, 'reload'>;
   rendered: RenderedStory;
   getIframe: () => HTMLIFrameElement | null;
@@ -150,7 +153,11 @@ export function StoryCommentingHost(props: HostProps) {
   useStoryKeptOut(picking, commenting, props.getIframe);
 
   if (!storyId || (!picking && !draft)) return null;
-  return <StoryLayer key={storyId} storyId={storyId} {...props} />;
+  return (
+    <AgentInboxContext.Provider value={props.inbox}>
+      <StoryLayer key={storyId} storyId={storyId} {...props} />
+    </AgentInboxContext.Provider>
+  );
 }
 
 /**

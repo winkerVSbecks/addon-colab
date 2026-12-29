@@ -11,7 +11,8 @@ import type { ChannelLike } from './channel';
 import { PAUSED_TIMERS_SCRIPT } from './paused-timers';
 import { getAgentActivity } from './server/agent-activity';
 import { agentEditsPlugin } from './server/agent-edits';
-import { registerAgentPresence, registerCollectionChannel } from './server/collection-channel';
+import { getAgentInbox } from './server/agent-inbox';
+import { registerAgentInbox, registerAgentPresence, registerCollectionChannel } from './server/collection-channel';
 import { collectionEntryPresets, STORIES_MODULE_ID } from './server/collection-index';
 import { getCollectionStore } from './server/collection-store';
 import { type DevServerApp, guidanceEnabled, indexedStories, registerColabMcp } from './server/mcp/dev-server';
@@ -61,6 +62,7 @@ export const experimental_serverChannel = async <C extends ChannelLike>(
   if (enabled(options)) channels.set(scope(options), channel);
   registerCollectionChannel(channel, store);
   registerAgentPresence(channel, getAgentActivity(store.dir));
+  registerAgentInbox(channel, getAgentInbox(store.dir), store);
   return channel;
 };
 

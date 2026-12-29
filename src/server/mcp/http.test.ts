@@ -10,11 +10,16 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { type CollectionStore, createCollectionStore } from '../collection-store';
 import { type AgentActivity, createAgentActivity } from '../agent-activity';
+import { COLAB_AGENT_INBOX_ENDPOINT } from '../../agent-inbox';
+import { waitForComments } from '../../wait-for-comments';
 import { COLAB_AGENT_HOOK_ENDPOINT } from '../agent-hook';
+import { type ServerAgentInbox, createAgentInbox } from '../agent-inbox';
 import {
   COLAB_MCP_ENDPOINT,
   createAgentHookHandler,
+  createAgentInboxHandler,
   createMcpRequestHandler,
+  isLocalRequest,
   MAX_BODY_BYTES,
   originAllowed,
   requestOrigin,
@@ -26,6 +31,7 @@ const LOOPBACK = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/;
 let dir: string;
 let store: CollectionStore;
 let activity: AgentActivity;
+let inbox: ServerAgentInbox;
 let server: Server;
 let url: string;
 
@@ -34,14 +40,18 @@ beforeEach(async () => {
   await copyFile(FIXTURE, join(dir, 'design-review.json'));
   store = createCollectionStore({ dir });
   activity = createAgentActivity();
+  inbox = createAgentInbox();
   const isAllowedOriginHost = (host: string) => LOOPBACK.test(host);
-  const handler = createMcpRequestHandler({ store, activity, isAllowedOriginHost });
-  const hook = createAgentHookHandler({ store, activity, isAllowedOriginHost });
+  const handler = createMcpRequestHandler({ store, activity, inbox, isAllowedOriginHost });
+  const hook = createAgentHookHandler({ store, activity, inbox, isAllowedOriginHost });
+  const inboxHandler = createAgentInboxHandler({ store, activity, inbox, isAllowedOriginHost });
   server = createServer((req, res) => {
     if (new URL(req.url ?? '/', 'http://x').pathname === COLAB_MCP_ENDPOINT) {
       void handler(req, res);
     } else if (req.url === COLAB_AGENT_HOOK_ENDPOINT) {
       void hook(req, res);
+    } else if (req.url === COLAB_AGENT_INBOX_ENDPOINT) {
+      void inboxHandler(req, res);
     } else {
       res.writeHead(404).end();
     }
@@ -84,7 +94,7 @@ describe('MCP over HTTP', () => {
     const client = new Client({ name: 'http-test', version: '0' });
     await client.connect(new StreamableHTTPClientTransport(new URL(url)));
     const { tools } = await client.listTools();
-    expect(tools).toHaveLength(19);
+    expect(tools).toHaveLength(20);
     expect(tools.map((tool) => tool.name)).toEqual(
       expect.arrayContaining(['list_collections', 'get_collection', 'create_collection', 'update_collection']),
     );
@@ -208,5 +218,128 @@ describe('agent activity', () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({});
     expect(activity.active()).toBe(true);
+  });
+});
+
+describe('sending comments to the agent', () => {
+  const origin = () => new URL(url).origin;
+  const command = (body: unknown, headers: Record<string, string> = {}) =>
+    fetch(`${origin()}${COLAB_AGENT_INBOX_ENDPOINT}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...headers },
+      body: JSON.stringify(body),
+    });
+  const comment = async (body = 'Make it blue') => {
+    const { thread } = await store.addThread({
+      collectionId: 'design-review',
+      thread: { author: 'user', body, anchor: { type: 'collection' } },
+    });
+    return { action: 'send', collectionId: 'design-review', threadId: thread.id };
+  };
+
+  it('answers wait_for_comments as soon as the page sends one', async () => {
+    const client = new Client({ name: 'http-test', version: '0' });
+    await client.connect(new StreamableHTTPClientTransport(new URL(url)));
+    const waiting = client.callTool({ name: 'wait_for_comments', arguments: { seconds: 5 } });
+    await expect.poll(() => inbox.state().agent).toBe('listening');
+    // An edit made while the agent only waits is the user's.
+    expect(activity.active()).toBe(false);
+    const sent = await comment();
+    expect((await command(sent, { Origin: origin() })).status).toBe(200);
+    const result = JSON.parse(((await waiting).content as { text: string }[])[0]!.text);
+    expect(result).toMatchObject({ count: 1, threads: [{ threadId: sent.threadId, body: 'Make it blue' }] });
+    expect(activity.active()).toBe(true);
+    await client.close();
+  });
+
+  it('stops listening when the client goes', async () => {
+    const gone = new AbortController();
+    const call = {
+      jsonrpc: '2.0',
+      id: 2,
+      method: 'tools/call',
+      params: { name: 'wait_for_comments', arguments: { seconds: 5 } },
+    };
+    const request = fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' },
+      body: JSON.stringify(call),
+      signal: gone.signal,
+    }).catch(() => {});
+    await expect.poll(() => inbox.state().agent).toBe('listening');
+    gone.abort();
+    await request;
+    await expect.poll(() => inbox.state().agent).toBe('away');
+  });
+
+  it('keeps a held batch out of list_threads', async () => {
+    await command({ action: 'batch', on: true });
+    const sent = await comment();
+    await command(sent);
+    const client = new Client({ name: 'http-test', version: '0' });
+    await client.connect(new StreamableHTTPClientTransport(new URL(url)));
+    const list = async () =>
+      (
+        (await client.callTool({ name: 'list_threads', arguments: { waitingOn: 'agent' } })).content as {
+          text: string;
+        }[]
+      )[0]!.text;
+    expect(await list()).not.toContain(sent.threadId);
+    await command({ action: 'flush' });
+    expect(await list()).toContain(sent.threadId);
+    // Read by the agent, so not handed over again.
+    expect(await inbox.take(store)).toEqual([]);
+    await client.close();
+  });
+
+  it('gives colab-wait the comment as text', async () => {
+    const waiting = waitForComments({ url: origin(), session: 's' });
+    await expect.poll(() => inbox.state().agent).toBe('listening');
+    await command(await comment());
+    const text = await waiting;
+    expect(text).toContain('Make it blue');
+    expect(text).toContain('reply_to_thread');
+  });
+
+  it('ends the wait of a session that is over, and gives up without a Storybook', async () => {
+    const waiting = waitForComments({ url: origin(), session: 's' });
+    await expect.poll(() => inbox.state().agent).toBe('listening');
+    await waitForComments({ url: origin(), session: 's', ended: true });
+    expect(await waiting).toBeUndefined();
+    expect(await waitForComments({ url: 'http://127.0.0.1:1' })).toBeUndefined();
+  });
+
+  it('hands waiting comments to an agent that is about to stop, once', async () => {
+    await command(await comment());
+    const stop = async () => {
+      const response = await fetch(`${origin()}${COLAB_AGENT_HOOK_ENDPOINT}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ hook_event_name: 'Stop', stop_hook_active: true }),
+      });
+      return response.json();
+    };
+    expect(await stop()).toMatchObject({ decision: 'block', reason: expect.stringContaining('Make it blue') });
+    expect(await stop()).toEqual({});
+  });
+
+  it('refuses other pages and unknown threads', async () => {
+    const sent = await comment();
+    expect((await command(sent, { Origin: 'http://localhost:1' })).status).toBe(403);
+    expect((await command(sent, { 'X-Forwarded-For': '10.0.0.2' })).status).toBe(403);
+    expect((await command({ ...sent, threadId: 'nope' })).status).toBe(404);
+    expect((await command({ action: 'nope' })).status).toBe(400);
+    expect(inbox.state().threads).toEqual({});
+  });
+
+  it('takes only requests made on this computer to its own address', () => {
+    const local = (remoteAddress: string, headers: IncomingMessage['headers']) =>
+      isLocalRequest({ headers, socket: { remoteAddress } as IncomingMessage['socket'] });
+    expect(local('127.0.0.1', { host: 'localhost:6006' })).toBe(true);
+    expect(local('::ffff:127.0.0.1', { host: '127.0.0.1:6006' })).toBe(true);
+    expect(local('::1', { host: '[::1]:6006', origin: 'http://[::1]:6006' })).toBe(true);
+    expect(local('192.168.1.20', { host: 'localhost:6006' })).toBe(false);
+    expect(local('127.0.0.1', { host: 'my-tunnel.example.com' })).toBe(false);
+    expect(local('127.0.0.1', { host: 'localhost:6006', origin: 'http://localhost:3000' })).toBe(false);
   });
 });
