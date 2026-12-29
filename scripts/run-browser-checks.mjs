@@ -16,7 +16,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import { redact } from './canvas-evidence.mjs';
 import { cases } from './canvas-cases.mjs';
 import { putBackAll } from './collections-aside.mjs';
-import { appendFileSync, writeFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { appendFileSync, existsSync, writeFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -72,6 +72,17 @@ const checks = gate
       .map((name) => ({ name }));
 if (checks.length === 0) {
   console.error(`No check matches ${filters.join(', ')}`);
+  process.exit(1);
+}
+/** These drive the page through the built CLI. */
+const GUIDE_CHECKS = [
+  'check-collection-tour.mjs',
+  'check-collection-guidance.mjs',
+  'check-collection-canvas-control.mjs',
+];
+const unbuilt = existsSync(join(ROOT, 'dist/guide.js')) ? [] : checks.filter(({ name }) => GUIDE_CHECKS.includes(name));
+if (unbuilt.length) {
+  console.error(`Run pnpm build first: ${unbuilt.map(({ name }) => name).join(', ')} run dist/guide.js`);
   process.exit(1);
 }
 
@@ -212,11 +223,7 @@ try {
         // A check killed before it could put back the collections it set aside.
         const back = putBackAll(COLLECTION_DIR);
         if (back.length) console.log(`Put back ${back.join(', ')}`);
-        const guide = [
-          'check-collection-tour.mjs',
-          'check-collection-guidance.mjs',
-          'check-collection-canvas-control.mjs',
-        ].includes(name);
+        const guide = GUIDE_CHECKS.includes(name);
         if (gate && (skipped || (guide && !completed))) console.error('Skipped check or missing guide receipt', name);
         resolve(gate && (skipped || (guide && !completed)) ? 1 : (exitCode ?? 1));
       });

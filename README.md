@@ -578,16 +578,15 @@ The endpoint has no authentication, like the rest of Storybook's dev server. Any
 
 ### Guide the visible local Storybook
 
-For a private review, opt in when starting Storybook on the Mac. Leave exactly one manager tab visible at `http://127.0.0.1:7178/`. There is no pairing step. Restart without the flag to turn guidance off.
+A coding agent, or any program you run on the same machine, can move the Storybook you have open: show a story or a collection, control the canvas, or walk you through comments. It works on macOS and Linux with no setup, whenever Storybook listens on `127.0.0.1` only, as it does unless you pass another `--host`. Leave exactly one Storybook tab visible, at the `http://127.0.0.1:<port>/` address Storybook prints; a tab at `http://localhost:<port>/` can't be guided.
 
 ```sh
-COLAB_GUIDANCE=1 node_modules/.bin/storybook dev --host 127.0.0.1 --exact-port -p 7178 --ci
+node_modules/.bin/storybook dev --exact-port -p 7178
 ```
 
 From the same project directory and OS account, use Storybook's attached tools CLI. Use `find_stories` or `get_collection` for IDs. Replace these example IDs and widths with your own.
 
 ```sh
-export COLAB_GUIDANCE=1
 node_modules/.bin/storybook tools --attach --port 7178 colab-guide --help
 node_modules/.bin/storybook tools --attach --port 7178 --json colab-guide show-story --storyId page--home
 node_modules/.bin/storybook tools --attach --port 7178 --json colab-guide show-story --storyId page--home --anchorKind heading --anchor "Recent activity"
@@ -601,7 +600,7 @@ Both forms accept `heading` plus an exact accessible name or `id` plus a stable 
 
 - A missed target can leave the requested story open. The guide never tries a different heading, frame or width.
 - Visibility means the browser reports a visible top-level manager on this exact origin. Other windows count even when unfocused. No visible tab, several visible tabs, a nonresponding manager or a change of tabs fails the request. Reload a disconnected manager after restarting the server.
-- Commands expire in ten seconds. Only trusted local code should use this mode. Both CLI forms share the same owner-private Unix socket. The toolset rejects SDK and MCP transport. Guidance is unavailable through the collection MCP endpoint. Sandboxed clients need local socket access. No guidance endpoint runs in a static build.
+- Commands expire in ten seconds. No web page or other machine can send them: only programs run by the same OS account, from the same project directory. Both CLI forms share the same owner-private Unix socket. The toolset rejects SDK and MCP transport. Guidance is unavailable through the collection MCP endpoint. Sandboxed clients need local socket access. No guidance endpoint runs in a static build.
 
 #### Control the active collection
 
@@ -632,10 +631,10 @@ For a request like “group all error screens”, match exact IDs using collecti
 
 #### Walk through pinned comments
 
-Open the collection first. For a foreground tour, supply its ID and an ordered list of up to 20 thread IDs from that collection. Use the same project directory, account and opt-in as above.
+Open the collection first. For a foreground tour, supply its ID and an ordered list of up to 20 thread IDs from that collection. Use the same project directory and account as above.
 
 ```sh
-COLAB_GUIDANCE=1 node node_modules/storybook-addon-colab/dist/guide.js 7178 tour-session review pin-a,pin-b
+node node_modules/storybook-addon-colab/dist/guide.js 7178 tour-session review pin-a,pin-b
 ```
 
 Send one JSON line at a time. Wait for each confirmed pin and use its ID as the next `from`. Resolved stops are skipped. A missing or ambiguous target fails the move.
@@ -657,7 +656,7 @@ An authorized local stdio client can substitute `tour-mcp` for `tour-session` to
 To continue into a second collection, append its ID and thread list to either invocation. Pin IDs must be unique across the route, with at most 20 in total.
 
 ```sh
-COLAB_GUIDANCE=1 node node_modules/storybook-addon-colab/dist/guide.js 7178 tour-session first pin-a,pin-b second pin-c,pin-d
+node node_modules/storybook-addon-colab/dist/guide.js 7178 tour-session first pin-a,pin-b second pin-c,pin-d
 ```
 
 CoLab prioritizes the current story, then the next and previous stories, moving outward to at most five distinct frames. One of those frames can belong to the other collection. The manager confirms a move against the rendered target in the visible collection. Ending the tour releases the reservations. This timing excludes any delay connecting a client to the machine.

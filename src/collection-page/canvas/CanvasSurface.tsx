@@ -640,7 +640,7 @@ export const CanvasSurface = forwardRef<CanvasHandle, CanvasSurfaceProps>(functi
       const { dx, dy } = (event as CustomEvent<PanEventDetail>).detail;
       setView(panBy(viewRef.current, -dx, -dy));
     };
-    // Same-document camera request, restricted to an opted-in development preview.
+    // Same-document camera request, restricted to a local development preview.
     const onGuide = (event: Event) => focus((event as CustomEvent<ClientBox>).detail, undefined, true);
     if (document.querySelector('meta[name="colab-guidance"]')) root.addEventListener('colab-guide-focus', onGuide);
     root.addEventListener('scroll', onScroll);

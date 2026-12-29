@@ -522,11 +522,11 @@ export const AgentOpensAThread: Story = {
   name: 'An agent opens a thread',
   beforeEach: () => {
     jump.beforeEach();
-    // Local guidance is opt-in; its preview says so with this tag (`src/preset.ts`).
-    const optIn = document.createElement('meta');
-    optIn.name = 'colab-guidance';
-    document.head.append(optIn);
-    return () => optIn.remove();
+    // Local guidance is on in development only; its preview says so with this tag (`src/preset.ts`).
+    const guided = document.createElement('meta');
+    guided.name = 'colab-guidance';
+    document.head.append(guided);
+    return () => guided.remove();
   },
   play: async ({ canvasElement }) => {
     const page = pageIn(canvasElement);
