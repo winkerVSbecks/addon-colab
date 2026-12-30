@@ -108,6 +108,7 @@ export const storySectionSchema = z.object({ id, name: sectionNameSchema });
 export const storyItemSchema = z.object({
   id,
   storyId: z.string().min(1),
+  name: z.string().trim().min(1).optional(),
   note: itemNoteSchema.optional(),
   /** This story's viewport, overriding its own and the collection's. Absent: the story's default. */
   viewport: viewportChoiceSchema.optional(),
@@ -438,8 +439,8 @@ export function addStoryItems(
   index?: number,
   sections: readonly StorySection[] = [],
 ): { collection: CollectionFile; items: StoryItem[] } {
-  const items = inputs.map(({ id: itemId, storyId, note, viewport, position, sectionId }) =>
-    dropUndefined({ id: itemId ?? createId('item'), storyId, note, viewport, position, sectionId }),
+  const items = inputs.map(({ id: itemId, storyId, name, note, viewport, position, sectionId }) =>
+    dropUndefined({ id: itemId ?? createId('item'), storyId, name, note, viewport, position, sectionId }),
   );
   const taken = new Set(collection.items.map((item) => item.id));
   for (const item of items) {
@@ -589,6 +590,11 @@ export function setCollectionDescription(collection: CollectionFile, description
 /** Sets or (with `null` or blank text) removes a story item's note. */
 export function setStoryItemNote(collection: CollectionFile, itemId: string, note: string | null): CollectionFile {
   return updateItem(collection, itemId, (item) => ({ ...item, note: note?.trim() || undefined }));
+}
+
+/** A display name for this placement only. Blank restores the Storybook label. */
+export function setStoryItemName(collection: CollectionFile, itemId: string, name: string | null): CollectionFile {
+  return updateItem(collection, itemId, (item) => ({ ...item, name: name?.trim() || undefined }));
 }
 
 /** Sets or (with `null`) removes the collection-wide viewport ("Auto"). */

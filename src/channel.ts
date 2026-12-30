@@ -166,6 +166,11 @@ export interface CollectionOperations {
     args: { collectionId: string; itemId: string; index: number };
     result: { collection: CollectionFile; item: StoryItem };
   };
+  /** `null` or blank text restores the original story label. */
+  setItemName: {
+    args: { collectionId: string; itemId: string; name: string | null };
+    result: { collection: CollectionFile; item: StoryItem };
+  };
   /** `null` or blank text removes the note. */
   setItemNote: {
     args: { collectionId: string; itemId: string; note: string | null };
@@ -305,6 +310,7 @@ export const COLLECTION_OPERATIONS = [
   'removeItem',
   'restoreItem',
   'moveItem',
+  'setItemName',
   'setItemNote',
   'setItemViewport',
   'setItemHeight',

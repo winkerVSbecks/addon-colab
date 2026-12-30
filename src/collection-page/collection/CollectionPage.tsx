@@ -43,7 +43,7 @@
  * selected story is outlined and its header controls stay shown (otherwise they show only on hover or
  * focus). Delete removes only single selections. The last member is in the manager's URL
  * (`frame`), so it can be linked and comes back on reload. A double click on a title, or a frame's
- * Open button, opens the story in Storybook; the manager then offers "Back to <collection>".
+ * Open story action, opens the story in Storybook; the manager then offers "Back to <collection>".
  *
  * Stories are added by dragging them from Storybook's sidebar onto the canvas (they land where they
  * are dropped) or with "Add to collection" in the manager toolbar, and removed from a frame's header
@@ -96,6 +96,7 @@ import {
   setCollectionViewport,
   clearStoryItemViewports,
   setStoryItemHeight,
+  setStoryItemName,
   setStoryItemPositions,
   setStoryItemViewport,
   setStorySections,
@@ -548,6 +549,7 @@ const send = requestCollection as (channel: ChannelLike, op: string, args: unkno
 
 /** What items call back with; one stable object, so items only re-render when their own props change. */
 interface ItemActions {
+  rename: (item: StoryItem, name: string | null) => void;
   remove: (item: StoryItem) => void;
   setLive: (itemId: string, live: boolean) => void;
   setViewport: (itemId: string, viewport: ViewportChoice | null) => void;
@@ -920,6 +922,8 @@ const CollectionItem = memo(function CollectionItem({
         note={item.note}
         live={live}
         onLiveChange={(next) => actions.current?.setLive(item.id, next)}
+        name={item.name}
+        onRename={readOnly ? undefined : (name) => actions.current?.rename(item, name)}
         onRemove={readOnly ? undefined : () => actions.current?.remove(item)}
         onOpenStory={() => actions.current?.openStory(item)}
         onSelect={() => actions.current?.select(item.id)}
@@ -1923,8 +1927,15 @@ function LoadedPage({
 
   const actions = useRef<ItemActions | null>(null);
   actions.current = {
+    rename: (item, name) => {
+      if ((item.name ?? null) === name) return;
+      apply((current) => setStoryItemName(current, item.id, name));
+      requestCollection(channel, 'setItemName', { collectionId: collection.id, itemId: item.id, name }).catch((error) =>
+        fail("Couldn't rename the story", error),
+      );
+    },
     remove: (item) => {
-      const title = storyFrameTitles(item.storyId).short;
+      const title = item.name ?? storyFrameTitles(item.storyId).short;
       apply((current) => removeStoryItem(current, item.id).collection);
       const collectionId = collection.id;
       requestCollection(channel, 'removeItem', { collectionId, itemId: item.id }).then(
