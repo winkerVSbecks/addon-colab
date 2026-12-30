@@ -19,6 +19,8 @@
  */
 import { z } from 'zod';
 
+import { commentImagesSchema } from './comment-images';
+
 export const COLLECTION_SCHEMA_VERSION = 3;
 
 /** Collection ids double as file names, so they are lowercase slugs: `design-review`, `sprint-12`. */
@@ -28,6 +30,8 @@ const ID_PATTERN = /^[A-Za-z0-9_-]+$/;
 const MAX_COLLECTION_NAME_LENGTH = 200;
 const MAX_COLLECTION_DESCRIPTION_LENGTH = 2000;
 const MAX_ITEM_NOTE_LENGTH = 500;
+/** A story's own name on the canvas. */
+export const MAX_ITEM_NAME_LENGTH = 200;
 export const MAX_SECTION_NAME_LENGTH = 100;
 /**
  * The longest message (a thread's first message or a reply), in characters after trimming. About
@@ -60,6 +64,9 @@ export const collectionNameSchema = z.string().trim().min(1).max(MAX_COLLECTION_
 export const collectionDescriptionSchema = z.string().trim().min(1).max(MAX_COLLECTION_DESCRIPTION_LENGTH);
 /** Short text from whoever added the story, for example what to look at. */
 export const itemNoteSchema = z.string().trim().min(1).max(MAX_ITEM_NOTE_LENGTH);
+
+/** What a story is called on the canvas, in place of its Storybook label. */
+export const itemNameSchema = z.string().trim().min(1).max(MAX_ITEM_NAME_LENGTH);
 
 /** What a section of the canvas is called, for example "Loading states". */
 export const sectionNameSchema = z.string().trim().min(1).max(MAX_SECTION_NAME_LENGTH);
@@ -108,6 +115,9 @@ export const storySectionSchema = z.object({ id, name: sectionNameSchema });
 export const storyItemSchema = z.object({
   id,
   storyId: z.string().min(1),
+  name: itemNameSchema.optional(),
+  /** Composition key in the host Storybook. Omit for local stories. */
+  refId: z.string().trim().min(1).optional(),
   note: itemNoteSchema.optional(),
   /** This story's viewport, overriding its own and the collection's. Absent: the story's default. */
   viewport: viewportChoiceSchema.optional(),
@@ -209,6 +219,8 @@ export const replySchema = z.object({
   id,
   author: authorSchema,
   body: messageBodySchema,
+  /** Files in the collection's images folder (`comment-images.ts`). */
+  images: commentImagesSchema.optional(),
   createdAt: timestamp,
 });
 
@@ -221,6 +233,8 @@ export const threadSchema = z
     id,
     author: authorSchema,
     body: messageBodySchema,
+    /** The first message's images (`replySchema`'s are each reply's own). */
+    images: commentImagesSchema.optional(),
     status: threadStatusSchema,
     anchor: anchorSchema,
     createdAt: timestamp,
@@ -286,12 +300,27 @@ export type ViewportChoice = z.infer<typeof viewportChoiceSchema>;
 export type Position = z.infer<typeof positionSchema>;
 export type StorySection = z.infer<typeof storySectionSchema>;
 export type StoryItem = z.infer<typeof storyItemSchema>;
+export type StoryIdentity = Pick<StoryItem, 'storyId' | 'refId'>;
 export type ElementTarget = z.infer<typeof elementTargetSchema>;
 export type ElementAnchor = z.infer<typeof elementAnchorSchema>;
 export type Anchor = z.infer<typeof anchorSchema>;
 export type Reply = z.infer<typeof replySchema>;
 export type Thread = z.infer<typeof threadSchema>;
 export type CollectionFile = z.infer<typeof collectionFileSchema>;
+
+/** Only local items can use the host's story index and source files. */
+export function isLocalItem(item: StoryIdentity) {
+  return !item.refId;
+}
+
+export function localStoryIds(items: readonly StoryIdentity[]) {
+  return items.filter(isLocalItem).map((item) => item.storyId);
+}
+
+/** Also used in saved size hints. Keep the original bare id for local stories. */
+export function itemStoryKey({ storyId, refId }: StoryIdentity) {
+  return refId ? JSON.stringify([refId, storyId]) : storyId;
+}
 
 // ---------------------------------------------------------------------------------------------
 // Reading and writing
@@ -434,8 +463,8 @@ export function addStoryItems(
   index?: number,
   sections: readonly StorySection[] = [],
 ): { collection: CollectionFile; items: StoryItem[] } {
-  const items = inputs.map(({ id: itemId, storyId, note, viewport, position, sectionId }) =>
-    dropUndefined({ id: itemId ?? createId('item'), storyId, note, viewport, position, sectionId }),
+  const items = inputs.map(({ id: itemId, storyId, refId, name, note, viewport, position, sectionId }) =>
+    dropUndefined({ id: itemId ?? createId('item'), storyId, refId, name, note, viewport, position, sectionId }),
   );
   const taken = new Set(collection.items.map((item) => item.id));
   for (const item of items) {
@@ -585,6 +614,11 @@ export function setCollectionDescription(collection: CollectionFile, description
 /** Sets or (with `null` or blank text) removes a story item's note. */
 export function setStoryItemNote(collection: CollectionFile, itemId: string, note: string | null): CollectionFile {
   return updateItem(collection, itemId, (item) => ({ ...item, note: note?.trim() || undefined }));
+}
+
+/** A display name for this placement only. Blank restores the Storybook label. */
+export function setStoryItemName(collection: CollectionFile, itemId: string, name: string | null): CollectionFile {
+  return updateItem(collection, itemId, (item) => ({ ...item, name: name?.trim() || undefined }));
 }
 
 /** Sets or (with `null`) removes the collection-wide viewport ("Auto"). */
@@ -779,7 +813,9 @@ export interface StoryInCollection {
  * threads about it. Threads match by the story id in their anchor, so those whose item was removed count.
  */
 export function storyInCollection(collection: CollectionFile, storyId: string): StoryInCollection | undefined {
-  const itemIds = collection.items.filter((item) => item.storyId === storyId).map((item) => item.id);
+  const itemIds = collection.items
+    .filter((item) => isLocalItem(item) && item.storyId === storyId)
+    .map((item) => item.id);
   const threads = collection.threads.filter((thread) => anchoredStoryId(thread.anchor) === storyId);
   if (!itemIds.length && !threads.length) return undefined;
   return { id: collection.id, name: collection.name, itemIds, threads };

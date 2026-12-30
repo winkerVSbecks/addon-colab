@@ -9,6 +9,7 @@ import type { IncomingMessage, ServerResponse, Server } from 'node:http';
 import { isValidHost } from 'storybook/internal/core-server';
 import type { Options } from 'storybook/internal/types';
 
+import { createImageHandler, IMAGES_ROUTE } from '../comment-images';
 import { startGuide } from '../../guidance/broker';
 import { resolveGuide } from '../../guidance/target';
 import packageJson from '../../../package.json' with { type: 'json' };
@@ -94,5 +95,6 @@ export async function registerColabMcp(app: DevServerApp, options: Options, { di
       isAllowedOriginHost,
     }),
   );
+  app.all(IMAGES_ROUTE, createImageHandler(store.dir, isAllowedOriginHost));
   app.all(COLAB_AGENT_HOOK_ENDPOINT, createAgentHookHandler({ store, activity, isAllowedOriginHost }));
 }

@@ -4,6 +4,7 @@
  */
 import React, { useEffect, useSyncExternalStore } from 'react';
 
+import { hasContent } from '../collection-page/comments/use-threads';
 import { AddonPanel } from 'storybook/internal/components';
 import { useStorybookApi, useStorybookState } from 'storybook/manager-api';
 
@@ -67,7 +68,7 @@ export function CommentsPanelHost({
             commenting && state.storyId
               ? {
                   picking,
-                  draft: draft?.text.trim() ? draft : null,
+                  draft: hasContent(draft) ? draft : null,
                   writing: !!draft,
                   saved,
                   toggle: commenting.toggle,

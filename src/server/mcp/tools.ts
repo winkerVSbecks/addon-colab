@@ -11,6 +11,7 @@ import { z } from 'zod';
 
 import {
   type Anchor,
+  type Author,
   COLLECTION_ID_PATTERN,
   type CollectionFile,
   MAX_MESSAGE_LENGTH,
@@ -18,6 +19,7 @@ import {
   MIN_VIEWPORT_WIDTH,
   type Position,
   type StorySection,
+  type Thread,
   type ViewportChoice,
   anchoredStoryId,
   authorSchema,
@@ -27,16 +29,20 @@ import {
   createId,
   elementTargetSchema,
   itemNoteSchema,
+  isLocalItem,
+  localStoryIds,
   messageBodySchema,
   positionSchema,
   sectionNameSchema,
   threadStatusSchema,
 } from '../../collection-file';
 import { collectionStoryId } from '../../collection-entry';
+import type { CommentImage } from '../../comment-images';
 import type { UnplacedAnchor } from '../../channel';
 import { parseViewportInput, viewportSize } from '../../viewports';
 import { readingOrder } from '../../collection-page/canvas/canvas-geometry';
 import type { AgentActivity } from '../agent-activity';
+import { imagePath } from '../comment-images';
 import { CollectionStoreError, type CollectionStore } from '../collection-store';
 import {
   arrangementOf,
@@ -98,9 +104,12 @@ Ask the user something about a story or an element: start_thread anchored to the
 Comment on any story, in a collection or not: give the anchor a storyId in place of itemId ({ type: "story", storyId } or { type: "element", storyId, target: { selector } }). Without collectionId the thread goes to the one collection that contains the story, or to the Inbox collection (id "inbox") when none does; a story in several collections needs collectionId. list_threads { storyId } lists one story's threads from every collection.
 
 Work through feedback: list_threads with waitingOn "agent" (open threads whose last message is from the user) → find the code from each thread's location (storyFile, storyId, selector, html, text, role/name, context) → fix it → reply_to_thread to say what changed → resolve_thread when done. waitingOn "user" lists the threads where you are waiting for an answer.
+Images: a message can carry images (a screenshot, a mockup, a sketch), listed under its "images". They are part of what the user asked for, often the design to build, so look at them before you change code. list_threads shows the first few; view_thread_images shows a thread's.
 
 While you change code: call show_presence with the stories you are about to work on (state "working", and a short message such as "Restyling the header"), and again with state "done" when finished. When the work is on one element, give its selector too (a thread's location has one): the user sees you at that element, which matters on a long page, and otherwise at the story's frame. Call it again when you move to another element.
 After you change code that a story in a collection renders, always say what changed, without being asked: the user may not have been watching. Before you finish, call list_uncommented_changes; for each entry leave one short comment, with reply_to_thread when an open thread asked for the change and otherwise with start_thread on the story or element that changed. Say what looks or behaves differently and why, not which lines you edited. Skip changes that are not yours or cannot be seen.
+
+A story can have its own name on the canvas (canvasName, in stories and in thread locations): the user sees that name in place of the Storybook one and may refer to the story by it.
 
 Item ids (itemId) identify a story in one collection; the same story can be in several collections. What you write is marked as written by the agent and appears on an open collection page immediately.`;
 
@@ -239,11 +248,27 @@ export function createColabMcpServer({
   };
   const collectionUrl = (id: string) => `${(baseUrl ?? '').replace(/\/+$/, '')}/?path=/story/${collectionStoryId(id)}`;
   const matchOf = (collectionId: string, threadId: string) => store.threadMatch(collectionId, threadId);
+  const pathOf = (collectionId: string, file: string) => imagePath(store.dir, collectionId, file);
+  /** Images as the agent sees them, each after a line that says which message it is on. */
+  const showImages = async (images: readonly MessageImage[]): Promise<CallToolResult['content']> => {
+    const content: CallToolResult['content'] = [];
+    for (const { collectionId, threadId, replyId, author, file, name } of images) {
+      const image = await store.image(collectionId, file);
+      const where = `${name ? `${JSON.stringify(name)} ` : ''}on thread ${threadId}${replyId ? `, reply ${replyId}` : ''}, from the ${author}`;
+      content.push({
+        type: 'text',
+        text: `Image ${where}${image ? ':' : ` can't be shown: ${pathOf(collectionId, file)} is missing or is not an image.`}`,
+      });
+      if (image) content.push({ type: 'image', data: image.data.toString('base64'), mimeType: image.type });
+    }
+    return content;
+  };
   const contextFor = (index: IndexSnapshot): FormatContext => ({
     lookup: index.lookup,
     indexAvailable: index.available,
     collectionUrl,
     matchOf,
+    imagePath: pathOf,
   });
   const overview = async (collection: CollectionFile, index?: IndexSnapshot) =>
     summarizeOverview(collection, contextFor(index ?? (await readIndex())));
@@ -296,7 +321,9 @@ export function createColabMcpServer({
         throw new ToolInputError(`anchor.target.storyId "${targetStoryId}" does not match anchor.storyId "${storyId}"`);
       }
       if (id !== undefined) {
-        const item = (await store.get({ id })).items.find((candidate) => candidate.storyId === storyId);
+        const item = (await store.get({ id })).items.find(
+          (candidate) => isLocalItem(candidate) && candidate.storyId === storyId,
+        );
         if (!item) {
           throw new ToolInputError(
             `story "${storyId}" is not in collection "${id}"; add it with add_stories, or leave out collectionId to use the collection that contains it or the Inbox`,
@@ -328,10 +355,10 @@ export function createColabMcpServer({
     const storyId = anchoredStoryId(thread.anchor);
     const selector = thread.anchor.type === 'element' ? thread.anchor.target.selector : undefined;
     if (storyId !== undefined) activity?.flash([storyId], 'Commenting', selector);
-    activity?.commented(storyId === undefined ? collection.items.map((item) => item.storyId) : [storyId]);
+    activity?.commented(storyId === undefined ? localStoryIds(collection.items) : [storyId]);
   };
   const threadResult = async (thread: CollectionFile['threads'][number], collection: CollectionFile) => ({
-    ...summarizeThread(thread, collection, (await readIndex()).lookup, matchOf),
+    ...summarizeThread(thread, collection, (await readIndex()).lookup, matchOf, pathOf),
     url: collectionUrl(collection.id),
   });
 
@@ -486,7 +513,7 @@ export function createColabMcpServer({
         const checked = checkStories(input, index, toViewport);
         const current = await store.get({ id });
         const { items, sections } = placeInSections(checked, current.sections);
-        const existing = new Set(current.items.map((item) => item.storyId));
+        const existing = new Set(localStoryIds(current.items));
         const { collection: collection, items: added } = await store.addItems({
           collectionId: id,
           items,
@@ -521,7 +548,7 @@ export function createColabMcpServer({
         const threads = collection.threads.filter((t) => t.anchor.type !== 'collection' && t.anchor.itemId === itemId);
         return {
           ...(await overview(collection)),
-          removed: { itemId: item.id, storyId: item.storyId },
+          removed: { itemId: item.id, storyId: item.storyId, ...(item.refId ? { refId: item.refId } : {}) },
           ...(threads.length ? { threadsAboutRemovedStory: threads.map((t) => t.id) } : {}),
         };
       }),
@@ -741,7 +768,7 @@ export function createColabMcpServer({
     {
       title: 'List threads',
       description:
-        'Lists discussion threads, oldest first, in one collection or in all collections, optionally only those about one story (storyId). Each thread says who started it, who spoke last (lastAuthor) and, when open, who is expected to answer (waitingOn: the other side). Its location says what it is about: for an element, the story id, story file (storyFile), CSS selector relative to the story root, HTML snippet, text, role/name and, for an element in a repeated row or list, context (the text of its row), which is enough to find the code, plus match: whether a collection page or story page found its element (matched; ambiguous with matches = how many elements the selector matches, so the pin is on none of them; missing = no element matches, its role differs, or it is gone or hidden (takes no space); unchecked = no page has looked for the element since Storybook started); for a story, the story id and story file; type "collection" for a thread about the collection as a whole. A missing or ambiguous match means the pin is detached: its target no longer identifies an element (often because its text changed), so find the element in the code before acting on the selector, and say so in a reply; the user can re-pin the thread from the story page. Replies are included.',
+        'Lists discussion threads, oldest first, in one collection or in all collections, optionally only those about one story (storyId). Each thread says who started it, who spoke last (lastAuthor) and, when open, who is expected to answer (waitingOn: the other side). Its location says what it is about: for an element, the story id, story file (storyFile), CSS selector relative to the story root, HTML snippet, text, role/name and, for an element in a repeated row or list, context (the text of its row), which is enough to find the code, plus match: whether a collection page or story page found its element (matched; ambiguous with matches = how many elements the selector matches, so the pin is on none of them; missing = no element matches, its role differs, or it is gone or hidden (takes no space); unchecked = no page has looked for the element since Storybook started); for a story, the story id and story file; type "collection" for a thread about the collection as a whole. A missing or ambiguous match means the pin is detached: its target no longer identifies an element (often because its text changed), so find the element in the code before acting on the selector, and say so in a reply; the user can re-pin the thread from the story page. Replies are included. A message with "images" has pictures from the user, and their files are at each path; the images on open threads are shown after the list, up to four, and view_thread_images shows the rest.',
       inputSchema: {
         collectionId: collectionId.optional().describe('Only this collection. Omit for all collections.'),
         storyId: z
@@ -769,6 +796,7 @@ export function createColabMcpServer({
         const ids = id ? [id] : (await store.list()).collections.map((collection) => collection.id);
         const { lookup } = await readIndex();
         const threads = [];
+        const images: MessageImage[] = [];
         for (const collectionIdToRead of ids) {
           let collection: CollectionFile;
           try {
@@ -784,13 +812,62 @@ export function createColabMcpServer({
             if (author && thread.author !== author) continue;
             if (waitingOn && (thread.status !== 'open' || lastMessage(thread).author === waitingOn)) continue;
             threads.push({
-              ...summarizeThread(thread, collection, lookup, matchOf),
+              ...summarizeThread(thread, collection, lookup, matchOf, pathOf),
               url: collectionUrl(collection.id),
             });
+            if (thread.status === 'open') images.push(...messageImages(thread, collection.id));
           }
         }
         threads.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
-        return { count: threads.length, threads };
+        const shown = images.slice(0, MAX_LISTED_IMAGES);
+        const more = images.length - shown.length;
+        return withContent({ count: threads.length, threads }, [
+          ...(await showImages(shown)),
+          ...(more
+            ? [
+                {
+                  type: 'text' as const,
+                  text: `${more} more ${more === 1 ? 'image is' : 'images are'} on these threads. Look at them with view_thread_images before you act on a thread that has some.`,
+                },
+              ]
+            : []),
+        ]);
+      }),
+  );
+
+  server.registerTool(
+    'view_thread_images',
+    {
+      title: 'View the images in a thread',
+      description: `Shows the images people added to a thread's messages (screenshots, mockups, sketches), each with the message it is on. Use it when list_threads or get_collection lists "images" on a message you have not seen. Up to ${MAX_VIEWED_IMAGES} per call; give replyId, or "first" for the message that started the thread, to see one message's images.`,
+      inputSchema: {
+        collectionId,
+        threadId: threadIdInput,
+        replyId: shortId.optional().describe('Only the images on this reply (replies[].replyId), or "first".'),
+      },
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    ({ collectionId: id, threadId, replyId }) =>
+      run(async () => {
+        const thread = (await store.get({ id })).threads.find((candidate) => candidate.id === threadId);
+        if (!thread) throw new CollectionStoreError('NOT_FOUND', `No thread "${threadId}" in collection "${id}"`);
+        if (replyId !== undefined && replyId !== 'first' && !thread.replies.some((reply) => reply.id === replyId))
+          throw new CollectionStoreError('NOT_FOUND', `No reply "${replyId}" in thread "${threadId}"`);
+        const images = messageImages(thread, id).filter(
+          (image) => replyId === undefined || (image.replyId ?? 'first') === replyId,
+        );
+        const shown = images.slice(0, MAX_VIEWED_IMAGES);
+        const left = images.slice(MAX_VIEWED_IMAGES).map((image) => image.replyId ?? 'first');
+        return withContent(
+          {
+            collectionId: id,
+            threadId,
+            count: images.length,
+            shown: shown.length,
+            ...(left.length ? { notShownReplyIds: [...new Set(left)] } : {}),
+          },
+          await showImages(shown),
+        );
       }),
   );
 
@@ -1082,9 +1159,10 @@ function resolveAnchor(input: AnchorInput, collection: CollectionFile, lookup: S
  */
 function anchorOnStory(
   input: StoryAnchorInput,
-  item: { id: string; storyId: string },
+  item: { id: string; storyId: string; refId?: string },
   lookup: StoryLookup,
 ): StoryAnchor {
+  if (!isLocalItem(item)) throw new ToolInputError('Comments on composed stories are unavailable');
   if (input.storyId !== undefined && input.storyId !== item.storyId) {
     throw new ToolInputError(
       `anchor.storyId "${input.storyId}" does not match item "${item.id}", which shows "${item.storyId}"`,
@@ -1140,10 +1218,45 @@ function findItem(collection: CollectionFile, itemId: string) {
   return item;
 }
 
+/** Images `list_threads` shows itself: enough for a few threads, without filling the agent's context. */
+const MAX_LISTED_IMAGES = 4;
+const MAX_VIEWED_IMAGES = 8;
+
+interface MessageImage extends CommentImage {
+  collectionId: string;
+  threadId: string;
+  /** Absent for the message that started the thread. */
+  replyId?: string;
+  author: Author;
+}
+
+function messageImages(thread: Thread, collectionId: string): MessageImage[] {
+  return [thread, ...thread.replies].flatMap((message) =>
+    (message.images ?? []).map((image) => ({
+      ...image,
+      collectionId,
+      threadId: thread.id,
+      ...(message === thread ? {} : { replyId: message.id }),
+      author: message.author,
+    })),
+  );
+}
+
+/** A tool's value with more to show after it. */
+class WithContent {
+  constructor(
+    readonly value: unknown,
+    readonly content: CallToolResult['content'],
+  ) {}
+}
+const withContent = (value: unknown, content: CallToolResult['content']) => new WithContent(value, content);
+
 /** Runs a tool body; returns its value as compact JSON, or a readable error the agent can act on. */
 async function run(body: () => Promise<unknown>): Promise<CallToolResult> {
   try {
     const value = await body();
+    if (value instanceof WithContent)
+      return { content: [{ type: 'text', text: JSON.stringify(value.value) }, ...value.content] };
     return { content: [{ type: 'text', text: JSON.stringify(value) }] };
   } catch (error) {
     let text: string;

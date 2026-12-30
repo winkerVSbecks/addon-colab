@@ -70,9 +70,10 @@ export function installFrameSelection(api: FrameSelectionApi, channel: ChannelLi
     };
     channel.emit(FRAME_SELECTION, answer);
   };
-  const onOpen = ({ collectionId, itemId, storyId }: OpenFromCollection) => {
+  const onOpen = ({ collectionId, itemId, storyId, refId }: OpenFromCollection) => {
     setReturn({ collectionId, itemId });
-    api.selectStory(storyId);
+    if (refId) api.selectStory(storyId, undefined, { ref: refId });
+    else api.selectStory(storyId);
   };
 
   channel.on(FRAME_SELECTED, onSelected);

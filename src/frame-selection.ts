@@ -42,6 +42,7 @@ export interface FrameSelectionAnswer extends FrameSelection {
 export interface OpenFromCollection extends FrameSelection {
   /** The story to open. */
   storyId: string;
+  refId?: string;
 }
 
 /** A query parameter value as an item id: a non-empty string, else `null`. */

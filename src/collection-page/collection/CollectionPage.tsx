@@ -43,7 +43,7 @@
  * selected story is outlined and its header controls stay shown (otherwise they show only on hover or
  * focus). Delete removes only single selections. The last member is in the manager's URL
  * (`frame`), so it can be linked and comes back on reload. A double click on a title, or a frame's
- * Open button, opens the story in Storybook; the manager then offers "Back to <collection>".
+ * Open story action, opens the story in Storybook; the manager then offers "Back to <collection>".
  *
  * Stories are added by dragging them from Storybook's sidebar onto the canvas (they land where they
  * are dropped) or with "Add to collection" in the manager toolbar, and removed from a frame's header
@@ -72,7 +72,7 @@ import { styled, useTheme } from 'storybook/theming/emotion';
 
 import { CHROME_HIDDEN_ATTRIBUTE, COLLECTION_CHROME } from '../../chrome-shortcut';
 import { useCanvasGuide } from '../../guidance/use-canvas-guide';
-import { STORY_DRAG_EVENT, STORY_DRAG_TYPE } from '../../constants';
+import { STORY_DRAG_EVENT, STORY_DRAG_TYPE, readStoryDrop } from '../../constants';
 import {
   DEFAULT_VIEWPORT_OPTIONS,
   type ViewportOption,
@@ -85,17 +85,22 @@ import {
   type CollectionFile,
   type Position,
   type SectionChange,
+  type StoryIdentity,
   type StoryItem,
   type StorySection,
   type Thread,
   type ViewportChoice,
   arrangeCollection,
   createId,
+  isLocalItem,
+  itemStoryKey,
+  localStoryIds,
   samePosition,
   removeStoryItem,
   setCollectionViewport,
   clearStoryItemViewports,
   setStoryItemHeight,
+  setStoryItemName,
   setStoryItemPositions,
   setStoryItemViewport,
   setStorySections,
@@ -154,12 +159,13 @@ import { PageNotice, type PageNoticeContent } from './PageNotice';
 import { type FrameCommentActions, FrameComments, ThreadCount } from '../comments/FrameComments';
 import { RepinHint, ThreadSidebar, detachedNote, threadAbout } from '../comments/ThreadSidebar';
 import { PinDiscussion } from '../comments/ThreadRow';
+import { ImagesIn } from '../comments/message-images';
 import { RepinPrompt } from '../comments/RepinPrompt';
 import { setThreadListShown, useThreadListShown } from '../comments/thread-list-setting';
 import type { OpenThreadDetail } from '../../guidance/tour';
 import { replyDraftsFor } from '../comments/reply-drafts';
 import { openThreadOrder, stepThread } from '../comments/thread-list';
-import { type Draft, isTyping, useCommentModeKeys, useThreads } from '../comments/use-threads';
+import { type Draft, hasContent, isTyping, useCommentModeKeys, useThreads } from '../comments/use-threads';
 import { isCollectionParked, onCollectionShown, useParked } from '../parked';
 import { agentAnnouncement } from '../frame/agent-announcement';
 import { AgentPresenceBadge, StoryIframe } from '../frame/AgentPresenceBadge';
@@ -420,6 +426,16 @@ const Announcer = styled.div({
   border: 0,
 });
 
+/** What a story is called on the canvas: the name it was given there, else its Storybook label. */
+const itemLabel = (item: StoryItem) => item.name ?? storyFrameTitles(item).short;
+
+/** The label of a story known only by its id: its canvas name when it has one place here, else its Storybook label. */
+function storyLabel(items: readonly StoryItem[], storyId: string): string | undefined {
+  const placed = items.filter((item) => isLocalItem(item) && item.storyId === storyId);
+  if (!placed.length) return undefined;
+  return placed.length === 1 ? itemLabel(placed[0]!) : storyFrameTitles({ storyId }).short;
+}
+
 /**
  * Tells screen readers what the agent is doing, once each time that changes. Its own live region, so it never
  * replaces what the page says about the person's own actions.
@@ -437,9 +453,7 @@ function AgentAnnouncer({
     const last = before.current;
     before.current = presence;
     if (last === presence) return;
-    const news = agentAnnouncement(last, presence, (storyId) =>
-      items.some((item) => item.storyId === storyId) ? storyFrameTitles(storyId).short : undefined,
-    );
+    const news = agentAnnouncement(last, presence, (storyId) => storyLabel(items, storyId));
     // Emptied once the agent is gone, so the same work is said again next time.
     if (news || !presence.size) setText(news ?? '');
   }, [presence, items]);
@@ -541,6 +555,7 @@ const send = requestCollection as (channel: ChannelLike, op: string, args: unkno
 
 /** What items call back with; one stable object, so items only re-render when their own props change. */
 interface ItemActions {
+  rename: (item: StoryItem, name: string | null) => void;
   remove: (item: StoryItem) => void;
   setLive: (itemId: string, live: boolean) => void;
   setViewport: (itemId: string, viewport: ViewportChoice | null) => void;
@@ -675,8 +690,7 @@ const CollectionItem = memo(function CollectionItem({
   readOnly,
   presence,
 }: CollectionItemProps) {
-  const titles = storyFrameTitles(item.storyId);
-  const title = titles.full;
+  const title = item.name ?? storyFrameTitles(item).full;
   const openCount = threads?.filter((thread) => thread.status === 'open').length ?? 0;
   const ref = useRef<HTMLDivElement>(null);
   // The width the width handle is showing while it is dragged or stepped.
@@ -732,8 +746,9 @@ const CollectionItem = memo(function CollectionItem({
       data-tight-below={below === 0 ? '' : undefined}
       data-tight-corner={corner === 0 ? '' : undefined}
       data-colab-item={item.id}
-      data-colab-has-draft={draft?.text.trim() ? '' : undefined}
+      data-colab-has-draft={hasContent(draft) ? '' : undefined}
       data-colab-item-story={item.storyId}
+      data-colab-item-ref={item.refId}
       data-moving={moving ? '' : undefined}
       data-read-only={readOnly ? '' : undefined}
       data-colab-agent={presence ? '' : undefined}
@@ -808,6 +823,7 @@ const CollectionItem = memo(function CollectionItem({
     >
       <StoryFrame
         itemId={item.id}
+        refId={item.refId}
         storyId={item.storyId}
         width={previewWidth ?? width}
         height={previewHeight ?? item.height}
@@ -832,7 +848,7 @@ const CollectionItem = memo(function CollectionItem({
             <FrameComments
               itemId={item.id}
               storyId={item.storyId}
-              storyName={titles.short}
+              storyName={itemLabel(item)}
               parked={parked}
               still={frame.still}
               renderKey={frame.renderKey}
@@ -903,6 +919,8 @@ const CollectionItem = memo(function CollectionItem({
         note={item.note}
         live={live}
         onLiveChange={(next) => actions.current?.setLive(item.id, next)}
+        name={item.name}
+        onRename={readOnly ? undefined : (name) => actions.current?.rename(item, name)}
         onRemove={readOnly ? undefined : () => actions.current?.remove(item)}
         onOpenStory={() => actions.current?.openStory(item)}
         onSelect={() => actions.current?.select(item.id)}
@@ -1139,7 +1157,7 @@ function LoadedPage({
   const frameGlobals = useMemo(() => frameGlobalsParam(globals), [globals]);
   const viewportMap = viewports?.options;
   const options = useMemo(() => (viewportMap ? viewportOptions(viewportMap) : DEFAULT_VIEWPORT_OPTIONS), [viewportMap]);
-  const storyIds = useMemo(() => items.map((item) => item.storyId), [items]);
+  const storyIds = useMemo(() => localStoryIds(items), [items]);
   const agentPresence = useAgentPresence(channel, !readOnly);
   const own = useStoryViewports(storyIds, viewports?.initialGlobal);
   // Canvas: widths tried with the width handle, in this tab only.
@@ -1179,7 +1197,7 @@ function LoadedPage({
   const frames = useMemo(() => {
     const next = new Map<string, ItemViewport>();
     const context = { own, collection: collectionChoice, options };
-    const fromStoryFile = items.filter((item) => own.get(item.storyId)).length;
+    const fromStoryFile = items.filter((item) => isLocalItem(item) && own.get(item.storyId)).length;
     // Stories at the same viewport share the answer.
     const everywhere = new Map<string, boolean>();
     const autoEverywhere = rendersEverywhere(null, items, context);
@@ -1205,7 +1223,7 @@ function LoadedPage({
   function frameFor(
     item: StoryItem,
   ): Omit<ItemViewport, 'applyLabel' | 'appliedEverywhere' | 'autoEverywhere' | 'fromStoryFile'> {
-    const story = own.get(item.storyId);
+    const story = isLocalItem(item) ? own.get(item.storyId) : null;
     const resolved = resolveStoryViewport({
       item: item.viewport,
       story: story ?? undefined,
@@ -1213,10 +1231,10 @@ function LoadedPage({
       options,
     });
     const fallback = resolveStoryViewport({ story: story ?? undefined, collection: collectionChoice, options });
-    const sizeKey = frameSizeKey(collection.id, item.id, item.storyId);
+    const sizeKey = frameSizeKey(collection.id, item.id, itemStoryKey(item));
     const width = resolved.width ?? STORY_WIDTH;
     const path = storyFrameUrl(item.storyId, { viewport: resolved.global, globals: frameGlobals });
-    const signed = overviewFrame(path, width);
+    const signed = isLocalItem(item) ? overviewFrame(path, width) : undefined;
     // Never persist user globals. A signed render carries its own intrinsic
     // geometry across all collections. Ordinary hints are per item + viewport.
     const hintKey = frameGlobals ? undefined : sizeKey + JSON.stringify([width, resolved.global]);
@@ -1361,7 +1379,7 @@ function LoadedPage({
   useEffect(() => history.current.clear(), [collection.id]);
   const titleOf = (itemId: string) => {
     const item = byId.get(itemId)?.item;
-    return item ? storyFrameTitles(item.storyId).short : 'story';
+    return item ? itemLabel(item) : 'story';
   };
   const layoutNow = (): Layout => ({
     collection: {
@@ -1558,8 +1576,8 @@ function LoadedPage({
     else if (changes.size > 0) void savePositions(changes, { fromReflow: true });
   });
 
-  const dropStory = async (storyId: string, client: Point) => {
-    if (isCollectionStoryId(storyId)) {
+  const dropStory = async (story: StoryIdentity, client: Point) => {
+    if (isCollectionStoryId(story.storyId)) {
       setNotice({ tone: 'error', message: "A collection can't be added to a collection. Drag a story instead." });
       return;
     }
@@ -1571,7 +1589,7 @@ function LoadedPage({
     try {
       await requestCollection(channel, 'addItems', {
         collectionId: collection.id,
-        items: [{ storyId, position, ...(sectionId ? { sectionId } : {}) }],
+        items: [{ ...story, position, ...(sectionId ? { sectionId } : {}) }],
       });
     } catch (error) {
       fail("Couldn't add the story", error);
@@ -1847,8 +1865,15 @@ function LoadedPage({
 
   const actions = useRef<ItemActions | null>(null);
   actions.current = {
+    rename: (item, name) => {
+      if ((item.name ?? null) === name) return;
+      apply((current) => setStoryItemName(current, item.id, name));
+      requestCollection(channel, 'setItemName', { collectionId: collection.id, itemId: item.id, name }).catch((error) =>
+        fail("Couldn't rename the story", error),
+      );
+    },
     remove: (item) => {
-      const title = storyFrameTitles(item.storyId).short;
+      const title = itemLabel(item);
       apply((current) => removeStoryItem(current, item.id).collection);
       const collectionId = collection.id;
       requestCollection(channel, 'removeItem', { collectionId, itemId: item.id }).then(
@@ -1905,7 +1930,12 @@ function LoadedPage({
       );
     },
     openStory: (item) => {
-      const open: OpenFromCollection = { collectionId: collection.id, itemId: item.id, storyId: item.storyId };
+      const open: OpenFromCollection = {
+        collectionId: collection.id,
+        itemId: item.id,
+        storyId: item.storyId,
+        refId: item.refId,
+      };
       channel.emit(OPEN_FROM_COLLECTION, open);
     },
     select: (itemId, toggle) => {
@@ -1918,7 +1948,7 @@ function LoadedPage({
       const item = itemId ? byId.get(itemId)?.item : undefined;
       if (item) {
         const keys = readOnly ? 'Escape deselects' : 'Delete removes it, Escape deselects';
-        setAnnouncement(`${storyFrameTitles(item.storyId).short} selected. ${keys}`);
+        setAnnouncement(`${itemLabel(item)} selected. ${keys}`);
       }
     },
     pressHeader: (itemId, event) => {
@@ -1954,7 +1984,7 @@ function LoadedPage({
       void savePositions(new Map([[itemId, next]]), {
         undo: { label: `Move ${titleOf(itemId)}`, merge: `nudge:${itemId}` },
       });
-      setAnnouncement(`${storyFrameTitles(item.storyId).short} moved to x ${next.x}, y ${next.y}`);
+      setAnnouncement(`${itemLabel(item)} moved to x ${next.x}, y ${next.y}`);
       // Keep it in view (the canvas pans; the page never scrolls), once it has been drawn there.
       requestAnimationFrame(() => {
         const element = pageRef.current?.querySelector(`[data-colab-item="${CSS.escape(itemId)}"]`);
@@ -2043,8 +2073,8 @@ function LoadedPage({
       if (latest.current.readOnly || !carries(event, STORY_DRAG_TYPE)) return;
       event.preventDefault();
       reset();
-      const storyId = event.dataTransfer!.getData(STORY_DRAG_TYPE).trim();
-      if (storyId) void latest.current.dropStory(storyId, { x: event.clientX, y: event.clientY });
+      const story = readStoryDrop(event.dataTransfer!);
+      if (story) void latest.current.dropStory(story, { x: event.clientX, y: event.clientY });
     };
 
     page.addEventListener('dragover', onDragOver);
@@ -2139,7 +2169,8 @@ function LoadedPage({
     },
     pressPreview: (id, toggle, inspect, frozen) => {
       actions.current?.select(id, toggle);
-      if (inspect) {
+      const item = byId.get(id)?.item;
+      if (inspect && item && isLocalItem(item)) {
         // The explicit I shortcut can inspect an already interactive Auto frame
         // without replacing its document or running an authored play function.
         const alreadyLive = storyFor(id)?.querySelector('[data-story-frame-live]');
@@ -2400,7 +2431,7 @@ function LoadedPage({
         reveal={openItem === id && reveal?.id === openId ? reveal.n : null}
         commentActions={commentActions}
         readOnly={readOnly}
-        presence={agentPresence.get(item.storyId)}
+        presence={isLocalItem(item) ? agentPresence.get(item.storyId) : undefined}
       />
     );
   };
@@ -2518,51 +2549,53 @@ function LoadedPage({
           {domOrder.map(renderItem)}
           <SnapGuides guides={drag ? drag.guides : resizeGuides} />
         </CanvasSurface>
-        {showList && (
-          <ThreadSidebar
-            navigation={threadNavigation}
-            drafts={replyDrafts}
-            pin={threadPin}
-            threads={threadState.threads}
-            items={items}
-            openId={openId}
-            onJump={threadState.jump}
-            onClose={() => threadState.open(null)}
-            onReply={threadState.reply}
-            onResolve={threadState.resolve}
-            onReopen={threadState.reopen}
-            readOnly={readOnly}
-            matches={threadState.matches}
-            onRepin={threadState.repin}
-            repinning={threadState.repinning}
-            onCancelRepin={threadState.cancelRepin}
-            onCollapse={() => showThreadList(false)}
-          />
-        )}
-        {!showList && threadState.repinning && <RepinHint floating onCancel={threadState.cancelRepin} />}
-        {!showList && openThread && threadPin?.dataset.colabPin === openThread.id && !threadState.repinning && (
-          <PinDiscussion
-            key={openThread.id}
-            thread={openThread}
-            about={threadAbout(openThread, items)}
-            pin={threadPin}
-            extra={
-              !readOnly &&
-              openThread.status === 'open' &&
-              openThread.anchor.type === 'element' &&
-              detachedNote(threadState.matches.get(openThread.id)) && (
-                <RepinPrompt onRepin={() => threadState.repin(openThread.id)} />
-              )
-            }
-            readOnly={readOnly}
-            drafts={replyDrafts}
-            onReply={threadState.reply}
-            onStatus={() =>
-              (openThread.status === 'resolved' ? threadState.reopen : threadState.resolve)(openThread.id)
-            }
-            onClose={() => threadState.open(null)}
-          />
-        )}
+        <ImagesIn collectionId={collection.id}>
+          {showList && (
+            <ThreadSidebar
+              navigation={threadNavigation}
+              drafts={replyDrafts}
+              pin={threadPin}
+              threads={threadState.threads}
+              items={items}
+              openId={openId}
+              onJump={threadState.jump}
+              onClose={() => threadState.open(null)}
+              onReply={threadState.reply}
+              onResolve={threadState.resolve}
+              onReopen={threadState.reopen}
+              readOnly={readOnly}
+              matches={threadState.matches}
+              onRepin={threadState.repin}
+              repinning={threadState.repinning}
+              onCancelRepin={threadState.cancelRepin}
+              onCollapse={() => showThreadList(false)}
+            />
+          )}
+          {!showList && threadState.repinning && <RepinHint floating onCancel={threadState.cancelRepin} />}
+          {!showList && openThread && threadPin?.dataset.colabPin === openThread.id && !threadState.repinning && (
+            <PinDiscussion
+              key={openThread.id}
+              thread={openThread}
+              about={threadAbout(openThread, items)}
+              pin={threadPin}
+              extra={
+                !readOnly &&
+                openThread.status === 'open' &&
+                openThread.anchor.type === 'element' &&
+                detachedNote(threadState.matches.get(openThread.id)) && (
+                  <RepinPrompt onRepin={() => threadState.repin(openThread.id)} />
+                )
+              }
+              readOnly={readOnly}
+              drafts={replyDrafts}
+              onReply={threadState.reply}
+              onStatus={() =>
+                (openThread.status === 'resolved' ? threadState.reopen : threadState.resolve)(openThread.id)
+              }
+              onClose={() => threadState.open(null)}
+            />
+          )}
+        </ImagesIn>
       </Main>
       <PageNotice notice={notice} onDismiss={dismissNotice} />
       <Announcer aria-live="polite" data-colab-announcer="">

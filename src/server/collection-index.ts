@@ -15,7 +15,7 @@
  * A static build (`storybook build`) publishes collections read-only, unless the addon option
  * `publishCollections` is `false`: valid collection files are indexed (invalid ones are left out), and
  * each stub carries its collection (`colabPublishedCollection`), read from the file at build time, so the
- * page needs no collection server. Published entries have Chromatic snapshots disabled.
+ * page needs no collection server. The images in its comments are copied beside it. Published entries have Chromatic snapshots disabled.
  */
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { readFile, readdir } from 'node:fs/promises';
@@ -25,6 +25,7 @@ import type { Indexer, StoriesEntry, StoryIndexInput } from 'storybook/internal/
 import type { Plugin, ViteDevServer } from 'vite';
 
 import { type CollectionFile, parseCollectionFile } from '../collection-file';
+import { IMAGES_PATH } from '../comment-images';
 import {
   COLLECTION_PARAMETER,
   COLLECTION_PUBLISHED_PARAMETER,
@@ -37,6 +38,7 @@ import {
   collectionNameKey,
   isCollectionStoryId,
 } from '../collection-entry';
+import { collectionImages, imagePath } from './comment-images';
 
 const FILE_SUFFIX = '.json';
 
@@ -347,6 +349,15 @@ export function collectionVitePlugin(
       if (!isCollectionFile(id)) return null;
       const fileName = id.split('?')[0] ?? id;
       const published = publish ? readPublishedCollection(fileName) : undefined;
+      // Where the dev server serves them too, so the page asks for the same URL in both.
+      for (const file of published ? collectionImages(published) : []) {
+        try {
+          const source = readFileSync(imagePath(dir, published!.id, file));
+          this.emitFile({ type: 'asset', fileName: `${IMAGES_PATH}/${published!.id}/${file}`, source });
+        } catch {
+          console.warn(`[addon-colab] ${imagePath(dir, published!.id, file)} is missing; its comment shows without it`);
+        }
+      }
       return { code: collectionCsfStub(collectionFileId(fileName), published, collectionA11y), map: null };
     },
     // Store writes must not re-import the module (that would remount the page), and a deleted file

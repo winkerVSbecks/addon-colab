@@ -5,6 +5,7 @@
  * snippet, text, role/name) and says who spoke last. Pure functions; no Node or Storybook imports.
  */
 import { isCollectionEntry } from '../../collection-entry';
+import { isLocalItem } from '../../collection-file';
 import type {
   Anchor,
   Author,
@@ -55,6 +56,7 @@ export interface FormatContext {
   collectionUrl: (collectionId: string) => string;
   /** What a collection page last reported an element thread's target matched (`CollectionStore.threadMatch`). */
   matchOf?: MatchLookup;
+  imagePath?: ImagePath;
 }
 
 export type MatchLookup = (collectionId: string, threadId: string) => ThreadMatch | undefined;
@@ -69,6 +71,7 @@ export type MatchLookup = (collectionId: string, threadId: string) => ThreadMatc
 export type PinMatch = ThreadMatch | { state: 'unchecked' };
 
 interface StorySummary {
+  refId?: string;
   itemId: string;
   storyId: string;
   /** From the story index; absent when the story is not in it. */
@@ -77,6 +80,8 @@ interface StorySummary {
   storyFile?: string;
   /** True when the story index was read and no longer has this story. */
   missing?: true;
+  /** What the story is called on the canvas, when someone renamed it there. */
+  canvasName?: string;
   note?: string;
   /** This story's own viewport choice in the collection (set_story_viewport): a viewport name or a width in px. */
   viewport?: string | number;
@@ -100,6 +105,8 @@ export type ThreadLocation =
       itemId: string;
       /** False when the story was removed from the collection; the target still identifies the element. */
       inCollection: boolean;
+      /** What the story is called on the canvas, when someone renamed it there. */
+      canvasName?: string;
       storyId: string;
       title: string;
       storyFile: string;
@@ -116,6 +123,8 @@ export type ThreadLocation =
       type: 'story';
       itemId: string;
       inCollection: boolean;
+      /** What the story is called on the canvas, when someone renamed it there. */
+      canvasName?: string;
       storyId: string;
       title?: string;
       storyFile?: string;
@@ -140,8 +149,20 @@ export interface ThreadSummary {
   /** For an open thread, who is expected to answer next: the other side from `lastAuthor`. */
   waitingOn?: Author;
   location: ThreadLocation;
-  replies: { replyId: string; author: Author; body: string; createdAt: string }[];
+  images?: ImageSummary[];
+  replies: { replyId: string; author: Author; body: string; images?: ImageSummary[]; createdAt: string }[];
 }
+
+/** An image on a message. `path` is the file on the dev server's machine. */
+export interface ImageSummary {
+  path: string;
+  width: number;
+  height: number;
+  name?: string;
+}
+
+/** Where an image's file is. */
+export type ImagePath = (collectionId: string, file: string) => string;
 
 /** What every collection tool returns: the collection, its link and its stories in order. */
 interface CollectionOverview {
@@ -172,13 +193,20 @@ interface CollectionDetails extends CollectionOverview {
 const inCollection = (collection: CollectionFile, itemId: string) =>
   collection.items.some((item) => item.id === itemId);
 
+function canvasName(collection: CollectionFile, itemId: string): { canvasName?: string } {
+  const name = collection.items.find((item) => item.id === itemId)?.name;
+  return name ? { canvasName: name } : {};
+}
+
 function summarizeStory(item: CollectionFile['items'][number], context: FormatContext): StorySummary {
-  const story = context.lookup(item.storyId);
+  const story = isLocalItem(item) ? context.lookup(item.storyId) : undefined;
   return {
     itemId: item.id,
     storyId: item.storyId,
+    ...(item.refId ? { refId: item.refId } : {}),
     ...(story ? { title: story.title, storyName: story.name, storyFile: story.importPath } : {}),
-    ...(!story && context.indexAvailable !== false ? { missing: true as const } : {}),
+    ...(isLocalItem(item) && !story && context.indexAvailable !== false ? { missing: true as const } : {}),
+    ...(item.name ? { canvasName: item.name } : {}),
     ...(item.note ? { note: item.note } : {}),
     ...(item.viewport ? { viewport: viewportValue(item.viewport) } : {}),
     ...(item.position ? { position: { x: item.position.x, y: item.position.y } } : {}),
@@ -211,6 +239,7 @@ export function describeAnchor(
         type: 'element',
         itemId: anchor.itemId,
         inCollection: inCollection(collection, anchor.itemId),
+        ...canvasName(collection, anchor.itemId),
         storyId: target.storyId,
         title: target.title,
         storyFile: target.importPath,
@@ -229,6 +258,7 @@ export function describeAnchor(
         type: 'story',
         itemId: anchor.itemId,
         inCollection: inCollection(collection, anchor.itemId),
+        ...canvasName(collection, anchor.itemId),
         storyId: anchor.storyId,
         ...(story ? { title: story.title, storyFile: story.importPath } : {}),
         ...(anchor.x !== undefined && anchor.y !== undefined ? { offset: { x: anchor.x, y: anchor.y } } : {}),
@@ -250,14 +280,22 @@ export function summarizeThread(
   collection: CollectionFile,
   lookup: StoryLookup,
   matchOf?: MatchLookup,
+  imagePath: ImagePath = (_, file) => file,
 ): ThreadSummary {
   const last = lastMessage(thread);
+  const images = (message: Pick<Thread, 'images'>) =>
+    message.images
+      ? {
+          images: message.images.map(({ file, ...facts }) => ({ path: imagePath(collection.id, file), ...facts })),
+        }
+      : {};
   return {
     collectionId: collection.id,
     threadId: thread.id,
     status: thread.status,
     author: thread.author,
     body: thread.body,
+    ...images(thread),
     createdAt: thread.createdAt,
     ...(thread.resolvedAt ? { resolvedAt: thread.resolvedAt } : {}),
     lastAuthor: last.author,
@@ -268,6 +306,7 @@ export function summarizeThread(
       replyId: reply.id,
       author: reply.author,
       body: reply.body,
+      ...images(reply),
       createdAt: reply.createdAt,
     })),
   };
@@ -304,6 +343,8 @@ export function summarizeCollection(collection: CollectionFile, context: FormatC
     ...overview,
     createdAt: collection.createdAt,
     updatedAt,
-    threads: collection.threads.map((thread) => summarizeThread(thread, collection, context.lookup, context.matchOf)),
+    threads: collection.threads.map((thread) =>
+      summarizeThread(thread, collection, context.lookup, context.matchOf, context.imagePath),
+    ),
   };
 }

@@ -4,8 +4,15 @@ All notable changes to `storybook-addon-colab` are recorded here. The format fol
 
 ## [Unreleased]
 
+### Added
+
+- **Images in comments.** Add up to four images to a comment or a reply with the image button, by pasting or by dropping them. They show in the thread, and your agent gets them when it reads it (`list_threads`, and a new tool, `view_thread_images`). They are files in an `images` folder beside your collections: commit it with them. Deployed Storybooks include them. See [Images in comments](https://github.com/winkerVSbecks/addon-colab#images-in-comments).
+- **Rename a story on the canvas.** **… → Rename** in a story's header gives that copy its own name, without changing it in Storybook. Comments use the name too, and agents see it as `canvasName`. ([#125](https://github.com/winkerVSbecks/addon-colab/pull/125))
+- **Add stories from composed Storybooks.** Drag a story from one of your Storybook's `refs` onto a collection, or use **Add to collection**. It runs live in its own frame. Comments, Pause and element inspection aren't available on these stories. See [Composed Storybooks](https://github.com/winkerVSbecks/addon-colab#composed-storybooks). ([#132](https://github.com/winkerVSbecks/addon-colab/pull/132))
+
 ### Changed
 
+- **Open and remove a story from its … menu.** They replace the buttons in the story's header. ([#125](https://github.com/winkerVSbecks/addon-colab/pull/125))
 - **The agent can control the canvas without a flag.** `colab-guide` now works in any Storybook dev server that listens on `127.0.0.1` only, which is Storybook's default: `COLAB_GUIDANCE=1` and `--host 127.0.0.1` are no longer needed, and `COLAB_GUIDANCE` is ignored. The protections are the same: only programs run by your OS account from the project's directory can use it, only a tab at `http://127.0.0.1:<port>/` is guided, and it is never part of a static build. macOS and Linux only, as before. See [Guide the visible local Storybook](https://github.com/winkerVSbecks/addon-colab#guide-the-visible-local-storybook).
 
 ### Fixed
