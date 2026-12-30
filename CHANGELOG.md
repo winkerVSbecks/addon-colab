@@ -4,28 +4,30 @@ All notable changes to `storybook-addon-colab` are recorded here. The format fol
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-30
+
 ### Added
 
 - **Comments go straight to the agent.** Press <kbd>Enter</kbd> and a listening agent gets your comment at once. Threads show **Sent**, then **Picked up**, and the sidebar says whether an agent is listening. Claude Code can listen in the background with the new `colab-wait` hook command; other agents wait with the new `wait_for_comments` tool. See [Send comments straight to the agent](https://github.com/winkerVSbecks/addon-colab#send-comments-straight-to-the-agent). ([#129](https://github.com/winkerVSbecks/addon-colab/pull/129))
 - **Batch.** Hold comments back while you review, then send them to the agent together. ([#129](https://github.com/winkerVSbecks/addon-colab/pull/129))
-- **Images in comments.** Add up to four images to a comment or a reply with the image button, by pasting or by dropping them. They show in the thread, and your agent gets them when it reads it (`list_threads`, and a new tool, `view_thread_images`). They are files in an `images` folder beside your collections: commit it with them. Deployed Storybooks include them. See [Images in comments](https://github.com/winkerVSbecks/addon-colab#images-in-comments).
+- **Images in comments.** Add up to four images to a comment or a reply with the image button, by pasting or by dropping them. They show in the thread, and your agent gets them when it reads it (`list_threads`, and a new tool, `view_thread_images`). They are files in an `images` folder beside your collections: commit it with them. Deployed Storybooks include them. See [Images in comments](https://github.com/winkerVSbecks/addon-colab#images-in-comments). ([#128](https://github.com/winkerVSbecks/addon-colab/pull/128))
 - **Rename a story on the canvas.** **… → Rename** in a story's header gives that copy its own name, without changing it in Storybook. Comments use the name too, and agents see it as `canvasName`. ([#125](https://github.com/winkerVSbecks/addon-colab/pull/125))
-- **Edit and delete your comments.** Point at one of your messages in an open thread for its buttons, on the canvas and in a story page's **Comments** tab. A changed message says "(edited)". Deleting the first comment deletes its thread, and asks first. Agent messages can't be changed or deleted.
-- **Link to a comment, a frame or a section.** **Copy link** is on an open thread, in a story's title bar and next to a section's name. Paste the link in a comment and it reads as what it points to, such as a story's name or the start of the comment, and opens it in place. The same link works in the address bar, a chat or a pull request. Links to stories and docs pages work too, and links to other sites open in a new tab.
-- **Add stories from composed Storybooks.** Drag a story from one of your Storybook's `refs` onto a collection, or use **Add to collection**. It runs live in its own frame. Comments, Pause and element inspection aren't available on these stories. See [Composed Storybooks](https://github.com/winkerVSbecks/addon-colab#composed-storybooks). ([#132](https://github.com/winkerVSbecks/addon-colab/pull/132))
+- **Edit and delete your comments.** Point at one of your messages in an open thread for its buttons, on the canvas and in a story page's **Comments** tab. A changed message says "(edited)". Deleting the first comment deletes its thread, and asks first. Agent messages can't be changed or deleted. ([#131](https://github.com/winkerVSbecks/addon-colab/pull/131))
+- **Link to a comment, a frame or a section.** **Copy link** is on an open thread, in a story's title bar and next to a section's name. Paste the link in a comment and it reads as what it points to, such as a story's name or the start of the comment, and opens it in place. The same link works in the address bar, a chat or a pull request. Links to stories and docs pages work too, and links to other sites open in a new tab. ([#131](https://github.com/winkerVSbecks/addon-colab/pull/131))
+- **Add stories from composed Storybooks.** Drag a story from one of your Storybook's `refs` onto a collection, or use **Add to collection**. It runs live in its own frame. Comments, Pause and element inspection aren't available on these stories. See [Composed Storybooks](https://github.com/winkerVSbecks/addon-colab#composed-storybooks). ([#133](https://github.com/winkerVSbecks/addon-colab/pull/133))
 
 ### Changed
 
 - **Open and remove a story from its … menu.** They replace the buttons in the story's header. ([#125](https://github.com/winkerVSbecks/addon-colab/pull/125))
-- **An open thread keeps clear of its element.** Its box goes beside, below or above the element the thread is about instead of over it. When the element is too large for that, the box goes where it covers the least text and controls.
-- **Move an open thread.** Drag it by its header, or use the arrow keys on its grip. It stays where you put it while you pan and zoom. Double-click the header, or press <kbd>Enter</kbd> on the grip, to put it back.
-- **One highlight at a time in a tour.** The tour's highlight marks the element on its own, without a second outline from its pin or its frame.
-- **The agent can control the canvas without a flag.** `colab-guide` now works in any Storybook dev server that listens on `127.0.0.1` only, which is Storybook's default: `COLAB_GUIDANCE=1` and `--host 127.0.0.1` are no longer needed, and `COLAB_GUIDANCE` is ignored. The protections are the same: only programs run by your OS account from the project's directory can use it, only a tab at `http://127.0.0.1:<port>/` is guided, and it is never part of a static build. macOS and Linux only, as before. See [Guide the visible local Storybook](https://github.com/winkerVSbecks/addon-colab#guide-the-visible-local-storybook).
+- **An open thread keeps clear of its element.** Its box goes beside, below or above the element the thread is about instead of over it. When the element is too large for that, the box goes where it covers the least text and controls. ([#131](https://github.com/winkerVSbecks/addon-colab/pull/131))
+- **Move an open thread.** Drag it by its header, or use the arrow keys on its grip. It stays where you put it while you pan and zoom. Double-click the header, or press <kbd>Enter</kbd> on the grip, to put it back. ([#131](https://github.com/winkerVSbecks/addon-colab/pull/131))
+- **One highlight at a time in a tour.** The tour's highlight marks the element on its own, without a second outline from its pin or its frame. ([#131](https://github.com/winkerVSbecks/addon-colab/pull/131))
+- **The agent can control the canvas without a flag.** `colab-guide` now works in any Storybook dev server that listens on `127.0.0.1` only, which is Storybook's default: `COLAB_GUIDANCE=1` and `--host 127.0.0.1` are no longer needed, and `COLAB_GUIDANCE` is ignored. The protections are the same: only programs run by your OS account from the project's directory can use it, only a tab at `http://127.0.0.1:<port>/` is guided, and it is never part of a static build. macOS and Linux only, as before. See [Guide the visible local Storybook](https://github.com/winkerVSbecks/addon-colab#guide-the-visible-local-storybook). ([#127](https://github.com/winkerVSbecks/addon-colab/pull/127))
 
 ### Fixed
 
-- **The send button in a reply box is round again.** The text box squeezed it, so its circle was drawn as an oval.
-- **One button for the thread sidebar.** Its header repeated the toolbar's sidebar button right below it. The one next to **Comments** shows and hides the sidebar.
+- **The send button in a reply box is round again.** The text box squeezed it, so its circle was drawn as an oval. ([#126](https://github.com/winkerVSbecks/addon-colab/pull/126))
+- **One button for the thread sidebar.** Its header repeated the toolbar's sidebar button right below it. The one next to **Comments** shows and hides the sidebar. ([#131](https://github.com/winkerVSbecks/addon-colab/pull/131))
 
 ## [0.9.0] - 2026-12-29
 
@@ -295,7 +297,8 @@ The first pre-release. Install it with `npm install -D storybook-addon-colab@nex
 
 See [Known limitations](https://github.com/winkerVSbecks/addon-colab#known-limitations) and [How comment pins find their element](https://github.com/winkerVSbecks/addon-colab#how-comment-pins-find-their-element-and-when-they-dont) in the README for the full list.
 
-[Unreleased]: https://github.com/winkerVSbecks/addon-colab/compare/v0.9.0...HEAD
+[Unreleased]: https://github.com/winkerVSbecks/addon-colab/compare/v0.10.0...HEAD
+[0.10.0]: https://github.com/winkerVSbecks/addon-colab/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/winkerVSbecks/addon-colab/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/winkerVSbecks/addon-colab/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/winkerVSbecks/addon-colab/compare/v0.6.0...v0.7.0
