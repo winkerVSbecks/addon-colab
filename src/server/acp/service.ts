@@ -6,6 +6,7 @@ import type { CollectionStore } from '../collection-store';
 import { summarizeThread } from '../mcp/format';
 import type { StoryIndex } from '../mcp/tools';
 import { startAgent } from './agent-process';
+import { type AgentCatalog, fixedCatalog } from './catalog';
 import { threadPrompt } from './prompt';
 import { type AgentRunnerOptions, createAgentRunner, type SendRequest } from './runner';
 import { type AgentCommand, type AgentRun, isActiveRun, type ThreadRef } from './types';
@@ -40,7 +41,7 @@ export interface AgentService {
 
 export interface AgentServiceOptions {
   /** The agents to offer; the first is the default. */
-  agents: readonly AgentCommand[];
+  agents: readonly AgentCommand[] | AgentCatalog;
   /** The project root: where agents work. */
   cwd: string;
   /** The dev server's own CoLab MCP endpoint, e.g. `http://localhost:6006/colab/mcp`. */
@@ -61,7 +62,8 @@ interface FoundThread {
 }
 
 export function createAgentService(options: AgentServiceOptions): AgentService {
-  const { agents, store, activity } = options;
+  const { store, activity } = options;
+  const catalog = 'resolve' in options.agents ? options.agents : fixedCatalog(options.agents);
   const listeners = new Set<(state: AgentRunsState) => void>();
 
   const threadOf = async ({ collectionId, threadId }: ThreadRef): Promise<FoundThread | undefined> => {
@@ -75,7 +77,7 @@ export function createAgentService(options: AgentServiceOptions): AgentService {
   };
 
   const runner = createAgentRunner({
-    resolveAgent: (id) => (id === undefined ? agents[0] : agents.find((agent) => agent.id === id)),
+    resolveAgent: catalog.resolve,
     connect:
       options.connect ??
       ((agent, handlers, signal) =>
@@ -94,7 +96,8 @@ export function createAgentService(options: AgentServiceOptions): AgentService {
     /** The same check the end-of-turn hook makes for agents the user runs themself. */
     async followUp() {
       const changes = await activity.uncommented(store, { remind: true });
-      return changes.length ? describeUncommented(changes) : undefined;
+      if (!changes.length) return undefined;
+      return describeUncommented(changes);
     },
     /** A thread must not end in silence: when the agent did not answer in it, its last words go there. */
     async finished(run, { message }) {
@@ -113,9 +116,14 @@ export function createAgentService(options: AgentServiceOptions): AgentService {
 
   const state = (): AgentRunsState => ({
     enabled: true,
-    agents: agents.map(({ id, name }) => ({ id, name })),
+    agents: catalog.agents().map(({ id, name }) => ({ id, name })),
     runs: runner.runs(),
   });
+
+  const announce = (): void => {
+    const current = state();
+    for (const listener of listeners) listener(current);
+  };
 
   // While a run works, edits seen in hot updates are the agent's; once none does, they are not.
   let working = false;
@@ -124,9 +132,9 @@ export function createAgentService(options: AgentServiceOptions): AgentService {
     if (now) activity.contact();
     else if (working) activity.endTurn();
     working = now;
-    const current = state();
-    for (const listener of listeners) listener(current);
+    announce();
   });
+  const unfollow = catalog.subscribe(announce);
 
   return {
     state,
@@ -135,7 +143,7 @@ export function createAgentService(options: AgentServiceOptions): AgentService {
       return () => listeners.delete(listener);
     },
     async send(request) {
-      if (request.agentId !== undefined && !agents.some((agent) => agent.id === request.agentId)) {
+      if (request.agentId !== undefined && !(await catalog.resolve(request.agentId))) {
         throw new AgentServiceError(`There is no agent "${request.agentId}".`, 'NOT_FOUND');
       }
       for (const threadId of request.threadIds) {
@@ -146,12 +154,18 @@ export function createAgentService(options: AgentServiceOptions): AgentService {
           );
         }
       }
+      if (!(await catalog.resolve(request.agentId))) {
+        throw new AgentServiceError('No agent is available. Check the `agents` option and the terminal.', 'NOT_FOUND');
+      }
       return runner.send(request);
     },
     stop: runner.stop,
     stopAll: runner.stopAll,
     answerPermission: runner.answerPermission,
-    close: runner.close,
+    close() {
+      unfollow();
+      return runner.close();
+    },
   };
 }
 

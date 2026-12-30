@@ -15,6 +15,8 @@ export const NO_AGENT_RUNS: AgentRunsState = { enabled: false, agents: [], runs:
 export const MAX_THREADS_PER_SEND = 200;
 /** Milliseconds a request waits for the dev server. */
 const DEFAULT_TIMEOUT = 5000;
+/** Sending may wait for the list of agents to be read first. */
+export const SEND_TIMEOUT = 20_000;
 
 /** A thread in a collection. */
 export interface ThreadRef {

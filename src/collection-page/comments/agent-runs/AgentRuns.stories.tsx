@@ -41,6 +41,9 @@ const RUNS = [
 
 const AGENTS = {
   enabled: true,
+  choices: [{ id: 'claude', name: 'Claude' }],
+  chosen: 'claude',
+  choose: fn(),
   agentName: () => 'Claude',
   runOf: (threadId: string) => RUNS.find((entry) => entry.threadId === threadId),
   errorOf: () => undefined,
@@ -50,6 +53,16 @@ const AGENTS = {
   stopAll: fn(),
   answer: fn(),
 } satisfies AgentRuns;
+
+const SEVERAL = {
+  ...AGENTS,
+  runOf: () => undefined,
+  choices: [
+    { id: 'claude', name: 'Claude' },
+    { id: 'codex', name: 'Codex CLI' },
+    { id: 'gemini', name: 'Gemini CLI' },
+  ],
+};
 
 const Frame = styled.div({ position: 'absolute', inset: 0, display: 'flex', justifyContent: 'center' });
 
@@ -165,6 +178,17 @@ export const WorkingSummary: Story = {
     await expect(AGENTS.ask).toHaveBeenCalledWith(['t-idle', 't-failed']);
     await userEvent.click(sidebar.getByRole('button', { name: 'Stop all' }));
     await expect(AGENTS.stopAll).toHaveBeenCalled();
+  },
+};
+
+/** A project with several agents: the menu says which one threads go to, and this browser remembers. */
+export const PickAgent: Story = {
+  args: { agents: SEVERAL },
+  play: async ({ canvasElement }) => {
+    const sidebar = light(canvasElement);
+    await expect(sidebar.getByRole('button', { name: 'Send 5 to Claude' })).toBeVisible();
+    await userEvent.selectOptions(sidebar.getByRole('combobox', { name: 'Agent to send threads to' }), 'Codex CLI');
+    await expect(SEVERAL.choose).toHaveBeenCalledWith('codex');
   },
 };
 

@@ -1,3 +1,4 @@
+import { resolvePathInStorybookCache } from 'storybook/internal/common';
 import type { Options } from 'storybook/internal/types';
 
 import packageJson from '../../../package.json' with { type: 'json' };
@@ -5,15 +6,16 @@ import type { AgentActivity } from '../agent-activity';
 import type { CollectionStore } from '../collection-store';
 import { COLAB_MCP_ENDPOINT } from '../mcp/http';
 import type { StoryIndex } from '../mcp/tools';
+import { type AgentEntry, createAgentCatalog } from './catalog';
+import { loadRegistry } from './registry';
 import { type AgentService, createAgentService, disabledAgentService } from './service';
-import type { AgentCommand } from './types';
 
 /** Set to `1` to run agents on a dev server that other machines can reach. */
 export const ANY_HOST_ENV = 'COLAB_AGENTS_ANY_HOST';
 const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
 
-/** An agent in the addon's `agents` option. */
-export interface AgentConfig {
+/** An agent the project starts with its own command. */
+export interface CustomAgentConfig {
   /** Shown to the user, e.g. "Claude". */
   name: string;
   /** The program that speaks ACP on stdio, e.g. `npx`. */
@@ -27,9 +29,25 @@ export interface AgentConfig {
   mode?: string;
 }
 
-/** The `agents` option as commands, with the problems found in it. */
+/** An agent of the ACP registry, with what to change about it. */
+export interface RegistryAgentConfig {
+  /** Its id in the registry, e.g. `claude-acp`. */
+  registry: string;
+  /** Shown to the user. Default: its name in the registry. */
+  name?: string;
+  env?: Record<string, string>;
+  mode?: string;
+}
+
+/**
+ * An agent in the addon's `agents` option: a registry id (`'claude-acp'`), a registry agent with
+ * changes, a command of the project's own, or `'*'` for every agent of the registry.
+ */
+export type AgentConfig = string | RegistryAgentConfig | CustomAgentConfig;
+
+/** The `agents` option as checked entries, with the problems found in it. */
 export interface CheckedAgents {
-  agents: AgentCommand[];
+  entries: AgentEntry[];
   errors: string[];
 }
 
@@ -46,34 +64,44 @@ interface Dependencies {
 
 const services = new Map<string, AgentService>();
 
-export function agentCommands(config: unknown): CheckedAgents {
-  if (config === undefined) return { agents: [], errors: [] };
-  if (!Array.isArray(config)) return { agents: [], errors: ['agents: expected a list'] };
-  const agents: AgentCommand[] = [];
+export function agentEntries(config: unknown): CheckedAgents {
+  if (config === undefined) return { entries: [], errors: [] };
+  if (!Array.isArray(config)) return { entries: [], errors: ['agents: expected a list'] };
+  const entries: AgentEntry[] = [];
   const errors: string[] = [];
-  config.forEach((entry: Partial<AgentConfig> | null, index) => {
+  const ids = new Set<string>();
+  const taken = (at: string, id: string): true | void => {
+    if (!ids.has(id)) return void ids.add(id);
+    errors.push(`${at}: another agent already has the id "${id}"`);
+    return true;
+  };
+  config.forEach((entry: unknown, index) => {
     const at = `agents[${index}]`;
-    if (!entry || typeof entry !== 'object') return errors.push(`${at}: expected an object`);
-    if (!isText(entry.name)) return errors.push(`${at}.name: expected text`);
-    if (!isText(entry.command)) return errors.push(`${at}.command: expected a program to run`);
-    if (
-      entry.args !== undefined &&
-      !(Array.isArray(entry.args) && entry.args.every((arg) => typeof arg === 'string'))
-    ) {
+    if (entry === '*') return entries.push({ kind: 'all' });
+    if (isText(entry)) return taken(at, entry) || entries.push({ kind: 'registry', id: entry });
+    if (!entry || typeof entry !== 'object') return errors.push(`${at}: expected a registry id or an object`);
+    const { env, mode } = entry as Partial<CustomAgentConfig>;
+    if (env !== undefined && !isEnv(env)) return errors.push(`${at}.env: expected text values`);
+    const shared = { ...(env ? { env } : {}), ...(isText(mode) ? { mode } : {}) };
+    if ('registry' in entry) {
+      const { registry, name } = entry as Partial<RegistryAgentConfig>;
+      if (!isText(registry) || registry === '*') return errors.push(`${at}.registry: expected a registry id`);
+      return (
+        taken(at, registry) ||
+        entries.push({ kind: 'registry', id: registry, ...(isText(name) ? { name: name.trim() } : {}), ...shared })
+      );
+    }
+    const { name, command, args, id: ownId } = entry as Partial<CustomAgentConfig>;
+    if (!isText(name)) return errors.push(`${at}.name: expected text`);
+    if (!isText(command)) return errors.push(`${at}.command: expected a program to run`);
+    if (args !== undefined && !(Array.isArray(args) && args.every((arg) => typeof arg === 'string'))) {
       return errors.push(`${at}.args: expected a list of strings`);
     }
-    const id = isText(entry.id) ? entry.id : slug(entry.name);
-    if (agents.some((agent) => agent.id === id)) return errors.push(`${at}: another agent already has the id "${id}"`);
-    agents.push({
-      id,
-      name: entry.name.trim(),
-      command: entry.command,
-      args: entry.args ?? [],
-      ...(entry.env ? { env: entry.env } : {}),
-      ...(isText(entry.mode) ? { mode: entry.mode } : {}),
-    });
+    const id = isText(ownId) ? ownId : slug(name);
+    if (taken(at, id)) return;
+    entries.push({ kind: 'command', agent: { id, name: name.trim(), command, args: args ?? [], ...shared } });
   });
-  return { agents, errors };
+  return { entries, errors };
 }
 
 /**
@@ -117,16 +145,21 @@ export function getAgentService(options: ServerOptions & { agents?: unknown }, d
   if (known) return known;
 
   const warn = (message: string): void => console.warn(`[addon-colab] ${message}`);
-  const { agents, errors } = agentCommands(options.agents);
+  const { entries, errors } = agentEntries(options.agents);
   for (const error of errors) warn(`${error}; that agent is left out`);
-  const blocked = agents.length ? agentRunsBlocked(options) : undefined;
+  const blocked = entries.length ? agentRunsBlocked(options) : undefined;
   // A static build never runs them: nothing to say.
   if (blocked && options.configType === 'DEVELOPMENT') warn(`Not running agents: ${blocked}.`);
 
   const service =
-    agents.length && !blocked
+    entries.length && !blocked
       ? createAgentService({
-          agents,
+          agents: createAgentCatalog({
+            entries,
+            loadRegistry: () =>
+              loadRegistry({ cacheFile: resolvePathInStorybookCache('acp-registry.json', 'addon-colab') }),
+            warn,
+          }),
           cwd: process.cwd(),
           mcpUrl: localMcpUrl(options),
           store: deps.store,
@@ -159,4 +192,8 @@ function slug(name: string): string {
 
 function isText(value: unknown): value is string {
   return typeof value === 'string' && value.trim() !== '';
+}
+
+function isEnv(value: unknown): value is Record<string, string> {
+  return !!value && typeof value === 'object' && Object.values(value).every((entry) => typeof entry === 'string');
 }
