@@ -77,6 +77,8 @@ interface StorySummary {
   storyFile?: string;
   /** True when the story index was read and no longer has this story. */
   missing?: true;
+  /** What the story is called on the canvas, when someone renamed it there. */
+  canvasName?: string;
   note?: string;
   /** This story's own viewport choice in the collection (set_story_viewport): a viewport name or a width in px. */
   viewport?: string | number;
@@ -100,6 +102,8 @@ export type ThreadLocation =
       itemId: string;
       /** False when the story was removed from the collection; the target still identifies the element. */
       inCollection: boolean;
+      /** What the story is called on the canvas, when someone renamed it there. */
+      canvasName?: string;
       storyId: string;
       title: string;
       storyFile: string;
@@ -116,6 +120,8 @@ export type ThreadLocation =
       type: 'story';
       itemId: string;
       inCollection: boolean;
+      /** What the story is called on the canvas, when someone renamed it there. */
+      canvasName?: string;
       storyId: string;
       title?: string;
       storyFile?: string;
@@ -174,6 +180,11 @@ interface CollectionDetails extends CollectionOverview {
 const inCollection = (collection: CollectionFile, itemId: string) =>
   collection.items.some((item) => item.id === itemId);
 
+function canvasName(collection: CollectionFile, itemId: string): { canvasName?: string } {
+  const name = collection.items.find((item) => item.id === itemId)?.name;
+  return name ? { canvasName: name } : {};
+}
+
 function summarizeStory(item: CollectionFile['items'][number], context: FormatContext): StorySummary {
   const story = context.lookup(item.storyId);
   return {
@@ -181,6 +192,7 @@ function summarizeStory(item: CollectionFile['items'][number], context: FormatCo
     storyId: item.storyId,
     ...(story ? { title: story.title, storyName: story.name, storyFile: story.importPath } : {}),
     ...(!story && context.indexAvailable !== false ? { missing: true as const } : {}),
+    ...(item.name ? { canvasName: item.name } : {}),
     ...(item.note ? { note: item.note } : {}),
     ...(item.viewport ? { viewport: viewportValue(item.viewport) } : {}),
     ...(item.position ? { position: { x: item.position.x, y: item.position.y } } : {}),
@@ -213,6 +225,7 @@ export function describeAnchor(
         type: 'element',
         itemId: anchor.itemId,
         inCollection: inCollection(collection, anchor.itemId),
+        ...canvasName(collection, anchor.itemId),
         storyId: target.storyId,
         title: target.title,
         storyFile: target.importPath,
@@ -231,6 +244,7 @@ export function describeAnchor(
         type: 'story',
         itemId: anchor.itemId,
         inCollection: inCollection(collection, anchor.itemId),
+        ...canvasName(collection, anchor.itemId),
         storyId: anchor.storyId,
         ...(story ? { title: story.title, storyFile: story.importPath } : {}),
         ...(anchor.x !== undefined && anchor.y !== undefined ? { offset: { x: anchor.x, y: anchor.y } } : {}),

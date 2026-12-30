@@ -28,6 +28,8 @@ const ID_PATTERN = /^[A-Za-z0-9_-]+$/;
 const MAX_COLLECTION_NAME_LENGTH = 200;
 const MAX_COLLECTION_DESCRIPTION_LENGTH = 2000;
 const MAX_ITEM_NOTE_LENGTH = 500;
+/** A story's own name on the canvas. */
+export const MAX_ITEM_NAME_LENGTH = 200;
 export const MAX_SECTION_NAME_LENGTH = 100;
 /**
  * The longest message (a thread's first message or a reply), in characters after trimming. About
@@ -60,6 +62,9 @@ export const collectionNameSchema = z.string().trim().min(1).max(MAX_COLLECTION_
 export const collectionDescriptionSchema = z.string().trim().min(1).max(MAX_COLLECTION_DESCRIPTION_LENGTH);
 /** Short text from whoever added the story, for example what to look at. */
 export const itemNoteSchema = z.string().trim().min(1).max(MAX_ITEM_NOTE_LENGTH);
+
+/** What a story is called on the canvas, in place of its Storybook label. */
+export const itemNameSchema = z.string().trim().min(1).max(MAX_ITEM_NAME_LENGTH);
 
 /** What a section of the canvas is called, for example "Loading states". */
 export const sectionNameSchema = z.string().trim().min(1).max(MAX_SECTION_NAME_LENGTH);
@@ -108,7 +113,7 @@ export const storySectionSchema = z.object({ id, name: sectionNameSchema });
 export const storyItemSchema = z.object({
   id,
   storyId: z.string().min(1),
-  name: z.string().trim().min(1).optional(),
+  name: itemNameSchema.optional(),
   note: itemNoteSchema.optional(),
   /** This story's viewport, overriding its own and the collection's. Absent: the story's default. */
   viewport: viewportChoiceSchema.optional(),
