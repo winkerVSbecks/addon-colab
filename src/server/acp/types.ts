@@ -9,6 +9,7 @@ export {
   type PermissionAsk,
   type PermissionChoice,
   type ThreadRef,
+  type TranscriptEntry,
 } from '../../agent-runs';
 
 /** How to start an agent that speaks ACP over stdio. */

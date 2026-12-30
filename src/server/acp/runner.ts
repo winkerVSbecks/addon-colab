@@ -12,6 +12,7 @@ import {
   isActiveRun,
   type SessionInfo,
   type ThreadRef,
+  type TranscriptEntry,
   type TurnEnd,
 } from './types';
 
@@ -21,6 +22,9 @@ const END_ERRORS: Partial<Record<TurnEnd, string>> = {
   refusal: 'The agent declined to continue.',
 };
 
+/** A transcript keeps only its latest entries. */
+const MAX_ENTRIES = 400;
+const MAX_ENTRY_TEXT = 8000;
 /** What the agent writes about a tool call is shown to every page: keep it short. */
 const MAX_TITLE = 300;
 const MAX_OPTION_NAME = 100;
@@ -28,6 +32,8 @@ const MAX_DETAIL = 1000;
 const DEFAULT_STOP_GRACE = 5000;
 const DEFAULT_IDLE_CLOSE = 15 * 60_000;
 const STOPPED = new Error('The run was stopped.');
+
+const END_NOTES: Partial<Record<AgentRun['state'], string>> = { done: 'Finished', stopped: 'Stopped' };
 
 export interface AgentRunnerOptions {
   /** The agent to use for a run: `id` as given to `send`, or the default when absent. */
@@ -45,10 +51,10 @@ export interface AgentRunnerOptions {
    */
   prompt(thread: ThreadRef, context: { continued: boolean; mcp: boolean }): Promise<string | undefined>;
   /**
-   * After a turn that ended normally: text for one more turn in the same session, at most once per run.
-   * Its failure is logged, not the run's.
+   * After a turn that ended normally: one more turn in the same session, at most once per run. `note` is
+   * what the transcript says was asked. Its failure is logged, not the run's.
    */
-  followUp?(run: AgentRun): Promise<string | undefined>;
+  followUp?(run: AgentRun): Promise<FollowUp | undefined>;
   /**
    * After a run ended `done`. `message` is the agent's answer: what it last said in the turn it was sent.
    * Its failure is logged, not the run's.
@@ -59,6 +65,11 @@ export interface AgentRunnerOptions {
   /** Milliseconds a stopped turn gets to end before the agent's process is ended. Default 5000. */
   stopGrace?: number;
   now?: () => Date;
+}
+
+export interface FollowUp {
+  text: string;
+  note: string;
 }
 
 export interface SendRequest {
@@ -83,6 +94,8 @@ export interface AgentRunner {
   answerPermission(runId: string, requestId: string, optionId: string | null): boolean;
   /** The latest run of every thread that has had one, oldest first. */
   runs(): AgentRun[];
+  /** Everything that happened in a thread's chat, over all its runs, oldest first. */
+  transcript(thread: ThreadRef): TranscriptEntry[];
   /** Calls `listener` with `runs()` after every change. Returns an unsubscribe function. */
   subscribe(listener: (runs: AgentRun[]) => void): () => void;
   /** Stops everything and ends every agent process. */
@@ -127,15 +140,22 @@ export function createAgentRunner(options: AgentRunnerOptions): AgentRunner {
   const idleClose = options.idleClose ?? DEFAULT_IDLE_CLOSE;
   let idle: ReturnType<typeof setTimeout> | undefined;
   const listeners = new Set<(runs: AgentRun[]) => void>();
+  const transcripts = new Map<string, TranscriptEntry[]>();
   let current: Turn | undefined;
   let closed = false;
 
+  /** How many transcript entries each thread's chat has had, by `threadKey`. */
+  const steps = new Map<string, number>();
   const stopGrace = options.stopGrace ?? DEFAULT_STOP_GRACE;
 
   const snapshot = (): AgentRun[] =>
     [...latest.values()]
       .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
-      .map((run) => ({ ...run, ...(run.permission ? { permission: { ...run.permission } } : {}) }));
+      .map((run) => ({
+        ...run,
+        ...(steps.has(threadKey(run)) ? { steps: steps.get(threadKey(run)) } : {}),
+        ...(run.permission ? { permission: { ...run.permission } } : {}),
+      }));
 
   const publish = (): void => {
     const runs = snapshot();
@@ -148,9 +168,20 @@ export function createAgentRunner(options: AgentRunnerOptions): AgentRunner {
     }
   };
 
+  /** Adds to the transcript of the run's thread. The caller publishes. */
+  const record = (run: AgentRun, kind: TranscriptEntry['kind'], text: string): void => {
+    const key = threadKey(run);
+    const entries = transcripts.get(key) ?? [];
+    transcripts.set(key, entries);
+    entries.push({ at: now().toISOString(), kind, text: text.slice(0, MAX_ENTRY_TEXT) });
+    if (entries.length > MAX_ENTRIES) entries.splice(0, entries.length - MAX_ENTRIES);
+    steps.set(key, (steps.get(key) ?? 0) + 1);
+  };
+
   const change = (run: AgentRun, patch: Partial<AgentRun>): void => {
     Object.assign(run, patch);
     if (!isActiveRun(run)) {
+      if (!run.endedAt) record(run, 'end', run.state === 'failed' ? `Failed: ${run.error}` : END_NOTES[run.state]!);
       run.endedAt ??= now().toISOString();
       delete run.permission;
       delete run.activity;
@@ -169,17 +200,34 @@ export function createAgentRunner(options: AgentRunnerOptions): AgentRunner {
       const turn = current;
       if (!turn || turn.sessionId !== sessionId) return;
       if (update.type === 'message') {
+        // Chunks of one message make one entry; a page that shows it reads it again while the run works.
+        const last = transcripts.get(threadKey(turn.run))?.at(-1);
+        if (turn.message && last?.kind === 'message') {
+          last.text = (last.text + update.text).slice(0, MAX_ENTRY_TEXT);
+        } else if (update.text.trim()) {
+          record(turn.run, 'message', update.text);
+          publish();
+        }
         turn.message += update.text;
         return;
       }
       turn.message = '';
-      if (isActiveRun(turn.run)) change(turn.run, { activity: update.title.slice(0, MAX_TITLE) });
+      if (!isActiveRun(turn.run)) return;
+      const title = update.title.slice(0, MAX_TITLE);
+      record(turn.run, 'tool', title);
+      change(turn.run, { activity: title });
     },
     onPermission(sessionId, asked) {
       const turn = current;
       if (!turn || turn.sessionId !== sessionId || turn.stopping) return Promise.resolve(null);
       const allowed = turn.link && allowedWithoutAsking(asked, turn.link, mcpServers);
-      return allowed ? Promise.resolve(allowed) : turn.asks.ask(toPermissionAsk(asked));
+      if (allowed) return Promise.resolve(allowed);
+      const ask = toPermissionAsk(asked);
+      record(turn.run, 'permission', `Asked to: ${ask.title}`);
+      const answer = turn.asks.ask(ask);
+      // A request behind another changes nothing shown, but the transcript grew.
+      publish();
+      return answer;
     },
   };
 
@@ -249,6 +297,7 @@ export function createAgentRunner(options: AgentRunnerOptions): AgentRunner {
     const text = await wait(turn, options.prompt(run, { continued: session.turns > 0, mcp }));
     if (text === undefined) return change(run, { state: 'failed', error: 'The thread no longer exists.' });
 
+    record(run, 'sent', `Sent the thread to ${agent.name}${session.turns > 0 ? ' again' : ''}`);
     change(run, { state: 'working' });
     session.turns += 1;
     let end = await wait(turn, link.prompt(session.sessionId, text));
@@ -260,7 +309,9 @@ export function createAgentRunner(options: AgentRunnerOptions): AgentRunner {
       });
       if (more !== undefined && !turn.stopping) {
         turn.message = '';
-        end = await wait(turn, link.prompt(session.sessionId, more));
+        record(run, 'sent', more.note);
+        publish();
+        end = await wait(turn, link.prompt(session.sessionId, more.text));
       }
     }
 
@@ -281,14 +332,20 @@ export function createAgentRunner(options: AgentRunnerOptions): AgentRunner {
     clearTimeout(idle);
     const run = queue.shift();
     if (!run) {
-      // An agent nobody uses should not stay running; its sessions resume or start again when next sent.
+      // An agent nobody uses should not stay running; its chats resume or start again when next sent.
       if (idleClose > 0) idle = setTimeout(() => open.forEach((link) => link.close()), idleClose).unref();
       return;
     }
     let halt!: () => void;
     const halted = new Promise<never>((_resolve, reject) => (halt = () => reject(STOPPED)));
     halted.catch(() => {});
-    const asks = createPermissionQueue({ shown: (ask) => showAsk(run, ask) });
+    const asks = createPermissionQueue({
+      shown: (ask) => showAsk(run, ask),
+      settled(ask, optionId) {
+        const chosen = ask.options.find((option) => option.optionId === optionId)?.name;
+        record(run, 'permission', chosen ? `You answered: ${chosen}` : 'Not answered');
+      },
+    });
     const turn: Turn = (current = { run, message: '', stopping: false, asks, halted, halt });
     try {
       await execute(turn);
@@ -368,6 +425,7 @@ export function createAgentRunner(options: AgentRunnerOptions): AgentRunner {
     },
     stop,
     stopAll,
+    transcript: (thread) => (transcripts.get(threadKey(thread)) ?? []).map((entry) => ({ ...entry })),
     answerPermission(runId, requestId, optionId) {
       return current?.run.id === runId && current.asks.answer(requestId, optionId);
     },

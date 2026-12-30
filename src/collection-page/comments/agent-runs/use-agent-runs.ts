@@ -4,6 +4,7 @@ import {
   type AgentChoice,
   type AgentRun,
   type AgentRunsState,
+  type TranscriptEntry,
   AgentRunsRequestError,
   followAgentRuns,
   MAX_THREADS_PER_SEND,
@@ -25,6 +26,10 @@ export interface AgentRuns {
   choose(agentId: string): void;
   /** The name of the agent a run uses, or of the one a new run would use. */
   agentName(run?: AgentRun): string;
+  /** This collection's chats: the latest run of every thread that has had one, oldest first. */
+  runs: readonly AgentRun[];
+  /** A thread's chat with the agent so far. */
+  transcript(threadId: string): Promise<TranscriptEntry[]>;
   /** The thread's latest run, if it has had one. */
   runOf(threadId: string): AgentRun | undefined;
   /** What went wrong asking the dev server about this thread, to show in it. */
@@ -49,6 +54,8 @@ export const NO_AGENTS: AgentRuns = {
   chosen: undefined,
   choose: () => {},
   agentName: () => 'The agent',
+  runs: [],
+  transcript: async () => [],
   runOf: () => undefined,
   errorOf: () => undefined,
   sendError: undefined,
@@ -103,9 +110,8 @@ export function useAgentRunsByCollection(channel: ChannelLike, active = true): (
     const made = new Map<string, AgentRuns>();
     const make = (collectionId: string): AgentRuns => {
       const key = (threadId: string): string => collectionId + '\n' + threadId;
-      const runs = new Map(
-        state.runs.filter((run) => run.collectionId === collectionId).map((run) => [run.threadId, run]),
-      );
+      const own = state.runs.filter((run) => run.collectionId === collectionId);
+      const runs = new Map(own.map((run) => [run.threadId, run]));
       const failed =
         (threadIds: readonly string[]) =>
         (error: unknown): void =>
@@ -116,6 +122,9 @@ export function useAgentRunsByCollection(channel: ChannelLike, active = true): (
         chosen,
         choose: chooseAgent,
         agentName: (run) => names.get(run ? run.agentId : (chosen ?? '')) ?? 'The agent',
+        runs: own,
+        transcript: (threadId) =>
+          requestAgentRuns(channel, 'transcript', { collectionId, threadId }).then(({ entries }) => entries),
         runOf: (threadId) => runs.get(threadId),
         errorOf: (threadId) => errors.get(key(threadId)),
         sendError: errors.get(key(SEND_ALL)),

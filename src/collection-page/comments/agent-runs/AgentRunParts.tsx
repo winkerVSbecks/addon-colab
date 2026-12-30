@@ -3,6 +3,7 @@ import { keyframes, styled } from 'storybook/theming/emotion';
 
 import type { Thread } from '../../../collection-file';
 import { SparkleIcon } from '../SparkleIcon';
+import { AgentActivityToggle } from './AgentTranscript';
 import { runView } from './run-view';
 import type { AgentRuns } from './use-agent-runs';
 
@@ -106,7 +107,12 @@ export function agentRowParts(thread: Thread, agents: AgentRuns, readOnly = fals
   const view = runView(agents.runOf(thread.id), thread);
   return {
     chip: view.chip,
-    status: <AgentRunStatus thread={thread} agents={agents} />,
+    status: (
+      <>
+        <AgentRunStatus thread={thread} agents={agents} />
+        <AgentActivityToggle agents={agents} threadId={thread.id} />
+      </>
+    ),
     actions: !readOnly && (view.active || view.ask) ? <AgentRunAction thread={thread} agents={agents} /> : undefined,
     actionsShown: view.active,
   };

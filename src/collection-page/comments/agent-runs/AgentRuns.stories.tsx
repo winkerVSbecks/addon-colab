@@ -4,7 +4,7 @@ import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, fn, userEvent, within } from 'storybook/test';
 import { styled } from 'storybook/theming/emotion';
 
-import type { AgentRun } from '../../../agent-runs';
+import type { AgentRun, TranscriptEntry } from '../../../agent-runs';
 import type { StoryItem, Thread } from '../../../collection-file';
 import { withLightAndDark } from '../../../stories-support';
 import { ThreadSidebar } from '../ThreadSidebar';
@@ -39,12 +39,27 @@ const RUNS = [
   }),
 ];
 
+const TRANSCRIPTS: Record<string, TranscriptEntry[]> = {
+  't-working': [
+    { at: at(50), kind: 'sent', text: 'Sent the thread to Claude' },
+    { at: at(45), kind: 'message', text: 'The label is set in Button.stories.ts. I will change it there.' },
+    { at: at(40), kind: 'tool', text: 'Read src/stories/Button.stories.ts' },
+    { at: at(30), kind: 'tool', text: 'Edit src/stories/Button.tsx' },
+  ],
+  't-failed': [
+    { at: at(90), kind: 'sent', text: 'Sent the thread to Claude' },
+    { at: at(89), kind: 'end', text: 'Failed: The agent needs you to sign in.' },
+  ],
+};
+
 const AGENTS = {
   enabled: true,
   choices: [{ id: 'claude', name: 'Claude' }],
   chosen: 'claude',
   choose: fn(),
   agentName: () => 'Claude',
+  runs: RUNS,
+  transcript: async (threadId: string) => TRANSCRIPTS[threadId] ?? [],
   runOf: (threadId: string) => RUNS.find((entry) => entry.threadId === threadId),
   errorOf: () => undefined,
   sendError: undefined,
@@ -56,6 +71,7 @@ const AGENTS = {
 
 const SEVERAL = {
   ...AGENTS,
+  runs: [],
   runOf: () => undefined,
   choices: [
     { id: 'claude', name: 'Claude' },
@@ -154,7 +170,7 @@ export const Failed: Story = {
 
 /** Nothing running: one button sends every thread that waits on the agent. */
 export const SendAll: Story = {
-  args: { agents: { ...AGENTS, runOf: () => undefined } },
+  args: { agents: { ...AGENTS, runs: [], runOf: () => undefined } },
   play: async ({ canvasElement }) => {
     await userEvent.click(light(canvasElement).getByRole('button', { name: 'Send 5 to Claude' }));
     // Several threads are sent only once confirmed.
@@ -164,20 +180,47 @@ export const SendAll: Story = {
   },
 };
 
-/** While the agent works, the summary narrows the list to its threads, and everything can be stopped. */
+/** While the agent works, the bar counts what it has, and everything can be stopped. */
 export const WorkingSummary: Story = {
   play: async ({ canvasElement }) => {
     const sidebar = light(canvasElement);
-    const summary = sidebar.getByRole('button', { name: '1 working · 1 to approve · 1 queued' });
-    await expect(sidebar.getAllByRole('listitem')).toHaveLength(5);
-    await userEvent.click(summary);
-    await expect(summary).toHaveAttribute('aria-pressed', 'true');
-    await expect(sidebar.getAllByRole('listitem')).toHaveLength(3);
-    await userEvent.click(sidebar.getByRole('button', { name: 'Send 2 more' }));
+    await expect(sidebar.getByRole('status')).toHaveTextContent('1 working · 1 to approve · 1 queued');
+    await userEvent.click(sidebar.getByRole('button', { name: 'Send 2 more to Claude' }));
     await userEvent.click(sidebar.getByRole('button', { name: 'Send' }));
     await expect(AGENTS.ask).toHaveBeenCalledWith(['t-idle', 't-failed']);
     await userEvent.click(sidebar.getByRole('button', { name: 'Stop all' }));
     await expect(AGENTS.stopAll).toHaveBeenCalled();
+  },
+};
+
+/** Nothing to send: the bar still says who threads go to. */
+export const NothingToSend: Story = {
+  args: { threads: [], agents: { ...AGENTS, runs: [], runOf: () => undefined } },
+  play: async ({ canvasElement }) => {
+    await expect(canvasElement.querySelector('[data-colab-agent-name]')).toHaveTextContent('Claude');
+  },
+};
+
+/** Chats: every thread the agent was sent, the one going on open with what the agent said and did. */
+export const Chats: Story = {
+  play: async ({ canvasElement, args }) => {
+    const sidebar = light(canvasElement);
+    await userEvent.click(sidebar.getByRole('button', { name: 'Agent chats: 4' }));
+    const chats = within(sidebar.getByRole('list', { name: 'Agent chats' }));
+    await expect(chats.getAllByRole('listitem').length).toBeGreaterThanOrEqual(4);
+    await expect(await chats.findByText('Read src/stories/Button.stories.ts')).toBeVisible();
+    await userEvent.click(chats.getByRole('button', { name: 'Open thread' }));
+    await expect(args.onJump).toHaveBeenCalledWith('t-working');
+  },
+};
+
+/** In the open thread, a line opens its chat with the agent. */
+export const ThreadActivity: Story = {
+  args: { openId: 't-failed' },
+  play: async ({ canvasElement }) => {
+    const sidebar = light(canvasElement);
+    await userEvent.click(sidebar.getByRole('button', { name: 'Show agent activity' }));
+    await expect(await sidebar.findByText('Sent the thread to Claude')).toBeVisible();
   },
 };
 
@@ -194,6 +237,10 @@ export const PickAgent: Story = {
 
 function ago(minutes: number): string {
   return new Date(Date.now() - minutes * 60_000).toISOString();
+}
+
+function at(seconds: number): string {
+  return new Date(Date.now() - seconds * 1000).toISOString();
 }
 
 function thread(id: string, body: string, minutes: number): Thread {

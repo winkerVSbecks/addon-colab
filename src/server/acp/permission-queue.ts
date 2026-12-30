@@ -3,6 +3,8 @@ import type { PermissionAsk } from './types';
 export interface PermissionQueueOptions {
   /** Called with the request to show now, or `undefined` once an answer leaves none. */
   shown(ask: PermissionAsk | undefined): void;
+  /** Called when a request is answered, or refused with `null`, before the next one is shown. */
+  settled?(ask: PermissionAsk, optionId: string | null): void;
 }
 
 /** The permission requests of one turn: an agent can make several at once, the user answers one at a time. */
@@ -20,8 +22,13 @@ interface Pending {
   resolve: (optionId: string | null) => void;
 }
 
-export function createPermissionQueue({ shown }: PermissionQueueOptions): PermissionQueue {
+export function createPermissionQueue({ shown, settled }: PermissionQueueOptions): PermissionQueue {
   const pending: Pending[] = [];
+
+  const settle = ({ ask, resolve }: Pending, optionId: string | null): void => {
+    resolve(optionId);
+    settled?.(ask, optionId);
+  };
 
   return {
     ask(ask) {
@@ -34,12 +41,12 @@ export function createPermissionQueue({ shown }: PermissionQueueOptions): Permis
       const ask = pending[0]?.ask;
       if (ask?.requestId !== requestId) return false;
       if (optionId !== null && !ask.options.some((option) => option.optionId === optionId)) return false;
-      pending.shift()!.resolve(optionId);
+      settle(pending.shift()!, optionId);
       shown(pending[0]?.ask);
       return true;
     },
     refuseAll() {
-      for (const { resolve } of pending.splice(0)) resolve(null);
+      for (const refused of pending.splice(0)) settle(refused, null);
     },
   };
 }
