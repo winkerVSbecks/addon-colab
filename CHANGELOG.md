@@ -9,6 +9,7 @@ All notable changes to `storybook-addon-colab` are recorded here. The format fol
 - **Comments go straight to the agent.** Press <kbd>Enter</kbd> and a listening agent gets your comment at once. Threads show **Sent**, then **Picked up**, and the sidebar says whether an agent is listening. Claude Code can listen in the background with the new `colab-wait` hook command; other agents wait with the new `wait_for_comments` tool. See [Send comments straight to the agent](https://github.com/winkerVSbecks/addon-colab#send-comments-straight-to-the-agent).
 - **Batch.** Hold comments back while you review, then send them to the agent together.
 - **Rename a story on the canvas.** **… → Rename** in a story's header gives that copy its own name, without changing it in Storybook. Comments use the name too, and agents see it as `canvasName`. ([#125](https://github.com/winkerVSbecks/addon-colab/pull/125))
+- **Add stories from composed Storybooks.** Drag a story from one of your Storybook's `refs` onto a collection, or use **Add to collection**. It runs live in its own frame. Comments, Pause and element inspection aren't available on these stories. See [Composed Storybooks](https://github.com/winkerVSbecks/addon-colab#composed-storybooks). ([#132](https://github.com/winkerVSbecks/addon-colab/pull/132))
 
 ### Changed
 

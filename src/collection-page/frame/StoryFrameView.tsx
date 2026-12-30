@@ -439,7 +439,7 @@ export function StoryFrameView({
     onOpenStory(storyId);
   };
   const titleHint = onSelect
-    ? `${fullTitle}. Click to select, Shift-click to toggle, double-click to open in Storybook. Press I to play and inspect this preview`
+    ? `${fullTitle}. Click to select, Shift-click to toggle, double-click to open in Storybook.${onLiveChange ? ' Press I to play and inspect this preview' : ''}`
     : `${fullTitle}. Open in Storybook`;
   // A control that only shows on hover, selection or focus.
   const hoverOnly = controls === 'hover' ? { 'data-story-frame-hover-only': '' } : {};
@@ -494,7 +494,7 @@ export function StoryFrameView({
             title={titleHint}
             aria-current={selected ? 'true' : undefined}
             data-story-frame-title=""
-            aria-keyshortcuts={onSelect ? 'I' : undefined}
+            aria-keyshortcuts={onSelect && onLiveChange ? 'I' : undefined}
             onClick={onTitleClick}
             onDoubleClick={onTitleDoubleClick}
           >

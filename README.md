@@ -165,6 +165,16 @@ addons: [{ name: 'storybook-addon-colab', options: { publishCollections: false }
 - Everything you change is saved to the collection file at once. A change made elsewhere (another tab, the agent, a hand edit) shows up in an open collection without a reload, and without reloading the stories that didn't change.
 - Storybook 11 marks a collection you have edited as new or modified in the sidebar, the same as a story file you changed, because each collection is a file in your repository.
 
+### Composed Storybooks
+
+Configure Storybook’s standard `refs` on the host. Drag story rows from the host and its refs onto the same collection, or use **Add to collection**. CoLab saves each composed story as, for example, `{ "id": "item-1", "refId": "ocean", "storyId": "counter--primary" }`. Local items omit `refId`. Keep ref keys stable across environments. An unavailable ref or story shows an error in its own frame.
+
+Composed stories run live in their own previews. CoLab follows the height reported by Storybook’s embedded preview. If the preview sends no resize messages or misses a change such as padding alone, the frame keeps its last height or the initial estimate. Drag the bottom edge to save a fixed height. Double-click it to resume automatic sizing. Pause, element inspection, comments, and host story globals are unavailable on composed frames. The other Storybooks must allow embedding and expose their indexes to the host.
+
+To try this in the addon checkout, run `pnpm install --frozen-lockfile`, `pnpm build`, then `node scripts/composition-demo.mjs`. Open the printed collection URL. Expand **Counter** in the host, Ocean, and Forest and drag each **Primary** onto the canvas. Click each counter to expand and collapse its details, then reload. The collection persists and the counters restart.
+
+For an automated check, run `node scripts/check-composition.mjs` in another terminal with an empty demo collection. It uses Chrome (set `CHROME` for a different executable), leaves the three stories saved, and writes `output/playwright/composition.png`. The demo uses ports 6430–6432 and stores its files in `.sb-composition-6430/`. Set `COLAB_PORT` in both terminals for a fresh directory and three different consecutive ports.
+
 ### Viewports
 
 By default a story is 480 pixels wide and as tall as it renders. You can render stories at a viewport instead:
