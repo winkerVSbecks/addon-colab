@@ -68,7 +68,9 @@ interface StoryFrameProps {
   inspecting?: boolean;
   /** Called when the Live switch is pressed. The frame switches either way; `live` changes override it. */
   onLiveChange?: (live: boolean) => void;
-  /** Shows the remove button. */
+  /** Optional display name for this placement. The tooltip keeps the original story path. */
+  name?: string;
+  onRename?: (name: string | null) => void;
   onRemove?: () => void;
   /**
    * Opens the story in Storybook on a plain click of the title (e.g. with the `SELECT_STORY` channel
@@ -170,6 +172,8 @@ export function StoryFrame({
   commenting = false,
   inspecting = false,
   onLiveChange,
+  name,
+  onRename,
   onRemove,
   onOpenStory,
   onSelect,
@@ -825,7 +829,8 @@ export function StoryFrame({
     >
       <StoryFrameView
         storyId={storyId}
-        title={titles.short}
+        title={name ?? titles.short}
+        onRename={onRename}
         fullTitle={titles.full}
         href={storyManagerUrl(storyId, document.baseURI)}
         width={resizing?.width ?? width}

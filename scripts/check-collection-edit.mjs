@@ -1,5 +1,5 @@
 // Removing and moving stories on the collection page:
-// - the remove button in a frame's header removes the story from the file; Undo puts it back where it was;
+// - the Delete action in a frame's header removes the story from the file; Undo puts it back where it was;
 // - dragging a story's grip moves it on the canvas and saves where it is; the grip's arrow keys move it;
 // - no story reloads when one is moved or removed and put back (its iframe stays the same document).
 // Run with `pnpm check:browser collection-edit`.
@@ -23,11 +23,55 @@ await page.goto(COLLECTION_URL);
 await waitForCollection(page, 4);
 const preview = page.frameLocator('#storybook-preview-iframe');
 
+// Rename this placement with the keyboard, preserving the original Storybook tooltip.
+const first = preview.locator('[data-colab-item="item-0"]');
+const title = first.locator('[data-story-frame-title]');
+const original = await title.textContent();
+const hint = await title.getAttribute('title');
+const rename = async (value, key) => {
+  await first.locator('[data-story-frame-menu]').press('Enter');
+  await preview.locator('[role=menuitem]:focus').waitFor();
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  const input = first.getByRole('textbox', { name: 'Story name on canvas' });
+  await input.waitFor();
+  check(
+    'the entire name is selected',
+    await input.evaluate((el) => el.selectionStart === 0 && el.selectionEnd === el.value.length),
+  );
+  const initialWidth = await input.evaluate((el) => el.offsetWidth);
+  await page.keyboard.type(value);
+  if (key === 'Escape') {
+    await input.fill('W'.repeat(150));
+    check(
+      'the editor grows within the frame',
+      await input.evaluate(
+        (el, width) =>
+          el.offsetWidth > width &&
+          el.getBoundingClientRect().right <= el.nextElementSibling.getBoundingClientRect().left &&
+          el.nextElementSibling.getBoundingClientRect().right <= el.parentElement.getBoundingClientRect().right + 1,
+        initialWidth,
+      ),
+    );
+  }
+  await page.keyboard.press(key);
+  await title.waitFor();
+};
+await rename('Discard', 'Escape');
+check('Escape cancels', (await title.textContent()) === original);
+await rename('Custom label', 'Enter');
+for (let retry = 0; retry < 50 && readCollection().items[0].name !== 'Custom label'; retry++) {
+  await page.waitForTimeout(100);
+}
+check('Enter saves the label', readCollection().items[0].name === 'Custom label');
+check('the tooltip still identifies the story', (await title.getAttribute('title')) === hint);
+
 // Remove, then Undo.
-await preview.locator('[data-colab-item="item-1"] [data-story-frame] button[aria-label="Remove"]').click();
+await preview.locator('[data-colab-item="item-1"] [data-story-frame] [data-story-frame-menu]').click();
+await preview.getByRole('menuitem', { name: 'Delete' }).click();
 await page.waitForTimeout(800);
 check(
-  'the remove button takes the story out of the file',
+  'the Delete action takes the story out of the file',
   JSON.stringify(itemIds()) === '["item-0","item-2","item-3"]',
   itemIds(),
 );

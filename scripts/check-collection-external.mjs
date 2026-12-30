@@ -79,7 +79,8 @@ const otherPreview = other.frameLocator('#storybook-preview-iframe');
 
 // Removed in the other tab.
 let started = Date.now();
-await otherPreview.locator('[data-colab-item="item-2"] [data-story-frame] button[aria-label="Remove"]').click();
+await otherPreview.locator('[data-colab-item="item-2"] [data-story-frame] [data-story-frame-menu]').click();
+await otherPreview.getByRole('menuitem', { name: 'Delete' }).click();
 let took = await waitForIds(page, ['item-0', 'item-1', 'item-3'], LIMIT).then(
   () => Date.now() - started,
   () => null,
