@@ -247,7 +247,7 @@ function useFrameZoom(): number {
   return zoom;
 }
 
-const defaultStoryName = (storyId: string) => storyFrameTitles(storyId).short;
+const defaultStoryName = (storyId: string) => storyFrameTitles({ storyId }).short;
 
 function groupTitle(group: ThreadGroup, storyName: (storyId: string) => string): string {
   if (group.kind === 'collection') return 'Whole collection';

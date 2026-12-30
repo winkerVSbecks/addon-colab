@@ -29,6 +29,8 @@ import {
   createId,
   elementTargetSchema,
   itemNoteSchema,
+  isLocalItem,
+  localStoryIds,
   messageBodySchema,
   positionSchema,
   sectionNameSchema,
@@ -319,7 +321,9 @@ export function createColabMcpServer({
         throw new ToolInputError(`anchor.target.storyId "${targetStoryId}" does not match anchor.storyId "${storyId}"`);
       }
       if (id !== undefined) {
-        const item = (await store.get({ id })).items.find((candidate) => candidate.storyId === storyId);
+        const item = (await store.get({ id })).items.find(
+          (candidate) => isLocalItem(candidate) && candidate.storyId === storyId,
+        );
         if (!item) {
           throw new ToolInputError(
             `story "${storyId}" is not in collection "${id}"; add it with add_stories, or leave out collectionId to use the collection that contains it or the Inbox`,
@@ -351,7 +355,7 @@ export function createColabMcpServer({
     const storyId = anchoredStoryId(thread.anchor);
     const selector = thread.anchor.type === 'element' ? thread.anchor.target.selector : undefined;
     if (storyId !== undefined) activity?.flash([storyId], 'Commenting', selector);
-    activity?.commented(storyId === undefined ? collection.items.map((item) => item.storyId) : [storyId]);
+    activity?.commented(storyId === undefined ? localStoryIds(collection.items) : [storyId]);
   };
   const threadResult = async (thread: CollectionFile['threads'][number], collection: CollectionFile) => ({
     ...summarizeThread(thread, collection, (await readIndex()).lookup, matchOf, pathOf),
@@ -509,7 +513,7 @@ export function createColabMcpServer({
         const checked = checkStories(input, index, toViewport);
         const current = await store.get({ id });
         const { items, sections } = placeInSections(checked, current.sections);
-        const existing = new Set(current.items.map((item) => item.storyId));
+        const existing = new Set(localStoryIds(current.items));
         const { collection: collection, items: added } = await store.addItems({
           collectionId: id,
           items,
@@ -544,7 +548,7 @@ export function createColabMcpServer({
         const threads = collection.threads.filter((t) => t.anchor.type !== 'collection' && t.anchor.itemId === itemId);
         return {
           ...(await overview(collection)),
-          removed: { itemId: item.id, storyId: item.storyId },
+          removed: { itemId: item.id, storyId: item.storyId, ...(item.refId ? { refId: item.refId } : {}) },
           ...(threads.length ? { threadsAboutRemovedStory: threads.map((t) => t.id) } : {}),
         };
       }),
@@ -1155,9 +1159,10 @@ function resolveAnchor(input: AnchorInput, collection: CollectionFile, lookup: S
  */
 function anchorOnStory(
   input: StoryAnchorInput,
-  item: { id: string; storyId: string },
+  item: { id: string; storyId: string; refId?: string },
   lookup: StoryLookup,
 ): StoryAnchor {
+  if (!isLocalItem(item)) throw new ToolInputError('Comments on composed stories are unavailable');
   if (input.storyId !== undefined && input.storyId !== item.storyId) {
     throw new ToolInputError(
       `anchor.storyId "${input.storyId}" does not match item "${item.id}", which shows "${item.storyId}"`,

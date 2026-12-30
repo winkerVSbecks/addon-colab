@@ -16,8 +16,12 @@
  */
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
+import { addons } from 'storybook/preview-api';
+import { itemStoryKey, type StoryIdentity } from '../../collection-file';
+import { REQUEST_REF, RESOLVED_REF, REFS_CHANGED, type ResolvedRef } from '../../composition';
 import { storyTitle, storyTitleFromId } from './story-title';
 import { StoryFrameView } from './StoryFrameView';
+import { watchComposedPreview } from './composed-preview';
 import { stableMeasurement } from './frame-size';
 import { type FrameStatus, hasIframe, readPreviewStatus } from './frame-status';
 import { measureNaturalStoryHeight, storyFrameUrl, storyManagerUrl } from './frame-url';
@@ -44,12 +48,11 @@ export function storyBodyHeight(height: number | undefined, measured: number | u
   return Math.max(MIN_BODY_HEIGHT, height ?? measured ?? PLACEHOLDER_HEIGHT);
 }
 
-interface StoryFrameProps {
+interface StoryFrameProps extends StoryIdentity {
   itemId?: string;
   requireReal?: boolean;
   activeComment?: boolean;
   parkOverview?: boolean;
-  storyId: string;
   /** Width of the story in CSS pixels. */
   width: number;
   /** Fixed height; the story scrolls inside it. Without it the frame follows the story's height. */
@@ -150,14 +153,142 @@ function lookupStory(storyId: string): IndexEntry | undefined {
 }
 
 /** The titles a frame shows for a story: from `story` or the preview's index, else made from the id. */
-export function storyFrameTitles(storyId: string, story?: { title: string; name: string }) {
-  const entry = story ?? lookupStory(storyId);
-  return entry ? storyTitle(entry) : storyTitleFromId(storyId);
+export function storyFrameTitles(
+  { storyId, refId }: StoryIdentity,
+  story?: { title: string; name: string },
+  refTitle?: string,
+) {
+  const entry = story ?? (refId ? undefined : lookupStory(storyId));
+  const titles = entry ? storyTitle(entry) : storyTitleFromId(storyId);
+  if (!refId) return titles;
+  const prefix = (refTitle || refId) + ' · ';
+  return { short: prefix + titles.short, full: prefix + titles.full };
 }
 
 const SCROLL_STYLE_ID = 'colab-story-frame-scroll';
 
-export function StoryFrame({
+export function StoryFrame(props: StoryFrameProps) {
+  return props.refId ? (
+    <ComposedFrame key={itemStoryKey(props)} {...props} refId={props.refId} />
+  ) : (
+    <LocalFrame {...props} />
+  );
+}
+
+// Cross-origin previews report their height over postMessage. Keep them live
+// without accessing their DOM for freezing, inspection or pins.
+function ComposedFrame({
+  storyId,
+  refId,
+  name,
+  onRename,
+  width,
+  height,
+  estimatedHeight,
+  onMeasure,
+  note,
+  onRemove,
+  onOpenStory,
+  onSelect,
+  selected,
+  controls,
+  headerStart,
+  headerActions,
+}: StoryFrameProps & { refId: string }) {
+  const rootRef = useRef<HTMLDivElement>(null);
+  const { visible } = useNearViewport(rootRef);
+  const [result, setResult] = useState<ResolvedRef>();
+  const [status, setStatus] = useState<FrameStatus>({ kind: 'loading' });
+  useEffect(() => {
+    const channel = addons.getChannel();
+    const request = () => channel.emit(REQUEST_REF, { refId, storyId });
+    let expired = false;
+    const timeout = setTimeout(() => {
+      expired = true;
+      setResult((current) => (current?.story ? current : { storyId, refId }));
+    }, LOAD_TIMEOUT_MS);
+    const receive = (answer: ResolvedRef) => {
+      if (answer.refId !== refId || answer.storyId !== storyId) return;
+      // Preserve a working frame through a temporary index loss. Late
+      // successful discovery can still recover a timed-out frame.
+      setResult((current) => (answer.pending && (expired || current?.story) ? current : answer));
+    };
+    channel.on(RESOLVED_REF, receive);
+    channel.on(REFS_CHANGED, request);
+    request();
+    return () => {
+      clearTimeout(timeout);
+      channel.off(RESOLVED_REF, receive);
+      channel.off(REFS_CHANGED, request);
+    };
+  }, [storyId, refId]);
+  const story = result?.story;
+  const frame = useRef<HTMLIFrameElement>(null);
+  const [natural, setNatural] = useState<{ src: string; height: number }>();
+  const measure = useRef(onMeasure);
+  measure.current = onMeasure;
+  const src = story?.previewHref;
+  useLayoutEffect(() => {
+    setStatus({ kind: 'loading' });
+    if (!frame.current || !src) return;
+    return watchComposedPreview(frame.current, {
+      storyId,
+      refId,
+      timeoutMs: LOAD_TIMEOUT_MS,
+      onStatus: setStatus,
+      onHeight(next) {
+        setNatural({ src, height: next });
+        measure.current?.(next, false);
+      },
+    });
+  }, [src, storyId, refId]);
+  const titles = storyFrameTitles({ storyId, refId }, story, result?.refTitle);
+  const displayStatus: FrameStatus =
+    result && !result.pending && !story
+      ? { kind: 'error', message: 'Composed story unavailable', detail: refId + ' / ' + storyId }
+      : status;
+  return (
+    <div
+      ref={rootRef}
+      data-colab-in-view={visible ? '' : undefined}
+      data-colab-paint={
+        displayStatus.kind === 'loading' ? 'pending' : displayStatus.kind === 'ready' ? 'ready' : 'error'
+      }
+    >
+      <StoryFrameView
+        storyId={storyId}
+        title={name ?? titles.short}
+        onRename={onRename}
+        fullTitle={titles.full}
+        href={story?.managerHref ?? '#'}
+        width={width}
+        bodyHeight={storyBodyHeight(height, natural && natural.src === src ? natural.height : estimatedHeight)}
+        note={note}
+        live={!!story}
+        status={displayStatus}
+        onRemove={onRemove}
+        onOpenStory={story ? onOpenStory : undefined}
+        onSelect={onSelect}
+        selected={selected}
+        controls={controls}
+        headerStart={headerStart}
+        headerActions={headerActions}
+      >
+        {story && (
+          <iframe
+            key={story.previewHref}
+            ref={frame}
+            data-story-frame-iframe=""
+            title={titles.full}
+            src={story.previewHref}
+          />
+        )}
+      </StoryFrameView>
+    </div>
+  );
+}
+
+function LocalFrame({
   itemId,
   requireReal = false,
   activeComment = false,
@@ -627,7 +758,7 @@ export function StoryFrame({
 
   const retry = useCallback(() => setBoot((value) => value + 1), []);
 
-  const titles = storyFrameTitles(storyId, story);
+  const titles = storyFrameTitles({ storyId }, story);
   const bodyHeight = storyBodyHeight(height, measured ?? photo?.height ?? estimatedHeight ?? measurement?.height);
   const ready = status.kind === 'ready';
   useLayoutEffect(() => {

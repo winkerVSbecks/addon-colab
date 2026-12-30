@@ -116,6 +116,8 @@ export const storyItemSchema = z.object({
   id,
   storyId: z.string().min(1),
   name: itemNameSchema.optional(),
+  /** Composition key in the host Storybook. Omit for local stories. */
+  refId: z.string().trim().min(1).optional(),
   note: itemNoteSchema.optional(),
   /** This story's viewport, overriding its own and the collection's. Absent: the story's default. */
   viewport: viewportChoiceSchema.optional(),
@@ -298,12 +300,27 @@ export type ViewportChoice = z.infer<typeof viewportChoiceSchema>;
 export type Position = z.infer<typeof positionSchema>;
 export type StorySection = z.infer<typeof storySectionSchema>;
 export type StoryItem = z.infer<typeof storyItemSchema>;
+export type StoryIdentity = Pick<StoryItem, 'storyId' | 'refId'>;
 export type ElementTarget = z.infer<typeof elementTargetSchema>;
 export type ElementAnchor = z.infer<typeof elementAnchorSchema>;
 export type Anchor = z.infer<typeof anchorSchema>;
 export type Reply = z.infer<typeof replySchema>;
 export type Thread = z.infer<typeof threadSchema>;
 export type CollectionFile = z.infer<typeof collectionFileSchema>;
+
+/** Only local items can use the host's story index and source files. */
+export function isLocalItem(item: StoryIdentity) {
+  return !item.refId;
+}
+
+export function localStoryIds(items: readonly StoryIdentity[]) {
+  return items.filter(isLocalItem).map((item) => item.storyId);
+}
+
+/** Also used in saved size hints. Keep the original bare id for local stories. */
+export function itemStoryKey({ storyId, refId }: StoryIdentity) {
+  return refId ? JSON.stringify([refId, storyId]) : storyId;
+}
 
 // ---------------------------------------------------------------------------------------------
 // Reading and writing
@@ -446,8 +463,8 @@ export function addStoryItems(
   index?: number,
   sections: readonly StorySection[] = [],
 ): { collection: CollectionFile; items: StoryItem[] } {
-  const items = inputs.map(({ id: itemId, storyId, name, note, viewport, position, sectionId }) =>
-    dropUndefined({ id: itemId ?? createId('item'), storyId, name, note, viewport, position, sectionId }),
+  const items = inputs.map(({ id: itemId, storyId, refId, name, note, viewport, position, sectionId }) =>
+    dropUndefined({ id: itemId ?? createId('item'), storyId, refId, name, note, viewport, position, sectionId }),
   );
   const taken = new Set(collection.items.map((item) => item.id));
   for (const item of items) {
@@ -796,7 +813,9 @@ export interface StoryInCollection {
  * threads about it. Threads match by the story id in their anchor, so those whose item was removed count.
  */
 export function storyInCollection(collection: CollectionFile, storyId: string): StoryInCollection | undefined {
-  const itemIds = collection.items.filter((item) => item.storyId === storyId).map((item) => item.id);
+  const itemIds = collection.items
+    .filter((item) => isLocalItem(item) && item.storyId === storyId)
+    .map((item) => item.id);
   const threads = collection.threads.filter((thread) => anchoredStoryId(thread.anchor) === storyId);
   if (!itemIds.length && !threads.length) return undefined;
   return { id: collection.id, name: collection.name, itemIds, threads };

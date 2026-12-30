@@ -13,6 +13,8 @@ import {
   createId,
   fillThreadTarget,
   isBareTarget,
+  itemStoryKey,
+  localStoryIds,
   isCollectionId,
   moveStoryItem,
   parseCollectionFile,
@@ -21,6 +23,7 @@ import {
   reorderStoryItems,
   resolveThread,
   serializeCollectionFile,
+  storyInCollection,
   setCollectionDescription,
   setCollectionView,
   setStoryItemNote,
@@ -616,6 +619,30 @@ describe('viewports in the file', () => {
     expect(collection).not.toHaveProperty('viewport');
     expect(collection.items[0]).toEqual({ id: 'item-a', storyId: 's--a' });
     expect(() => setStoryItemViewport(collection, 'item-x', null)).toThrow(CollectionEditError);
+  });
+
+  it('keeps colliding story ids distinct across refs when reordered and saved', () => {
+    const storyId = 'counter--primary';
+    const { collection } = addStoryItems(base(), [
+      { id: 'local', storyId },
+      { id: 'blue', storyId, refId: 'ocean' },
+      { id: 'green', storyId, refId: 'forest' },
+    ]);
+    const sorted = reorderStoryItems(collection, ['green', 'local', 'blue']);
+    const result = parseCollectionFile(serializeCollectionFile(sorted));
+    expect(result.ok && result.collection.items).toEqual([
+      { id: 'green', storyId, refId: 'forest' },
+      { id: 'local', storyId },
+      { id: 'blue', storyId, refId: 'ocean' },
+    ]);
+    expect(localStoryIds(sorted.items)).toEqual([storyId]);
+    expect(sorted.items.map(itemStoryKey)).toEqual([
+      '["forest","counter--primary"]',
+      storyId,
+      '["ocean","counter--primary"]',
+    ]);
+    expect(storyInCollection(sorted, storyId)?.itemIds).toEqual(['local']);
+    expect(validateCollectionFile({ ...sorted, items: [{ id: 'bad', storyId, refId: ' ' }] }).ok).toBe(false);
   });
 
   it('round-trips a canvas height and removes it with null', () => {

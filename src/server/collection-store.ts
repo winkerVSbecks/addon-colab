@@ -65,6 +65,7 @@ import {
   setStoryItemPositions,
   setStoryItemViewport,
   setStorySections,
+  isLocalItem,
   storyInCollection,
   storyItemSchema,
   storySectionSchema,
@@ -953,7 +954,7 @@ export function createCollectionStore(options: CollectionStoreOptions): Collecti
       const { collection, result } = await mutate(
         INBOX_COLLECTION_ID,
         (current) => {
-          const present = current.items.find((item) => item.storyId === storyId);
+          const present = current.items.find((item) => isLocalItem(item) && item.storyId === storyId);
           const withStory = present ? current : addStoryItems(current, [{ storyId }]).collection;
           const item = present ?? withStory.items.at(-1)!;
           const added = newThread({ ...input, ...saved, anchor: { ...storyAnchor, itemId: item.id } });

@@ -27,14 +27,19 @@ import { suggestedCollectionName } from './wording';
  * Adds `storyId` to the end of the collection's stories (every view shows them in list order). Returns
  * the new item's id.
  */
-async function addStoryToCollection(channel: ChannelLike, collectionId: string, storyId: string): Promise<string> {
-  const { items } = await requestCollection(channel, 'addItems', { collectionId, items: [{ storyId }] });
+async function addStoryToCollection(
+  channel: ChannelLike,
+  collectionId: string,
+  storyId: string,
+  refId?: string,
+): Promise<string> {
+  const { items } = await requestCollection(channel, 'addItems', { collectionId, items: [{ storyId, refId }] });
   return items[0]!.id;
 }
 
 export function AddToCollectionTool() {
   const api = useStorybookApi();
-  const { storyId, viewMode } = useStorybookState();
+  const { storyId, viewMode, refId } = useStorybookState();
   const channel = useMemo(() => addons.getChannel() as ChannelLike, []);
   const listing = useCollectionListing(channel);
   const [open, setOpen] = useState(false);
@@ -43,7 +48,7 @@ export function AddToCollectionTool() {
   if (viewMode !== 'story' || !storyId || isCollectionStoryId(storyId)) return null;
   const entry = (() => {
     try {
-      const data = api.getData(storyId);
+      const data = api.getData(storyId, refId);
       return data && 'title' in data ? { title: data.title, name: data.name } : undefined;
     } catch {
       return undefined;
@@ -53,7 +58,7 @@ export function AddToCollectionTool() {
 
   const add = async (collection: { id: string; name: string }) => {
     try {
-      await addStoryToCollection(channel, collection.id, storyId);
+      await addStoryToCollection(channel, collection.id, storyId, refId);
       api.addNotification({
         id: `addon-colab/added-${collection.id}`,
         content: {
