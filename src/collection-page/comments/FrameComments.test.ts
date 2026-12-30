@@ -34,6 +34,7 @@ function actionsMock() {
       startDraft: vi.fn(() => true),
       nudgeDraft: vi.fn(),
       setDraftText: vi.fn(),
+      setDraftImages: vi.fn(),
       updateDraftAnchor: vi.fn(),
       cancelDraft: vi.fn(),
       submitDraft: vi.fn(async () => true),

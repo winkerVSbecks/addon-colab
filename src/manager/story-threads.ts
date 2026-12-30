@@ -10,7 +10,7 @@
 import { CURRENT_STORY_WAS_SET, SET_CURRENT_STORY } from 'storybook/internal/core-events';
 import type { API } from 'storybook/manager-api';
 
-import { type ChannelLike, type UnplacedAnchor, onCollectionChanged, requestCollection } from '../channel';
+import { type ChannelLike, type UnplacedAnchor, onCollectionChanged, requestCollection, saveTimeout } from '../channel';
 import { isCollectionStoryId } from '../collection-entry';
 import {
   type Anchor,
@@ -19,6 +19,7 @@ import {
   type StoryInCollection,
   storyInCollection,
 } from '../collection-file';
+import { type DraftImage, imageInputs } from '../collection-page/comments/message-images';
 import { saveReply, saveThreadStatus } from '../collection-page/comments/thread-actions';
 
 /** A thread, by the collection it is in: a copied collection file repeats its thread ids. */
@@ -60,9 +61,14 @@ export interface StoryThreads {
    * viewed, selected. Rejects when the save is not confirmed; it may have been saved all the same, so do not
    * send it again without asking.
    */
-  start: (collectionId: string | null, anchor: StoryAnchor, body: string) => Promise<SavedThread>;
+  start: (
+    collectionId: string | null,
+    anchor: StoryAnchor,
+    body: string,
+    images?: readonly DraftImage[],
+  ) => Promise<SavedThread>;
   /** Saves a reply; rejects when not confirmed. Retry with the same `replyId` (see `saveReply`). */
-  reply: (thread: ThreadRef, body: string, replyId: string) => Promise<true>;
+  reply: (thread: ThreadRef, body: string, replyId: string, images?: readonly DraftImage[]) => Promise<true>;
   /**
    * Pins an element thread to another element of its story (a detached pin put back on its element). Rejects
    * with a message to show.
@@ -181,23 +187,28 @@ export function createStoryThreads(channel: ChannelLike): StoryThreads {
       set({ collections: withCollection(state.collections, event.id, entry) });
   });
 
-  const start: StoryThreads['start'] = async (collectionId, anchor, body) => {
+  const start: StoryThreads['start'] = async (collectionId, anchor, body, images) => {
     const storyId = anchor.type === 'element' ? anchor.target.storyId : anchor.storyId;
-    const message = { author: 'user' as const, body: body.trim() };
+    const message = { author: 'user' as const, body: body.trim(), ...imageInputs(images) };
     let saved: { collection: CollectionFile; thread: { id: string } };
     if (collectionId === null) {
       const unplaced: Omit<StoryAnchor, 'itemId'> & { itemId?: string } = { ...anchor };
       delete unplaced.itemId;
-      saved = await requestCollection(channel, 'addInboxThread', {
-        thread: { ...message, anchor: unplaced as UnplacedAnchor },
-      });
+      saved = await requestCollection(
+        channel,
+        'addInboxThread',
+        { thread: { ...message, anchor: unplaced as UnplacedAnchor } },
+        saveTimeout(images),
+      );
     } else {
       const itemId = state.collections.find(({ id }) => id === collectionId)?.itemIds[0];
       if (!itemId) throw new Error('The story is no longer in this collection');
-      saved = await requestCollection(channel, 'addThread', {
-        collectionId,
-        thread: { ...message, anchor: { ...anchor, itemId } },
-      });
+      saved = await requestCollection(
+        channel,
+        'addThread',
+        { collectionId, thread: { ...message, anchor: { ...anchor, itemId } } },
+        saveTimeout(images),
+      );
     }
     const { collection, thread } = saved;
     const ref = { collectionId: collection.id, threadId: thread.id };
@@ -232,7 +243,8 @@ export function createStoryThreads(channel: ChannelLike): StoryThreads {
       if (!sameThread(thread, state.selected)) set({ selected: thread });
     },
     start,
-    reply: ({ collectionId, threadId }, body, replyId) => saveReply(channel, collectionId, threadId, body, replyId),
+    reply: ({ collectionId, threadId }, body, replyId, images) =>
+      saveReply(channel, collectionId, threadId, body, replyId, images),
     repin: async ({ collectionId, threadId }, pin) => {
       try {
         await requestCollection(channel, 'repinThread', { collectionId, threadId, pin });

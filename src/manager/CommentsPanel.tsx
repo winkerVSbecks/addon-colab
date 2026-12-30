@@ -14,6 +14,7 @@ import { replyDraftsFor } from '../collection-page/comments/reply-drafts';
 import { openCountLabel } from '../collection-page/comments/thread-list';
 import { revealInList, useMinuteTick } from '../collection-page/comments/thread-ui';
 import { RepinPrompt } from '../collection-page/comments/RepinPrompt';
+import { ImagesIn } from '../collection-page/comments/message-images';
 import { ThreadRow } from '../collection-page/comments/ThreadRow';
 import type { FrameSelectionAnswer } from '../frame-selection';
 import { MARK_COLORS } from './mark-style';
@@ -197,47 +198,49 @@ function CollectionThreads({
         <OpenInCollection collection={collection} threadId={selectedId} onOpen={onOpenCollection} />
       </GroupHead>
       {itemIds.length === 0 && <Removed>The story is no longer in this collection.</Removed>}
-      <Threads>
-        {threads.map((thread) => {
-          const ref = { collectionId, threadId: thread.id };
-          const expanded = thread.id === selectedId;
-          const place = marks?.places.get(threadKey(ref));
-          const mark = marks?.show && place?.found ? place : null;
-          const detached = !!place && !place.found && thread.anchor.type === 'element';
-          return (
-            <ThreadRow
-              key={thread.id}
-              thread={thread}
-              about={aboutThread(thread)}
-              lead={
-                mark && (
-                  <MarkNumber data-colab-mark-number="" style={markColors(mark.dark)}>
-                    {mark.number}
-                  </MarkNumber>
-                )
-              }
-              // As the mark's menu says it: "Open thread 3".
-              leadLabel={mark ? `Thread ${mark.number}` : undefined}
-              note={place && !place.found ? 'Not found on this page' : undefined}
-              extra={
-                detached &&
-                onRepin &&
-                !readOnly &&
-                thread.status === 'open' && <RepinPrompt onRepin={() => onRepin(ref)} />
-              }
-              expanded={expanded}
-              readOnly={readOnly}
-              drafts={drafts}
-              onToggle={() => select(expanded ? null : ref)}
-              onStatus={async () => {
-                await setStatus(ref, thread.status === 'resolved' ? 'reopenThread' : 'resolveThread');
-                return true;
-              }}
-              onReply={(_, body, replyId) => reply(ref, body, replyId)}
-            />
-          );
-        })}
-      </Threads>
+      <ImagesIn collectionId={collectionId}>
+        <Threads>
+          {threads.map((thread) => {
+            const ref = { collectionId, threadId: thread.id };
+            const expanded = thread.id === selectedId;
+            const place = marks?.places.get(threadKey(ref));
+            const mark = marks?.show && place?.found ? place : null;
+            const detached = !!place && !place.found && thread.anchor.type === 'element';
+            return (
+              <ThreadRow
+                key={thread.id}
+                thread={thread}
+                about={aboutThread(thread)}
+                lead={
+                  mark && (
+                    <MarkNumber data-colab-mark-number="" style={markColors(mark.dark)}>
+                      {mark.number}
+                    </MarkNumber>
+                  )
+                }
+                // As the mark's menu says it: "Open thread 3".
+                leadLabel={mark ? `Thread ${mark.number}` : undefined}
+                note={place && !place.found ? 'Not found on this page' : undefined}
+                extra={
+                  detached &&
+                  onRepin &&
+                  !readOnly &&
+                  thread.status === 'open' && <RepinPrompt onRepin={() => onRepin(ref)} />
+                }
+                expanded={expanded}
+                readOnly={readOnly}
+                drafts={drafts}
+                onToggle={() => select(expanded ? null : ref)}
+                onStatus={async () => {
+                  await setStatus(ref, thread.status === 'resolved' ? 'reopenThread' : 'resolveThread');
+                  return true;
+                }}
+                onReply={(_, body, replyId, images) => reply(ref, body, replyId, images)}
+              />
+            );
+          })}
+        </Threads>
+      </ImagesIn>
     </div>
   );
 }

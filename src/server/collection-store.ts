@@ -77,7 +77,17 @@ import {
   validateCollectionFile,
   viewportChoiceSchema,
 } from '../collection-file';
+import { type CommentImage, type ImageInput, imageInputsSchema, type ImageType } from '../comment-images';
 import { DEFAULT_VIEWPORT_OPTIONS, type ViewportOption } from '../viewports';
+import {
+  type DecodedImage,
+  decodeImage,
+  pruneImages,
+  readImage,
+  removeImages,
+  touchImages,
+  writeImages,
+} from './comment-images';
 import type {
   CollectionChangeEvent,
   CollectionErrorCode,
@@ -127,6 +137,8 @@ export interface CollectionStore extends CollectionStoreOperations {
    * `undefined` when no page has placed its pin since the dev server started. In memory only.
    */
   threadMatch(collectionId: string, threadId: string): ThreadMatch | undefined;
+  /** An image on one of the collection's messages, or `undefined` when its file is missing. */
+  image(collectionId: string, file: string): Promise<{ data: Buffer; type: ImageType } | undefined>;
 }
 
 interface CollectionStoreOptions {
@@ -195,13 +207,22 @@ const viewportOptionsSchema = z
     }),
   )
   .max(500);
-const threadInputSchema = z.object({ author: authorSchema, body: messageBodySchema, anchor: anchorSchema });
+const threadInputSchema = z.object({
+  author: authorSchema,
+  body: messageBodySchema,
+  anchor: anchorSchema,
+  images: imageInputsSchema.optional(),
+});
 const indexSchema = z.number().int().min(0);
 const replyIdSchema = z
   .string()
   .regex(/^reply-[a-f0-9]{12}$/)
   .optional();
-const replyInputSchema = z.object({ author: authorSchema, body: messageBodySchema });
+const replyInputSchema = z.object({
+  author: authorSchema,
+  body: messageBodySchema,
+  images: imageInputsSchema.optional(),
+});
 
 /** Creates a store. Prefer `getCollectionStore`; two stores on one directory do not share locks. */
 export function createCollectionStore(options: CollectionStoreOptions): CollectionStore {
@@ -313,6 +334,11 @@ export function createCollectionStore(options: CollectionStoreOptions): Collecti
     return { text, collection: result.collection };
   }
 
+  /** Before a message's images are written: there is a collection to write them for. */
+  async function loadExisting(id: string): Promise<CollectionFile> {
+    return (await load(id)).collection;
+  }
+
   async function writeAtomic(id: string, text: string, { exclusive = false } = {}) {
     await mkdir(dir, { recursive: true });
     const tmp = join(dir, `.${id}${FILE_SUFFIX}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`);
@@ -372,11 +398,35 @@ export function createCollectionStore(options: CollectionStoreOptions): Collecti
     });
   }
 
-  function newThread({ author, body, anchor }: Pick<Thread, 'author' | 'body' | 'anchor'>): Thread {
+  /** A message's images, checked; nothing is written yet. */
+  function decodeImages(images: ImageInput[] | undefined): DecodedImage[] {
+    return (images ?? []).map((input, index) => {
+      const decoded = decodeImage(input);
+      if (typeof decoded === 'string')
+        throw new CollectionStoreError('INVALID_INPUT', 'Invalid image', [`images.${index}: ${decoded}`]);
+      return decoded;
+    });
+  }
+
+  /** Saves a message's images before the message, so no reader sees one whose file is not there. */
+  async function saveImages(collectionId: string, images: DecodedImage[]): Promise<{ images?: CommentImage[] }> {
+    if (!images.length) return {};
+    await writeImages(dir, collectionId, images);
+    return { images: images.map(({ image }) => image) };
+  }
+
+  /** After a message with images was saved: a good time to drop files nothing uses any more. */
+  function prune(collection: CollectionFile, images: DecodedImage[]) {
+    if (!images.length) return;
+    void withLock(collection.id, async () => pruneImages(dir, (await load(collection.id)).collection)).catch(() => {});
+  }
+
+  function newThread({ author, body, anchor, images }: Pick<Thread, 'author' | 'body' | 'anchor' | 'images'>): Thread {
     return {
       id: createId('thread'),
       author,
       body,
+      ...(images ? { images } : {}),
       status: 'open',
       anchor,
       createdAt: now().toISOString(),
@@ -709,6 +759,9 @@ export function createCollectionStore(options: CollectionStoreOptions): Collecti
             throw new CollectionStoreError('NOT_FOUND', `No collection "${id}"`);
           throw error;
         }
+        await removeImages(dir, id).catch((error) =>
+          console.error(`[addon-colab] could not delete the images of collection "${id}"`, error),
+        );
         known.set(id, null);
         emit({ type: 'deleted', id, source: 'store' });
         return { id };
@@ -873,18 +926,22 @@ export function createCollectionStore(options: CollectionStoreOptions): Collecti
     },
 
     async addThread({ collectionId, thread }) {
-      const input = parseInput(threadInputSchema, thread, 'thread');
+      const { images, ...input } = parseInput(threadInputSchema, thread, 'thread');
+      const files = decodeImages(images);
+      if (files.length) await loadExisting(collectionId);
+      const saved = await saveImages(collectionId, files);
       const { collection, result } = await mutate(collectionId, (current) => {
-        const added = newThread(input);
+        const added = newThread({ ...input, ...saved });
         return { collection: { ...current, threads: [...current.threads, added] }, result: added };
       });
+      prune(collection, files);
       return { collection: collection, thread: result };
     },
 
     async addInboxThread({ thread }) {
       // The item is only known under the lock; a stand-in id lets the ordinary schema check the rest.
       const anchor = { ...thread?.anchor, itemId: 'pending' };
-      const input = parseInput(threadInputSchema, { ...thread, anchor }, 'thread');
+      const { images, ...input } = parseInput(threadInputSchema, { ...thread, anchor }, 'thread');
       const storyId = anchoredStoryId(input.anchor);
       if (input.anchor.type === 'collection' || storyId === undefined) {
         throw new CollectionStoreError('INVALID_INPUT', 'Invalid thread', [
@@ -892,13 +949,15 @@ export function createCollectionStore(options: CollectionStoreOptions): Collecti
         ]);
       }
       const storyAnchor = input.anchor;
+      const files = decodeImages(images);
+      const saved = await saveImages(INBOX_COLLECTION_ID, files);
       const { collection, result } = await mutate(
         INBOX_COLLECTION_ID,
         (current) => {
           const present = current.items.find((item) => isLocalItem(item) && item.storyId === storyId);
           const withStory = present ? current : addStoryItems(current, [{ storyId }]).collection;
           const item = present ?? withStory.items.at(-1)!;
-          const added = newThread({ ...input, anchor: { ...storyAnchor, itemId: item.id } });
+          const added = newThread({ ...input, ...saved, anchor: { ...storyAnchor, itemId: item.id } });
           return {
             collection: { ...withStory, threads: [...withStory.threads, added] },
             result: { item, thread: added },
@@ -906,6 +965,7 @@ export function createCollectionStore(options: CollectionStoreOptions): Collecti
         },
         () => createCollectionFile({ id: INBOX_COLLECTION_ID, name: INBOX_COLLECTION_NAME, now: now() }),
       );
+      prune(collection, files);
       return { collection, ...result };
     },
 
@@ -913,23 +973,32 @@ export function createCollectionStore(options: CollectionStoreOptions): Collecti
       // A browser can lose the response after the write. Retrying that same buffer
       // reuses its id. Other callers can continue to let the store assign one.
       const id = parseInput(replyIdSchema, replyId, 'replyId');
-      const input = parseInput(replyInputSchema, reply, 'reply');
+      const { images, ...input } = parseInput(replyInputSchema, reply, 'reply');
+      const files = decodeImages(images);
+      if (files.length) findIndex((await loadExisting(collectionId)).threads, threadId, 'thread', collectionId);
+      const saved = await saveImages(collectionId, files);
+      const names = (list: CommentImage[] | undefined) => list?.map(({ file }) => file).join() ?? '';
       const { collection, result } = await mutate(collectionId, (current) => {
         const index = findIndex(current.threads, threadId, 'thread', collectionId);
         const target = current.threads[index]!;
         const existing = id && target.replies.find((r) => r.id === id);
         if (existing) {
-          if (existing.author !== input.author || existing.body !== input.body)
+          if (
+            existing.author !== input.author ||
+            existing.body !== input.body ||
+            names(existing.images) !== names(saved.images)
+          )
             throw new CollectionStoreError('CONFLICT', 'This reply id already belongs to another message');
           return { collection: current, result: { thread: target, reply: existing }, unchanged: true };
         }
-        const added = { id: id ?? createId('reply'), ...input, createdAt: now().toISOString() };
+        const added = { id: id ?? createId('reply'), ...input, ...saved, createdAt: now().toISOString() };
         const updated = { ...target, replies: [...target.replies, added] };
         return {
           collection: { ...current, threads: current.threads.with(index, updated) },
           result: { thread: updated, reply: added },
         };
       });
+      prune(collection, files);
       return { collection: collection, ...result };
     },
 
@@ -985,10 +1054,14 @@ export function createCollectionStore(options: CollectionStoreOptions): Collecti
     },
 
     async deleteThread({ collectionId, threadId }) {
-      const { collection } = await mutate(collectionId, (current) => {
-        findIndex(current.threads, threadId, 'thread', collectionId);
-        return { collection: { ...current, threads: current.threads.filter((t) => t.id !== threadId) }, result: null };
+      const { collection, result } = await mutate(collectionId, (current) => {
+        const index = findIndex(current.threads, threadId, 'thread', collectionId);
+        return {
+          collection: { ...current, threads: current.threads.toSpliced(index, 1) },
+          result: current.threads[index]!,
+        };
       });
+      await touchImages(dir, collectionId, result);
       return { collection: collection };
     },
 
@@ -1022,6 +1095,8 @@ export function createCollectionStore(options: CollectionStoreOptions): Collecti
       if (threadMatches.size > MAX_THREAD_MATCHES) threadMatches.delete(threadMatches.keys().next().value!);
       return { match: input };
     },
+
+    image: (collectionId, file) => readImage(dir, collectionId, file),
 
     threadMatch(collectionId, threadId) {
       return threadMatches.get(matchKey(collectionId, threadId));
