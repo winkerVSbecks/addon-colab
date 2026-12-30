@@ -19,6 +19,7 @@ All notable changes to `storybook-addon-colab` are recorded here. The format fol
 ### Fixed
 
 - **The send button in a reply box is round again.** The text box squeezed it, so its circle was drawn as an oval.
+- **One button for the thread sidebar.** Its header repeated the toolbar's sidebar button right below it. The one next to **Comments** shows and hides the sidebar.
 
 ## [0.9.0] - 2026-12-29
 

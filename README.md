@@ -255,7 +255,7 @@ Press <kbd>Shift</kbd>+<kbd>C</kbd> again to hide them, in or out of Comments. T
 
 **Comments** in the collection toolbar shows pins and turns on comment mode, or turns both off. A collection page opens with Comments off. The sidebar shows with it, until you close it.
 
-**Comments without the sidebar.** The sidebar button next to **Comments**, or the one in the sidebar's header, closes the sidebar and leaves pins, comment mode and the open thread as they are. Press the toolbar button again to bring it back; with Comments off, it turns Comments on too. Your choice is remembered in this browser for every collection. It is not saved in the collection file, so teammates keep their own.
+**Comments without the sidebar.** The sidebar button next to **Comments** closes the sidebar and leaves pins, comment mode and the open thread as they are. Press it again to bring it back; with Comments off, it turns Comments on too. Your choice is remembered in this browser for every collection. It is not saved in the collection file, so teammates keep their own.
 
 With the sidebar closed, everything about a thread is at its pin: read it, reply, resolve it, and **Re-pin** it if its element is gone. <kbd>J</kbd> and <kbd>K</kbd> go between the open threads that have pins. Threads on the whole collection or on a removed story have no pin, so they are only in the sidebar. A link to one shows the sidebar while that thread is open.
 

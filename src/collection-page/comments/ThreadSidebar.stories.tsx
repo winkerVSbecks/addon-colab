@@ -242,7 +242,6 @@ const meta = {
     onDelete: fn(async () => true),
     onResolve: fn(),
     onReopen: fn(),
-    onCollapse: fn(),
   },
 } satisfies Meta<typeof ThreadSidebar>;
 

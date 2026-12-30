@@ -2164,7 +2164,7 @@ function LoadedPage({
     if (shown) return guided ? threadState.setShowing(true) : threadState.showComments();
     // With its pin hidden, or none, the open thread would be nowhere.
     if (openThread && (!openItem || pinsHidden)) threadState.open(null);
-    // Its close button goes away with it.
+    // Focus inside it would go away with it.
     if (pageRef.current?.querySelector('[data-colab-thread-sidebar]')?.contains(document.activeElement))
       pageRef.current.querySelector<HTMLElement>('[data-colab-thread-list-toggle]')?.focus({ preventScroll: true });
   };
@@ -2621,7 +2621,6 @@ function LoadedPage({
               onRepin={threadState.repin}
               repinning={threadState.repinning}
               onCancelRepin={threadState.cancelRepin}
-              onCollapse={() => showThreadList(false)}
             />
           )}
           {!showList && threadState.repinning && <RepinHint floating onCancel={threadState.cancelRepin} />}

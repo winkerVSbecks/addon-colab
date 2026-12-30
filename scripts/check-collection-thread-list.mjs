@@ -1,4 +1,4 @@
-// Comments without the thread sidebar: the toolbar's sidebar button (and the sidebar's own) closes it and
+// Comments without the thread sidebar: the toolbar's sidebar button closes it and
 // leaves pins, comment mode and the open thread as they are.
 // - closed, a pin opens its whole discussion: reply, R to resolve, Escape back to the pin;
 // - a half-written reply is the same text in the card and in the sidebar;
@@ -115,10 +115,17 @@ try {
     (await sidebar.locator('[data-colab-composer="reply"]').inputValue()) === 'Half a reply, longer' &&
       (await cards.count()) === 1,
   );
-  await sidebar.locator('[data-colab-thread-sidebar-collapse]').click();
+  check(
+    'the toolbar has the only button for it',
+    (await preview.getByRole('button', { name: /thread sidebar/i }).count()) +
+      (await preview.getByRole('switch', { name: /thread sidebar/i }).count()) ===
+      1,
+  );
+  await sidebar.locator('[data-colab-composer="reply"]').focus();
+  await list.press('Enter');
   await sidebar.waitFor({ state: 'detached' });
   check(
-    'the sidebar’s own button does the same, and focus goes to the toolbar’s',
+    'from the keyboard it does the same and keeps focus',
     (await commentMode(page)) && (await card('first').isVisible()) && (await focused(list)),
   );
   check('the collection is not changed by it', JSON.stringify(readCollection()) === file);

@@ -131,7 +131,7 @@ try {
   await page.mouse.move(500, 700);
   await page.mouse.wheel(150, 100);
   check('it stays put while the canvas pans', near(await settled('wide'), moved));
-  await f.locator('[data-colab-thread-sidebar-collapse]').click();
+  await f.locator('[data-colab-thread-list-toggle]').click();
   check('it stays put when the sidebar closes', near(await settled('wide'), moved));
 
   const grip = card('wide').getByRole('button', { name: 'Move this discussion' });
