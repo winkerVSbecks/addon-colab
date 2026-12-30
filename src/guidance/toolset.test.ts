@@ -1,6 +1,6 @@
 import type { ToolsetCtx } from 'storybook/open-service';
 import * as v from 'valibot';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { expect, it, vi } from 'vitest';
 
 import { createGuideToolset } from './toolset';
 
@@ -12,10 +12,7 @@ const cli = {
   },
 } satisfies ToolsetCtx;
 
-beforeEach(() => vi.stubEnv('COLAB_GUIDANCE', '1'));
-afterEach(() => vi.unstubAllEnvs());
-
-it('uses only opted-in CLI attachment to the exact IPv4 loopback origin', async () => {
+it('uses only CLI attachment to the exact IPv4 loopback origin', async () => {
   const send = vi.fn();
   const { showStory } = createGuideToolset(send).methods;
   const call = (ctx: ToolsetCtx) => showStory.handler({ storyId: 'demo--story' }, ctx);
@@ -31,8 +28,6 @@ it('uses only opted-in CLI attachment to the exact IPv4 loopback origin', async 
   ]) {
     expect(await call(bad)).toMatchObject({ ok: false, data: { confirmed: false } });
   }
-  vi.stubEnv('COLAB_GUIDANCE', '');
-  expect(await call(cli)).toMatchObject({ ok: false, data: { confirmed: false } });
   expect(send).not.toHaveBeenCalled();
 });
 

@@ -181,6 +181,8 @@ export const PAN_EVENT = 'colab-pan-by';
  * whatever follows an element on the canvas (a popover next to its pin) listens for this too.
  */
 export const CANVAS_MOVED_EVENT = 'colab-canvas-moved';
+/** Dispatched from a discussion the user moved, so what keeps clear of it (a tour's card) can move too. */
+export const DISCUSSION_MOVED_EVENT = 'colab-discussion-moved';
 export const CANVAS_ZOOM_SETTLED_EVENT = 'colab-canvas-zoom-settled';
 export interface PanEventDetail {
   dx: number;

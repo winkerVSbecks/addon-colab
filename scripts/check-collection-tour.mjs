@@ -1,4 +1,4 @@
-// Run COLAB_GUIDANCE=1 pnpm check:browser collection-tour in the disposable Storybook.
+// Build first, then pnpm check:browser collection-tour, in the disposable Storybook.
 import { verifySession } from './tour-session.mjs';
 import { verifyCard } from './tour-card.mjs';
 import assert from 'node:assert/strict';
@@ -6,7 +6,6 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { SB, COLLECTION_URL, launch, readCollection, waitForCollection } from './collection-lib.mjs';
 import { writeCommentCollection } from './comments-lib.mjs';
-if (process.env.COLAB_GUIDANCE !== '1') process.exit(0);
 const items = [
   { id: 'a', storyId: 'checks-comment-targets--hot-label', position: { x: 0, y: 0 } },
   { id: 'b', storyId: 'checks-comment-targets--tall-list', height: 240, position: { x: 1200, y: 800 } },
@@ -62,6 +61,18 @@ try {
     assert.equal(await thread.getAttribute('data-colab-discussion'), 'pin-' + id);
     assert.equal(await thread.isVisible(), true);
     assert.match(await thread.locator('[data-pin-messages]').innerText(), new RegExp('Fixture ' + id));
+    // One highlight: the outline on the element, not also on the pin, the frame or the pin's own area.
+    const highlights = await preview.locator('[data-colab-tour-active]').evaluate((pin) => {
+      const outline = (el) => getComputedStyle(el).outlineStyle;
+      const area = pin.previousElementSibling;
+      return {
+        target: outline(pin.ownerDocument.querySelector('[data-colab-tour-target]')),
+        pin: outline(pin),
+        frame: outline(pin.closest('[data-story-frame-selected]')),
+        area: area.matches('[data-colab-pin-area]') ? getComputedStyle(area).visibility : 'none',
+      };
+    });
+    assert.deepEqual(highlights, { target: 'solid', pin: 'none', frame: 'none', area: 'hidden' });
     assert.equal(new URL(page.url()).searchParams.get('frame'), id);
     assert.equal(await preview.locator('[data-colab-item][data-selected]').getAttribute('data-colab-item'), id);
   };

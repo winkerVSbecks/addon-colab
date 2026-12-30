@@ -80,7 +80,7 @@ import {
   resolveStoryViewport,
   viewportOptions,
 } from '../../viewports';
-import { isCollectionStoryId } from '../../collection-entry';
+import { COLLECTION_TITLE, isCollectionStoryId } from '../../collection-entry';
 import {
   type CollectionFile,
   type Position,
@@ -107,6 +107,7 @@ import {
 } from '../../collection-file';
 import type { AgentPresence } from '../../agent-presence';
 import { type ChannelLike, requestCollection } from '../../channel';
+import { type CollectionPlace, collectionLink } from '../../colab-links';
 import {
   FRAME_SELECTED,
   FRAME_SELECTION,
@@ -114,6 +115,7 @@ import {
   type FrameSelection,
   type FrameSelectionAnswer,
   OPEN_FROM_COLLECTION,
+  OPEN_PLACE,
   type OpenFromCollection,
 } from '../../frame-selection';
 import { type CanvasHandle, CanvasSurface } from '../canvas/CanvasSurface';
@@ -160,8 +162,10 @@ import { type FrameCommentActions, FrameComments, ThreadCount } from '../comment
 import { agentInbox } from '../../agent-inbox';
 import { AgentInboxContext, DeliveryNote } from '../comments/AgentBar';
 import { RepinHint, ThreadSidebar, detachedNote, threadAbout } from '../comments/ThreadSidebar';
+import { CopyLink, type LinkActions, LinkProvider, commentLabel, linkKind } from '../comments/MessageText';
 import { PinDiscussion } from '../comments/ThreadRow';
 import { ImagesIn } from '../comments/message-images';
+import { messageWords } from '../../comment-images';
 import { RepinPrompt } from '../comments/RepinPrompt';
 import { setThreadListShown, useThreadListShown } from '../comments/thread-list-setting';
 import type { OpenThreadDetail } from '../../guidance/tour';
@@ -413,7 +417,11 @@ const ViewportLabel = styled.span(({ theme }) => ({
 }));
 
 /** Holds a header control that shows only on hover, selection or focus (see `StoryFrameView`). */
-const HoverOnly = styled.span({ display: 'inline-flex', alignItems: 'center' });
+const HoverOnly = styled.span(({ theme }) => ({
+  display: 'inline-flex',
+  alignItems: 'center',
+  '--muted': theme.textMutedColor,
+}));
 
 /** Read by screen readers only (where a moved story now is). */
 const Announcer = styled.div({
@@ -562,6 +570,8 @@ interface ItemActions {
   setLive: (itemId: string, live: boolean) => void;
   setViewport: (itemId: string, viewport: ViewportChoice | null) => void;
   /** Opens the item's story in Storybook. */
+  /** The link to a story on this canvas. */
+  linkTo: (item: StoryItem) => string;
   openStory: (item: StoryItem) => void;
   /** Selects an item (`null`: none). */
   select: (itemId: string | null, toggle?: boolean) => void;
@@ -916,6 +926,14 @@ const CollectionItem = memo(function CollectionItem({
                 />
               </HoverOnly>
             )}
+            <HoverOnly data-story-frame-hover-only="">
+              <CopyLink
+                url={() => actions.current?.linkTo(item) ?? ''}
+                what={title}
+                size={14}
+                style={{ minWidth: 28, height: 28 }}
+              />
+            </HoverOnly>
           </>
         }
         note={item.note}
@@ -1119,14 +1137,17 @@ function LoadedPage({
       return false;
     }
   });
+  const revealSection = useRef<string | null>(null);
   const jumpToThread = useRef<((threadId: string) => void) | null>(null);
+  const jumpToSection = useRef<((sectionId: string) => void) | null>(null);
   const selectedNow = useRef(selected);
   selectedNow.current = selected;
   useEffect(() => {
-    const onSelection = ({ collectionId, itemId, guided, threadId }: FrameSelectionAnswer) => {
+    const onSelection = ({ collectionId, itemId, guided, threadId, sectionId }: FrameSelectionAnswer) => {
       if (collectionId !== collection.id || isCollectionParked(collection.id)) return;
       // Opening a thread moves the canvas to it, so no frame is brought into view as well.
       if (threadId) jumpToThread.current?.(threadId);
+      if (sectionId) return jumpToSection.current?.(sectionId);
       if (!itemId) {
         // Nothing to restore. A page shown again (below) still has its own selection: put it back
         // in the URL, which lost it when the story was opened.
@@ -1792,7 +1813,63 @@ function LoadedPage({
   const createSectionNow = useRef(createSection);
   createSectionNow.current = createSection;
 
+  useLayoutEffect(() => {
+    jumpToSection.current = (sectionId) => {
+      const members = membersOf(sectionId).map((item) => item.id);
+      if (!members.length)
+        return setNotice({ tone: 'error', message: 'That section is no longer in this collection.' });
+      revealSection.current = sectionId;
+      choose(members);
+      bringSectionIntoView();
+    };
+  });
+  /** Fits a linked section, once it is drawn. */
+  const bringSectionIntoView = () => {
+    requestAnimationFrame(() => {
+      const id = revealSection.current;
+      const box = id && pageRef.current?.querySelector(`[data-colab-section="${CSS.escape(id)}"]`);
+      if (!box || isCollectionParked(collection.id)) return;
+      revealSection.current = null;
+      canvasRef.current?.focus(box.getBoundingClientRect());
+    });
+  };
+
+  const linkTo = (place: Omit<CollectionPlace, 'collectionId'>) =>
+    collectionLink({ collectionId: collection.id, ...place }, document.baseURI);
+  const links: LinkActions = {
+    describe: (link) => {
+      const { storyId, collectionId, threadId, itemId, sectionId } = link;
+      if (!collectionId) return { label: storyFrameTitles({ storyId }).short };
+      // Of another collection only its name is known here.
+      if (collectionId !== collection.id) {
+        const name = storyFrameTitles({ storyId }).short.replace(`${COLLECTION_TITLE} / `, '');
+        const kind = linkKind(link);
+        return { label: kind === 'Collection' ? name : `${kind} in ${name}` };
+      }
+      if (threadId) {
+        const thread = threads.find(({ id }) => id === threadId);
+        return thread ? { label: commentLabel(messageWords(thread)) } : { label: 'Deleted comment', missing: true };
+      }
+      if (itemId) return byId.has(itemId) ? { label: titleOf(itemId) } : { label: 'Removed frame', missing: true };
+      if (sectionId) {
+        const section = shown.sections?.find(({ id }) => id === sectionId);
+        return section ? { label: section.name } : { label: 'Removed section', missing: true };
+      }
+      return { label: shown.name };
+    },
+    open: ({ storyId, collectionId, threadId, itemId, sectionId }) => {
+      if (collectionId) {
+        const place: FrameSelectionAnswer = { collectionId, itemId: itemId ?? null, threadId, sectionId };
+        channel.emit(OPEN_PLACE, place);
+      } else {
+        const from: OpenFromCollection = { collectionId: collection.id, itemId: selected, storyId };
+        channel.emit(OPEN_FROM_COLLECTION, from);
+      }
+    },
+  };
+
   const sectionActions: SectionActions = {
+    linkTo: (sectionId) => linkTo({ sectionId }),
     select: (sectionId) => choose(membersOf(sectionId).map((item) => item.id)),
     press: (sectionId, event) => {
       const boxes = canvasBoxes();
@@ -1933,6 +2010,7 @@ function LoadedPage({
         (error) => fail("Couldn't change the story's viewport", error),
       );
     },
+    linkTo: (item) => linkTo({ itemId: item.id }),
     openStory: (item) => {
       const open: OpenFromCollection = {
         collectionId: collection.id,
@@ -2097,10 +2175,14 @@ function LoadedPage({
   const listShown = useThreadListShown();
   const threadState = useThreads({ collection: shown, channel, onError: showError, readOnly, listShown });
   const { mode: commentMode, setMode: setCommentMode, draft, openId, byItem, reveal, revealed } = threadState;
+  const { jump, threads } = threadState;
   const pinsHidden = threadState.pinPreference === false;
   useLayoutEffect(() => {
-    jumpToThread.current = threadState.jump;
-  }, [threadState.jump]);
+    jumpToThread.current = (threadId) => {
+      if (threads.some((thread) => thread.id === threadId)) jump(threadId);
+      else setNotice({ tone: 'error', message: 'That comment is no longer in this collection.' });
+    };
+  }, [jump, threads]);
   useEffect(() => {
     if (inspection && (parked || commentMode || pinsHidden || !byId.has(inspection))) setInspection(null);
   }, [inspection, parked, commentMode, pinsHidden, byId]);
@@ -2117,7 +2199,7 @@ function LoadedPage({
     if (shown) return guided ? threadState.setShowing(true) : threadState.showComments();
     // With its pin hidden, or none, the open thread would be nowhere.
     if (openThread && (!openItem || pinsHidden)) threadState.open(null);
-    // Its close button goes away with it.
+    // Focus inside it would go away with it.
     if (pageRef.current?.querySelector('[data-colab-thread-sidebar]')?.contains(document.activeElement))
       pageRef.current.querySelector<HTMLElement>('[data-colab-thread-list-toggle]')?.focus({ preventScroll: true });
   };
@@ -2459,155 +2541,162 @@ function LoadedPage({
 
   const progressive = items.length > 1 && !!document.querySelector('meta[name="colab-fit"]');
   return (
-    <Page
-      data-colab-progressive={progressive ? '' : undefined}
-      ref={pageRef}
-      data-colab-collection={collection.id}
-      data-colab-collection-name={shown.name}
-      data-colab-collection-arrangement={arrangementOf(shown.view)}
-      data-colab-comment-mode={commentMode ? '' : undefined}
-      data-colab-pins-hidden={pinsHidden ? '' : undefined}
-    >
-      <ToolbarEdge>
-        <CollectionToolbar
-          name={shown.name}
-          nameMenu={
-            readOnly ? undefined : <CollectionNameMenu channel={channel} currentId={shown.id} name={shown.name} />
-          }
-          description={shown.description}
-          count={items.length}
-          onArrange={readOnly ? undefined : arrange}
-          section={readOnly ? undefined : sectionMenu}
-          readOnly={readOnly}
-          commenting={commentMode}
-          onCommentingChange={setCommentMode}
-          threadList={showList}
-          onThreadListChange={(shown) => showThreadList(shown)}
-          openThreads={threadState.threads.filter((thread) => thread.status === 'open').length}
-          globals={onGlobalChange ? toolbar : undefined}
-          globalValues={globals?.values}
-          onGlobalChange={onGlobalChange}
-        />
-        {items.length > 0 && <CanvasProgress />}
-      </ToolbarEdge>
-      <Main>
-        <CanvasSurface
-          ref={canvasRef}
-          collectionId={collection.id}
-          label={`Stories in ${shown.name}, on a canvas. Arrow keys pan, + and − zoom, 0 for 100%, Shift+1 to fit`}
-          bounds={canvasBounds}
-          readingOrder={canvasOrder}
-          onMarquee={(ids, extend) => choose(extend ? [...new Set([...selection, ...ids])] : ids)}
-          interacting={!!drag || resizing || dropActive || storyDrag}
-          dropActive={dropActive}
-          background={canvasBackground}
-          controls={(zoom) => (
-            <>
-              {items.length === 0 && (
-                <Message data-colab-collection-message="empty">
-                  <EmptyTabContent
-                    title={`${shown.name} has no stories yet`}
-                    description={
-                      readOnly
-                        ? 'Stories are added to a collection in the Storybook dev server (storybook dev).'
-                        : 'Drag stories from the sidebar onto this page, or open a story and use Add to collection in the toolbar. You can also ask your coding agent to add stories to this collection.'
-                    }
+    <LinkProvider value={links}>
+      <Page
+        data-colab-progressive={progressive ? '' : undefined}
+        ref={pageRef}
+        data-colab-collection={collection.id}
+        data-colab-collection-name={shown.name}
+        data-colab-collection-arrangement={arrangementOf(shown.view)}
+        data-colab-comment-mode={commentMode ? '' : undefined}
+        data-colab-pins-hidden={pinsHidden ? '' : undefined}
+      >
+        <ToolbarEdge>
+          <CollectionToolbar
+            name={shown.name}
+            nameMenu={
+              readOnly ? undefined : <CollectionNameMenu channel={channel} currentId={shown.id} name={shown.name} />
+            }
+            description={shown.description}
+            count={items.length}
+            onArrange={readOnly ? undefined : arrange}
+            section={readOnly ? undefined : sectionMenu}
+            readOnly={readOnly}
+            commenting={commentMode}
+            onCommentingChange={setCommentMode}
+            threadList={showList}
+            onThreadListChange={(shown) => showThreadList(shown)}
+            openThreads={threadState.threads.filter((thread) => thread.status === 'open').length}
+            globals={onGlobalChange ? toolbar : undefined}
+            globalValues={globals?.values}
+            onGlobalChange={onGlobalChange}
+          />
+          {items.length > 0 && <CanvasProgress />}
+        </ToolbarEdge>
+        <Main>
+          <CanvasSurface
+            ref={canvasRef}
+            collectionId={collection.id}
+            label={`Stories in ${shown.name}, on a canvas. Arrow keys pan, + and − zoom, 0 for 100%, Shift+1 to fit`}
+            bounds={canvasBounds}
+            readingOrder={canvasOrder}
+            onMarquee={(ids, extend) => choose(extend ? [...new Set([...selection, ...ids])] : ids)}
+            interacting={!!drag || resizing || dropActive || storyDrag}
+            dropActive={dropActive}
+            background={canvasBackground}
+            controls={(zoom) => (
+              <>
+                {items.length === 0 && (
+                  <Message data-colab-collection-message="empty">
+                    <EmptyTabContent
+                      title={`${shown.name} has no stories yet`}
+                      description={
+                        readOnly
+                          ? 'Stories are added to a collection in the Storybook dev server (storybook dev).'
+                          : 'Drag stories from the sidebar onto this page, or open a story and use Add to collection in the toolbar. You can also ask your coding agent to add stories to this collection.'
+                      }
+                    />
+                  </Message>
+                )}
+                <CanvasZoomControls
+                  zoom={zoom}
+                  onZoomIn={() => canvasRef.current?.zoomIn()}
+                  onZoomOut={() => canvasRef.current?.zoomOut()}
+                  onReset={() => canvasRef.current?.resetZoom()}
+                  onFit={() => canvasRef.current?.fit()}
+                >
+                  <CanvasBackgroundMenu
+                    value={canvasBackground}
+                    onChange={setCanvasBackground}
+                    themeColor={theme.background.app}
                   />
-                </Message>
-              )}
-              <CanvasZoomControls
-                zoom={zoom}
-                onZoomIn={() => canvasRef.current?.zoomIn()}
-                onZoomOut={() => canvasRef.current?.zoomOut()}
-                onReset={() => canvasRef.current?.resetZoom()}
-                onFit={() => canvasRef.current?.fit()}
-              >
-                <CanvasBackgroundMenu
-                  value={canvasBackground}
-                  onChange={setCanvasBackground}
-                  themeColor={theme.background.app}
+                </CanvasZoomControls>
+              </>
+            )}
+          >
+            {shown.sections?.map((section) => {
+              const box = sectionLayout.get(section.id);
+              if (!box) return null;
+              const members = membersOf(section.id);
+              return (
+                <SectionFrame
+                  key={section.id}
+                  section={section}
+                  box={box}
+                  count={members.length}
+                  selected={members.every((item) => selection.includes(item.id))}
+                  target={drag?.target === section.id}
+                  moving={drag?.sectionId === section.id}
+                  naming={naming?.id === section.id}
+                  readOnly={readOnly}
+                  actions={sectionActions}
                 />
-              </CanvasZoomControls>
-            </>
-          )}
-        >
-          {shown.sections?.map((section) => {
-            const box = sectionLayout.get(section.id);
-            if (!box) return null;
-            const members = membersOf(section.id);
-            return (
-              <SectionFrame
-                key={section.id}
-                section={section}
-                box={box}
-                count={members.length}
-                selected={members.every((item) => selection.includes(item.id))}
-                target={drag?.target === section.id}
-                moving={drag?.sectionId === section.id}
-                naming={naming?.id === section.id}
+              );
+            })}
+            {domOrder.map(renderItem)}
+            <SnapGuides guides={drag ? drag.guides : resizeGuides} />
+          </CanvasSurface>
+          <ImagesIn collectionId={collection.id}>
+            {showList && (
+              <ThreadSidebar
+                navigation={threadNavigation}
+                drafts={replyDrafts}
+                pin={threadPin}
+                collectionId={shown.id}
+                threads={threadState.threads}
+                items={items}
+                openId={openId}
+                onJump={threadState.jump}
+                onClose={() => threadState.open(null)}
+                linkTo={(threadId) => linkTo({ threadId })}
+                onReply={threadState.reply}
+                onEdit={threadState.editMessage}
+                onDelete={threadState.deleteMessage}
+                onResolve={threadState.resolve}
+                onReopen={threadState.reopen}
                 readOnly={readOnly}
-                actions={sectionActions}
+                matches={threadState.matches}
+                onRepin={threadState.repin}
+                repinning={threadState.repinning}
+                onCancelRepin={threadState.cancelRepin}
               />
-            );
-          })}
-          {domOrder.map(renderItem)}
-          <SnapGuides guides={drag ? drag.guides : resizeGuides} />
-        </CanvasSurface>
-        <ImagesIn collectionId={collection.id}>
-          {showList && (
-            <ThreadSidebar
-              navigation={threadNavigation}
-              drafts={replyDrafts}
-              pin={threadPin}
-              collectionId={shown.id}
-              threads={threadState.threads}
-              items={items}
-              openId={openId}
-              onJump={threadState.jump}
-              onClose={() => threadState.open(null)}
-              onReply={threadState.reply}
-              onResolve={threadState.resolve}
-              onReopen={threadState.reopen}
-              readOnly={readOnly}
-              matches={threadState.matches}
-              onRepin={threadState.repin}
-              repinning={threadState.repinning}
-              onCancelRepin={threadState.cancelRepin}
-              onCollapse={() => showThreadList(false)}
-            />
-          )}
-          {!showList && threadState.repinning && <RepinHint floating onCancel={threadState.cancelRepin} />}
-          {!showList && openThread && threadPin?.dataset.colabPin === openThread.id && !threadState.repinning && (
-            <PinDiscussion
-              key={openThread.id}
-              thread={openThread}
-              about={threadAbout(openThread, items)}
-              pin={threadPin}
-              extra={
-                !readOnly &&
-                openThread.status === 'open' &&
-                openThread.anchor.type === 'element' &&
-                detachedNote(threadState.matches.get(openThread.id)) && (
-                  <RepinPrompt onRepin={() => threadState.repin(openThread.id)} />
-                )
-              }
-              delivery={<DeliveryNote collectionId={shown.id} threadId={openThread.id} />}
-              readOnly={readOnly}
-              drafts={replyDrafts}
-              onReply={threadState.reply}
-              onStatus={() =>
-                (openThread.status === 'resolved' ? threadState.reopen : threadState.resolve)(openThread.id)
-              }
-              onClose={() => threadState.open(null)}
-            />
-          )}
-        </ImagesIn>
-      </Main>
-      <PageNotice notice={notice} onDismiss={dismissNotice} />
-      <Announcer aria-live="polite" data-colab-announcer="">
-        {announcement}
-      </Announcer>
-      {!parked && <AgentAnnouncer presence={agentPresence} items={items} />}
-    </Page>
+            )}
+            {!showList && threadState.repinning && <RepinHint floating onCancel={threadState.cancelRepin} />}
+            {!showList && openThread && threadPin?.dataset.colabPin === openThread.id && !threadState.repinning && (
+              <PinDiscussion
+                key={openThread.id}
+                thread={openThread}
+                about={threadAbout(openThread, items)}
+                link={linkTo({ threadId: openThread.id })}
+                pin={threadPin}
+                extra={
+                  !readOnly &&
+                  openThread.status === 'open' &&
+                  openThread.anchor.type === 'element' &&
+                  detachedNote(threadState.matches.get(openThread.id)) && (
+                    <RepinPrompt onRepin={() => threadState.repin(openThread.id)} />
+                  )
+                }
+                delivery={<DeliveryNote collectionId={shown.id} threadId={openThread.id} />}
+                readOnly={readOnly}
+                drafts={replyDrafts}
+                onReply={threadState.reply}
+                onEdit={threadState.editMessage}
+                onDelete={threadState.deleteMessage}
+                onStatus={() =>
+                  (openThread.status === 'resolved' ? threadState.reopen : threadState.resolve)(openThread.id)
+                }
+                onClose={() => threadState.open(null)}
+              />
+            )}
+          </ImagesIn>
+        </Main>
+        <PageNotice notice={notice} onDismiss={dismissNotice} />
+        <Announcer aria-live="polite" data-colab-announcer="">
+          {announcement}
+        </Announcer>
+        {!parked && <AgentAnnouncer presence={agentPresence} items={items} />}
+      </Page>
+    </LinkProvider>
   );
 }

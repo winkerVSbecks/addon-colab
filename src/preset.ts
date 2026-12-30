@@ -163,11 +163,10 @@ export const previewHead = (head = '', options?: Options & ColabAddonOptions) =>
 export const managerEntries = (entries: string[], options: Options) =>
   guidanceEnabled(options) ? [...entries, fileURLToPath(new URL('./guide-manager.js', import.meta.url))] : entries;
 
-// The same preset loads in the dev server and its attached CLI. No actions are exposed without opt-in.
+// The same preset loads in the dev server and its attached CLI. Only the CLI can run the actions, on a
+// Storybook at 127.0.0.1 (`loopbackPort` in ./guidance/toolset).
 export async function services<T>(entries: T): Promise<T> {
-  if (process.env.COLAB_GUIDANCE === '1') {
-    const { registerGuideToolset } = await import('./guidance/toolset');
-    registerGuideToolset();
-  }
+  const { registerGuideToolset } = await import('./guidance/toolset');
+  registerGuideToolset();
   return entries;
 }

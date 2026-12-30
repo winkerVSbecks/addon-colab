@@ -55,6 +55,28 @@ describe('sending', () => {
     expect(inbox.state().threads).toEqual({});
   });
 
+  it('forgets a reply deleted before an agent got it, and only that one', async () => {
+    const id = await comment();
+    const at = { collectionId: ID, threadId: id };
+    await answer(id);
+    const reply = async (body: string) => {
+      const { reply: saved } = await store.addReply({ ...at, reply: { author: 'user', body } });
+      inbox.send(ID, id);
+      return saved.id;
+    };
+    const remove = (messageId: string) => store.deleteMessage({ ...at, messageId, author: 'user' });
+    inbox.setBatching(true);
+    const first = await reply('One');
+    const second = await reply('Two');
+    expect(inbox.state().held).toBe(2);
+    await remove(first);
+    expect(inbox.state().held).toBe(1);
+    await remove(second);
+    expect(inbox.state()).toMatchObject({ held: 0, threads: {} });
+    inbox.setBatching(false);
+    expect(await inbox.take(store)).toEqual([]);
+  });
+
   it('keeps a comment until an agent asks', async () => {
     const id = await send();
     expect(inbox.state()).toMatchObject({ agent: 'away', threads: { [`${ID}/${id}`]: 'sent' } });

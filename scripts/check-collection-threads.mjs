@@ -634,10 +634,10 @@ try {
   await toggle.click();
   await waitForCommenting(true);
   check('and the open conversation was closed', (await openThreadId(page)) === null);
-  await preview.locator('[data-colab-thread-sidebar-collapse]').click();
+  await preview.locator('[data-colab-thread-list-toggle]').click();
   await waitForCommenting(false);
   check(
-    "the sidebar's close button hides it and keeps comment mode on",
+    "the toolbar's sidebar button hides it and keeps comment mode on",
     (await commentMode(page)) && !(await sidebarShown()) && (await toggle.getAttribute('aria-checked')) === 'true',
   );
   await preview.locator('[data-colab-thread-list-toggle]').click();

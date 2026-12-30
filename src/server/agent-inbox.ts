@@ -44,6 +44,8 @@ export type ServerAgentInbox = ReturnType<typeof createAgentInbox>;
 
 export function createAgentInbox() {
   const entries = new Map<string, Entry>();
+  // Each thread's messages by the user, oldest first, as last saved.
+  const mine = new Map<string, string[]>();
   // In the order they began waiting.
   const waiters = new Set<Waiter>();
   const listeners = new Set<(state: AgentInboxState) => void>();
@@ -224,6 +226,16 @@ export function createAgentInbox() {
     /** Follows the collections: an answered, resolved or deleted thread has nothing left to say. */
     collectionChanged(event: CollectionChangeEvent) {
       if (event.type === 'invalid') return;
+      const before = new Map<string, string[]>();
+      for (const [key, ids] of mine) {
+        if (!key.startsWith(deliveryKey(event.id, ''))) continue;
+        before.set(key, ids);
+        mine.delete(key);
+      }
+      for (const thread of event.type === 'changed' ? event.collection.threads : []) {
+        const ids = [thread, ...thread.replies].filter(({ author }) => author === 'user').map(({ id }) => id);
+        mine.set(deliveryKey(event.id, thread.id), ids);
+      }
       let changed = false;
       for (const [key, entry] of entries) {
         if (entry.collectionId !== event.id) continue;
@@ -231,7 +243,14 @@ export function createAgentInbox() {
           event.type === 'changed' ? event.collection.threads.find(({ id }) => id === entry.threadId) : undefined;
         // An answer to an earlier comment says nothing about one not handed over yet.
         const answered = entry.delivery === 'picked-up' && !!thread && lastMessage(thread).author === 'agent';
-        if (thread?.status === 'open' && !answered) continue;
+        // The last ones are those not handed over yet. With all of them deleted there is nothing to hand over.
+        const waiting = entry.delivery === 'picked-up' ? [] : (before.get(key) ?? []).slice(-entry.comments);
+        const deleted = waiting.filter((id) => !mine.get(key)?.includes(id)).length;
+        if (deleted) {
+          entry.comments -= deleted;
+          changed = true;
+        }
+        if (thread?.status === 'open' && !answered && !(deleted && entry.comments === 0)) continue;
         entries.delete(key);
         changed = true;
       }

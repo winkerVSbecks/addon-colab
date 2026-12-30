@@ -1,13 +1,8 @@
-// After building the CLI, run COLAB_GUIDANCE=1 pnpm check:browser guidance.
+// Build the CLI first, then pnpm check:browser guidance.
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { savedPaused, SB, launch, readCollection, writeCollection } from './collection-lib.mjs';
-
-if (process.env.COLAB_GUIDANCE !== '1') {
-  console.log('Skipping local guidance without COLAB_GUIDANCE=1');
-  process.exit(0);
-}
 
 async function guide(...args) {
   const { stdout } = await promisify(execFile)(process.execPath, ['dist/guide.js', new URL(SB).port, ...args]).catch(

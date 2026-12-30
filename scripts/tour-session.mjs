@@ -172,7 +172,7 @@ async function checkDirectAttachment(active, preview) {
   const transport = new StdioClientTransport({
     command: process.execPath,
     args: ['dist/guide.js', new URL(SB).port, 'tour-mcp', 'collection', 'pin-a,pin-b'],
-    env: { COLAB_GUIDANCE: '1', COLAB_TOUR_TIMING: '1' },
+    env: { COLAB_TOUR_TIMING: '1' },
   });
   await client.connect(transport);
   try {

@@ -16,6 +16,13 @@ import { ADDON_ID } from './constants';
 /** The manager URL's query parameter holding the selected item id. */
 export const FRAME_QUERY_PARAM = 'frame';
 
+/**
+ * The query parameters of a link to a thread or a section (`src/colab-links.ts`), by id. The page goes there
+ * once: they leave the URL when the page has asked for them.
+ */
+export const THREAD_QUERY_PARAM = 'thread';
+export const SECTION_QUERY_PARAM = 'section';
+
 /** Preview → manager. Payload: `FrameSelection`. */
 export const FRAME_SELECTED = `${ADDON_ID}/frame-selected`;
 /** Preview → manager, when a collection page opens. Payload: `{ collectionId }`. */
@@ -24,6 +31,9 @@ export const FRAME_SELECTION_REQUEST = `${ADDON_ID}/frame-selection-request`;
 export const FRAME_SELECTION = `${ADDON_ID}/frame-selection`;
 /** Preview → manager. Payload: `OpenFromCollection`. */
 export const OPEN_FROM_COLLECTION = `${ADDON_ID}/open-from-collection`;
+
+/** Preview → manager: a link in a comment to a place in a collection was followed. Payload: `FrameSelectionAnswer`. */
+export const OPEN_PLACE = `${ADDON_ID}/open-place`;
 
 export interface FrameSelection {
   /** The collection file id. */
@@ -37,6 +47,8 @@ export interface FrameSelectionAnswer extends FrameSelection {
   guided?: true;
   /** A thread to open and bring into view instead of a frame ("Open in collection" in the Comments panel). */
   threadId?: string;
+  /** A section to select and bring into view instead of a frame. */
+  sectionId?: string;
 }
 
 export interface OpenFromCollection extends FrameSelection {
@@ -45,7 +57,7 @@ export interface OpenFromCollection extends FrameSelection {
   refId?: string;
 }
 
-/** A query parameter value as an item id: a non-empty string, else `null`. */
-export function frameParam(value: unknown): string | null {
+/** A query parameter value as an id: a non-empty string, else `null`. */
+export function idParam(value: unknown): string | null {
   return typeof value === 'string' && value.trim() ? value.trim() : null;
 }

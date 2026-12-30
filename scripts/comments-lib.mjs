@@ -6,7 +6,7 @@ import { writeFileSync } from 'node:fs';
 import { COLLECTION_FILE, readCollection } from './collection-lib.mjs';
 
 /** Writes the test collection with `items` ({ id, storyId, viewport? }), `view` and `threads`. */
-export async function writeCommentCollection({ items, view = 'grid', threads = [] }) {
+export async function writeCommentCollection({ items, view = 'grid', sections, threads = [] }) {
   writeFileSync(
     COLLECTION_FILE,
     JSON.stringify(
@@ -17,6 +17,7 @@ export async function writeCommentCollection({ items, view = 'grid', threads = [
         view,
         createdAt: '2026-12-01T10:00:00.000Z',
         updatedAt: '2026-12-01T10:00:00.000Z',
+        sections,
         items,
         threads,
       },

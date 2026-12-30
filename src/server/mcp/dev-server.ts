@@ -24,12 +24,17 @@ import { getAgentInbox } from '../agent-inbox';
 import { COLAB_MCP_ENDPOINT, createAgentHookHandler, createAgentInboxHandler, createMcpRequestHandler } from './http';
 import type { StoryIndex } from './tools';
 
+/**
+ * Whether a local program can guide the open Storybook. Only on a dev server that listens on 127.0.0.1:
+ * Storybook does when no host is given, and `startGuide` checks the address it bound. Needs an
+ * owner-private Unix socket, so not on Windows.
+ */
 export function guidanceEnabled(options: Pick<Options, 'configType' | 'host' | 'port'>) {
   return (
-    process.env.COLAB_GUIDANCE === '1' &&
     options.configType === 'DEVELOPMENT' &&
-    options.host === '127.0.0.1' &&
-    !!options.port
+    (!options.host || options.host === '127.0.0.1') &&
+    !!options.port &&
+    !!process.getuid
   );
 }
 

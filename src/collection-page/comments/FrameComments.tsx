@@ -219,6 +219,8 @@ const Highlight = styled.div(({ theme }) => ({
   background: `${theme.color.secondary}14`,
   borderRadius: 2,
   '&[data-kind="story"]': { outlineStyle: 'dashed', outlineOffset: -2, background: 'transparent' },
+  // A tour outlines the open thread's element itself. Not `display: none`: the discussion keeps clear of this box.
+  '[data-colab-comment-layer]:has(> [data-colab-tour-target]) > &:has(+ [data-open])': { visibility: 'hidden' },
 }));
 
 const HighlightLabel = styled.span(({ theme }) => ({
@@ -313,7 +315,11 @@ const Marker = styled.button({
   '&[data-flash]': { borderRadius: '50%', animation: `${pulse} 0.6s ease-out 2` },
   '&[data-state="hidden"]': { opacity: 0.55 },
   '&[data-state="detached"] > svg': { strokeDasharray: '3 2' },
-  '&[data-colab-tour-active]': { outline: '4px solid var(--colab-tour-accent)', outlineOffset: 4 },
+  // With its thread open, the tour's outline on the element is the one highlight. Keyboard focus still shows.
+  '&[data-colab-tour-active]:not([data-open]), &[data-colab-tour-active]:focus-visible': {
+    outline: '4px solid var(--colab-tour-accent)',
+    outlineOffset: 4,
+  },
   '@media (prefers-reduced-motion: reduce)': {
     '& > *': { transition: 'none' },
     '&[data-flash]': { animation: 'none' },
