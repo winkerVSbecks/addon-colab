@@ -45,7 +45,8 @@ export default [
           patterns: [
             {
               regex: 'server/acp/(?!index$).+',
-              message: "Import from 'server/acp' (its index), not from a file inside it.",
+              message:
+                "Import from 'server/acp/index', not from another file inside it: Node loads the preset and does not resolve a directory. Browser code uses 'agent-runs'.",
             },
           ],
         },
