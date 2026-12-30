@@ -14,6 +14,7 @@ import type { Channel } from 'storybook/internal/channels';
 
 import type {
   Anchor,
+  Author,
   CollectionFile,
   CollectionView,
   Reply,
@@ -224,6 +225,23 @@ export interface CollectionOperations {
     result: { collection: CollectionFile; thread: Thread; reply: Reply };
   };
   /**
+   * Changes the text of one message, by its author: `messageId` is a reply's id, or the thread's own id for
+   * its first message. Fails with `INVALID_INPUT` when `author` did not write it. The same text again writes
+   * nothing.
+   */
+  editMessage: {
+    args: { collectionId: string; threadId: string; messageId: string; author: Author; body: string };
+    result: { collection: CollectionFile; thread: Thread };
+  };
+  /**
+   * Deletes one message, by its author (see `editMessage`). Deleting the first message deletes the thread with
+   * every reply; `thread` is then null.
+   */
+  deleteMessage: {
+    args: { collectionId: string; threadId: string; messageId: string; author: Author };
+    result: { collection: CollectionFile; thread: Thread | null };
+  };
+  /**
    * Fills in an element thread's target that came with a selector only (an agent's start_thread):
    * the page found its element and says what it is (html, text, role, name, look-alikes). Writes
    * nothing when the target already has those facts, so a fill never overwrites one.
@@ -304,6 +322,8 @@ export const COLLECTION_OPERATIONS = [
   'addThread',
   'addInboxThread',
   'addReply',
+  'editMessage',
+  'deleteMessage',
   'fillThreadTarget',
   'repinThread',
   'reportThreadMatch',

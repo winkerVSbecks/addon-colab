@@ -35,7 +35,7 @@ const selectedIds = () =>
 /** Opacity of a story's viewport control (a hover-only control). */
 const viewportOpacity = (id) =>
   item(id)
-    .locator('span[data-story-frame-hover-only]')
+    .locator('span[data-story-frame-hover-only]:has([data-colab-viewport-menu])')
     .evaluate((el) => Number(getComputedStyle(el).opacity));
 
 // Hover-only controls.

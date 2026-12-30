@@ -61,6 +61,18 @@ try {
     assert.equal(await thread.getAttribute('data-colab-discussion'), 'pin-' + id);
     assert.equal(await thread.isVisible(), true);
     assert.match(await thread.locator('[data-pin-messages]').innerText(), new RegExp('Fixture ' + id));
+    // One highlight: the outline on the element, not also on the pin, the frame or the pin's own area.
+    const highlights = await preview.locator('[data-colab-tour-active]').evaluate((pin) => {
+      const outline = (el) => getComputedStyle(el).outlineStyle;
+      const area = pin.previousElementSibling;
+      return {
+        target: outline(pin.ownerDocument.querySelector('[data-colab-tour-target]')),
+        pin: outline(pin),
+        frame: outline(pin.closest('[data-story-frame-selected]')),
+        area: area.matches('[data-colab-pin-area]') ? getComputedStyle(area).visibility : 'none',
+      };
+    });
+    assert.deepEqual(highlights, { target: 'solid', pin: 'none', frame: 'none', area: 'hidden' });
     assert.equal(new URL(page.url()).searchParams.get('frame'), id);
     assert.equal(await preview.locator('[data-colab-item][data-selected]').getAttribute('data-colab-item'), id);
   };

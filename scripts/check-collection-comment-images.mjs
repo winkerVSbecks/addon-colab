@@ -189,6 +189,25 @@ const panel = page.locator('[data-colab-comments-panel]');
 check('and its panel shows it', await loaded(panel.locator('[data-colab-message-images] img')));
 await page.screenshot({ path: `${OUT}/comment-images-story-page.png` });
 
+// Editing changes the words only.
+const edit = async (text) => {
+  await panel.getByRole('button', { name: 'Edit comment' }).focus();
+  await page.keyboard.press('Enter');
+  const words = panel.locator('[data-colab-composer="edit"]');
+  await words.waitFor();
+  const before = await words.inputValue();
+  await words.fill(text);
+  await words.press('Enter');
+  await words.waitFor({ state: 'detached' });
+  return before;
+};
+const edited = async (body) => until(() => readCollection().threads[1].body === body);
+check('an image alone is edited from an empty box', (await edit('Like this')) === '' && (await edited('Like this')));
+check('and keeps its image', readCollection().threads[1].images?.length === 1);
+check('its words can go again', (await edit('')) === 'Like this' && (await edited(threads[1].body)));
+check('and the image still shows', await loaded(panel.locator('[data-colab-message-images] img')));
+await page.screenshot({ path: `${OUT}/comment-images-edited.png` });
+
 check('no page errors', errors.length === 0, errors);
 await browser.close();
 done();

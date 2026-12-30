@@ -162,6 +162,23 @@ describe('story threads', () => {
     await expect(resolve).rejects.toThrow("Couldn't resolve the thread: Gone");
   });
 
+  it('changes and deletes the user’s messages; one that is already gone counts as deleted', async () => {
+    const { store, requests, respond } = setup();
+    const ref = { collectionId: 'a', threadId: 't1' };
+    const edit = store.editMessage(ref, 't1', 'Better');
+    expect(requests[0]!.body).toEqual({
+      op: 'editMessage',
+      args: { ...ref, messageId: 't1', author: 'user', body: 'Better' },
+    });
+    edit.catch(() => undefined);
+    await respond(0, { success: false, error: 'Disk full', code: 'INTERNAL' });
+    await expect(edit).rejects.toThrow("Couldn't save the change: Disk full");
+    const remove = store.deleteMessage(ref, 'r1');
+    expect(requests[1]!.body).toEqual({ op: 'deleteMessage', args: { ...ref, messageId: 'r1', author: 'user' } });
+    await respond(1, { success: false, error: 'No message', code: 'NOT_FOUND' });
+    await expect(remove).resolves.toBe(true);
+  });
+
   it('starts a thread on the story’s first item, lists it and selects it', async () => {
     const { store, requests, respond, answer, changed } = setup();
     store.showStory(STORY);

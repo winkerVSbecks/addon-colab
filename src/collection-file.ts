@@ -222,6 +222,8 @@ export const replySchema = z.object({
   /** Files in the collection's images folder (`comment-images.ts`). */
   images: commentImagesSchema.optional(),
   createdAt: timestamp,
+  /** When its text was last changed. Absent when it never was. */
+  editedAt: timestamp.optional(),
 });
 
 /**
@@ -238,6 +240,8 @@ export const threadSchema = z
     status: threadStatusSchema,
     anchor: anchorSchema,
     createdAt: timestamp,
+    /** When the first message's text was last changed. Absent when it never was. */
+    editedAt: timestamp.optional(),
     resolvedAt: timestamp.optional(),
     replies: z.array(replySchema),
   })

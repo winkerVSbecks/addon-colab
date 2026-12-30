@@ -4,6 +4,7 @@ import type { Tour } from './target';
 import { scrollAncestors, storyDocument, storyRendered } from '../collection-page/comments/story-dom';
 import {
   CANVAS_MOVED_EVENT,
+  DISCUSSION_MOVED_EVENT,
   frameScale,
   storyRectToLayer,
   scrollIntoScroller,
@@ -609,6 +610,7 @@ export function createTour(
         placing = window.setTimeout(place, CARD_SETTLE_MS);
       };
       canvas.addEventListener(CANVAS_MOVED_EVENT, settle, options);
+      popoverHost(canvas).addEventListener(DISCUSSION_MOVED_EVENT, settle, options);
       story.addEventListener('scroll', settle, options);
       const moved = new ResizeObserver(settle);
       for (const box of [canvas, holder, panel, discussion()]) if (box) moved.observe(box);

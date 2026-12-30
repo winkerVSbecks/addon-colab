@@ -115,15 +115,21 @@ function fakeServer(initial: readonly CollectionFile[], failing: readonly string
     if (op === 'findStory')
       return { collections: [...files.values()].flatMap((file) => storyInCollection(file, STORY) ?? []) };
     const { collectionId, threadId, replyId, reply } = args as CollectionOperationArgs<'addReply'>;
+    const { messageId, body } = args as CollectionOperationArgs<'editMessage'>;
     const file = files.get(collectionId)!;
     const change = (entry: Thread): Thread => {
       if (op === 'resolveThread') return resolveThread(entry);
       if (op === 'reopenThread') return reopenThread(entry);
+      if (op === 'editMessage') return { ...entry, body, editedAt: ago(0) };
       return { ...entry, replies: [...entry.replies, message(replyId!, reply.author, reply.body, 0)] };
     };
+
     const next = {
       ...file,
-      threads: file.threads.map((entry) => (entry.id === threadId ? change(entry) : entry)),
+      threads: (op === 'deleteMessage' && messageId === threadId
+        ? file.threads.filter((entry) => entry.id !== threadId)
+        : file.threads
+      ).map((entry) => (entry.id === threadId ? change(entry) : entry)),
     };
     files.set(collectionId, next);
     send(
@@ -538,6 +544,25 @@ export const RemovedFromCollection: Story = {
     const [light] = await panes(canvasElement);
     await expect(within(light!).getByText('The story is no longer in this collection.')).toBeVisible();
     await expect(rowIds(light!, 'navigation')).toEqual(['t-spacing']);
+  },
+};
+
+/** The user's own comment can be changed and deleted here too. */
+export const EditAndDelete: Story = {
+  args: { selected: { collectionId: 'checkout', threadId: 't-logout' } },
+  play: async ({ canvasElement }) => {
+    const [light] = await panes(canvasElement);
+    const ui = within(light!);
+    ui.getByRole('button', { name: 'Edit comment' }).focus();
+    await userEvent.click(ui.getByRole('button', { name: 'Edit comment' }));
+    const box = ui.getByRole('textbox', { name: 'Edit comment' });
+    await userEvent.clear(box);
+    await userEvent.type(box, 'Make Log out secondary.{Enter}');
+    await waitFor(() => expect(ui.getByText('(edited)')).toBeVisible());
+    ui.getByRole('button', { name: 'Delete comment' }).focus();
+    await userEvent.click(ui.getByRole('button', { name: 'Delete comment' }));
+    await userEvent.click(ui.getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(rowIds(light!, 'checkout')).toEqual(['t-name', 't-height']));
   },
 };
 

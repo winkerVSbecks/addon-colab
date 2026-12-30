@@ -2,7 +2,7 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { Button, ToggleButton } from 'storybook/internal/components';
-import { ChevronDownIcon, ChevronUpIcon, CommentIcon, SidebarAltIcon } from '@storybook/icons';
+import { ChevronDownIcon, ChevronUpIcon, CommentIcon } from '@storybook/icons';
 import { styled } from 'storybook/theming/emotion';
 
 import { describeTarget } from './comment-pins';
@@ -20,6 +20,7 @@ import {
 } from './thread-list';
 import { Muted, revealInList, useMinuteTick } from './thread-ui';
 import { RepinPrompt } from './RepinPrompt';
+import type { OwnMessageProps } from './OwnMessage';
 import type { DraftImage } from './message-images';
 import { ThreadRow } from './ThreadRow';
 import { replyDraftsFor, type ReplyDrafts } from './reply-drafts';
@@ -28,7 +29,7 @@ import { isTyping } from './use-threads';
 /** The sidebar's width on screen, in CSS px at Storybook zoom 100%. */
 const THREAD_SIDEBAR_WIDTH = 360;
 
-export interface ThreadSidebarProps {
+export interface ThreadSidebarProps extends OwnMessageProps {
   threads: readonly Thread[];
   items: readonly StoryItem[];
   /** The thread whose conversation is shown. */
@@ -40,13 +41,13 @@ export interface ThreadSidebarProps {
   navigation?: React.MutableRefObject<((step: 1 | -1) => void) | null>;
   /** Collapse without leaving the list. */
   onClose: () => void;
+  /** The link to a thread. Without it, no Copy link. */
+  linkTo?: (threadId: string) => string;
   onReply: (threadId: string, body: string, replyId?: string, images?: readonly DraftImage[]) => Promise<boolean>;
   onResolve: (threadId: string) => Promise<boolean> | void;
   onReopen: (threadId: string) => Promise<boolean> | void;
   /** Threads can be read, not answered, resolved or reopened (a static build). */
   readOnly?: boolean;
-  /** Closes the sidebar. On the collection page, pins and the threads at them stay. */
-  onCollapse?: () => void;
   initialFilter?: ThreadFilter;
   /** A story's name for headings; Storybook's index by default. */
   storyName?: (storyId: string) => string;
@@ -330,11 +331,13 @@ export function ThreadSidebar({
   openId,
   onJump,
   onClose,
+  linkTo,
   onReply,
+  onEdit,
+  onDelete,
   onResolve,
   onReopen,
   readOnly = false,
-  onCollapse,
   initialFilter = 'open',
   storyName = defaultStoryName,
   zoom: zoomProp,
@@ -483,18 +486,6 @@ export function ThreadSidebar({
         >
           <ChevronDownIcon />
         </Button>
-        {onCollapse && (
-          <Button
-            variant="ghost"
-            padding="small"
-            ariaLabel="Hide the thread sidebar"
-            tooltip="Hide the thread sidebar"
-            data-colab-thread-sidebar-collapse=""
-            onClick={onCollapse}
-          >
-            <SidebarAltIcon />
-          </Button>
-        )}
       </Head>
       {repinning && <RepinHint onCancel={onCancelRepin} />}
       <FilterBar
@@ -535,6 +526,7 @@ export function ThreadSidebar({
                         thread={thread}
                         about={threadAbout(thread, items, storyName)}
                         note={note}
+                        link={linkTo?.(thread.id)}
                         extra={
                           note &&
                           onRepin &&
@@ -550,6 +542,8 @@ export function ThreadSidebar({
                         onStatus={() => (thread.status === 'resolved' ? onReopen(thread.id) : onResolve(thread.id))}
                         drafts={replyDrafts}
                         onReply={onReply}
+                        onEdit={onEdit}
+                        onDelete={onDelete}
                       />
                     );
                   })}

@@ -142,6 +142,8 @@ export interface ThreadSummary {
   author: Author;
   body: string;
   createdAt: string;
+  /** When its first message's text was last changed. */
+  editedAt?: string;
   resolvedAt?: string;
   /** Who wrote the last message (the first message when there are no replies). */
   lastAuthor: Author;
@@ -150,7 +152,14 @@ export interface ThreadSummary {
   waitingOn?: Author;
   location: ThreadLocation;
   images?: ImageSummary[];
-  replies: { replyId: string; author: Author; body: string; images?: ImageSummary[]; createdAt: string }[];
+  replies: {
+    replyId: string;
+    author: Author;
+    body: string;
+    images?: ImageSummary[];
+    createdAt: string;
+    editedAt?: string;
+  }[];
 }
 
 /** An image on a message. `path` is the file on the dev server's machine. */
@@ -297,6 +306,7 @@ export function summarizeThread(
     body: thread.body,
     ...images(thread),
     createdAt: thread.createdAt,
+    ...(thread.editedAt ? { editedAt: thread.editedAt } : {}),
     ...(thread.resolvedAt ? { resolvedAt: thread.resolvedAt } : {}),
     lastAuthor: last.author,
     lastMessageAt: last.createdAt,
@@ -308,6 +318,7 @@ export function summarizeThread(
       body: reply.body,
       ...images(reply),
       createdAt: reply.createdAt,
+      ...(reply.editedAt ? { editedAt: reply.editedAt } : {}),
     })),
   };
 }

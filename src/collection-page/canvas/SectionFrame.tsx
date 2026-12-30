@@ -6,7 +6,7 @@
  *
  * - a click selects the section's stories, a drag moves them together (as do the arrow keys on it);
  * - a double click, Enter or F2 renames it in place: Enter or leaving the box saves, Escape gives up;
- * - the button after it removes the section and leaves its stories where they are.
+ * - the buttons after it copy a link to the section, and remove the section and leave its stories where they are.
  */
 import React, { useLayoutEffect, useRef, useState } from 'react';
 
@@ -14,6 +14,7 @@ import { CloseIcon } from '@storybook/icons';
 import { styled } from 'storybook/theming/emotion';
 
 import { MAX_SECTION_NAME_LENGTH, type StorySection } from '../../collection-file';
+import { CopyLink } from '../comments/MessageText';
 import { type Point, type Rect, nudgeFor } from './canvas-geometry';
 
 const Box = styled.div(({ theme }) => ({
@@ -29,6 +30,9 @@ const Box = styled.div(({ theme }) => ({
   },
   '&[data-target]': { background: 'rgba(30, 150, 255, 0.12)' },
 }));
+
+/** Shown while the bar is pointed at or has focus. */
+const HOVER_BUTTONS = ':is([data-colab-section-ungroup], [data-colab-copy-link])';
 
 const Bar = styled.div(({ theme }) => ({
   position: 'absolute',
@@ -48,9 +52,10 @@ const Bar = styled.div(({ theme }) => ({
   pointerEvents: 'auto',
   fontFamily: theme.typography.fonts.base,
   fontSize: theme.typography.size.s2,
-  '& [data-colab-section-ungroup]': { opacity: 0 },
-  '&:hover [data-colab-section-ungroup], &:focus-within [data-colab-section-ungroup]': { opacity: 1 },
-  '@media (hover: none)': { '& [data-colab-section-ungroup]': { opacity: 1 } },
+  '--muted': theme.textMutedColor,
+  [HOVER_BUTTONS]: { opacity: 0 },
+  [`&:hover ${HOVER_BUTTONS}, &:focus-within ${HOVER_BUTTONS}`]: { opacity: 1 },
+  '@media (hover: none)': { [HOVER_BUTTONS]: { opacity: 1 } },
 }));
 
 const control = {
@@ -119,6 +124,7 @@ export interface SectionActions {
   startNaming: (sectionId: string | null) => void;
   rename: (sectionId: string, name: string) => void;
   ungroup: (sectionId: string) => void;
+  linkTo: (sectionId: string) => string;
 }
 
 interface SectionFrameProps {
@@ -210,6 +216,7 @@ export function SectionFrame({
             {name}
           </Name>
         )}
+        {!naming && <CopyLink url={actions.linkTo(id)} what={`section ${name}`} style={{ minWidth: 22, height: 22 }} />}
         {!readOnly && !naming && (
           <Ungroup
             type="button"
