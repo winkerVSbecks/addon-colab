@@ -473,7 +473,12 @@ export function StoryFrameView({
               event.preventDefault();
               if (event.key === 'Escape') event.currentTarget.value = title;
               event.currentTarget.blur();
-              requestAnimationFrame(() => titleRef.current?.focus({ preventScroll: true }));
+              requestAnimationFrame(() => {
+                const { current } = titleRef;
+                // By now the user may have gone on to another control.
+                if (current && current.ownerDocument.activeElement === current.ownerDocument.body)
+                  current.focus({ preventScroll: true });
+              });
             }}
             onBlur={(event) => {
               setEditing(false);
