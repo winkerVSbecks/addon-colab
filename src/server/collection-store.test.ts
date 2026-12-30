@@ -478,6 +478,16 @@ describe('story items', () => {
     expect(results.every((result) => ids(result.collection).join() === [b.id, a.id].join())).toBe(true);
   });
 
+  it('renames only one placement of a repeated story and can restore its label', async () => {
+    const a = await addOne('s--a');
+    const b = await addOne('s--a');
+    const args = { collectionId: 'board', itemId: a.id };
+    const renamed = await store.setItemName({ ...args, name: '  Hero  ' });
+    expect(renamed.collection.items).toEqual([{ ...a, name: 'Hero' }, b]);
+    expect((await store.setItemName({ ...args, name: ' ' })).item).toEqual(a);
+    await expect(store.setItemName({ ...args, name: 'x'.repeat(201) })).rejects.toThrow();
+  });
+
   it('sets and removes a note', async () => {
     const a = await addOne('s--a');
     tick();

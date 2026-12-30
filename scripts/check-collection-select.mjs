@@ -2,7 +2,7 @@
 // - a click on a story's title selects it (outlined, `frame` in the manager URL); a click on the canvas
 //   background (or a touch tap there, #72) or Escape clears it; Delete removes the selected story, with Undo;
 // - a link with `frame` opens the page with that story selected;
-// - a double click on the title (or the Open button) opens the story, and "Back to <collection>" in the
+// - a double click on the title (or the Open story action) opens the story, and "Back to <collection>" in the
 //   toolbar goes back with the story selected again;
 // - a story's header controls show only on hover, when it is selected, or with keyboard focus.
 // Run with `pnpm check:browser collection-select`.
@@ -32,20 +32,20 @@ const selectedIds = () =>
         .contentDocument.querySelectorAll('[data-colab-item][data-selected]'),
     ].map((el) => el.getAttribute('data-colab-item')),
   );
-/** Opacity of a story's remove button (a hover-only control). */
-const removeOpacity = (id) =>
+/** Opacity of a story's viewport control (a hover-only control). */
+const viewportOpacity = (id) =>
   item(id)
-    .locator('button[aria-label="Remove"]')
+    .locator('span[data-story-frame-hover-only]')
     .evaluate((el) => Number(getComputedStyle(el).opacity));
 
 // Hover-only controls.
 await page.mouse.move(5, 895);
 await page.waitForTimeout(300);
-check('controls are hidden on a story that is not hovered', (await removeOpacity('item-1')) === 0);
+check('controls are hidden on a story that is not hovered', (await viewportOpacity('item-1')) === 0);
 const header1 = await boxInPage(page, '[data-colab-item="item-1"] [data-story-frame] > header');
 await page.mouse.move(header1.x + header1.width / 2, header1.y + header1.height / 2);
 await page.waitForTimeout(300);
-check('… and show while the pointer is over it', (await removeOpacity('item-1')) === 1);
+check('… and show while the pointer is over it', (await viewportOpacity('item-1')) === 1);
 
 // Click on the title selects.
 await item('item-1').locator('[data-story-frame-title]').click();
@@ -59,7 +59,7 @@ check('… and puts it in the URL', frameParam() === 'item-1', page.url());
 check('… and stays on the collection page', page.url().includes('colab-collection-'), page.url());
 await page.mouse.move(5, 895);
 await page.waitForTimeout(300);
-check('a selected story keeps its controls shown', (await removeOpacity('item-1')) === 1);
+check('a selected story keeps its controls shown', (await viewportOpacity('item-1')) === 1);
 
 // Escape clears it; clicking the title again selects; the canvas background clears.
 await page.keyboard.press('Escape');
@@ -143,7 +143,7 @@ check(
 await item('item-3').locator('[data-story-frame-title]').focus();
 await page.mouse.move(5, 895);
 await page.waitForTimeout(300);
-check('keyboard focus in a story shows its controls', (await removeOpacity('item-3')) === 1);
+check('keyboard focus in a story shows its controls', (await viewportOpacity('item-3')) === 1);
 await page.keyboard.press('Enter');
 await page.waitForTimeout(300);
 check('Enter on the title selects it', frameParam() === 'item-3', page.url());
@@ -236,7 +236,7 @@ check('… with the story selected again', JSON.stringify(await selectedIds()) =
 check('… and in the URL', frameParam() === 'item-2', page.url());
 check('the Back button is gone on the collection page', (await back.count()) === 0);
 
-// The Open button does the same, with nothing selected first: Back selects the story it opened. (The
+// The Open story action does the same, with nothing selected first: Back selects the story it opened. (The
 // collection page is kept while the story is shown, so this is not a fresh page asking on mount.)
 const canvasAgain = await boxInPage(page, '[data-colab-canvas]');
 await page.mouse.click(canvasAgain.x + canvasAgain.width - 40, canvasAgain.y + canvasAgain.height - 120);
@@ -246,9 +246,10 @@ check('nothing is selected before Open', (await selectedIds()).length === 0 && f
   url: page.url(),
 });
 await item('item-1').hover();
-await item('item-1').locator('[data-story-frame-open-button]').click();
+await item('item-1').locator('[data-story-frame-menu]').click();
+await preview.getByRole('menuitem', { name: 'Open story' }).click();
 await page.waitForFunction(() => location.href.includes('example-header--logged-in'), null, { timeout: 10000 });
-check('the Open button opens the story', page.url().includes('example-header--logged-in'), page.url());
+check('the Open story action opens the story', page.url().includes('example-header--logged-in'), page.url());
 await back.waitFor({ timeout: 5000 });
 await back.click();
 await waitForCollection(page, 4);

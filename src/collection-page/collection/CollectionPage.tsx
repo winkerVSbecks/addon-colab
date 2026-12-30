@@ -43,7 +43,7 @@
  * selected story is outlined and its header controls stay shown (otherwise they show only on hover or
  * focus). Delete removes only single selections. The last member is in the manager's URL
  * (`frame`), so it can be linked and comes back on reload. A double click on a title, or a frame's
- * Open button, opens the story in Storybook; the manager then offers "Back to <collection>".
+ * Open story action, opens the story in Storybook; the manager then offers "Back to <collection>".
  *
  * Stories are added by dragging them from Storybook's sidebar onto the canvas (they land where they
  * are dropped) or with "Add to collection" in the manager toolbar, and removed from a frame's header
@@ -96,6 +96,7 @@ import {
   setCollectionViewport,
   clearStoryItemViewports,
   setStoryItemHeight,
+  setStoryItemName,
   setStoryItemPositions,
   setStoryItemViewport,
   setStorySections,
@@ -422,6 +423,16 @@ const Announcer = styled.div({
   border: 0,
 });
 
+/** What a story is called on the canvas: the name it was given there, else its Storybook label. */
+const itemLabel = (item: StoryItem) => item.name ?? storyFrameTitles(item.storyId).short;
+
+/** The label of a story known only by its id: its canvas name when it has one place here, else its Storybook label. */
+function storyLabel(items: readonly StoryItem[], storyId: string): string | undefined {
+  const placed = items.filter((item) => item.storyId === storyId);
+  if (!placed.length) return undefined;
+  return placed.length === 1 ? itemLabel(placed[0]!) : storyFrameTitles(storyId).short;
+}
+
 /**
  * Tells screen readers what the agent is doing, once each time that changes. Its own live region, so it never
  * replaces what the page says about the person's own actions.
@@ -439,9 +450,7 @@ function AgentAnnouncer({
     const last = before.current;
     before.current = presence;
     if (last === presence) return;
-    const news = agentAnnouncement(last, presence, (storyId) =>
-      items.some((item) => item.storyId === storyId) ? storyFrameTitles(storyId).short : undefined,
-    );
+    const news = agentAnnouncement(last, presence, (storyId) => storyLabel(items, storyId));
     // Emptied once the agent is gone, so the same work is said again next time.
     if (news || !presence.size) setText(news ?? '');
   }, [presence, items]);
@@ -543,6 +552,7 @@ const send = requestCollection as (channel: ChannelLike, op: string, args: unkno
 
 /** What items call back with; one stable object, so items only re-render when their own props change. */
 interface ItemActions {
+  rename: (item: StoryItem, name: string | null) => void;
   remove: (item: StoryItem) => void;
   setLive: (itemId: string, live: boolean) => void;
   setViewport: (itemId: string, viewport: ViewportChoice | null) => void;
@@ -677,8 +687,7 @@ const CollectionItem = memo(function CollectionItem({
   readOnly,
   presence,
 }: CollectionItemProps) {
-  const titles = storyFrameTitles(item.storyId);
-  const title = titles.full;
+  const title = item.name ?? storyFrameTitles(item.storyId).full;
   const openCount = threads?.filter((thread) => thread.status === 'open').length ?? 0;
   const ref = useRef<HTMLDivElement>(null);
   // The width the width handle is showing while it is dragged or stepped.
@@ -834,7 +843,7 @@ const CollectionItem = memo(function CollectionItem({
             <FrameComments
               itemId={item.id}
               storyId={item.storyId}
-              storyName={titles.short}
+              storyName={itemLabel(item)}
               parked={parked}
               still={frame.still}
               renderKey={frame.renderKey}
@@ -905,6 +914,8 @@ const CollectionItem = memo(function CollectionItem({
         note={item.note}
         live={live}
         onLiveChange={(next) => actions.current?.setLive(item.id, next)}
+        name={item.name}
+        onRename={readOnly ? undefined : (name) => actions.current?.rename(item, name)}
         onRemove={readOnly ? undefined : () => actions.current?.remove(item)}
         onOpenStory={() => actions.current?.openStory(item)}
         onSelect={() => actions.current?.select(item.id)}
@@ -1365,7 +1376,7 @@ function LoadedPage({
   useEffect(() => history.current.clear(), [collection.id]);
   const titleOf = (itemId: string) => {
     const item = byId.get(itemId)?.item;
-    return item ? storyFrameTitles(item.storyId).short : 'story';
+    return item ? itemLabel(item) : 'story';
   };
   const layoutNow = (): Layout => ({
     collection: {
@@ -1851,8 +1862,15 @@ function LoadedPage({
 
   const actions = useRef<ItemActions | null>(null);
   actions.current = {
+    rename: (item, name) => {
+      if ((item.name ?? null) === name) return;
+      apply((current) => setStoryItemName(current, item.id, name));
+      requestCollection(channel, 'setItemName', { collectionId: collection.id, itemId: item.id, name }).catch((error) =>
+        fail("Couldn't rename the story", error),
+      );
+    },
     remove: (item) => {
-      const title = storyFrameTitles(item.storyId).short;
+      const title = itemLabel(item);
       apply((current) => removeStoryItem(current, item.id).collection);
       const collectionId = collection.id;
       requestCollection(channel, 'removeItem', { collectionId, itemId: item.id }).then(
@@ -1922,7 +1940,7 @@ function LoadedPage({
       const item = itemId ? byId.get(itemId)?.item : undefined;
       if (item) {
         const keys = readOnly ? 'Escape deselects' : 'Delete removes it, Escape deselects';
-        setAnnouncement(`${storyFrameTitles(item.storyId).short} selected. ${keys}`);
+        setAnnouncement(`${itemLabel(item)} selected. ${keys}`);
       }
     },
     pressHeader: (itemId, event) => {
@@ -1958,7 +1976,7 @@ function LoadedPage({
       void savePositions(new Map([[itemId, next]]), {
         undo: { label: `Move ${titleOf(itemId)}`, merge: `nudge:${itemId}` },
       });
-      setAnnouncement(`${storyFrameTitles(item.storyId).short} moved to x ${next.x}, y ${next.y}`);
+      setAnnouncement(`${itemLabel(item)} moved to x ${next.x}, y ${next.y}`);
       // Keep it in view (the canvas pans; the page never scrolls), once it has been drawn there.
       requestAnimationFrame(() => {
         const element = pageRef.current?.querySelector(`[data-colab-item="${CSS.escape(itemId)}"]`);
