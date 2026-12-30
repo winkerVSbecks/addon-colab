@@ -5,6 +5,7 @@
  * snippet, text, role/name) and says who spoke last. Pure functions; no Node or Storybook imports.
  */
 import { isCollectionEntry } from '../../collection-entry';
+import { isLocalItem } from '../../collection-file';
 import type {
   Anchor,
   Author,
@@ -69,6 +70,7 @@ export type MatchLookup = (collectionId: string, threadId: string) => ThreadMatc
 export type PinMatch = ThreadMatch | { state: 'unchecked' };
 
 interface StorySummary {
+  refId?: string;
   itemId: string;
   storyId: string;
   /** From the story index; absent when the story is not in it. */
@@ -184,12 +186,13 @@ function canvasName(collection: CollectionFile, itemId: string): { canvasName?: 
 }
 
 function summarizeStory(item: CollectionFile['items'][number], context: FormatContext): StorySummary {
-  const story = context.lookup(item.storyId);
+  const story = isLocalItem(item) ? context.lookup(item.storyId) : undefined;
   return {
     itemId: item.id,
     storyId: item.storyId,
+    ...(item.refId ? { refId: item.refId } : {}),
     ...(story ? { title: story.title, storyName: story.name, storyFile: story.importPath } : {}),
-    ...(!story && context.indexAvailable !== false ? { missing: true as const } : {}),
+    ...(isLocalItem(item) && !story && context.indexAvailable !== false ? { missing: true as const } : {}),
     ...(item.name ? { canvasName: item.name } : {}),
     ...(item.note ? { note: item.note } : {}),
     ...(item.viewport ? { viewport: viewportValue(item.viewport) } : {}),

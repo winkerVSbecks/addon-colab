@@ -5,7 +5,7 @@
  * Applying sets the collection viewport and clears every story's own choice in this collection; a
  * viewport set in a story file still wins, so those stories never count as changed.
  */
-import type { StoryItem, ViewportChoice } from '../../collection-file';
+import { isLocalItem, type StoryItem, type ViewportChoice } from '../../collection-file';
 import { type OwnViewport, type ViewportOption, resolveStoryViewport } from '../../viewports';
 
 interface Context {
@@ -23,7 +23,7 @@ interface Context {
 export function viewportToApply(item: StoryItem, { own, collection, options }: Context): ViewportChoice | null {
   const resolved = resolveStoryViewport({
     item: item.viewport,
-    story: own.get(item.storyId) ?? undefined,
+    story: isLocalItem(item) ? (own.get(item.storyId) ?? undefined) : undefined,
     collection,
     options,
   });
@@ -41,7 +41,7 @@ export function rendersEverywhere(
   { own, collection, options }: Context,
 ): boolean {
   return items.every((item) => {
-    const story = own.get(item.storyId) ?? undefined;
+    const story = isLocalItem(item) ? (own.get(item.storyId) ?? undefined) : undefined;
     const now = resolveStoryViewport({ item: item.viewport, story, collection, options });
     const after = resolveStoryViewport({ story, collection: choice ?? undefined, options });
     return now.width === after.width && now.global === after.global;

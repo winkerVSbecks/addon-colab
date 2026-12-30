@@ -197,6 +197,7 @@ export async function resolveGuide(
   const items = (await store.get({ id })).items.filter((item) => item.id === itemId);
   const item = items[0];
   if (!item || items.length !== 1) throw Error('Unknown item');
+  if (item.refId) throw Error('Element guidance is unavailable for composed stories');
   check(item.storyId, false);
   return {
     ...target,
