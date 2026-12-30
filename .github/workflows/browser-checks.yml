@@ -14,7 +14,7 @@
 #
 # Setup the checks need:
 # - CHROME: check-lib.mjs defaults to the macOS path. ubuntu-latest has Google Chrome installed.
-# - COLAB_GUIDANCE=1 and `pnpm build` first: without them guidance, tour and canvas-control exit 0 without checking.
+# - `pnpm build` first: guidance, tour, canvas-control and pins-visible run the built guide CLI.
 
 name: Browser checks
 
@@ -73,7 +73,6 @@ jobs:
 
       - name: Run browser checks
         env:
-          COLAB_GUIDANCE: '1'
           # The runner writes screenshots and other output to a folder under TMPDIR.
           TMPDIR: ${{ runner.temp }}/browser-checks
         run: |

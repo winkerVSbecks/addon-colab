@@ -1,7 +1,8 @@
 import { once } from 'node:events';
+import { existsSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { connect, type AddressInfo } from 'node:net';
-import { expect, it, vi } from 'vitest';
+import { expect, it } from 'vitest';
 import { WebSocket } from 'ws';
 
 import { createCollectionFile } from '../collection-file';
@@ -18,17 +19,31 @@ const index = {
   docs: { type: 'docs' },
 };
 
-it('requires an explicitly opted-in, loopback-only dev server', () => {
+it('is on for every dev server that listens on 127.0.0.1 only', () => {
   const local = { host: '127.0.0.1', port: 6006, configType: 'DEVELOPMENT' as const };
-  try {
-    vi.stubEnv('COLAB_GUIDANCE', '');
-    expect(guidanceEnabled(local)).toBe(false);
-    vi.stubEnv('COLAB_GUIDANCE', '1');
-    expect(guidanceEnabled(local)).toBe(true);
-    expect(guidanceEnabled({ ...local, configType: 'PRODUCTION' })).toBe(false);
-    expect(guidanceEnabled({ ...local, host: '0.0.0.0' })).toBe(false);
-  } finally {
-    vi.unstubAllEnvs();
+  expect(guidanceEnabled(local)).toBe(true);
+  // Storybook's default host.
+  expect(guidanceEnabled({ ...local, host: undefined })).toBe(true);
+  expect(guidanceEnabled({ ...local, configType: 'PRODUCTION' })).toBe(false);
+  for (const host of ['0.0.0.0', '::', 'localhost', '192.168.1.20'])
+    expect(guidanceEnabled({ ...local, host })).toBe(false);
+});
+
+it('opens its command socket only when Storybook really listens on 127.0.0.1', async () => {
+  for (const [host, opens] of [
+    ['0.0.0.0', false],
+    ['127.0.0.1', true],
+  ] as const) {
+    const server = createServer().listen(0, host);
+    await once(server, 'listening');
+    const { port } = server.address() as AddressInfo;
+    try {
+      startGuide(server, port, async () => ({ storyId }));
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(existsSync(guidePath(String(port), true)), host).toBe(opens);
+    } finally {
+      server.close();
+    }
   }
 });
 

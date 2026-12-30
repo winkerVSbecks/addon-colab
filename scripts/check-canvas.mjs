@@ -34,7 +34,6 @@ for (const id of reports)
   );
 const env = {
   ...process.env,
-  COLAB_GUIDANCE: '1',
   COLAB_PARK_LIVE: '1',
   STORYBOOK_DISABLE_TELEMETRY: '1',
   CANVAS_RUN: dir,

@@ -16,11 +16,11 @@ pnpm check:browser collection-live-inspect
 pnpm test
 pnpm lint
 pnpm typecheck
-COLAB_GUIDANCE=1 pnpm check:browser
+pnpm check:browser
 node scripts/verify-overview.mjs
 ```
 
-The first two browser commands isolate the disputed assertions. Keep the full run even if the focused runs succeed. Guidance and tour can silently exit without the flag. The overview probe creates a separate temporary project. For the next probes set `PORT` to a disposable candidate with verified served bytes, `A` to the matching signed 19-item row and `B`, `C` to distinct signed collections. Save each invocation's output and exit status separately. Keep the 26% reversal fixture visually varied.
+The first two browser commands isolate the disputed assertions. Keep the full run even if the focused runs succeed. Guidance, tour and canvas control need `pnpm build` first. The overview probe creates a separate temporary project. For the next probes set `PORT` to a disposable candidate with verified served bytes, `A` to the matching signed 19-item row and `B`, `C` to distinct signed collections. Save each invocation's output and exit status separately. Keep the 26% reversal fixture visually varied.
 
 ```sh
 PAN_VERIFY_HEADED=1 PAN_VERIFY_BURST=1 PAN_VERIFY_RETURN="$B" PAN_VERIFY_SCHEME=light PAN_VERIFY_ZOOM=0.523 node scripts/verify-overview-pan.mjs "$PORT" "$A"
@@ -129,7 +129,7 @@ Keep the event trace, channel pair, file snapshots, marker samples and visible c
 Use the [ordered foreground session](../../src/guidance/session.ts) on a disposable guide-enabled build. Prepare synthetic collections `tour-one` and `tour-two` with open pins one and two in the first and three and four in the second. Include a deep pin outside the ordinary frame overview. Begin on the first collection. Use one foreground process for the entire sequence, with `PORT` set to the disposable server.
 
 ```sh
-COLAB_GUIDANCE=1 node dist/guide.js "$PORT" tour-session tour-one pin-one,pin-two tour-two pin-three,pin-four
+node dist/guide.js "$PORT" tour-session tour-one pin-one,pin-two tour-two pin-three,pin-four
 ```
 
 Send each line only after the previous acknowledgement. Turn 4 is a negative control. The confirmed cursor stays on pin two and the sequence number is consumed. Do not issue separate raw cross-collection show commands.
