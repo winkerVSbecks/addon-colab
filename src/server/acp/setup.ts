@@ -54,21 +54,23 @@ export function agentCommands(config: unknown): CheckedAgents {
   config.forEach((entry: Partial<AgentConfig> | null, index) => {
     const at = `agents[${index}]`;
     if (!entry || typeof entry !== 'object') return errors.push(`${at}: expected an object`);
-    const { name, command, args, env, mode, id: ownId } = entry;
-    if (!isText(name)) return errors.push(`${at}.name: expected text`);
-    if (!isText(command)) return errors.push(`${at}.command: expected a program to run`);
-    if (args !== undefined && !(Array.isArray(args) && args.every((arg) => typeof arg === 'string'))) {
+    if (!isText(entry.name)) return errors.push(`${at}.name: expected text`);
+    if (!isText(entry.command)) return errors.push(`${at}.command: expected a program to run`);
+    if (
+      entry.args !== undefined &&
+      !(Array.isArray(entry.args) && entry.args.every((arg) => typeof arg === 'string'))
+    ) {
       return errors.push(`${at}.args: expected a list of strings`);
     }
-    const id = isText(ownId) ? ownId : slug(name);
+    const id = isText(entry.id) ? entry.id : slug(entry.name);
     if (agents.some((agent) => agent.id === id)) return errors.push(`${at}: another agent already has the id "${id}"`);
     agents.push({
       id,
-      name: name.trim(),
-      command,
-      args: args ?? [],
-      ...(env ? { env } : {}),
-      ...(isText(mode) ? { mode } : {}),
+      name: entry.name.trim(),
+      command: entry.command,
+      args: entry.args ?? [],
+      ...(entry.env ? { env: entry.env } : {}),
+      ...(isText(entry.mode) ? { mode: entry.mode } : {}),
     });
   });
   return { agents, errors };
@@ -114,11 +116,10 @@ export function getAgentService(options: ServerOptions & { agents?: unknown }, d
   const known = services.get(key);
   if (known) return known;
 
-  const warn = (message: string): void => console.warn(`[addon-colab] ${message}`);
   const { agents, errors } = agentCommands(options.agents);
-  for (const error of errors) warn(`${error}; that agent is left out`);
+  for (const error of errors) console.warn(`[addon-colab] ${error}; that agent is left out`);
   const blocked = agents.length ? agentRunsBlocked(options) : undefined;
-  if (blocked) warn(`Not running agents: ${blocked}.`);
+  if (blocked) console.warn(`[addon-colab] Not running agents: ${blocked}.`);
 
   const service =
     agents.length && !blocked

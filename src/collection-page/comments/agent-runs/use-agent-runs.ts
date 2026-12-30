@@ -1,0 +1,131 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+
+import {
+  type AgentRun,
+  type AgentRunsState,
+  AgentRunsRequestError,
+  followAgentRuns,
+  MAX_THREADS_PER_SEND,
+  NO_AGENT_RUNS,
+  requestAgentRuns,
+} from '../../../agent-runs';
+import type { ChannelLike } from '../../../channel';
+
+/** Agent runs as thread rows use them. */
+export interface AgentRuns {
+  /** This Storybook can run an agent. When `false`, threads show nothing about agents. */
+  enabled: boolean;
+  /** The name of the agent a run uses, or of the one a new run would use. */
+  agentName(run?: AgentRun): string;
+  /** The thread's latest run, if it has had one. */
+  runOf(threadId: string): AgentRun | undefined;
+  /** What went wrong asking the dev server about this thread, to show in it. */
+  errorOf(threadId: string): string | undefined;
+  /** Sends threads to the agent: one or many. */
+  ask(threadIds: readonly string[]): void;
+  stop(run: AgentRun): void;
+  /** Answers the run's permission request; `null` refuses it. */
+  answer(run: AgentRun, optionId: string | null): void;
+}
+
+export const NO_AGENTS: AgentRuns = {
+  enabled: false,
+  agentName: () => 'The agent',
+  runOf: () => undefined,
+  errorOf: () => undefined,
+  ask: () => {},
+  stop: () => {},
+  answer: () => {},
+};
+
+/** With `active` false (a static build), there are no runs. */
+export function useAgentRunsByCollection(channel: ChannelLike, active = true): (collectionId: string) => AgentRuns {
+  const [state, setState] = useState<AgentRunsState>(NO_AGENT_RUNS);
+  const [errors, setErrors] = useState<ReadonlyMap<string, string>>(new Map());
+
+  useEffect(() => {
+    if (!active) return;
+    return followAgentRuns(channel, setState);
+  }, [channel, active]);
+
+  const report = useCallback((threadIds: readonly string[], error?: unknown): void => {
+    setErrors((known) => {
+      const next = new Map(known);
+      for (const id of threadIds) {
+        if (error === undefined) next.delete(id);
+        else next.set(id, describe(error));
+      }
+      return next;
+    });
+  }, []);
+
+  // An error is about what was asked last: once the thread's run moves on, it no longer holds.
+  const stamps = useRef(new Map<string, string>());
+  useEffect(() => {
+    const moved: string[] = [];
+    const next = new Map<string, string>();
+    for (const run of state.runs) {
+      const key = run.collectionId + '\n' + run.threadId;
+      next.set(key, `${run.id}:${run.state}`);
+      if (stamps.current.has(key) && stamps.current.get(key) !== next.get(key)) moved.push(key);
+    }
+    stamps.current = next;
+    if (moved.length) report(moved);
+  }, [state.runs, report]);
+
+  return useMemo(() => {
+    if (!active || !state.enabled) return () => NO_AGENTS;
+    const names = new Map(state.agents.map(({ id, name }) => [id, name]));
+    const made = new Map<string, AgentRuns>();
+    const make = (collectionId: string): AgentRuns => {
+      const key = (threadId: string): string => collectionId + '\n' + threadId;
+      const runs = new Map(
+        state.runs.filter((run) => run.collectionId === collectionId).map((run) => [run.threadId, run]),
+      );
+      const failed =
+        (threadIds: readonly string[]) =>
+        (error: unknown): void =>
+          report(threadIds.map(key), error);
+      return {
+        enabled: true,
+        agentName: (run) => (run ? names.get(run.agentId) : state.agents[0]?.name) ?? 'The agent',
+        runOf: (threadId) => runs.get(threadId),
+        errorOf: (threadId) => errors.get(key(threadId)),
+        ask(threadIds) {
+          report(threadIds.map(key));
+          for (let start = 0; start < threadIds.length; start += MAX_THREADS_PER_SEND) {
+            const batch = threadIds.slice(start, start + MAX_THREADS_PER_SEND);
+            requestAgentRuns(channel, 'send', { collectionId, threadIds: batch }).catch(failed(batch));
+          }
+        },
+        stop(run) {
+          requestAgentRuns(channel, 'stop', { runId: run.id }).catch(failed([run.threadId]));
+        },
+        answer(run, optionId) {
+          if (!run.permission) return;
+          const { requestId } = run.permission;
+          requestAgentRuns(channel, 'answerPermission', { runId: run.id, requestId, optionId }).catch(
+            failed([run.threadId]),
+          );
+        },
+      };
+    };
+    return (collectionId) => {
+      let agents = made.get(collectionId);
+      if (!agents) made.set(collectionId, (agents = make(collectionId)));
+      return agents;
+    };
+  }, [active, state, errors, channel, report]);
+}
+
+/** The agent runs of one collection. */
+export function useAgentRuns(channel: ChannelLike, collectionId: string, active = true): AgentRuns {
+  const byCollection = useAgentRunsByCollection(channel, active);
+  return useMemo(() => byCollection(collectionId), [byCollection, collectionId]);
+}
+
+function describe(error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error);
+  const unreachable = error instanceof AgentRunsRequestError && error.code === 'TIMEOUT';
+  return unreachable ? `Could not reach the dev server: ${message}` : message;
+}

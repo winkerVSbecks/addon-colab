@@ -20,6 +20,7 @@ import { type LinkActions, LinkProvider, commentLabel, linkKind } from '../colle
 import { ImagesIn } from '../collection-page/comments/message-images';
 import { messageWords } from '../comment-images';
 import { ThreadRow } from '../collection-page/comments/ThreadRow';
+import { type AgentRuns, NO_AGENTS, agentRowParts } from '../collection-page/comments/agent-runs';
 import type { FrameSelectionAnswer } from '../frame-selection';
 import { MARK_COLORS } from './mark-style';
 import type { StoryCommenting, StoryCommentingState } from './story-commenting';
@@ -172,6 +173,8 @@ export interface CommentsPanelProps
     >;
   /** Unsent replies, per collection. */
   draftsFor?: typeof replyDraftsFor;
+  /** Each collection's agent runs, when this Storybook can run an agent on a thread. */
+  agentsFor?: (collectionId: string) => AgentRuns;
 }
 
 const aboutThread = ({ anchor }: Thread) =>
@@ -197,9 +200,11 @@ function CollectionThreads({
   marks,
   onRepin,
   draftsFor = replyDraftsFor,
+  agentsFor,
 }: GroupProps) {
   const deliveryOf = useDelivery();
   const { id: collectionId, name, itemIds } = collection;
+  const agents = agentsFor?.(collectionId) ?? NO_AGENTS;
   const drafts = useMemo(() => draftsFor(collectionId), [draftsFor, collectionId]);
   const threads = useMemo(() => sortComments(collection.threads), [collection.threads]);
   return (
@@ -218,6 +223,8 @@ function CollectionThreads({
             const place = marks?.places.get(threadKey(ref));
             const mark = marks?.show && place?.found ? place : null;
             const detached = !!place && !place.found && thread.anchor.type === 'element';
+            const agent = agentRowParts(thread, agents, readOnly);
+            const notFound = place && !place.found ? 'Not found on this page' : undefined;
             return (
               <ThreadRow
                 key={thread.id}
@@ -232,14 +239,18 @@ function CollectionThreads({
                 }
                 // As the mark's menu says it: "Open thread 3".
                 leadLabel={mark ? `Thread ${mark.number}` : undefined}
-                note={place && !place.found ? 'Not found on this page' : undefined}
+                note={[notFound, agent.chip].filter(Boolean).join(' · ') || undefined}
                 delivery={deliveryOf(collectionId, thread.id)}
                 extra={
-                  detached &&
-                  onRepin &&
-                  !readOnly &&
-                  thread.status === 'open' && <RepinPrompt onRepin={() => onRepin(ref)} />
+                  <>
+                    {detached && onRepin && !readOnly && thread.status === 'open' && (
+                      <RepinPrompt onRepin={() => onRepin(ref)} />
+                    )}
+                    {agent.status}
+                  </>
                 }
+                actions={agent.actions}
+                actionsShown={agent.actionsShown}
                 link={collectionLink(ref, document.baseURI)}
                 expanded={expanded}
                 readOnly={readOnly}

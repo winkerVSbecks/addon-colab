@@ -24,6 +24,7 @@ import { RepinPrompt } from './RepinPrompt';
 import type { OwnMessageProps } from './OwnMessage';
 import type { DraftImage } from './message-images';
 import { ThreadRow } from './ThreadRow';
+import { type AgentRuns, NO_AGENTS, agentRowParts } from './agent-runs';
 import { replyDraftsFor, type ReplyDrafts } from './reply-drafts';
 import { isTyping } from './use-threads';
 
@@ -63,6 +64,8 @@ export interface ThreadSidebarProps extends OwnMessageProps {
   onCancelRepin?: () => void;
   /** With it, threads say what became of their last comment on its way to the agent. */
   collectionId?: string;
+  /** Agent runs, when this Storybook can run an agent on a thread. */
+  agents?: AgentRuns;
 }
 
 /** Why a thread's pin is detached, for its row; undefined when it is not. */
@@ -352,6 +355,7 @@ export function ThreadSidebar({
   repinning,
   onCancelRepin,
   collectionId,
+  agents = NO_AGENTS,
 }: ThreadSidebarProps) {
   const deliveryOf = useDelivery();
   useMinuteTick();
@@ -526,21 +530,25 @@ export function ThreadSidebar({
                 <ThreadList>
                   {group.threads.map((thread) => {
                     const note = thread.anchor.type === 'element' ? detachedNote(matches?.get(thread.id)) : undefined;
+                    const agent = agentRowParts(thread, agents, readOnly);
                     return (
                       <ThreadRow
                         key={thread.id}
                         thread={thread}
                         about={threadAbout(thread, items, storyName)}
-                        note={note}
+                        note={[note, agent.chip].filter(Boolean).join(' · ') || undefined}
                         delivery={collectionId && deliveryOf(collectionId, thread.id)}
                         link={linkTo?.(thread.id)}
                         extra={
-                          note &&
-                          onRepin &&
-                          !readOnly &&
-                          thread.status === 'open' &&
-                          repinning !== thread.id && <RepinPrompt onRepin={() => onRepin(thread.id)} />
+                          <>
+                            {note && onRepin && !readOnly && thread.status === 'open' && repinning !== thread.id && (
+                              <RepinPrompt onRepin={() => onRepin(thread.id)} />
+                            )}
+                            {agent.status}
+                          </>
                         }
+                        actions={agent.actions}
+                        actionsShown={agent.actionsShown}
                         expanded={thread.id === openId}
                         // While re-pinning, its card would cover the story the element is picked in.
                         pin={pin?.dataset.colabPin === thread.id && !repinning ? pin : null}
