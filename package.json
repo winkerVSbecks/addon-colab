@@ -34,6 +34,9 @@
     "./manager": "./dist/manager.js",
     "./package.json": "./package.json"
   },
+  "bin": {
+    "colab-wait": "./dist/wait.js"
+  },
   "files": [
     "dist/**/*",
     "skills/**/*",
@@ -116,7 +119,8 @@
     ],
     "nodeEntries": [
       "src/preset.ts",
-      "src/guide.ts"
+      "src/guide.ts",
+      "src/wait.ts"
     ]
   },
   "storybook": {

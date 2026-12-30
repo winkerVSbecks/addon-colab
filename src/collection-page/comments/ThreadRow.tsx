@@ -569,6 +569,8 @@ interface RowProps extends OwnMessageProps {
   leadLabel?: string;
   /** After it: something to know about the element. */
   note?: string;
+  /** What became of the user's last comment on its way to the agent (`deliveryLabel`). */
+  delivery?: string;
   /** Shown first in the expanded thread, such as what to do about `note`. */
   extra?: React.ReactNode;
   /** The link to the thread. Without it, no Copy link. */
@@ -628,6 +630,8 @@ interface DiscussionProps {
   link?: string;
   /** First in the card, such as what to do about a detached pin. */
   extra?: React.ReactNode;
+  /** What became of the last comment on its way to the agent. */
+  delivery?: React.ReactNode;
   /** Without it the thread can only be read. */
   reply?: ReplyProps;
   own: OwnMessages;
@@ -636,7 +640,7 @@ interface DiscussionProps {
 }
 
 /** The whole conversation, in a card at its pin. */
-function Discussion({ thread, about, pin, status, link, extra, reply, own, row, onClose }: DiscussionProps) {
+function Discussion({ thread, about, pin, status, link, extra, delivery, reply, own, row, onClose }: DiscussionProps) {
   const close = () => {
     onClose();
     pin.focus({ preventScroll: true });
@@ -685,6 +689,7 @@ function Discussion({ thread, about, pin, status, link, extra, reply, own, row, 
         </div>
         {extra}
         <PinMessages thread={thread} own={own} />
+        {delivery}
         {reply && <Reply {...reply} row={row} popup />}
       </Panel>
     </NonModalPopover>
@@ -696,6 +701,7 @@ type PinDiscussionProps = Pick<
   'thread' | 'about' | 'link' | 'extra' | 'readOnly' | 'onStatus' | 'drafts' | 'onReply' | 'onEdit' | 'onDelete'
 > & {
   pin: HTMLElement;
+  delivery?: React.ReactNode;
   onClose: () => void;
 };
 
@@ -712,6 +718,7 @@ export function PinDiscussion({
   onEdit,
   onDelete,
   pin,
+  delivery,
   onClose,
 }: PinDiscussionProps) {
   useMinuteTick();
@@ -729,6 +736,7 @@ export function PinDiscussion({
         status={status}
         link={link}
         extra={extra}
+        delivery={delivery}
         reply={readOnly ? undefined : reply}
         own={own}
         row={row}
@@ -744,6 +752,7 @@ export function ThreadRow({
   lead,
   leadLabel,
   note,
+  delivery,
   extra,
   link,
   expanded,
@@ -795,6 +804,7 @@ export function ThreadRow({
           '. ' +
           (count ? repliesLabel(count) : 'No replies') +
           (badge ? ', waiting on you' : '') +
+          (delivery ? ', ' + delivery.toLowerCase() : '') +
           (resolved ? ', resolved' : '')
         }
         onClick={onToggle}
@@ -817,7 +827,7 @@ export function ThreadRow({
         <span
           style={{ fontSize: 12, lineHeight: '16px', color: 'var(--muted)', marginTop: 2 }}
           data-colab-thread-about=""
-          data-context={resolved || thread.anchor.type === 'element' ? '' : undefined}
+          data-context={resolved || delivery || thread.anchor.type === 'element' ? '' : undefined}
           title={about}
         >
           {lead}
@@ -825,6 +835,7 @@ export function ThreadRow({
             !expanded && thread.images && !isImageOnly(thread) ? imagesLabel(thread.images.length) : null,
             count && !expanded ? repliesLabel(count) : null,
             expanded ? null : badge,
+            delivery,
             thread.anchor.type === 'element' ? describeTarget(thread.anchor.target) : null,
             note,
             resolved ? 'Resolved' : null,

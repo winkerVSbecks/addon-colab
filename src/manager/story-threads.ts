@@ -10,6 +10,7 @@
 import { CURRENT_STORY_WAS_SET, SET_CURRENT_STORY } from 'storybook/internal/core-events';
 import type { API } from 'storybook/manager-api';
 
+import { agentInbox } from '../agent-inbox';
 import { type ChannelLike, type UnplacedAnchor, onCollectionChanged, requestCollection, saveTimeout } from '../channel';
 import { isCollectionStoryId } from '../collection-entry';
 import {
@@ -216,6 +217,7 @@ export function createStoryThreads(channel: ChannelLike): StoryThreads {
     }
     const { collection, thread } = saved;
     const ref = { collectionId: collection.id, threadId: thread.id };
+    agentInbox(channel).send(ref.collectionId, ref.threadId);
     if (state.storyId === storyId) {
       // The change event normally comes first, and may by now be followed by newer ones.
       const listed = state.collections.some(

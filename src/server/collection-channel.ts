@@ -19,7 +19,9 @@ import {
   encodeCollectionMessage,
 } from '../channel';
 import { AGENT_PRESENCE_CHANGED, AGENT_PRESENCE_REQUEST, encodeAgentPresence } from '../agent-presence';
+import { AGENT_INBOX_CHANGED, AGENT_INBOX_REQUEST } from '../agent-inbox';
 import type { AgentActivity } from './agent-activity';
+import type { ServerAgentInbox } from './agent-inbox';
 import { type CollectionStore, CollectionStoreError } from './collection-store';
 
 const isPlainObject = (value: unknown): value is Record<string, unknown> =>
@@ -78,6 +80,17 @@ export function registerCollectionChannel(channel: ChannelLike, store: Collectio
   return () => {
     channel.off(COLLECTION_REQUEST, onRequest);
     unsubscribe();
+  };
+}
+
+/** Broadcasts what became of the comments sent to the agent, as `registerAgentPresence` does; returns a function that stops it. */
+export function registerAgentInbox(channel: ChannelLike, inbox: ServerAgentInbox, store: CollectionStore): () => void {
+  const send = () => channel.emit(AGENT_INBOX_CHANGED, encodeCollectionMessage(inbox.state()));
+  channel.on(AGENT_INBOX_REQUEST, send);
+  const unsubscribe = [inbox.subscribe(send), store.subscribe(inbox.collectionChanged)];
+  return () => {
+    channel.off(AGENT_INBOX_REQUEST, send);
+    for (const stop of unsubscribe) stop();
   };
 }
 

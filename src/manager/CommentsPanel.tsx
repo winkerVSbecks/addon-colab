@@ -10,6 +10,7 @@ import { styled } from 'storybook/theming/emotion';
 
 import { collectionLink } from '../colab-links';
 import type { StoryInCollection, Thread } from '../collection-file';
+import { AgentBar, useDelivery } from '../collection-page/comments/AgentBar';
 import { describeTarget, sortComments } from '../collection-page/comments/comment-pins';
 import { replyDraftsFor } from '../collection-page/comments/reply-drafts';
 import { openCountLabel } from '../collection-page/comments/thread-list';
@@ -197,6 +198,7 @@ function CollectionThreads({
   onRepin,
   draftsFor = replyDraftsFor,
 }: GroupProps) {
+  const deliveryOf = useDelivery();
   const { id: collectionId, name, itemIds } = collection;
   const drafts = useMemo(() => draftsFor(collectionId), [draftsFor, collectionId]);
   const threads = useMemo(() => sortComments(collection.threads), [collection.threads]);
@@ -231,6 +233,7 @@ function CollectionThreads({
                 // As the mark's menu says it: "Open thread 3".
                 leadLabel={mark ? `Thread ${mark.number}` : undefined}
                 note={place && !place.found ? 'Not found on this page' : undefined}
+                delivery={deliveryOf(collectionId, thread.id)}
                 extra={
                   detached &&
                   onRepin &&
@@ -452,6 +455,7 @@ export function CommentsPanel({ state, reload, setStatus, commenting, ...props }
             )}
           </Header>
         )}
+        {!readOnly && !composed && <AgentBar />}
         {commenting?.picking && commenting.repinning && (
           <Note role="status" data-colab-repin-hint="">
             Click the element this comment is about to re-pin it. Esc stops.

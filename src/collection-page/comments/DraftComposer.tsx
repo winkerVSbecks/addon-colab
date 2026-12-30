@@ -1,6 +1,7 @@
 /** The box a new thread is written in, next to its pin: what it is about, then the text. */
 import React from 'react';
 
+import { AgentNote } from './AgentBar';
 import { type CloseReason, NonModalPopover } from './NonModalPopover';
 import type { DraftImage } from './message-images';
 import { Composer, ComposerCard, Muted } from './thread-ui';
@@ -57,6 +58,7 @@ export function DraftComposer({
           onSubmit={onSubmit}
           onCancel={onCancel}
         />
+        {!draft.agent && <AgentNote />}
       </ComposerCard>
     </NonModalPopover>
   );

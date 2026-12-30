@@ -21,6 +21,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import type { Anchor, CollectionFile, TargetIdentityFacts, Thread, ThreadMatch } from '../../collection-file';
+import { agentInbox } from '../../agent-inbox';
 import { type ChannelLike, requestCollection, saveTimeout } from '../../channel';
 import { isCollectionParked } from '../parked';
 import { type DraftImage, imageInputs } from './message-images';
@@ -228,6 +229,7 @@ export function useThreads({ collection, channel, onError, readOnly = false, lis
           },
           saveTimeout(images),
         );
+        if (thread.author === 'user') agentInbox(channel).send(collectionId, thread.id);
         setPending((list) => [...list, thread]);
         setDraft((now) =>
           (now?.initialAnchor ?? now?.anchor) === (current.initialAnchor ?? current.anchor) ? null : now,

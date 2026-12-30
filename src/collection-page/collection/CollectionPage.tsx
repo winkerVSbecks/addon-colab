@@ -159,6 +159,8 @@ import {
 import { type Reflow, reflowStep } from '../canvas/reflow';
 import { PageNotice, type PageNoticeContent } from './PageNotice';
 import { type FrameCommentActions, FrameComments, ThreadCount } from '../comments/FrameComments';
+import { agentInbox } from '../../agent-inbox';
+import { AgentInboxContext, DeliveryNote } from '../comments/AgentBar';
 import { RepinHint, ThreadSidebar, detachedNote, threadAbout } from '../comments/ThreadSidebar';
 import { CopyLink, type LinkActions, LinkProvider, commentLabel, linkKind } from '../comments/MessageText';
 import { PinDiscussion } from '../comments/ThreadRow';
@@ -1057,7 +1059,9 @@ export function CollectionPage(props: CollectionPageProps) {
   const wait = useOverview();
   return (
     <OverviewScope.Provider value={true}>
-      <LoadedPage {...props} manifestPending={wait} />
+      <AgentInboxContext.Provider value={props.readOnly ? null : agentInbox(props.channel)}>
+        <LoadedPage {...props} manifestPending={wait} />
+      </AgentInboxContext.Provider>
     </OverviewScope.Provider>
   );
 }
@@ -2638,6 +2642,7 @@ function LoadedPage({
                 navigation={threadNavigation}
                 drafts={replyDrafts}
                 pin={threadPin}
+                collectionId={shown.id}
                 threads={threadState.threads}
                 items={items}
                 openId={openId}
@@ -2672,6 +2677,7 @@ function LoadedPage({
                     <RepinPrompt onRepin={() => threadState.repin(openThread.id)} />
                   )
                 }
+                delivery={<DeliveryNote collectionId={shown.id} threadId={openThread.id} />}
                 readOnly={readOnly}
                 drafts={replyDrafts}
                 onReply={threadState.reply}

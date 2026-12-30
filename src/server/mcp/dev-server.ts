@@ -18,8 +18,10 @@ import { collectionStoryId } from '../../collection-entry';
 import { storiesFromIndex } from './format';
 import { waitForIndexEntry } from './index-wait';
 import { getAgentActivity } from '../agent-activity';
+import { COLAB_AGENT_INBOX_ENDPOINT } from '../../agent-inbox';
 import { COLAB_AGENT_HOOK_ENDPOINT } from '../agent-hook';
-import { COLAB_MCP_ENDPOINT, createAgentHookHandler, createMcpRequestHandler } from './http';
+import { getAgentInbox } from '../agent-inbox';
+import { COLAB_MCP_ENDPOINT, createAgentHookHandler, createAgentInboxHandler, createMcpRequestHandler } from './http';
 import type { StoryIndex } from './tools';
 
 /**
@@ -69,6 +71,7 @@ export async function registerColabMcp(app: DevServerApp, options: Options, { di
   const store = getCollectionStore({ dir });
 
   const activity = getAgentActivity(dir);
+  const inbox = getAgentInbox(dir);
   const isAllowedOriginHost = (host: string) => isValidHost(host, hostOptions);
 
   const index = () => indexEntries(options);
@@ -89,6 +92,7 @@ export async function registerColabMcp(app: DevServerApp, options: Options, { di
     createMcpRequestHandler({
       store,
       activity,
+      inbox,
       stories,
       waitForCollection,
       version: packageJson.version,
@@ -96,5 +100,7 @@ export async function registerColabMcp(app: DevServerApp, options: Options, { di
     }),
   );
   app.all(IMAGES_ROUTE, createImageHandler(store.dir, isAllowedOriginHost));
-  app.all(COLAB_AGENT_HOOK_ENDPOINT, createAgentHookHandler({ store, activity, isAllowedOriginHost }));
+  const shared = { store, activity, inbox, stories, isAllowedOriginHost };
+  app.all(COLAB_AGENT_HOOK_ENDPOINT, createAgentHookHandler(shared));
+  app.all(COLAB_AGENT_INBOX_ENDPOINT, createAgentInboxHandler(shared));
 }

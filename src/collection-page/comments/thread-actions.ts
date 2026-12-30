@@ -2,11 +2,12 @@
  * Answering a thread over the collection channel: shared by the collection page (`use-threads.ts`) and the
  * Comments panel on story pages (`manager/story-threads.ts`), so both save the same way.
  */
+import { agentInbox } from '../../agent-inbox';
 import { type ChannelLike, CollectionRequestError, requestCollection, saveTimeout } from '../../channel';
 import { type DraftImage, imageInputs } from './message-images';
 
 /**
- * Saves the user's reply; rejects when the save is not confirmed. A lost answer can follow a write that
+ * Saves the user's reply and sends it to the agent; rejects when the save is not confirmed. A lost answer can follow a write that
  * worked, so send the same `replyId` again when retrying: the store then keeps one reply.
  */
 export async function saveReply(
@@ -23,6 +24,7 @@ export async function saveReply(
     { collectionId, threadId, replyId, reply: { author: 'user', body: body.trim(), ...imageInputs(images) } },
     saveTimeout(images),
   );
+  agentInbox(channel).send(collectionId, threadId);
   return true;
 }
 

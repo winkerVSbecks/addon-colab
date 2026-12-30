@@ -42,6 +42,7 @@ import type { UnplacedAnchor } from '../../channel';
 import { parseViewportInput, viewportSize } from '../../viewports';
 import { readingOrder } from '../../collection-page/canvas/canvas-geometry';
 import type { AgentActivity } from '../agent-activity';
+import type { ServerAgentInbox } from '../agent-inbox';
 import { imagePath } from '../comment-images';
 import { CollectionStoreError, type CollectionStore } from '../collection-store';
 import {
@@ -69,6 +70,10 @@ export interface ColabMcpServerOptions {
   store: CollectionStore;
   /** Where the agent is and what it changed. Without it, the presence tools do nothing and list nothing. */
   activity?: AgentActivity;
+  /** The user's comments on their way to the agent. Without it, `wait_for_comments` finds none. */
+  inbox?: ServerAgentInbox;
+  /** Aborted when the caller has gone. */
+  signal?: AbortSignal;
   /**
    * The story index. Adds title and story file to results, and is how new stories are checked.
    * Without it (or when it fails) those fields are left out and tools that add stories refuse.
@@ -106,6 +111,8 @@ Comment on any story, in a collection or not: give the anchor a storyId in place
 Work through feedback: list_threads with waitingOn "agent" (open threads whose last message is from the user) → find the code from each thread's location (storyFile, storyId, selector, html, text, role/name, context) → fix it → reply_to_thread to say what changed → resolve_thread when done. waitingOn "user" lists the threads where you are waiting for an answer.
 A message can link to something in this Storybook by its URL: a collection's "url" with &thread=<threadId>, &frame=<itemId> or &section=<sectionId> added. Look it up by that id. To point the user to another thread, story or section, write such a URL in your message: the page shows it by name.
 Images: a message can carry images (a screenshot, a mockup, a sketch), listed under its "images". They are part of what the user asked for, often the design to build, so look at them before you change code. list_threads shows the first few; view_thread_images shows a thread's.
+
+Comments as the user sends them: when the user asks you to listen, watch or wait for comments, call wait_for_comments. It returns as soon as the user sends one, with the threads to work through as above; when done, call it again. When it returns no threads, call it again straight away, without a message to the user, and stay in the turn; stop when the user asks you to. Do not start it on your own when the user has not asked for it.
 
 While you change code: call show_presence with the stories you are about to work on (state "working", and a short message such as "Restyling the header"), and again with state "done" when finished. When the work is on one element, give its selector too (a thread's location has one): the user sees you at that element, which matters on a long page, and otherwise at the story's frame. Call it again when you move to another element.
 After you change code that a story in a collection renders, always say what changed, without being asked: the user may not have been watching. Before you finish, call list_uncommented_changes; for each entry leave one short comment, with reply_to_thread when an open thread asked for the change and otherwise with start_thread on the story or element that changed. Say what looks or behaves differently and why, not which lines you edited. Skip changes that are not yours or cannot be seen.
@@ -227,6 +234,8 @@ interface IndexSnapshot {
 export function createColabMcpServer({
   store,
   activity,
+  inbox,
+  signal,
   stories,
   baseUrl,
   waitForCollection,
@@ -263,6 +272,22 @@ export function createColabMcpServer({
       if (image) content.push({ type: 'image', data: image.data.toString('base64'), mimeType: image.type });
     }
     return content;
+  };
+  /** A list of threads, then the first few of the images on them. */
+  const withImages = async (value: unknown, images: readonly MessageImage[]) => {
+    const shown = images.slice(0, MAX_LISTED_IMAGES);
+    const more = images.length - shown.length;
+    return withContent(value, [
+      ...(await showImages(shown)),
+      ...(more
+        ? [
+            {
+              type: 'text' as const,
+              text: `${more} more ${more === 1 ? 'image is' : 'images are'} on these threads. Look at them with view_thread_images before you act on a thread that has some.`,
+            },
+          ]
+        : []),
+    ]);
   };
   const contextFor = (index: IndexSnapshot): FormatContext => ({
     lookup: index.lookup,
@@ -812,6 +837,8 @@ export function createColabMcpServer({
             if (status && thread.status !== status) continue;
             if (author && thread.author !== author) continue;
             if (waitingOn && (thread.status !== 'open' || lastMessage(thread).author === waitingOn)) continue;
+            // The user is still writing a batch.
+            if (waitingOn === 'agent' && inbox?.isHeld(collection.id, thread.id)) continue;
             threads.push({
               ...summarizeThread(thread, collection, lookup, matchOf, pathOf),
               url: collectionUrl(collection.id),
@@ -820,19 +847,8 @@ export function createColabMcpServer({
           }
         }
         threads.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
-        const shown = images.slice(0, MAX_LISTED_IMAGES);
-        const more = images.length - shown.length;
-        return withContent({ count: threads.length, threads }, [
-          ...(await showImages(shown)),
-          ...(more
-            ? [
-                {
-                  type: 'text' as const,
-                  text: `${more} more ${more === 1 ? 'image is' : 'images are'} on these threads. Look at them with view_thread_images before you act on a thread that has some.`,
-                },
-              ]
-            : []),
-        ]);
+        inbox?.seen(threads);
+        return withImages({ count: threads.length, threads }, images);
       }),
   );
 
@@ -868,6 +884,50 @@ export function createColabMcpServer({
             ...(left.length ? { notShownReplyIds: [...new Set(left)] } : {}),
           },
           await showImages(shown),
+        );
+      }),
+  );
+
+  server.registerTool(
+    'wait_for_comments',
+    {
+      title: 'Wait for comments',
+      description:
+        'Waits until the user sends a comment from Storybook, then returns the threads to work through, as list_threads does. Returns at once when comments are already there. Each comment is returned once. When nothing comes within "seconds" it returns no threads: call it again to go on waiting. Use it when the user asks you to listen for comments, and call it in the foreground.',
+      inputSchema: {
+        seconds: z
+          .number()
+          .int()
+          .min(1)
+          .max(240)
+          .optional()
+          .describe(
+            'How long to wait. Default 45, as many clients give up on a tool call after 60. Give more only when your client allows it.',
+          ),
+      },
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    ({ seconds = 45 }) =>
+      run(async () => {
+        // While it waits, an edit is not the agent's.
+        activity?.endTurn();
+        const result = await inbox?.next(store, { ms: seconds * 1000, signal });
+        if (result?.status !== 'comments') {
+          return { count: 0, threads: [], next: 'No comments yet. Call wait_for_comments again to go on waiting.' };
+        }
+        activity?.contact();
+        const { lookup } = await readIndex();
+        const threads = result.taken.map(({ thread, collection }) => ({
+          ...summarizeThread(thread, collection, lookup, matchOf, pathOf),
+          url: collectionUrl(collection.id),
+        }));
+        return withImages(
+          {
+            count: threads.length,
+            threads,
+            next: 'Work through these, reply in each thread, then call wait_for_comments again.',
+          },
+          result.taken.flatMap(({ thread, collection }) => messageImages(thread, collection.id)),
         );
       }),
   );

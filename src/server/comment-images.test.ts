@@ -11,6 +11,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import type { Thread } from '../collection-file';
 import { MAX_IMAGE_BYTES, MAX_IMAGES } from '../comment-images';
+import { describeComments } from './agent-hook';
+import { type ServerAgentInbox, createAgentInbox } from './agent-inbox';
 import { collectionVitePlugin } from './collection-index';
 import { type CollectionStore, createCollectionStore } from './collection-store';
 import { createImageHandler } from './comment-images';
@@ -172,15 +174,17 @@ describe('serving', () => {
 
 describe('the agent', () => {
   let client: Client;
+  let inbox: ServerAgentInbox;
   type Block = { type: string; text?: string; data?: string; mimeType?: string };
   const call = async (name: string, args: Record<string, unknown>) =>
     (await client.callTool({ name, arguments: args })).content as Block[];
   const reply = (thread: Thread, images: ReturnType<typeof png>[]) =>
     store.addReply({ collectionId: 'board', threadId: thread.id, reply: { author: 'user', body: 'More', images } });
   beforeEach(async () => {
+    inbox = createAgentInbox();
     client = new Client({ name: 'test', version: '0' });
     const [a, b] = InMemoryTransport.createLinkedPair();
-    await Promise.all([createColabMcpServer({ store }).connect(b), client.connect(a)]);
+    await Promise.all([createColabMcpServer({ store, inbox }).connect(b), client.connect(a)]);
   });
   afterEach(() => client.close());
 
@@ -213,6 +217,21 @@ describe('the agent', () => {
     const first = await call('view_thread_images', { ...args, replyId: 'first' });
     expect(first.filter(({ type }) => type === 'image')).toHaveLength(2);
     expect((await call('view_thread_images', { ...args, replyId: 'nope' }))[0]!.text).toMatch(/^NOT_FOUND/);
+  });
+
+  it('gets the images of a comment sent straight to it', async () => {
+    const { thread } = await addThread([png(1)]);
+    const path = join(folder(), thread.images![0]!.file);
+    inbox.send('board', thread.id);
+    const [json, , image] = await call('wait_for_comments', { seconds: 1 });
+    expect(JSON.parse(json!.text!).threads[0].images).toMatchObject([{ path }]);
+    expect(image).toEqual({ type: 'image', data: png(1).data, mimeType: 'image/png' });
+
+    // A hook can only hand over text, so it says where the images are.
+    const collection = await store.get({ id: 'board' });
+    const told = describeComments([{ thread, collection }], { lookup: () => undefined, store });
+    expect(told).toContain('view_thread_images');
+    expect(told).toContain(path);
   });
 
   it('is told when a file is missing', async () => {

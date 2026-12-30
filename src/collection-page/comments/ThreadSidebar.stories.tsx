@@ -5,8 +5,10 @@ import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 import { styled } from 'storybook/theming/emotion';
 
 import { type Anchor, type Author, MAX_MESSAGE_LENGTH, type StoryItem, type Thread } from '../../collection-file';
+import type { AgentInboxView } from '../../agent-inbox';
 import type { ColabLink } from '../../colab-links';
 import { withLightAndDark } from '../../stories-support';
+import { AgentInboxContext } from './AgentBar';
 import { LONG_AGENT_REPLY, LONG_DRAFT, LONG_URL, LONG_USER_COMMENT, URL_COMMENT } from './long-comment-text';
 import { LinkProvider, commentLabel } from './MessageText';
 import { ImagesIn } from './message-images';
@@ -711,4 +713,56 @@ export const ReplyOverLimit: Story = {
     }
     await expect(args.onReply).not.toHaveBeenCalled();
   },
+};
+
+/** An inbox whose state is given: pressing Batch and Send changes nothing by itself. */
+const inboxOf = (state: Partial<AgentInboxView>) => {
+  const view: AgentInboxView = { agent: 'listening', batching: false, held: 0, threads: {}, ...state };
+  return { getState: () => view, subscribe: () => () => {}, send: fn(), setBatching: fn(), flush: fn() };
+};
+function withInbox(inbox: ReturnType<typeof inboxOf>) {
+  return function WithInbox(args: ThreadSidebarProps) {
+    return (
+      <AgentInboxContext.Provider value={inbox}>
+        <Stateful {...args} />
+      </AgentInboxContext.Provider>
+    );
+  };
+}
+
+/** An agent gets each comment as it is sent: the last reply on "Log out" has been picked up. */
+export const AgentListening: Story = {
+  args: { collectionId: 'review' },
+  render: withInbox(inboxOf({ agent: 'working', threads: { 'review/t-logout': 'picked-up' } })),
+  play: async ({ canvasElement }) => {
+    const page = within(canvasElement);
+    await expect(page.getAllByText('Agent working')).toHaveLength(2);
+    await expect(page.getAllByText(/Picked up/)).toHaveLength(2);
+  },
+};
+
+const batch = inboxOf({ batching: true, held: 3, threads: { 'review/t-logout': 'held' } });
+/** Comments held back, to send together. */
+export const Batching: Story = {
+  args: { collectionId: 'review' },
+  render: withInbox(batch),
+  play: async ({ canvasElement }) => {
+    const page = within(canvasElement);
+    await userEvent.click(page.getAllByRole('button', { name: 'Send 3' })[0]!);
+    await expect(batch.flush).toHaveBeenCalled();
+    await userEvent.click(page.getAllByRole('switch', { name: 'Batch' })[0]!);
+    await expect(batch.setBatching).toHaveBeenCalledWith(false);
+  },
+};
+
+/** Nobody listens: the comment waits. The last one could not be sent. */
+export const NoAgentListening: Story = {
+  args: { collectionId: 'review' },
+  render: withInbox(
+    inboxOf({
+      agent: 'away',
+      threads: { 'review/t-logout': 'sent' },
+      error: 'Your comment is saved, but was not sent to the agent.',
+    }),
+  ),
 };

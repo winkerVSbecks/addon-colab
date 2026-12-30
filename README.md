@@ -485,11 +485,11 @@ claude mcp add --transport http storybook-colab http://localhost:6006/colab/mcp
 }
 ```
 
-The path is different from `@storybook/addon-mcp`'s `/mcp`, so both addons can be installed together. The agent only reads threads when you ask it to; nothing is pushed to it. The server's instructions tell the agent how to build a collection and how to work through feedback, so a short request is usually enough.
+The path is different from `@storybook/addon-mcp`'s `/mcp`, so both addons can be installed together. Your agent reads threads when you ask it to, or [as you send them](#send-comments-straight-to-the-agent). The server's instructions tell the agent how to build a collection and how to work through feedback, so a short request is usually enough.
 
 ### Tools
 
-The server has 20 tools:
+The server has 21 tools:
 
 | Tool                       | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -506,6 +506,7 @@ The server has 20 tools:
 | `set_story_positions`      | Places stories on the canvas: `{ itemId, position: { x, y } }`, the top-left corner of the story in pixels at 100% zoom; `null` lets the page lay it out in the arrangement. One write for all of them. `create_collection` and `add_stories` take a `position` per story too.                                                                                                                                                                                                                                                                                           |
 | `update_collection`        | Changes a collection's name, description or collection-wide viewport, or arranges its stories: `view` (`grid`, `rows` or `columns`) puts the list in reading order, saves the arrangement and clears every position, as **Arrange** does. With `applyToAll: true` it also clears every story's own viewport in the collection in the same write, as **Apply to all stories** does; without it, those stories keep theirs.                                                                                                                                                |
 | `list_threads`             | Threads, oldest first, in one collection or all of them, filtered by `storyId` (threads about one story, from every collection), `status` (`open`/`resolved`), `author` (who started it) or `waitingOn`: `"agent"` lists open threads where the user spoke last, `"user"` those where the agent did. Up to four images from the open threads it returns come with the result; `images` lists every one with the path of its file.                                                                                                                                        |
+| `wait_for_comments`        | Waits until you send a comment, then returns its thread, up to `seconds` (45 by default, 240 at most). Returns no threads when nothing came. See [Send comments straight to the agent](#send-comments-straight-to-the-agent).                                                                                                                                                                                                                                                                                                                                            |
 | `start_thread`             | Starts an open thread written by the agent, anchored to a story (`{ type: "story", itemId }`), an element (`{ type: "element", itemId, target: { selector } }`), the collection (`{ type: "collection" }`) or the same place as another thread (`{ type: "sameAs", threadId }`). To comment on any story, give the story or element anchor a `storyId` in place of `itemId`: the thread goes to the one collection that contains the story, or to the Inbox (created and given the story as needed) when none does. A story in several collections needs `collectionId`. |
 | `reply_to_thread`          | Adds a reply written by the agent. Does not change the thread's status.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `view_thread_images`       | The images on one thread (`collectionId`, `threadId`), up to 8 at a time; `replyId` picks one message, `"first"` the comment that started it. For the ones `list_threads` leaves out, and for resolved threads.                                                                                                                                                                                                                                                                                                                                                          |
@@ -519,6 +520,67 @@ The server has 20 tools:
 - Everything the agent writes is marked `author: "agent"` and shows in an open collection at once.
 - **Viewports** are given by key or name (`"mobile1"` or `"Small mobile"`) or as a width in pixels (`390`, or `"390px"`), from 40 to 4000. The tools check names against the viewport list a collection page last reported to the dev server; until a collection page has been opened since Storybook started, they check against Storybook's default list and say so. The list in the tool descriptions is the one known when the agent lists the tools, so an agent that listed them before you opened a collection may see Storybook's defaults there. An unknown name is rejected, the error names the valid ones, and nothing is written.
 - Errors come back as text starting with a code, such as `NOT_FOUND:` or `INVALID_INPUT:`.
+
+### Send comments straight to the agent
+
+A comment or reply goes to your agent as soon as you press <kbd>Enter</kbd>, when the agent is listening. The top of the thread sidebar, and of the Comments panel on story pages, says whether one is: **Agent listening**, **Agent working** (it has your comments; new ones wait until it is ready for more) or **No agent listening**. Each thread says what became of your last comment: **Sent**, then **Picked up**, until the agent answers. With no agent listening it says **Waiting for agent**, and the comment is handed over when one listens.
+
+**Batch** holds your comments back, for a review where the agent should see everything first. **Send** gives them to the agent together. Turning Batch off sends them too.
+
+An agent listens in one of two ways.
+
+**Claude Code, in the background.** Add these hooks to `.claude/settings.json`, with the port your Storybook runs on. While Claude is idle, `colab-wait` waits for a comment and wakes the session with it. You can go on using the session yourself.
+
+```json
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/node_modules/.bin/colab-wait --url http://localhost:6006",
+            "asyncRewake": true,
+            "timeout": 86400
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/node_modules/.bin/colab-wait --url http://localhost:6006",
+            "asyncRewake": true,
+            "timeout": 86400
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/node_modules/.bin/colab-wait --url http://localhost:6006"
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+If you use the [`Stop` hook for comments on changes](#have-the-agent-comment-on-its-changes) too, put both in the same `Stop` list. That hook also hands over comments you sent while the agent was working.
+
+**Any other agent, by waiting.** Ask it to "listen for CoLab comments". It calls `wait_for_comments`, works through what you send and calls it again, and stays in its turn until you stop it.
+
+- Sending works only when Storybook is open at `localhost` (or another loopback address) on the computer it runs on, because a sent comment has an agent change your code. Anywhere else, comments are saved and wait to be read, as without an agent.
+- A comment goes to one agent: with several listening, the one that began last.
+- Until an agent picks a comment up, you can still change or delete it: the agent gets the new text, or nothing. Changing it after that does not send it again, so reply in the thread to tell the agent.
+- What is waiting is kept in the dev server's memory. After a restart, ask the agent to work through the open threads.
+- If Claude Code is killed rather than closed, its `colab-wait` can stay behind and take a comment. Stop that process if Storybook says an agent is listening when none is.
 
 ### See where the agent is working
 
@@ -624,6 +686,8 @@ The endpoint has no authentication, like the rest of Storybook's dev server. Any
   ```
 
   `allowedHosts: true` turns the check off entirely; avoid it.
+
+  Sending comments to the agent does not follow these rules: whatever host you use, it works only from the computer Storybook runs on.
 
   `allowedHosts` does not make the endpoint private: anyone who can reach your machine's IP address can still read and write collections. Do not use `--host 0.0.0.0` on a network you don't trust.
 

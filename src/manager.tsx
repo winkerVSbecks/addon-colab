@@ -8,6 +8,7 @@ import {
 } from 'storybook/internal/core-events';
 import { addons, types, useStorybookApi, useStorybookState } from 'storybook/manager-api';
 
+import { agentInbox } from './agent-inbox';
 import { REQUEST_REF, RESOLVED_REF, REFS_CHANGED, recoverPendingRefs, resolveRef, type RefStory } from './composition';
 import { type ChannelLike, onCollectionChanged } from './channel';
 import { ADDON_ID, COLLECTION_RETARGET, COMMENTS_PANEL_ID } from './constants';
@@ -106,6 +107,7 @@ addons.register(ADDON_ID, (api) => {
 
   // The story's threads, in a panel next to Controls. In a static build they are read from the published
   // collections (`src/published-collections.ts`) and cannot be changed.
+  const inbox = agentInbox(channel as ChannelLike);
   const storyThreads = createStoryThreads(channel as ChannelLike);
   followStory(storyThreads, api, channel as ChannelLike);
   const renderedStory = createRenderedStory(channel as ChannelLike, () => storyDocument(previewIframe()));
@@ -138,6 +140,7 @@ addons.register(ADDON_ID, (api) => {
         threads={storyThreads}
         marks={storyMarks}
         commenting={commenting}
+        inbox={inbox}
         onOpenCollection={selection.open}
       />
     ),
@@ -158,6 +161,7 @@ addons.register(ADDON_ID, (api) => {
         {children}
         <StoryCommentingHost
           commenting={commenting}
+          inbox={inbox}
           threads={storyThreads}
           rendered={renderedStory}
           getIframe={previewIframe}
