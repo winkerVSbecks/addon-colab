@@ -578,6 +578,7 @@ If you use the [`Stop` hook for comments on changes](#have-the-agent-comment-on-
 
 - Sending works only when Storybook is open at `localhost` (or another loopback address) on the computer it runs on, because a sent comment has an agent change your code. Anywhere else, comments are saved and wait to be read, as without an agent.
 - A comment goes to one agent: with several listening, the one that began last.
+- Until an agent picks a comment up, you can still change or delete it: the agent gets the new text, or nothing. Changing it after that does not send it again, so reply in the thread to tell the agent.
 - What is waiting is kept in the dev server's memory. After a restart, ask the agent to work through the open threads.
 - If Claude Code is killed rather than closed, its `colab-wait` can stay behind and take a comment. Stop that process if Storybook says an agent is listening when none is.
 
