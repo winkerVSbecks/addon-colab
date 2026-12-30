@@ -70,7 +70,7 @@ describe('agentCommands', () => {
     { name: 'an absent option', input: undefined, expected: { agents: [], errors: [] } },
     {
       name: 'an option that is not a list',
-      input: 'claude-acp',
+      input: 'claude',
       expected: { agents: [], errors: ['agents: expected a list'] },
     },
   ])('has no agents for $name', ({ input, expected }) => {

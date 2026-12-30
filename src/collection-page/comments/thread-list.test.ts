@@ -98,6 +98,24 @@ describe('who is waiting', () => {
     expect(filterCounts(threads)).toEqual({ open: 5, waiting: 2, resolved: 1, all: 6 });
     expect(filterCounts([])).toEqual({ open: 0, waiting: 0, resolved: 0, all: 0 });
   });
+
+  it.each([
+    { name: 'nothing asked: the agent wrote last', input: undefined, expected: false },
+    { name: 'an agent asking in it', input: new Set(['b1']), expected: true },
+    { name: 'an agent asking in another thread', input: new Set(['other']), expected: false },
+  ])('counts a thread as waiting on the user with $name', ({ input, expected }) => {
+    expect(matchesFilter(threads[0]!, 'waiting', input)).toBe(expected);
+  });
+
+  it('counts and lists a thread whose agent asks as waiting', () => {
+    const asked = new Set(['b1']);
+    expect(filterCounts(threads, asked)).toMatchObject({ open: 5, waiting: 3 });
+    expect(
+      threadGroups(threads, items, 'waiting', asked)
+        .flatMap((group) => group.threads)
+        .map((t) => t.id),
+    ).toContain('b1');
+  });
 });
 
 describe('threadGroups', () => {

@@ -1,6 +1,7 @@
 import type { AgentRun } from '../../../agent-runs';
 import { isActiveRun } from '../../../agent-runs';
 import type { Thread } from '../../../collection-file';
+import { lastAuthor } from '../thread-list';
 
 export interface RunView {
   /** A run is waiting or working: the thread shows its state in place of the Ask button. */
@@ -17,6 +18,20 @@ export interface RunView {
   ask?: 'Ask agent' | 'Try again' | 'Ask again';
   /** The agent waits for the user: it goes with what is waiting on them. */
   waiting: boolean;
+}
+
+/** What a list of threads has going on with the agent, for the summary above them. */
+export interface RunSummary {
+  /** Open threads the user wrote last in, with no run waiting or working: what "Send all" sends. */
+  sendable: string[];
+  /** Threads with a run waiting or working. */
+  active: Set<string>;
+  /** Of `active`: threads whose agent asks the user for permission. */
+  asking: Set<string>;
+  /** Of `active`: runs the agent has started on (starting, working, or asking). */
+  running: number;
+  /** Of `active`: runs waiting for the agent to be free. */
+  queued: number;
 }
 
 /** `agent` is the agent's name, e.g. "Claude". */
@@ -67,7 +82,32 @@ export function runView(run: AgentRun | undefined, thread: Pick<Thread, 'status'
   }
 }
 
-/** The runs of one collection that are waiting or working. */
-export function activeRuns(runs: readonly AgentRun[], collectionId: string): AgentRun[] {
-  return runs.filter((run) => run.collectionId === collectionId && isActiveRun(run));
+export function summarizeRuns(
+  threads: readonly Thread[],
+  runOf: (threadId: string) => AgentRun | undefined,
+): RunSummary {
+  const summary: RunSummary = { sendable: [], active: new Set(), asking: new Set(), running: 0, queued: 0 };
+  for (const thread of threads) {
+    const run = runOf(thread.id);
+    if (run && isActiveRun(run)) {
+      summary.active.add(thread.id);
+      if (run.state === 'queued') summary.queued++;
+      else summary.running++;
+      if (run.state === 'needs_permission') summary.asking.add(thread.id);
+    } else if (thread.status === 'open' && lastAuthor(thread) === 'user') {
+      summary.sendable.push(thread.id);
+    }
+  }
+  return summary;
+}
+
+/** "1 working · 2 queued", or what there is of it. */
+export function summaryLabel({ running, queued, asking }: RunSummary): string {
+  return [
+    running - asking.size > 0 ? `${running - asking.size} working` : null,
+    asking.size > 0 ? `${asking.size} to approve` : null,
+    queued > 0 ? `${queued} queued` : null,
+  ]
+    .filter(Boolean)
+    .join(' · ');
 }
