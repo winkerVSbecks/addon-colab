@@ -1,4 +1,4 @@
-// Build first, then COLAB_GUIDANCE=1 pnpm check:browser canvas-control.
+// Build first, then pnpm check:browser canvas-control.
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -12,7 +12,6 @@ import {
   waitForOnScreenReady,
   savedPaused,
 } from './collection-lib.mjs';
-if (process.env.COLAB_GUIDANCE !== '1') process.exit(0);
 const port = new URL(SB).port;
 const run = promisify(execFile);
 async function request(action, args = {}) {

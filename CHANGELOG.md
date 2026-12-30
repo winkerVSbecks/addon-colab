@@ -6,9 +6,11 @@ All notable changes to `storybook-addon-colab` are recorded here. The format fol
 
 ### Added
 
+- **Images in comments.** Add up to four images to a comment or a reply with the image button, by pasting or by dropping them. They show in the thread, and your agent gets them when it reads it (`list_threads`, and a new tool, `view_thread_images`). They are files in an `images` folder beside your collections: commit it with them. Deployed Storybooks include them. See [Images in comments](https://github.com/winkerVSbecks/addon-colab#images-in-comments).
 - **Rename a story on the canvas.** **… → Rename** in a story's header gives that copy its own name, without changing it in Storybook. Comments use the name too, and agents see it as `canvasName`. ([#125](https://github.com/winkerVSbecks/addon-colab/pull/125))
 - **Edit and delete your comments.** Point at one of your messages in an open thread for its buttons, on the canvas and in a story page's **Comments** tab. A changed message says "(edited)". Deleting the first comment deletes its thread, and asks first. Agent messages can't be changed or deleted.
 - **Link to a comment, a frame or a section.** **Copy link** is on an open thread, in a story's title bar and next to a section's name. Paste the link in a comment and it reads as what it points to, such as a story's name or the start of the comment, and opens it in place. The same link works in the address bar, a chat or a pull request. Links to stories and docs pages work too, and links to other sites open in a new tab.
+- **Add stories from composed Storybooks.** Drag a story from one of your Storybook's `refs` onto a collection, or use **Add to collection**. It runs live in its own frame. Comments, Pause and element inspection aren't available on these stories. See [Composed Storybooks](https://github.com/winkerVSbecks/addon-colab#composed-storybooks). ([#132](https://github.com/winkerVSbecks/addon-colab/pull/132))
 
 ### Changed
 
@@ -16,6 +18,7 @@ All notable changes to `storybook-addon-colab` are recorded here. The format fol
 - **An open thread keeps clear of its element.** Its box goes beside, below or above the element the thread is about instead of over it. When the element is too large for that, the box goes where it covers the least text and controls.
 - **Move an open thread.** Drag it by its header, or use the arrow keys on its grip. It stays where you put it while you pan and zoom. Double-click the header, or press <kbd>Enter</kbd> on the grip, to put it back.
 - **One highlight at a time in a tour.** The tour's highlight marks the element on its own, without a second outline from its pin or its frame.
+- **The agent can control the canvas without a flag.** `colab-guide` now works in any Storybook dev server that listens on `127.0.0.1` only, which is Storybook's default: `COLAB_GUIDANCE=1` and `--host 127.0.0.1` are no longer needed, and `COLAB_GUIDANCE` is ignored. The protections are the same: only programs run by your OS account from the project's directory can use it, only a tab at `http://127.0.0.1:<port>/` is guided, and it is never part of a static build. macOS and Linux only, as before. See [Guide the visible local Storybook](https://github.com/winkerVSbecks/addon-colab#guide-the-visible-local-storybook).
 
 ### Fixed
 

@@ -103,7 +103,7 @@ function readAnchor(data: { anchorKind?: 'heading' | 'id'; anchor?: string }) {
 }
 
 function loopbackPort(ctx: Pick<ToolsetCtx, 'transport' | 'origin'>) {
-  if (process.env.COLAB_GUIDANCE !== '1' || ctx.transport !== 'cli' || !ctx.origin) return undefined;
+  if (ctx.transport !== 'cli' || !ctx.origin) return undefined;
   // The exact origin comes from the attached Storybook instance, never from command arguments.
   // Disallow credentials, subpaths, alternate loopback aliases, and Storybooks bound remotely.
   const port = /^http:\/\/127\.0\.0\.1:([1-9]\d{0,4})\/?$/.exec(ctx.origin)?.[1];
@@ -132,7 +132,7 @@ type Expected = {
 export function createGuideToolset(send: typeof requestGuide = requestGuide) {
   async function invoke(ctx: ToolsetCtx, args: string[], expected: Expected) {
     const port = loopbackPort(ctx);
-    if (!port) return failure('requires an opted-in attached loopback CLI');
+    if (!port) return failure('requires the attached CLI and a Storybook at http://127.0.0.1');
     let reply: unknown;
     try {
       reply = JSON.parse(await send(port, args));
@@ -285,7 +285,7 @@ export function createGuideToolset(send: typeof requestGuide = requestGuide) {
         }),
         async handler({ collectionId, ...args }, ctx) {
           const port = loopbackPort(ctx);
-          if (!port) return failure('requires an opted-in attached loopback CLI');
+          if (!port) return failure('requires the attached CLI and a Storybook at http://127.0.0.1');
           const cmd = canvasCommand.safeParse(args);
           if (!cmd.success) return failure('invalid target');
           try {

@@ -2,7 +2,8 @@
  * Answering a thread over the collection channel: shared by the collection page (`use-threads.ts`) and the
  * Comments panel on story pages (`manager/story-threads.ts`), so both save the same way.
  */
-import { type ChannelLike, CollectionRequestError, requestCollection } from '../../channel';
+import { type ChannelLike, CollectionRequestError, requestCollection, saveTimeout } from '../../channel';
+import { type DraftImage, imageInputs } from './message-images';
 
 /**
  * Saves the user's reply; rejects when the save is not confirmed. A lost answer can follow a write that
@@ -14,13 +15,14 @@ export async function saveReply(
   threadId: string,
   body: string,
   replyId?: string,
+  images?: readonly DraftImage[],
 ): Promise<true> {
-  await requestCollection(channel, 'addReply', {
-    collectionId,
-    threadId,
-    replyId,
-    reply: { author: 'user', body: body.trim() },
-  });
+  await requestCollection(
+    channel,
+    'addReply',
+    { collectionId, threadId, replyId, reply: { author: 'user', body: body.trim(), ...imageInputs(images) } },
+    saveTimeout(images),
+  );
   return true;
 }
 

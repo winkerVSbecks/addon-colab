@@ -6,6 +6,7 @@ import React, { useId, useLayoutEffect, useReducer, useRef, useState } from 'rea
 import { EditIcon, TrashIcon } from '@storybook/icons';
 import { styled } from 'storybook/theming/emotion';
 import type { Thread } from '../../collection-file';
+import { isImageOnly, messageText } from '../../comment-images';
 import type { ReplyDrafts } from './reply-drafts';
 import { repliesLabel } from './thread-list';
 import { handleComposerKey, lengthHint } from './thread-ui';
@@ -19,6 +20,8 @@ export interface OwnMessageProps {
   /** Deletes a message, and with the first one its thread. Without it, no Delete. */
   onDelete?: (threadId: string, messageId: string) => Promise<boolean>;
 }
+
+type OwnMessage = Pick<Thread, 'id' | 'body' | 'images'>;
 
 interface Doomed {
   messageId: string;
@@ -59,8 +62,9 @@ export function useOwnMessages(
     /** Whether a message gets its buttons: the user wrote it, and nothing else in the thread is being changed. */
     can: (message: { author: string }) =>
       !readOnly && message.author === 'user' && !!(onEdit || onDelete) && !edit && !removing,
-    startEdit(messageId: string, text: string, view: MessageView) {
-      drafts.edits.set(thread, { messageId, text, original: text, view });
+    startEdit(message: OwnMessage, view: MessageView) {
+      const text = isImageOnly(message) ? '' : message.body;
+      drafts.edits.set(thread, { messageId: message.id, text, original: text, images: message.images, view });
       refresh();
     },
     changeEdit(text: string) {
@@ -70,9 +74,9 @@ export function useOwnMessages(
     stopEdit,
     async saveEdit() {
       if (!edit || edit.busy || !onEdit) return;
-      const text = edit.text.trim();
+      const text = messageText(edit.text, edit.images);
       if (!text) return;
-      if (text === edit.original.trim()) return stopEdit();
+      if (edit.text.trim() === edit.original.trim()) return stopEdit();
       const sent = { ...edit, busy: true, error: undefined };
       drafts.edits.set(thread, sent);
       refresh();
@@ -134,7 +138,7 @@ export function OwnMessageButtons({
   first,
 }: {
   own: OwnMessages;
-  message: { id: string; body: string };
+  message: OwnMessage;
   view: MessageView;
   /** The thread's first message: deleting it deletes the thread. */
   first: boolean;
@@ -156,7 +160,7 @@ export function OwnMessageButtons({
           aria-label={`Edit ${what}`}
           title="Edit"
           data-colab-message-edit={message.id}
-          onClick={() => own.startEdit(message.id, message.body, view)}
+          onClick={() => own.startEdit(message, view)}
         >
           <EditIcon size={12} />
         </IconButton>
@@ -239,7 +243,7 @@ const onEscape = (close: () => void) => (event: React.KeyboardEvent) => {
 /** The message's text, being changed. */
 function EditBox({ own }: { own: OwnMessages }) {
   const field = useRef<HTMLTextAreaElement>(null);
-  const { text, busy, error } = own.edit!;
+  const { text, images, busy, error } = own.edit!;
   const hint = lengthHint(text);
   const hintId = useId();
   useLayoutEffect(() => {
@@ -253,7 +257,7 @@ function EditBox({ own }: { own: OwnMessages }) {
     el.style.height = 'auto';
     el.style.height = `${el.scrollHeight}px`;
   }, [text]);
-  const blocked = busy || !text.trim() || !!hint?.over;
+  const blocked = busy || !messageText(text, images) || !!hint?.over;
   const note = error ?? hint?.message;
   return (
     <Box data-colab-message-box="edit" onKeyDown={onEscape(own.stopEdit)}>

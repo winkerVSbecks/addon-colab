@@ -16,6 +16,8 @@ import { openCountLabel } from '../collection-page/comments/thread-list';
 import { revealInList, useMinuteTick } from '../collection-page/comments/thread-ui';
 import { RepinPrompt } from '../collection-page/comments/RepinPrompt';
 import { type LinkActions, LinkProvider, commentLabel, linkKind } from '../collection-page/comments/MessageText';
+import { ImagesIn } from '../collection-page/comments/message-images';
+import { messageWords } from '../comment-images';
 import { ThreadRow } from '../collection-page/comments/ThreadRow';
 import type { FrameSelectionAnswer } from '../frame-selection';
 import { MARK_COLORS } from './mark-style';
@@ -206,50 +208,52 @@ function CollectionThreads({
         <OpenInCollection collection={collection} threadId={selectedId} onOpen={onOpenCollection} />
       </GroupHead>
       {itemIds.length === 0 && <Removed>The story is no longer in this collection.</Removed>}
-      <Threads>
-        {threads.map((thread) => {
-          const ref = { collectionId, threadId: thread.id };
-          const expanded = thread.id === selectedId;
-          const place = marks?.places.get(threadKey(ref));
-          const mark = marks?.show && place?.found ? place : null;
-          const detached = !!place && !place.found && thread.anchor.type === 'element';
-          return (
-            <ThreadRow
-              key={thread.id}
-              thread={thread}
-              about={aboutThread(thread)}
-              lead={
-                mark && (
-                  <MarkNumber data-colab-mark-number="" style={markColors(mark.dark)}>
-                    {mark.number}
-                  </MarkNumber>
-                )
-              }
-              // As the mark's menu says it: "Open thread 3".
-              leadLabel={mark ? `Thread ${mark.number}` : undefined}
-              note={place && !place.found ? 'Not found on this page' : undefined}
-              extra={
-                detached &&
-                onRepin &&
-                !readOnly &&
-                thread.status === 'open' && <RepinPrompt onRepin={() => onRepin(ref)} />
-              }
-              link={collectionLink(ref, document.baseURI)}
-              expanded={expanded}
-              readOnly={readOnly}
-              drafts={drafts}
-              onToggle={() => select(expanded ? null : ref)}
-              onStatus={async () => {
-                await setStatus(ref, thread.status === 'resolved' ? 'reopenThread' : 'resolveThread');
-                return true;
-              }}
-              onReply={(_, body, replyId) => reply(ref, body, replyId)}
-              onEdit={(_, messageId, body) => editMessage(ref, messageId, body)}
-              onDelete={(_, messageId) => deleteMessage(ref, messageId)}
-            />
-          );
-        })}
-      </Threads>
+      <ImagesIn collectionId={collectionId}>
+        <Threads>
+          {threads.map((thread) => {
+            const ref = { collectionId, threadId: thread.id };
+            const expanded = thread.id === selectedId;
+            const place = marks?.places.get(threadKey(ref));
+            const mark = marks?.show && place?.found ? place : null;
+            const detached = !!place && !place.found && thread.anchor.type === 'element';
+            return (
+              <ThreadRow
+                key={thread.id}
+                thread={thread}
+                about={aboutThread(thread)}
+                lead={
+                  mark && (
+                    <MarkNumber data-colab-mark-number="" style={markColors(mark.dark)}>
+                      {mark.number}
+                    </MarkNumber>
+                  )
+                }
+                // As the mark's menu says it: "Open thread 3".
+                leadLabel={mark ? `Thread ${mark.number}` : undefined}
+                note={place && !place.found ? 'Not found on this page' : undefined}
+                extra={
+                  detached &&
+                  onRepin &&
+                  !readOnly &&
+                  thread.status === 'open' && <RepinPrompt onRepin={() => onRepin(ref)} />
+                }
+                link={collectionLink(ref, document.baseURI)}
+                expanded={expanded}
+                readOnly={readOnly}
+                drafts={drafts}
+                onToggle={() => select(expanded ? null : ref)}
+                onStatus={async () => {
+                  await setStatus(ref, thread.status === 'resolved' ? 'reopenThread' : 'resolveThread');
+                  return true;
+                }}
+                onReply={(_, body, replyId, images) => reply(ref, body, replyId, images)}
+                onEdit={(_, messageId, body) => editMessage(ref, messageId, body)}
+                onDelete={(_, messageId) => deleteMessage(ref, messageId)}
+              />
+            );
+          })}
+        </Threads>
+      </ImagesIn>
     </div>
   );
 }
@@ -353,7 +357,7 @@ export function CommentsPanel({ state, reload, setStatus, commenting, ...props }
           const thread =
             link.threadId &&
             collections.find(({ id }) => id === link.collectionId)?.threads.find(({ id }) => id === link.threadId);
-          if (thread) return { label: commentLabel(thread.body) };
+          if (thread) return { label: commentLabel(messageWords(thread)) };
           const kind = linkKind(link);
           if (kind === 'Story' || kind === 'Collection') return { label: name ?? kind };
           return { label: name ? `${kind} in ${name}` : kind };

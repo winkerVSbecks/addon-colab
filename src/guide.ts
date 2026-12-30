@@ -18,7 +18,7 @@ try {
   console.error(
     (error as NodeJS.ErrnoException).code === 'EPERM'
       ? 'Local socket access denied.'
-      : 'No acknowledgement. Check the preview directory, COLAB_GUIDANCE and port.',
+      : 'No acknowledgement. Check that Storybook runs on 127.0.0.1 from this directory, and the port.',
   );
   process.exitCode = 1;
 }

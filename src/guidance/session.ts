@@ -173,8 +173,7 @@ export function tourSession(
 
 // A single foreground process, bound to the invoking project, its server and one immutable route of one or two collections.
 export function openTour(port: string, args: string[], output: (event: object) => void) {
-  if (process.env.COLAB_GUIDANCE !== '1' || (args.length !== 2 && args.length !== 4))
-    throw Error('Local guidance required');
+  if (args.length !== 2 && args.length !== 4) throw Error('Invalid tour');
   const path = guidePath(port);
   const initial = statSync(path, { bigint: true });
   const check = () => {

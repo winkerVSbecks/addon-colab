@@ -75,8 +75,9 @@ import { DraftComposer } from './DraftComposer';
 import { isResolveKey } from './thread-ui';
 import type { CloseReason } from './NonModalPopover';
 import { Avatar } from './ThreadRow';
+import type { DraftImage } from './message-images';
 import { authorLabel } from './thread-ui';
-import { type Draft, type ThreadState, isPinsKey, isTyping } from './use-threads';
+import { type Draft, type ThreadState, hasContent, isPinsKey, isTyping } from './use-threads';
 
 /** What frames call back with; one stable object (a ref), so frames only re-render for their own threads. */
 export type FrameCommentActions = Pick<
@@ -85,6 +86,7 @@ export type FrameCommentActions = Pick<
   | 'startDraft'
   | 'nudgeDraft'
   | 'setDraftText'
+  | 'setDraftImages'
   | 'updateDraftAnchor'
   | 'cancelDraft'
   | 'submitDraft'
@@ -620,12 +622,12 @@ export const FrameComments = memo(function FrameComments({
     body: string;
     existing: Set<string>;
   } | null>(null);
-  const submit = async (body: string) => {
+  const submit = async (body: string, images: readonly DraftImage[]) => {
     if (!draft || !actions.current) return false;
     const request = { draft, body: body.trim(), existing: new Set(threads?.map((t) => t.id)) };
     setPosting(request);
     try {
-      return await actions.current.submitDraft(body);
+      return await actions.current.submitDraft(body, images);
     } finally {
       setPosting((now) => (now === request ? null : now));
     }
@@ -741,16 +743,16 @@ export const FrameComments = memo(function FrameComments({
   // Anywhere else (the sidebar, the toolbar), an empty draft is dropped and one with text is kept,
   // with its pin, and its composer closes (press the pin to reopen it). Escape does the same.
   const [draftPin, setDraftPin] = useState<HTMLButtonElement | null>(null);
-  const draftText = draft?.text ?? '';
+  const draftHasContent = hasContent(draft);
   const closeComposer = useCallback(
     (reason: CloseReason, target?: Element) => {
       // The comment surface handles the matching click so dismissing an empty
       // composer cannot immediately open another one. Pins remain ordinary controls.
       if (reason === 'outside' && target?.closest('[data-colab-comment-surface]')) return;
-      if (draftText.trim()) setComposerOpen(false);
+      if (draftHasContent) setComposerOpen(false);
       else actions.current?.cancelDraft();
     },
-    [draftText, actions],
+    [draftHasContent, actions],
   );
 
   // A press elsewhere while the draft has text (see `startDraft`): its composer comes back with the
@@ -1122,7 +1124,7 @@ export const FrameComments = memo(function FrameComments({
     }
     const act = actions.current;
     if (!act) return;
-    if (act.draft && !act.draft.text.trim()) {
+    if (act.draft && !hasContent(act.draft)) {
       act.cancelDraft();
       return;
     }
@@ -1296,6 +1298,7 @@ export const FrameComments = memo(function FrameComments({
                   readOnly={composerReadOnly}
                   onClose={closeComposer}
                   onTextChange={(text) => actions.current?.setDraftText(text)}
+                  onImagesChange={(images) => actions.current?.setDraftImages(images)}
                   onSubmit={submit}
                   onCancel={() => actions.current?.cancelDraft()}
                 />

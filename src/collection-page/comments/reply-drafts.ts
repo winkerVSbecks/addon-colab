@@ -1,7 +1,9 @@
 import type { Thread } from '../../collection-file';
+import type { DraftImage } from './message-images';
 
 interface ReplyDraft {
   text: string;
+  images?: DraftImage[];
   /** Undefined means the submitted buffer no longer owns the editor. */
   pending?: Promise<boolean | undefined>;
   replyId?: string;
@@ -14,6 +16,8 @@ export interface MessageEdit {
   messageId: string;
   text: string;
   original: string;
+  /** With these the message can go without words. */
+  images?: Thread['images'];
   /** Where it was started, so a thread shown in the list and at its pin has one box. */
   view: 'row' | 'pin';
   busy?: boolean;

@@ -13,7 +13,8 @@
 import { CollectionRequestError } from '../channel';
 import type { StoryInCollection } from '../collection-file';
 import type { FrameCommentActions } from '../collection-page/comments/FrameComments';
-import type { Draft } from '../collection-page/comments/use-threads';
+import type { DraftImage } from '../collection-page/comments/message-images';
+import { type Draft, hasContent } from '../collection-page/comments/use-threads';
 import {
   type SavedThread,
   type StoryThreads,
@@ -121,8 +122,6 @@ export function commentingOf(state: StoryCommentingState, storyId: string | unde
   };
 }
 
-const hasText = (draft: Draft | null | undefined): draft is Draft => !!draft?.text.trim();
-
 const identity = (draft: Draft | null | undefined) => draft?.initialAnchor ?? draft?.anchor;
 
 export function createStoryCommenting({
@@ -193,7 +192,7 @@ export function createStoryCommenting({
       if (JSON.stringify(destination) !== JSON.stringify(state.destination)) set({ destination });
       return;
     }
-    if (state.storyId && hasText(state.draft)) kept.set(state.storyId, state.draft);
+    if (state.storyId && hasContent(state.draft)) kept.set(state.storyId, state.draft);
     const draft = (viewed.storyId && kept.get(viewed.storyId)) || null;
     if (viewed.storyId) kept.delete(viewed.storyId);
     set({
@@ -216,7 +215,7 @@ export function createStoryCommenting({
       repinning: picking ? state.repinning : null,
       saved: picking ? null : state.saved,
       // As on the canvas: an empty draft goes with the mode, one with text stays.
-      draft: picking || hasText(state.draft) ? state.draft : null,
+      draft: picking || hasContent(state.draft) ? state.draft : null,
     });
     if (picking) openPanel();
   };
@@ -237,7 +236,7 @@ export function createStoryCommenting({
   };
 
   /** Saves the draft; false, with the text kept, when that is not confirmed. */
-  const submit = async (storyId: string, body: string): Promise<boolean> => {
+  const submit = async (storyId: string, body: string, images?: readonly DraftImage[]): Promise<boolean> => {
     const { draft, destination } = state;
     if (state.storyId !== storyId || !draft || !body.trim() || destination.status !== 'ready') return false;
     const anchor = identity(draft)!;
@@ -246,7 +245,7 @@ export function createStoryCommenting({
     inFlight.add(anchor);
     set({ error: null });
     try {
-      const saved = await threads.start(destination.chosen?.id ?? null, draft.anchor, body);
+      const saved = await threads.start(destination.chosen?.id ?? null, draft.anchor, body, images);
       inFlight.delete(anchor);
       if (identity(kept.get(storyId)) === anchor) kept.delete(storyId);
       if (state.storyId === storyId) {
@@ -296,7 +295,7 @@ export function createStoryCommenting({
             !inContent({ x: picked.x, y: picked.y })
               ? { type: picked.type, itemId: picked.itemId, storyId: picked.storyId }
               : picked;
-          if (hasText(state.draft)) {
+          if (hasContent(state.draft)) {
             nudge();
             return false;
           }
@@ -309,13 +308,16 @@ export function createStoryCommenting({
           if (here() && state.draft && !state.saving && state.draft.text !== text)
             set({ draft: { ...state.draft, text } });
         },
+        setDraftImages: (images) => {
+          if (here() && state.draft && !state.saving) set({ draft: { ...state.draft, images } });
+        },
         updateDraftAnchor: (from, to) => {
           if (here() && state.draft?.anchor === from) set({ draft: { ...state.draft, anchor: to } });
         },
         cancelDraft: () => {
           if (here()) set({ draft: null, error: null });
         },
-        submitDraft: (body) => submit(storyId, body),
+        submitDraft: (body, images) => submit(storyId, body, images),
         // The layer's `C` in the story asks to toggle (a function). Storybook's shortcut already does that.
         setMode: (next) => {
           if (here() && typeof next === 'boolean') setPicking(next);

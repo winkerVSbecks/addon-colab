@@ -1,4 +1,4 @@
-// Run COLAB_GUIDANCE=1 pnpm check:browser collection-tour in the disposable Storybook.
+// Build first, then pnpm check:browser collection-tour, in the disposable Storybook.
 import { verifySession } from './tour-session.mjs';
 import { verifyCard } from './tour-card.mjs';
 import assert from 'node:assert/strict';
@@ -6,7 +6,6 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { SB, COLLECTION_URL, launch, readCollection, waitForCollection } from './collection-lib.mjs';
 import { writeCommentCollection } from './comments-lib.mjs';
-if (process.env.COLAB_GUIDANCE !== '1') process.exit(0);
 const items = [
   { id: 'a', storyId: 'checks-comment-targets--hot-label', position: { x: 0, y: 0 } },
   { id: 'b', storyId: 'checks-comment-targets--tall-list', height: 240, position: { x: 1200, y: 800 } },

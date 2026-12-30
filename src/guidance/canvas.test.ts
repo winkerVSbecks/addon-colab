@@ -224,25 +224,20 @@ it('withholds positions and rejects mismatched layout replies on the public tool
       },
     },
   };
-  try {
-    vi.stubEnv('COLAB_GUIDANCE', '1');
-    send.mockResolvedValue(JSON.stringify(reply));
-    const result = await canvas.handler(input, ctx);
-    expect(result).toMatchObject({
-      ok: false,
-      data: { confirmed: false, reason: 'layout conflict', state: { affectedNeighbors: ['outside'] } },
-    });
-    expect(result).not.toHaveProperty('data.state.positions');
-    for (const mismatch of [{ collectionId: 'other' }, { storyId: 'other' }]) {
-      send.mockResolvedValue(JSON.stringify({ ...reply, ...mismatch }));
-      expect(await canvas.handler(input, ctx)).toMatchObject({ ok: false, data: { reason: 'not confirmed' } });
-    }
-  } finally {
-    vi.unstubAllEnvs();
+  send.mockResolvedValue(JSON.stringify(reply));
+  const result = await canvas.handler(input, ctx);
+  expect(result).toMatchObject({
+    ok: false,
+    data: { confirmed: false, reason: 'layout conflict', state: { affectedNeighbors: ['outside'] } },
+  });
+  expect(result).not.toHaveProperty('data.state.positions');
+  for (const mismatch of [{ collectionId: 'other' }, { storyId: 'other' }]) {
+    send.mockResolvedValue(JSON.stringify({ ...reply, ...mismatch }));
+    expect(await canvas.handler(input, ctx)).toMatchObject({ ok: false, data: { reason: 'not confirmed' } });
   }
 });
 
-it('keeps canvas on the opted-in attached CLI only', async () => {
+it('keeps canvas on the attached CLI only', async () => {
   const send = vi.fn();
   const { canvas } = createGuideToolset(send).methods;
   const ctx = {
@@ -252,14 +247,7 @@ it('keeps canvas on the opted-in attached CLI only', async () => {
     },
   };
   const args = { collectionId: 'demo', action: 'state' as const };
-  try {
-    vi.stubEnv('COLAB_GUIDANCE', '1');
-    for (const transport of ['sdk', 'mcp'] as const)
-      expect(await canvas.handler(args, { ...ctx, transport })).toMatchObject({ ok: false });
-    vi.stubEnv('COLAB_GUIDANCE', '');
-    expect(await canvas.handler(args, { ...ctx, transport: 'cli' })).toMatchObject({ ok: false });
-    expect(send).not.toHaveBeenCalled();
-  } finally {
-    vi.unstubAllEnvs();
-  }
+  for (const transport of ['sdk', 'mcp'] as const)
+    expect(await canvas.handler(args, { ...ctx, transport })).toMatchObject({ ok: false });
+  expect(send).not.toHaveBeenCalled();
 });

@@ -5,7 +5,7 @@
 // - with pins hidden, a thread opens in the sidebar and the canvas goes to its story; C brings pins back;
 // - typing a capital C in a reply is typing;
 // - the agent's icon keeps clear of pins and the open thread, and screen readers hear what it is doing;
-// - with COLAB_GUIDANCE=1 (and a build), a tour runs with pins on their own and is refused while they are hidden.
+// - with a build, a tour runs with pins on their own and is refused while they are hidden.
 // Run with `pnpm check:browser pins-visible`.
 import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
@@ -214,7 +214,7 @@ try {
   await page.keyboard.press('Escape');
 
   // ---- Tours ---------------------------------------------------------------------------------------------
-  if (process.env.COLAB_GUIDANCE === '1' && existsSync('dist/guide.js')) {
+  if (existsSync('dist/guide.js')) {
     const tour = async () => {
       const args = ['dist/guide.js', new URL(SB).port, 'tour', COLLECTION_ID, 'show', 'element', 'element'];
       const { stdout } = await promisify(execFile)(process.execPath, args).catch((error) => error);

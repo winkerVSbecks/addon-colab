@@ -3,6 +3,8 @@ import React, { useId, useLayoutEffect, useRef, useState } from 'react';
 import { ArrowUpIcon, CheckIcon, CrossIcon, DragIcon } from '@storybook/icons';
 import { styled } from 'storybook/theming/emotion';
 import type { Author, Thread } from '../../collection-file';
+import { imagesLabel, isImageOnly, messageText, messageWords } from '../../comment-images';
+import { type DraftImage, DraftImages, MessageImages, useImagePicker } from './message-images';
 import { newReplyId, type ReplyDrafts } from './reply-drafts';
 import { CopyLink, MessageText, hasLinks, useSpokenText } from './MessageText';
 import { NonModalPopover } from './NonModalPopover';
@@ -187,7 +189,7 @@ const History = styled.div(({ theme }) => ({
     marginLeft: 16,
     borderLeft: '1px solid ' + theme.appBorderColor,
     '& [data-author]': { padding: '0 8px 8px 36px' },
-    '& [data-author] > div': { height: '24px', paddingTop: 0 },
+    '& [data-author] > div:first-of-type': { height: '24px', paddingTop: 0 },
   },
   '&[data-pin-messages]': {
     flexShrink: 1,
@@ -313,10 +315,13 @@ function Message({
         )}
       </Byline>
       <OwnMessageBody own={own} thread={thread} messageId={message.id} view={view}>
-        <p>
-          <MessageText text={message.body} />
-        </p>
+        {!isImageOnly(message) && (
+          <p>
+            <MessageText text={message.body} />
+          </p>
+        )}
       </OwnMessageBody>
+      <MessageImages images={message.images} />
     </div>
   );
 }
@@ -377,23 +382,28 @@ function PinMessages({ thread, own }: MessagesProps) {
 
 interface ReplyProps {
   text: string;
+  images?: readonly DraftImage[];
   busy: boolean;
   error?: string;
   onChange: (text: string) => void;
+  onImages: (images: DraftImage[]) => void;
   onSend: () => Promise<boolean | undefined> | undefined;
 }
 function Reply({
   text,
+  images,
   busy,
   error,
   onChange,
+  onImages,
   onSend,
   row,
   popup = false,
 }: ReplyProps & { row: React.RefObject<HTMLButtonElement | null>; popup?: boolean }) {
   const field = useRef<HTMLTextAreaElement>(null);
   const hint = lengthHint(text);
-  const message = error ? 'Reply not confirmed. Try again.' : hint?.message;
+  const picker = useImagePicker({ images, onChange: onImages, disabled: busy });
+  const message = error ? 'Reply not confirmed. Try again.' : (picker.error ?? hint?.message);
   const hintId = useId();
   useLayoutEffect(() => {
     const el = field.current;
@@ -408,8 +418,8 @@ function Reply({
       const delta = box.getBoundingClientRect().bottom - view.bottom;
       if (delta > 0) list.scrollTop += Math.ceil((delta * list.offsetHeight) / view.height);
     }
-  }, [text]);
-  const disabled = busy || !text.trim() || !!hint?.over;
+  }, [text, images]);
+  const disabled = busy || picker.reading || !messageText(text, images) || !!hint?.over;
   const name = popup ? 'pin-reply' : 'reply';
   const focusThread = () => {
     const messages = field.current
@@ -430,9 +440,9 @@ function Reply({
     });
   };
   return (
-    <ReplyBox data-colab-reply-box={popup ? undefined : ''} data-expanded={text ? '' : undefined}>
+    <ReplyBox data-colab-reply-box={popup ? undefined : ''} data-expanded={text || images?.length ? '' : undefined}>
       <Avatar author="user" />
-      <div>
+      <div {...picker.box}>
         <textarea
           ref={field}
           rows={1}
@@ -444,19 +454,22 @@ function Reply({
           aria-invalid={hint?.over}
           data-colab-composer={name}
           onChange={(e) => onChange(e.target.value)}
+          onPaste={picker.onPaste}
           onKeyDown={(event) => handleComposerKey(event, send)}
         />
+        <DraftImages images={images} onRemove={picker.remove} disabled={busy} />
         {message && (
           <small
             id={hintId}
             data-colab-length={name}
             title={error}
-            data-over={hint?.over || error ? '' : undefined}
+            data-over={hint?.over || error || picker.error ? '' : undefined}
             aria-live="polite"
           >
             {message}
           </small>
         )}
+        {picker.picker}
         <Action
           type="button"
           aria-label="Reply"
@@ -487,7 +500,13 @@ function useReply(thread: Thread, drafts: ReplyDrafts, onReply: RowProps['onRepl
   // snapshot on return. Identical text alone never identifies a submitted reply.
   const confirmed =
     saved?.replyId &&
-    thread.replies.some((r) => r.id === saved.replyId && r.author === 'user' && r.body === saved.text.trim());
+    thread.replies.some(
+      (r) =>
+        r.id === saved.replyId &&
+        r.author === 'user' &&
+        r.body === messageText(saved.text, saved.images) &&
+        (r.images?.length ?? 0) === (saved.images?.length ?? 0),
+    );
   const draft = confirmed ? undefined : saved;
   useLayoutEffect(() => {
     if (confirmed && drafts.get(thread) === saved) drafts.delete(thread);
@@ -496,20 +515,29 @@ function useReply(thread: Thread, drafts: ReplyDrafts, onReply: RowProps['onRepl
   React.useEffect(() => {
     if (pending) void pending.then(refresh);
   }, [pending]);
+  /** An edited message is a new one: it gets its own reply id when it is sent. */
+  const edit = (next: { text: string; images?: DraftImage[] }) => {
+    if (next.text || next.images?.length) drafts.set(thread, next);
+    else drafts.delete(thread);
+    refresh();
+  };
   return {
     text: draft?.text ?? '',
+    images: draft?.images,
     busy: !!pending,
     error: draft?.error,
     onChange(text) {
-      if (text) drafts.set(thread, { text });
-      else drafts.delete(thread);
-      refresh();
+      edit({ text, images: draft?.images });
+    },
+    onImages(images) {
+      edit({ text: draft?.text ?? '', images });
     },
     onSend() {
-      if (!draft || draft.pending || !draft.text.trim()) return;
+      const body = messageText(draft?.text ?? '', draft?.images);
+      if (!draft || draft.pending || !body) return;
       delete draft.error;
       draft.replyId ??= newReplyId();
-      draft.pending = onReply(thread.id, draft.text, draft.replyId)
+      draft.pending = onReply(thread.id, body, draft.replyId, draft.images)
         .then((ok) => {
           if (!ok) {
             draft.error = 'Reply not saved';
@@ -551,7 +579,7 @@ interface RowProps extends OwnMessageProps {
   onToggle: () => void;
   onStatus: () => Promise<boolean> | void;
   drafts: ReplyDrafts;
-  onReply: (id: string, text: string, replyId: string) => Promise<boolean>;
+  onReply: (id: string, text: string, replyId: string, images?: readonly DraftImage[]) => Promise<boolean>;
 }
 /** Resolve or Reopen: its button, and `R` for whatever contains it. */
 function useStatus(thread: Thread, readOnly: boolean, onStatus: RowProps['onStatus']) {
@@ -760,7 +788,7 @@ export function ThreadRow({
           (leadLabel ? leadLabel + '. ' : '') +
           authorLabel(thread.author) +
           ': ' +
-          spokenExcerpt(spoken(thread.body)) +
+          spokenExcerpt(spoken(messageWords(thread))) +
           '. ' +
           about +
           (note ? ', ' + note.toLowerCase() : '') +
@@ -784,7 +812,7 @@ export function ThreadRow({
           data-colab-message={expanded && !linked ? '' : undefined}
           data-author={thread.author}
         >
-          <MessageText text={thread.body} plain />
+          {expanded && isImageOnly(thread) ? null : <MessageText text={messageWords(thread)} plain />}
         </span>
         <span
           style={{ fontSize: 12, lineHeight: '16px', color: 'var(--muted)', marginTop: 2 }}
@@ -794,6 +822,7 @@ export function ThreadRow({
         >
           {lead}
           {[
+            !expanded && thread.images && !isImageOnly(thread) ? imagesLabel(thread.images.length) : null,
             count && !expanded ? repliesLabel(count) : null,
             expanded ? null : badge,
             thread.anchor.type === 'element' ? describeTarget(thread.anchor.target) : null,
@@ -822,6 +851,11 @@ export function ThreadRow({
               )}
             </OwnMessageBody>
           </div>
+          {thread.images && (
+            <div style={{ padding: '0 8px 8px 36px', marginTop: linked || editingFirst || own.removing ? 0 : -6 }}>
+              <MessageImages images={thread.images} />
+            </div>
+          )}
           {extra}
           <Replies thread={thread} own={own} showAll={showAll} toggle={() => setShowAll((v) => !v)} />
           {!readOnly && <Reply {...reply} row={row} />}

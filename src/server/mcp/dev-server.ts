@@ -9,6 +9,7 @@ import type { IncomingMessage, ServerResponse, Server } from 'node:http';
 import { isValidHost } from 'storybook/internal/core-server';
 import type { Options } from 'storybook/internal/types';
 
+import { createImageHandler, IMAGES_ROUTE } from '../comment-images';
 import { startGuide } from '../../guidance/broker';
 import { resolveGuide } from '../../guidance/target';
 import packageJson from '../../../package.json' with { type: 'json' };
@@ -21,12 +22,17 @@ import { COLAB_AGENT_HOOK_ENDPOINT } from '../agent-hook';
 import { COLAB_MCP_ENDPOINT, createAgentHookHandler, createMcpRequestHandler } from './http';
 import type { StoryIndex } from './tools';
 
+/**
+ * Whether a local program can guide the open Storybook. Only on a dev server that listens on 127.0.0.1:
+ * Storybook does when no host is given, and `startGuide` checks the address it bound. Needs an
+ * owner-private Unix socket, so not on Windows.
+ */
 export function guidanceEnabled(options: Pick<Options, 'configType' | 'host' | 'port'>) {
   return (
-    process.env.COLAB_GUIDANCE === '1' &&
     options.configType === 'DEVELOPMENT' &&
-    options.host === '127.0.0.1' &&
-    !!options.port
+    (!options.host || options.host === '127.0.0.1') &&
+    !!options.port &&
+    !!process.getuid
   );
 }
 
@@ -89,5 +95,6 @@ export async function registerColabMcp(app: DevServerApp, options: Options, { di
       isAllowedOriginHost,
     }),
   );
+  app.all(IMAGES_ROUTE, createImageHandler(store.dir, isAllowedOriginHost));
   app.all(COLAB_AGENT_HOOK_ENDPOINT, createAgentHookHandler({ store, activity, isAllowedOriginHost }));
 }

@@ -120,7 +120,6 @@ try {
         TEST_AGENT: agent,
         COLAB_OVERVIEW: '1',
         COLAB_PARK_LIVE: '1',
-        COLAB_GUIDANCE: '0',
         STORYBOOK_DISABLE_TELEMETRY: '1',
       },
       stdio: 'inherit',

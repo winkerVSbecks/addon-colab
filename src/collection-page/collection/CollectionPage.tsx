@@ -72,7 +72,7 @@ import { styled, useTheme } from 'storybook/theming/emotion';
 
 import { CHROME_HIDDEN_ATTRIBUTE, COLLECTION_CHROME } from '../../chrome-shortcut';
 import { useCanvasGuide } from '../../guidance/use-canvas-guide';
-import { STORY_DRAG_EVENT, STORY_DRAG_TYPE } from '../../constants';
+import { STORY_DRAG_EVENT, STORY_DRAG_TYPE, readStoryDrop } from '../../constants';
 import {
   DEFAULT_VIEWPORT_OPTIONS,
   type ViewportOption,
@@ -85,12 +85,16 @@ import {
   type CollectionFile,
   type Position,
   type SectionChange,
+  type StoryIdentity,
   type StoryItem,
   type StorySection,
   type Thread,
   type ViewportChoice,
   arrangeCollection,
   createId,
+  isLocalItem,
+  itemStoryKey,
+  localStoryIds,
   samePosition,
   removeStoryItem,
   setCollectionViewport,
@@ -158,12 +162,14 @@ import { type FrameCommentActions, FrameComments, ThreadCount } from '../comment
 import { RepinHint, ThreadSidebar, detachedNote, threadAbout } from '../comments/ThreadSidebar';
 import { CopyLink, type LinkActions, LinkProvider, commentLabel, linkKind } from '../comments/MessageText';
 import { PinDiscussion } from '../comments/ThreadRow';
+import { ImagesIn } from '../comments/message-images';
+import { messageWords } from '../../comment-images';
 import { RepinPrompt } from '../comments/RepinPrompt';
 import { setThreadListShown, useThreadListShown } from '../comments/thread-list-setting';
 import type { OpenThreadDetail } from '../../guidance/tour';
 import { replyDraftsFor } from '../comments/reply-drafts';
 import { openThreadOrder, stepThread } from '../comments/thread-list';
-import { type Draft, isTyping, useCommentModeKeys, useThreads } from '../comments/use-threads';
+import { type Draft, hasContent, isTyping, useCommentModeKeys, useThreads } from '../comments/use-threads';
 import { isCollectionParked, onCollectionShown, useParked } from '../parked';
 import { agentAnnouncement } from '../frame/agent-announcement';
 import { AgentPresenceBadge, StoryIframe } from '../frame/AgentPresenceBadge';
@@ -429,13 +435,13 @@ const Announcer = styled.div({
 });
 
 /** What a story is called on the canvas: the name it was given there, else its Storybook label. */
-const itemLabel = (item: StoryItem) => item.name ?? storyFrameTitles(item.storyId).short;
+const itemLabel = (item: StoryItem) => item.name ?? storyFrameTitles(item).short;
 
 /** The label of a story known only by its id: its canvas name when it has one place here, else its Storybook label. */
 function storyLabel(items: readonly StoryItem[], storyId: string): string | undefined {
-  const placed = items.filter((item) => item.storyId === storyId);
+  const placed = items.filter((item) => isLocalItem(item) && item.storyId === storyId);
   if (!placed.length) return undefined;
-  return placed.length === 1 ? itemLabel(placed[0]!) : storyFrameTitles(storyId).short;
+  return placed.length === 1 ? itemLabel(placed[0]!) : storyFrameTitles({ storyId }).short;
 }
 
 /**
@@ -694,7 +700,7 @@ const CollectionItem = memo(function CollectionItem({
   readOnly,
   presence,
 }: CollectionItemProps) {
-  const title = item.name ?? storyFrameTitles(item.storyId).full;
+  const title = item.name ?? storyFrameTitles(item).full;
   const openCount = threads?.filter((thread) => thread.status === 'open').length ?? 0;
   const ref = useRef<HTMLDivElement>(null);
   // The width the width handle is showing while it is dragged or stepped.
@@ -750,8 +756,9 @@ const CollectionItem = memo(function CollectionItem({
       data-tight-below={below === 0 ? '' : undefined}
       data-tight-corner={corner === 0 ? '' : undefined}
       data-colab-item={item.id}
-      data-colab-has-draft={draft?.text.trim() ? '' : undefined}
+      data-colab-has-draft={hasContent(draft) ? '' : undefined}
       data-colab-item-story={item.storyId}
+      data-colab-item-ref={item.refId}
       data-moving={moving ? '' : undefined}
       data-read-only={readOnly ? '' : undefined}
       data-colab-agent={presence ? '' : undefined}
@@ -826,6 +833,7 @@ const CollectionItem = memo(function CollectionItem({
     >
       <StoryFrame
         itemId={item.id}
+        refId={item.refId}
         storyId={item.storyId}
         width={previewWidth ?? width}
         height={previewHeight ?? item.height}
@@ -1170,7 +1178,7 @@ function LoadedPage({
   const frameGlobals = useMemo(() => frameGlobalsParam(globals), [globals]);
   const viewportMap = viewports?.options;
   const options = useMemo(() => (viewportMap ? viewportOptions(viewportMap) : DEFAULT_VIEWPORT_OPTIONS), [viewportMap]);
-  const storyIds = useMemo(() => items.map((item) => item.storyId), [items]);
+  const storyIds = useMemo(() => localStoryIds(items), [items]);
   const agentPresence = useAgentPresence(channel, !readOnly);
   const own = useStoryViewports(storyIds, viewports?.initialGlobal);
   // Canvas: widths tried with the width handle, in this tab only.
@@ -1210,7 +1218,7 @@ function LoadedPage({
   const frames = useMemo(() => {
     const next = new Map<string, ItemViewport>();
     const context = { own, collection: collectionChoice, options };
-    const fromStoryFile = items.filter((item) => own.get(item.storyId)).length;
+    const fromStoryFile = items.filter((item) => isLocalItem(item) && own.get(item.storyId)).length;
     // Stories at the same viewport share the answer.
     const everywhere = new Map<string, boolean>();
     const autoEverywhere = rendersEverywhere(null, items, context);
@@ -1236,7 +1244,7 @@ function LoadedPage({
   function frameFor(
     item: StoryItem,
   ): Omit<ItemViewport, 'applyLabel' | 'appliedEverywhere' | 'autoEverywhere' | 'fromStoryFile'> {
-    const story = own.get(item.storyId);
+    const story = isLocalItem(item) ? own.get(item.storyId) : null;
     const resolved = resolveStoryViewport({
       item: item.viewport,
       story: story ?? undefined,
@@ -1244,10 +1252,10 @@ function LoadedPage({
       options,
     });
     const fallback = resolveStoryViewport({ story: story ?? undefined, collection: collectionChoice, options });
-    const sizeKey = frameSizeKey(collection.id, item.id, item.storyId);
+    const sizeKey = frameSizeKey(collection.id, item.id, itemStoryKey(item));
     const width = resolved.width ?? STORY_WIDTH;
     const path = storyFrameUrl(item.storyId, { viewport: resolved.global, globals: frameGlobals });
-    const signed = overviewFrame(path, width);
+    const signed = isLocalItem(item) ? overviewFrame(path, width) : undefined;
     // Never persist user globals. A signed render carries its own intrinsic
     // geometry across all collections. Ordinary hints are per item + viewport.
     const hintKey = frameGlobals ? undefined : sizeKey + JSON.stringify([width, resolved.global]);
@@ -1589,8 +1597,8 @@ function LoadedPage({
     else if (changes.size > 0) void savePositions(changes, { fromReflow: true });
   });
 
-  const dropStory = async (storyId: string, client: Point) => {
-    if (isCollectionStoryId(storyId)) {
+  const dropStory = async (story: StoryIdentity, client: Point) => {
+    if (isCollectionStoryId(story.storyId)) {
       setNotice({ tone: 'error', message: "A collection can't be added to a collection. Drag a story instead." });
       return;
     }
@@ -1602,7 +1610,7 @@ function LoadedPage({
     try {
       await requestCollection(channel, 'addItems', {
         collectionId: collection.id,
-        items: [{ storyId, position, ...(sectionId ? { sectionId } : {}) }],
+        items: [{ ...story, position, ...(sectionId ? { sectionId } : {}) }],
       });
     } catch (error) {
       fail("Couldn't add the story", error);
@@ -1827,16 +1835,16 @@ function LoadedPage({
   const links: LinkActions = {
     describe: (link) => {
       const { storyId, collectionId, threadId, itemId, sectionId } = link;
-      if (!collectionId) return { label: storyFrameTitles(storyId).short };
+      if (!collectionId) return { label: storyFrameTitles({ storyId }).short };
       // Of another collection only its name is known here.
       if (collectionId !== collection.id) {
-        const name = storyFrameTitles(storyId).short.replace(`${COLLECTION_TITLE} / `, '');
+        const name = storyFrameTitles({ storyId }).short.replace(`${COLLECTION_TITLE} / `, '');
         const kind = linkKind(link);
         return { label: kind === 'Collection' ? name : `${kind} in ${name}` };
       }
       if (threadId) {
         const thread = threads.find(({ id }) => id === threadId);
-        return thread ? { label: commentLabel(thread.body) } : { label: 'Deleted comment', missing: true };
+        return thread ? { label: commentLabel(messageWords(thread)) } : { label: 'Deleted comment', missing: true };
       }
       if (itemId) return byId.has(itemId) ? { label: titleOf(itemId) } : { label: 'Removed frame', missing: true };
       if (sectionId) {
@@ -2000,7 +2008,12 @@ function LoadedPage({
     },
     linkTo: (item) => linkTo({ itemId: item.id }),
     openStory: (item) => {
-      const open: OpenFromCollection = { collectionId: collection.id, itemId: item.id, storyId: item.storyId };
+      const open: OpenFromCollection = {
+        collectionId: collection.id,
+        itemId: item.id,
+        storyId: item.storyId,
+        refId: item.refId,
+      };
       channel.emit(OPEN_FROM_COLLECTION, open);
     },
     select: (itemId, toggle) => {
@@ -2138,8 +2151,8 @@ function LoadedPage({
       if (latest.current.readOnly || !carries(event, STORY_DRAG_TYPE)) return;
       event.preventDefault();
       reset();
-      const storyId = event.dataTransfer!.getData(STORY_DRAG_TYPE).trim();
-      if (storyId) void latest.current.dropStory(storyId, { x: event.clientX, y: event.clientY });
+      const story = readStoryDrop(event.dataTransfer!);
+      if (story) void latest.current.dropStory(story, { x: event.clientX, y: event.clientY });
     };
 
     page.addEventListener('dragover', onDragOver);
@@ -2238,7 +2251,8 @@ function LoadedPage({
     },
     pressPreview: (id, toggle, inspect, frozen) => {
       actions.current?.select(id, toggle);
-      if (inspect) {
+      const item = byId.get(id)?.item;
+      if (inspect && item && isLocalItem(item)) {
         // The explicit I shortcut can inspect an already interactive Auto frame
         // without replacing its document or running an authored play function.
         const alreadyLive = storyFor(id)?.querySelector('[data-story-frame-live]');
@@ -2499,7 +2513,7 @@ function LoadedPage({
         reveal={openItem === id && reveal?.id === openId ? reveal.n : null}
         commentActions={commentActions}
         readOnly={readOnly}
-        presence={agentPresence.get(item.storyId)}
+        presence={isLocalItem(item) ? agentPresence.get(item.storyId) : undefined}
       />
     );
   };
@@ -2618,56 +2632,58 @@ function LoadedPage({
             {domOrder.map(renderItem)}
             <SnapGuides guides={drag ? drag.guides : resizeGuides} />
           </CanvasSurface>
-          {showList && (
-            <ThreadSidebar
-              navigation={threadNavigation}
-              drafts={replyDrafts}
-              pin={threadPin}
-              threads={threadState.threads}
-              items={items}
-              openId={openId}
-              onJump={threadState.jump}
-              onClose={() => threadState.open(null)}
-              linkTo={(threadId) => linkTo({ threadId })}
-              onReply={threadState.reply}
-              onEdit={threadState.editMessage}
-              onDelete={threadState.deleteMessage}
-              onResolve={threadState.resolve}
-              onReopen={threadState.reopen}
-              readOnly={readOnly}
-              matches={threadState.matches}
-              onRepin={threadState.repin}
-              repinning={threadState.repinning}
-              onCancelRepin={threadState.cancelRepin}
-            />
-          )}
-          {!showList && threadState.repinning && <RepinHint floating onCancel={threadState.cancelRepin} />}
-          {!showList && openThread && threadPin?.dataset.colabPin === openThread.id && !threadState.repinning && (
-            <PinDiscussion
-              key={openThread.id}
-              thread={openThread}
-              about={threadAbout(openThread, items)}
-              link={linkTo({ threadId: openThread.id })}
-              pin={threadPin}
-              extra={
-                !readOnly &&
-                openThread.status === 'open' &&
-                openThread.anchor.type === 'element' &&
-                detachedNote(threadState.matches.get(openThread.id)) && (
-                  <RepinPrompt onRepin={() => threadState.repin(openThread.id)} />
-                )
-              }
-              readOnly={readOnly}
-              drafts={replyDrafts}
-              onReply={threadState.reply}
-              onEdit={threadState.editMessage}
-              onDelete={threadState.deleteMessage}
-              onStatus={() =>
-                (openThread.status === 'resolved' ? threadState.reopen : threadState.resolve)(openThread.id)
-              }
-              onClose={() => threadState.open(null)}
-            />
-          )}
+          <ImagesIn collectionId={collection.id}>
+            {showList && (
+              <ThreadSidebar
+                navigation={threadNavigation}
+                drafts={replyDrafts}
+                pin={threadPin}
+                threads={threadState.threads}
+                items={items}
+                openId={openId}
+                onJump={threadState.jump}
+                onClose={() => threadState.open(null)}
+                linkTo={(threadId) => linkTo({ threadId })}
+                onReply={threadState.reply}
+                onEdit={threadState.editMessage}
+                onDelete={threadState.deleteMessage}
+                onResolve={threadState.resolve}
+                onReopen={threadState.reopen}
+                readOnly={readOnly}
+                matches={threadState.matches}
+                onRepin={threadState.repin}
+                repinning={threadState.repinning}
+                onCancelRepin={threadState.cancelRepin}
+              />
+            )}
+            {!showList && threadState.repinning && <RepinHint floating onCancel={threadState.cancelRepin} />}
+            {!showList && openThread && threadPin?.dataset.colabPin === openThread.id && !threadState.repinning && (
+              <PinDiscussion
+                key={openThread.id}
+                thread={openThread}
+                about={threadAbout(openThread, items)}
+                link={linkTo({ threadId: openThread.id })}
+                pin={threadPin}
+                extra={
+                  !readOnly &&
+                  openThread.status === 'open' &&
+                  openThread.anchor.type === 'element' &&
+                  detachedNote(threadState.matches.get(openThread.id)) && (
+                    <RepinPrompt onRepin={() => threadState.repin(openThread.id)} />
+                  )
+                }
+                readOnly={readOnly}
+                drafts={replyDrafts}
+                onReply={threadState.reply}
+                onEdit={threadState.editMessage}
+                onDelete={threadState.deleteMessage}
+                onStatus={() =>
+                  (openThread.status === 'resolved' ? threadState.reopen : threadState.resolve)(openThread.id)
+                }
+                onClose={() => threadState.open(null)}
+              />
+            )}
+          </ImagesIn>
         </Main>
         <PageNotice notice={notice} onDismiss={dismissNotice} />
         <Announcer aria-live="polite" data-colab-announcer="">

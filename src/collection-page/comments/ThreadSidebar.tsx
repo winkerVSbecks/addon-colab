@@ -21,6 +21,7 @@ import {
 import { Muted, revealInList, useMinuteTick } from './thread-ui';
 import { RepinPrompt } from './RepinPrompt';
 import type { OwnMessageProps } from './OwnMessage';
+import type { DraftImage } from './message-images';
 import { ThreadRow } from './ThreadRow';
 import { replyDraftsFor, type ReplyDrafts } from './reply-drafts';
 import { isTyping } from './use-threads';
@@ -42,7 +43,7 @@ export interface ThreadSidebarProps extends OwnMessageProps {
   onClose: () => void;
   /** The link to a thread. Without it, no Copy link. */
   linkTo?: (threadId: string) => string;
-  onReply: (threadId: string, body: string, replyId?: string) => Promise<boolean>;
+  onReply: (threadId: string, body: string, replyId?: string, images?: readonly DraftImage[]) => Promise<boolean>;
   onResolve: (threadId: string) => Promise<boolean> | void;
   onReopen: (threadId: string) => Promise<boolean> | void;
   /** Threads can be read, not answered, resolved or reopened (a static build). */
@@ -247,7 +248,7 @@ function useFrameZoom(): number {
   return zoom;
 }
 
-const defaultStoryName = (storyId: string) => storyFrameTitles(storyId).short;
+const defaultStoryName = (storyId: string) => storyFrameTitles({ storyId }).short;
 
 function groupTitle(group: ThreadGroup, storyName: (storyId: string) => string): string {
   if (group.kind === 'collection') return 'Whole collection';

@@ -8,7 +8,9 @@ import { Button, Form } from 'storybook/internal/components';
 import { UserIcon } from '@storybook/icons';
 import { styled } from 'storybook/theming/emotion';
 
+import { messageText } from '../../comment-images';
 import { type Author, MAX_MESSAGE_LENGTH } from '../../collection-file';
+import { type DraftImage, DraftImages, useImagePicker } from './message-images';
 import { SparkleIcon } from './SparkleIcon';
 import { isTyping } from './use-threads';
 
@@ -78,7 +80,14 @@ export const ComposerCard = styled.div(({ theme }) => ({
   '& textarea': { width: '100%', boxSizing: 'border-box', fontFamily: 'inherit' },
 }));
 
-const Actions = styled.div({ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 6 });
+const Box = styled.div({ display: 'flex', flexDirection: 'column', gap: 8 });
+const Actions = styled.div({
+  display: 'flex',
+  justifyContent: 'flex-end',
+  alignItems: 'center',
+  gap: 6,
+  '& > [data-colab-add-image]': { marginRight: 'auto' },
+});
 
 const Count = styled.span(({ theme }) => ({
   marginRight: 'auto',
@@ -138,6 +147,7 @@ export function Composer({
   placeholder,
   submitLabel,
   initial = '',
+  initialImages = [],
   autoFocus,
   maxRows = 8,
   blocked = false,
@@ -145,20 +155,24 @@ export function Composer({
   onSubmit,
   onCancel,
   onTextChange,
+  onImagesChange,
 }: {
   name: string;
   placeholder: string;
   submitLabel: string;
   initial?: string;
+  initialImages?: DraftImage[];
   autoFocus?: boolean;
   maxRows?: number;
   /** Cannot be sent now; the text can still be written. */
   blocked?: boolean;
   /** The text cannot be changed now, as while what it says is being saved. */
   readOnly?: boolean;
-  onSubmit: (body: string) => Promise<boolean>;
+  /** `body` is never empty: with images only, it says so. */
+  onSubmit: (body: string, images: readonly DraftImage[]) => Promise<boolean>;
   onCancel?: () => void;
   onTextChange?: (text: string) => void;
+  onImagesChange?: (images: DraftImage[]) => void;
 }) {
   const [text, setTextState] = useState(initial);
   const [busy, setBusy] = useState(false);
@@ -166,24 +180,37 @@ export function Composer({
     setTextState(value);
     onTextChange?.(value);
   };
-  const empty = text.trim().length === 0;
+  const [images, setImagesState] = useState(initialImages);
+  const picker = useImagePicker({
+    images,
+    disabled: busy || readOnly,
+    onChange: (next) => {
+      setImagesState(next);
+      onImagesChange?.(next);
+    },
+  });
+  const body = messageText(text, images);
+  const unsendable = !body || picker.reading;
   const hint = lengthHint(text);
   const tooLong = !!hint?.over;
   const hintId = useId();
   const submit = () => {
-    if (empty || tooLong || busy || blocked || readOnly) return;
+    if (unsendable || tooLong || busy || blocked || readOnly) return;
     setBusy(true);
-    void onSubmit(text).then(
+    void onSubmit(body, images).then(
       (ok) => {
         setBusy(false);
         // The owner clears the acknowledged draft and may already have another one.
-        if (ok) setTextState('');
+        if (ok) {
+          setTextState('');
+          setImagesState([]);
+        }
       },
       () => setBusy(false),
     );
   };
   return (
-    <>
+    <Box {...picker.box}>
       <Form.Textarea
         aria-label={placeholder}
         placeholder={placeholder}
@@ -196,9 +223,17 @@ export function Composer({
         aria-invalid={tooLong || undefined}
         aria-describedby={hint ? hintId : undefined}
         onChange={(event) => setText(event.target.value)}
+        onPaste={picker.onPaste}
         onKeyDown={(event) => handleComposerKey(event, submit)}
       />
+      <DraftImages images={images} onRemove={picker.remove} disabled={busy || readOnly} />
       <Actions>
+        {picker.picker}
+        {picker.error && (
+          <Count role="alert" data-over="" data-colab-image-error="">
+            {picker.error}
+          </Count>
+        )}
         {hint && (
           <Count id={hintId} data-colab-length={name} data-over={hint.over ? '' : undefined} aria-live="polite">
             {hint.message}
@@ -213,13 +248,13 @@ export function Composer({
           variant="solid"
           size="small"
           ariaLabel={false}
-          disabled={empty || tooLong || busy || blocked || readOnly}
+          disabled={unsendable || tooLong || busy || blocked || readOnly}
           data-colab-submit={name}
           onClick={submit}
         >
           {submitLabel}
         </Button>
       </Actions>
-    </>
+    </Box>
   );
 }

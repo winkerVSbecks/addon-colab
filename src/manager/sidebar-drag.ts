@@ -15,19 +15,19 @@
  * with rows that appear later (expanding a component, filtering, search) and with collapsed
  * components (a component row is not a story, so it keeps expanding on click).
  */
-import { STORY_DRAG_TYPE } from '../constants';
+import { STORY_REF_DRAG_TYPE, STORY_DRAG_TYPE } from '../constants';
 import { isCollectionEntry, isCollectionStoryId } from '../collection-entry';
 
 /** What this module needs from the manager API. */
 interface SidebarDragApi {
-  selectStory: (storyId: string) => void;
-  getData: (storyId: string) => { type?: string; tags?: string[] } | undefined;
+  selectStory: (storyId: string, refId?: string) => void;
+  getData: (storyId: string, refId?: string) => { type?: string; tags?: string[] } | undefined;
   /** A story drag started (`true`) or ended (`false`). */
   onDragChange?: (dragging: boolean) => void;
 }
 
 const ROW_SELECTOR = '[role="row"][data-item-id]';
-/** Storybook's own composition ref id; stories from other (composed) Storybooks cannot be drawn here. */
+/** Storybook marks local rows with this sentinel. */
 const INTERNAL_REF = 'storybook_internal';
 /** Controls inside a row that handle their own presses (context menu, status buttons). */
 const NESTED_CONTROL = 'button, a[href], input, select, textarea, [role="button"], [role="menuitem"]';
@@ -37,17 +37,22 @@ export const DRAGGABLE_MARK = 'data-colab-draggable';
 export function draggableStoryId(row: Element, api: Pick<SidebarDragApi, 'getData'>): string | undefined {
   const html = row as HTMLElement;
   if (html.dataset.nodetype !== 'story') return undefined;
-  if ((html.dataset.refId ?? INTERNAL_REF) !== INTERNAL_REF) return undefined;
+
   const id = html.dataset.itemId;
   if (!id || isCollectionStoryId(id)) return undefined;
   let entry: ReturnType<SidebarDragApi['getData']>;
   try {
-    entry = api.getData(id);
+    entry = api.getData(id, rowRef(row));
   } catch {
     return undefined;
   }
   if (!entry || entry.type !== 'story' || isCollectionEntry(entry)) return undefined;
   return id;
+}
+
+function rowRef(row: Element) {
+  const id = (row as HTMLElement).dataset.refId;
+  return id && id !== INTERNAL_REF ? id : undefined;
 }
 
 function rowOf(target: EventTarget | null): HTMLElement | null {
@@ -113,7 +118,7 @@ export function installSidebarDrag(api: SidebarDragApi, doc: Document = document
     if (!press || dragging || event.button !== 0) return;
     const row = rowOf(event.target);
     if (row !== press.row || onNestedControl(event.target, row)) return;
-    api.selectStory(press.storyId);
+    api.selectStory(press.storyId, rowRef(row));
   };
 
   const onDragStart = (event: DragEvent) => {
@@ -123,6 +128,8 @@ export function installSidebarDrag(api: SidebarDragApi, doc: Document = document
     if (!storyId) return;
     dragging = true;
     event.dataTransfer.setData(STORY_DRAG_TYPE, storyId);
+    const refId = rowRef(row);
+    if (refId) event.dataTransfer.setData(STORY_REF_DRAG_TYPE, refId);
     event.dataTransfer.setData('text/plain', storyId);
     event.dataTransfer.effectAllowed = 'copy';
     api.onDragChange?.(true);

@@ -110,7 +110,7 @@ A static build (`storybook build`, and so a Storybook published to Chromatic or 
 In a deployed Storybook you can pan and zoom a collection, see its stories at their viewports, open a story, and read its threads. Nothing can be changed there: there is no collection server to save to, so moving, resizing, Arrange, viewport menus, renaming, removing or adding stories, the collection menu (new, rename, delete) and starting, answering, resolving or reopening threads are not shown, and the page's toolbar says **Read-only**. The MCP endpoint is not part of a static build either.
 
 > [!WARNING]
-> **Comment threads are published too.** A deployed Storybook (`storybook build`, Chromatic, or any static host) includes every collection's comment threads, with their replies and authors. Anyone who can see that Storybook can read the comment text. If your threads shouldn't be seen by everyone who can open the deployed Storybook, turn publishing off with `publishCollections: false` (below).
+> **Comment threads are published too.** A deployed Storybook (`storybook build`, Chromatic, or any static host) includes every collection's comment threads, with their replies, authors and images. Anyone who can see that Storybook can read the comments and open the images. If your threads shouldn't be seen by everyone who can open the deployed Storybook, turn publishing off with `publishCollections: false` (below).
 
 - The **Collections** section is at the top of the sidebar, as on the dev server, even when your project sets its own `storySorts`; your sort still orders everything after it.
 - Files that aren't valid collections are left out of the build, with a warning in the build log.
@@ -164,6 +164,16 @@ addons: [{ name: 'storybook-addon-colab', options: { publishCollections: false }
 - A story whose file was deleted or renamed shows **This story no longer exists** with a **Remove** button, and comes back by itself when the file returns. A story that fails to load shows the error and a **Retry** button.
 - Everything you change is saved to the collection file at once. A change made elsewhere (another tab, the agent, a hand edit) shows up in an open collection without a reload, and without reloading the stories that didn't change.
 - Storybook 11 marks a collection you have edited as new or modified in the sidebar, the same as a story file you changed, because each collection is a file in your repository.
+
+### Composed Storybooks
+
+Configure Storybook’s standard `refs` on the host. Drag story rows from the host and its refs onto the same collection, or use **Add to collection**. CoLab saves each composed story as, for example, `{ "id": "item-1", "refId": "ocean", "storyId": "counter--primary" }`. Local items omit `refId`. Keep ref keys stable across environments. An unavailable ref or story shows an error in its own frame.
+
+Composed stories run live in their own previews. CoLab follows the height reported by Storybook’s embedded preview. If the preview sends no resize messages or misses a change such as padding alone, the frame keeps its last height or the initial estimate. Drag the bottom edge to save a fixed height. Double-click it to resume automatic sizing. Pause, element inspection, comments, and host story globals are unavailable on composed frames. The other Storybooks must allow embedding and expose their indexes to the host.
+
+To try this in the addon checkout, run `pnpm install --frozen-lockfile`, `pnpm build`, then `node scripts/composition-demo.mjs`. Open the printed collection URL. Expand **Counter** in the host, Ocean, and Forest and drag each **Primary** onto the canvas. Click each counter to expand and collapse its details, then reload. The collection persists and the counters restart.
+
+For an automated check, run `node scripts/check-composition.mjs` in another terminal with an empty demo collection. It uses Chrome (set `CHROME` for a different executable), leaves the three stories saved, and writes `output/playwright/composition.png`. The demo uses ports 6430–6432 and stores its files in `.sb-composition-6430/`. Set `COLAB_PORT` in both terminals for a fresh directory and three different consecutive ports.
 
 ### Viewports
 
@@ -246,6 +256,17 @@ A thread is a conversation pinned to one of three places:
 4. To comment on a whole story, click its empty area, or press <kbd>Tab</kbd> until the story is focused and press <kbd>Enter</kbd> or <kbd>Space</kbd>.
 
 Press <kbd>C</kbd>, or <kbd>Esc</kbd> once no thread is open, to turn Comments off. Pins and the sidebar hide, and the same live story gets pointer and keyboard input again. Unsent drafts are still there when you turn Comments back on.
+
+### Images in comments
+
+Show what you mean: a mockup, a screenshot, a sketch. In the box for a comment or a reply, on a collection page or a story's own page, press the image button, paste, or drop files on the box. A message takes up to four PNG, JPEG, GIF or WebP images, with or without words. Click an image in a thread to open it full size.
+
+Your agent gets the images when it reads the thread ([`list_threads`](#tools)), along with the paths of the files. Agents can't add images themselves.
+
+- Images are saved as files beside the collection, in `<collectionDir>/images/<collection id>/`. **Commit that folder with the collection**; when you copy a collection file by hand, copy its folder too.
+- An image over 2000 pixels on a side or 3.5 MB is scaled down before it is saved. A larger GIF or WebP becomes a still image. Photos (JPEG) are saved again without their metadata, such as where they were taken; other files that fit are saved as they are.
+- An image no comment uses any more is deleted about a day later, the next time a comment with an image is saved in that collection.
+- Storybooks you deploy include the images of published collections; see the warning in [Collections in a deployed Storybook](#collections-in-a-deployed-storybook).
 
 ### Pins while you use a story
 
@@ -468,7 +489,7 @@ The path is different from `@storybook/addon-mcp`'s `/mcp`, so both addons can b
 
 ### Tools
 
-The server has 19 tools:
+The server has 20 tools:
 
 | Tool                       | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -484,9 +505,10 @@ The server has 19 tools:
 | `reorder_stories`          | Puts stories in the order of the given item ids; stories not listed keep their order after them.                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `set_story_positions`      | Places stories on the canvas: `{ itemId, position: { x, y } }`, the top-left corner of the story in pixels at 100% zoom; `null` lets the page lay it out in the arrangement. One write for all of them. `create_collection` and `add_stories` take a `position` per story too.                                                                                                                                                                                                                                                                                           |
 | `update_collection`        | Changes a collection's name, description or collection-wide viewport, or arranges its stories: `view` (`grid`, `rows` or `columns`) puts the list in reading order, saves the arrangement and clears every position, as **Arrange** does. With `applyToAll: true` it also clears every story's own viewport in the collection in the same write, as **Apply to all stories** does; without it, those stories keep theirs.                                                                                                                                                |
-| `list_threads`             | Threads, oldest first, in one collection or all of them, filtered by `storyId` (threads about one story, from every collection), `status` (`open`/`resolved`), `author` (who started it) or `waitingOn`: `"agent"` lists open threads where the user spoke last, `"user"` those where the agent did.                                                                                                                                                                                                                                                                     |
+| `list_threads`             | Threads, oldest first, in one collection or all of them, filtered by `storyId` (threads about one story, from every collection), `status` (`open`/`resolved`), `author` (who started it) or `waitingOn`: `"agent"` lists open threads where the user spoke last, `"user"` those where the agent did. Up to four images from the open threads it returns come with the result; `images` lists every one with the path of its file.                                                                                                                                        |
 | `start_thread`             | Starts an open thread written by the agent, anchored to a story (`{ type: "story", itemId }`), an element (`{ type: "element", itemId, target: { selector } }`), the collection (`{ type: "collection" }`) or the same place as another thread (`{ type: "sameAs", threadId }`). To comment on any story, give the story or element anchor a `storyId` in place of `itemId`: the thread goes to the one collection that contains the story, or to the Inbox (created and given the story as needed) when none does. A story in several collections needs `collectionId`. |
 | `reply_to_thread`          | Adds a reply written by the agent. Does not change the thread's status.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `view_thread_images`       | The images on one thread (`collectionId`, `threadId`), up to 8 at a time; `replyId` picks one message, `"first"` the comment that started it. For the ones `list_threads` leaves out, and for resolved threads.                                                                                                                                                                                                                                                                                                                                                          |
 | `resolve_thread`           | Marks a thread resolved. Resolving a resolved thread changes nothing and keeps its original `resolvedAt`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `reopen_thread`            | Marks a resolved thread open again.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | `show_presence`            | Shows the user that the agent is at one or more stories (`storyIds`), with `state` (`working` or `done`), an optional short `message` and an optional `selector` for the element it is working on. Nothing is saved.                                                                                                                                                                                                                                                                                                                                                     |
@@ -589,7 +611,7 @@ The location describes the element as it was when the thread was started. It doe
 
 ### Security
 
-The endpoint has no authentication, like the rest of Storybook's dev server. Anything that can reach the dev server can read and write your collections through it.
+The endpoint has no authentication, like the rest of Storybook's dev server. Anything that can reach the dev server can read and write your collections through it, and read the images in their comments.
 
 - With the default host, Storybook listens on your machine only. The endpoint also refuses browser requests whose `Origin` is not an allowed host, so a web page on another site can't call it through your browser.
 - **If you run Storybook with `--host 0.0.0.0` and no `core.allowedHosts`, Storybook accepts every host name.** Then anyone on your network can read and write collections, and so can a web page using DNS rebinding, because the Origin check accepts every host too. Listing the host names you use blocks DNS rebinding and requests made under other host names:
@@ -607,16 +629,15 @@ The endpoint has no authentication, like the rest of Storybook's dev server. Any
 
 ### Guide the visible local Storybook
 
-For a private review, opt in when starting Storybook on the Mac. Leave exactly one manager tab visible at `http://127.0.0.1:7178/`. There is no pairing step. Restart without the flag to turn guidance off.
+A coding agent, or any program you run on the same machine, can move the Storybook you have open: show a story or a collection, control the canvas, or walk you through comments. It works on macOS and Linux with no setup, whenever Storybook listens on `127.0.0.1` only, as it does unless you pass another `--host`. Leave exactly one Storybook tab visible, at the `http://127.0.0.1:<port>/` address Storybook prints; a tab at `http://localhost:<port>/` can't be guided.
 
 ```sh
-COLAB_GUIDANCE=1 node_modules/.bin/storybook dev --host 127.0.0.1 --exact-port -p 7178 --ci
+node_modules/.bin/storybook dev --exact-port -p 7178
 ```
 
 From the same project directory and OS account, use Storybook's attached tools CLI. Use `find_stories` or `get_collection` for IDs. Replace these example IDs and widths with your own.
 
 ```sh
-export COLAB_GUIDANCE=1
 node_modules/.bin/storybook tools --attach --port 7178 colab-guide --help
 node_modules/.bin/storybook tools --attach --port 7178 --json colab-guide show-story --storyId page--home
 node_modules/.bin/storybook tools --attach --port 7178 --json colab-guide show-story --storyId page--home --anchorKind heading --anchor "Recent activity"
@@ -630,7 +651,7 @@ Both forms accept `heading` plus an exact accessible name or `id` plus a stable 
 
 - A missed target can leave the requested story open. The guide never tries a different heading, frame or width.
 - Visibility means the browser reports a visible top-level manager on this exact origin. Other windows count even when unfocused. No visible tab, several visible tabs, a nonresponding manager or a change of tabs fails the request. Reload a disconnected manager after restarting the server.
-- Commands expire in ten seconds. Only trusted local code should use this mode. Both CLI forms share the same owner-private Unix socket. The toolset rejects SDK and MCP transport. Guidance is unavailable through the collection MCP endpoint. Sandboxed clients need local socket access. No guidance endpoint runs in a static build.
+- Commands expire in ten seconds. No web page or other machine can send them: only programs run by the same OS account, from the same project directory. Both CLI forms share the same owner-private Unix socket. The toolset rejects SDK and MCP transport. Guidance is unavailable through the collection MCP endpoint. Sandboxed clients need local socket access. No guidance endpoint runs in a static build.
 
 #### Control the active collection
 
@@ -661,10 +682,10 @@ For a request like “group all error screens”, match exact IDs using collecti
 
 #### Walk through pinned comments
 
-Open the collection first. For a foreground tour, supply its ID and an ordered list of up to 20 thread IDs from that collection. Use the same project directory, account and opt-in as above.
+Open the collection first. For a foreground tour, supply its ID and an ordered list of up to 20 thread IDs from that collection. Use the same project directory and account as above.
 
 ```sh
-COLAB_GUIDANCE=1 node node_modules/storybook-addon-colab/dist/guide.js 7178 tour-session review pin-a,pin-b
+node node_modules/storybook-addon-colab/dist/guide.js 7178 tour-session review pin-a,pin-b
 ```
 
 Send one JSON line at a time. Wait for each confirmed pin and use its ID as the next `from`. Resolved stops are skipped. A missing or ambiguous target fails the move.
@@ -686,7 +707,7 @@ An authorized local stdio client can substitute `tour-mcp` for `tour-session` to
 To continue into a second collection, append its ID and thread list to either invocation. Pin IDs must be unique across the route, with at most 20 in total.
 
 ```sh
-COLAB_GUIDANCE=1 node node_modules/storybook-addon-colab/dist/guide.js 7178 tour-session first pin-a,pin-b second pin-c,pin-d
+node node_modules/storybook-addon-colab/dist/guide.js 7178 tour-session first pin-a,pin-b second pin-c,pin-d
 ```
 
 CoLab prioritizes the current story, then the next and previous stories, moving outward to at most five distinct frames. One of those frames can belong to the other collection. The manager confirms a move against the rendered target in the visible collection. Ending the tour releases the reservations. This timing excludes any delay connecting a client to the machine.
@@ -846,7 +867,7 @@ One JSON file per collection, named after its id: `.storybook/collections/design
 - `viewport` (optional, in the collection and on each item) is `{ "name": "<key>" }`, a key in your project's `parameters.viewport.options` (or Storybook's defaults: `mobile1`, `mobile2`, `tablet`, `desktop`), or `{ "width": <40–4000> }` in CSS pixels. Absent means the default; see [Viewports](#viewports) for the order of precedence.
 - **Sections** (`sections`, optional) are `{ id, name }`, the name up to 100 characters. The stories in a section are the items whose `sectionId` is its id; an item can't name a section that isn't listed.
 - **Items** are `{ id, storyId, name?, note?, viewport?, position?, height?, sectionId? }`, in list order: the order the canvas lays out stories without a position in. **Arrange** rewrites it to the reading order on the canvas before it clears the positions. `position` is `{ "x": <integer>, "y": <integer> }`, the story's top-left corner on the canvas in pixels at 100% zoom, from -1,000,000 to 1,000,000; absent means the canvas lays it out in the arrangement. `height` is the story's height on the canvas in pixels (its body, title bar excluded), from 40 to 20,000; the story scrolls inside it, and absent means it is as tall as it renders. A story's width is its viewport. `note` is up to 500 characters. The same story can appear in more than one item. Each item can have its own canvas label in `name`, up to 200 characters.
-- **Threads** are `{ id, author: "user" | "agent", body, status: "open" | "resolved", anchor, createdAt, editedAt?, resolvedAt?, replies }`. `resolvedAt` is present exactly when `status` is `"resolved"`. **Replies** are `{ id, author, body, createdAt, editedAt? }`. `editedAt` is when the text was last changed. A `body` is trimmed text of 1 to 10,000 characters; a file with a longer one is shown as invalid, and the agent tools refuse one with an error that says the limit.
+- **Threads** are `{ id, author: "user" | "agent", body, status: "open" | "resolved", anchor, createdAt, editedAt?, resolvedAt?, replies }`. `resolvedAt` is present exactly when `status` is `"resolved"`. **Replies** are `{ id, author, body, createdAt, editedAt? }`. `editedAt` is when the text was last changed. Both may have `images`, one to four of `{ file, width, height, name? }`, where `file` is the name of a file in `images/<collection id>/` beside the collection; a message with images and no words has the body `[image]`. Versions before this one ignore `images` and drop it when they next save the file. A `body` is trimmed text of 1 to 10,000 characters; a file with a longer one is shown as invalid, and the agent tools refuse one with an error that says the limit.
 - **Anchors** are one of:
   - `{ "type": "element", itemId, target }`: an element inside a story.
   - `{ "type": "story", itemId, storyId, x?, y? }`: a whole story; `x` and `y` (both or neither) are where it was clicked, in the story's own pixels from its top-left corner.
@@ -876,7 +897,7 @@ One JSON file per collection, named after its id: `.storybook/collections/design
 - When there are no collections yet, Storybook prints `No story files found for the specified pattern: …/collections/*.json` at startup. It is harmless; Storybook gives addons no way to silence it.
 - **Sidebar icons depend on Storybook's sidebar markup.** Storybook has no option to change a row's icon, so the addon swaps it with a stylesheet. If a Storybook update changes that markup, the rows show Storybook's default icons again; nothing else breaks.
 - **Sidebar counts use `sidebar.renderLabel` and `sidebar.renderAriaLabel`.** If your `.storybook/manager` sets either, the addon keeps your function: your label is shown as you render it, with the number after it. A `setConfig({ sidebar })` that runs later, for example in another addon's `register` callback that runs after this one, replaces the addon's functions, and the number goes away (the icons stay).
-- Real-time multi-user editing, accounts and permissions are out of scope. So are drawing, image export and sending images of the collection to the agent.
+- Real-time multi-user editing, accounts and permissions are out of scope. So are drawing, image export and sending screenshots of the collection to the agent (people can [add images to comments](#images-in-comments)).
 
 ## Development
 
