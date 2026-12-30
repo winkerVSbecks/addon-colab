@@ -1,6 +1,6 @@
 /** Everything outside this directory imports from here. */
 export { registerAgentRuns } from './channel';
-export { type AgentService, AgentServiceError } from './service';
+export { type AgentChatMode, type AgentService, AgentServiceError } from './service';
 export {
   type AgentConfig,
   closeAgentService,

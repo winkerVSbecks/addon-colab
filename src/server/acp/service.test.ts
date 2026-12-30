@@ -50,7 +50,7 @@ async function thread(body: string): Promise<string> {
   return thread.id;
 }
 
-function start(script: FakeAgentScript = {}): Started {
+function start(script: FakeAgentScript = {}, chats?: 'per-thread' | 'shared'): Started {
   const fake = createFakeAgent(script);
   service = createAgentService({
     agents: [
@@ -70,6 +70,7 @@ function start(script: FakeAgentScript = {}): Started {
     }),
     clientInfo: { name: 'test', version: '0' },
     connect: fake.connect,
+    chats,
   });
   const settled = (): Promise<void> =>
     vi.waitFor(() => {
@@ -102,6 +103,7 @@ describe('createAgentService', () => {
         ],
         "enabled": true,
         "runs": [],
+        "together": false,
       }
     `);
   });
@@ -199,6 +201,37 @@ describe('createAgentService', () => {
     await settled();
     expect(fake.calls.prompts).toHaveLength(2);
     expect(fake.calls.prompts[1]!.text).toContain('./src/Button.stories.ts, changed by edits to src/Button.tsx');
+  });
+});
+
+describe('shared chats', () => {
+  it('gives the agent the threads sent together in one turn, and each its own answer', async () => {
+    const { fake, settled } = start({ onPrompt: (turn) => turn.say('Made the button square and blue.') }, 'shared');
+    expect(service.state().together).toBe(true);
+    const ids = [await thread('make it square'), await thread('make it blue')];
+    const runs = await service.send({ collectionId: 'review', threadIds: ids });
+    expect(runs[0]!.chatId).toBe(runs[1]!.chatId);
+    await settled();
+
+    expect(fake.calls.prompts).toHaveLength(1);
+    const { text } = fake.calls.prompts[0]!;
+    expect(text).toContain('these 2 threads');
+    expect(text).toContain('make it square');
+    expect(text).toContain('make it blue');
+    // Its last words answer no thread in particular, so each gets a note instead.
+    const { threads } = await store.get({ id: 'review' });
+    expect(threads.map((entry) => entry.replies.at(-1)?.body)).toEqual([
+      'The agent finished without replying in this thread. Its chat says what it did.',
+      'The agent finished without replying in this thread. Its chat says what it did.',
+    ]);
+  });
+
+  it('keeps a chat per thread by default', async () => {
+    const { fake, settled } = start();
+    expect(service.state().together).toBe(false);
+    await service.send({ collectionId: 'review', threadIds: [await thread('one'), await thread('two')] });
+    await settled();
+    expect(fake.calls.prompts).toHaveLength(2);
   });
 });
 

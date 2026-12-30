@@ -7,13 +7,18 @@ import { summarizeThread } from '../mcp/format';
 import type { StoryIndex } from '../mcp/tools';
 import { startAgent } from './agent-process';
 import { type AgentCatalog, fixedCatalog } from './catalog';
-import { threadPrompt } from './prompt';
+import { threadPrompt, threadsPrompt } from './prompt';
 import { type AgentRunnerOptions, createAgentRunner, type SendRequest } from './runner';
 import { type AgentCommand, type AgentRun, isActiveRun, type ThreadRef, type TranscriptEntry } from './types';
 
 /** The name agents see the CoLab MCP server under; the same one the README tells people to use. */
 export const COLAB_MCP_NAME = 'storybook-colab';
 const NO_REPLY = 'The agent finished its turn without writing a reply.';
+/** The last words of a chat about several threads answer none of them in particular. */
+const NO_REPLY_SHARED = 'The agent finished without replying in this thread. Its chat says what it did.';
+
+/** How threads sent together are given to the agent. */
+export type AgentChatMode = 'per-thread' | 'shared';
 
 /** Thrown by service operations; `code` is what the channel sends to the page. */
 export class AgentServiceError extends Error {
@@ -35,8 +40,8 @@ export interface AgentService {
   stop(runId: string): boolean;
   /** With `collectionId`, only that collection's runs. */
   stopAll(collectionId?: string): void;
-  /** A thread's chat with the agent so far; empty when it has had none. */
-  transcript(thread: ThreadRef): TranscriptEntry[];
+  /** A chat with the agent so far; empty when there is no such chat. */
+  transcript(chatId: string): TranscriptEntry[];
   answerPermission(runId: string, requestId: string, optionId: string | null): boolean;
   close(): void;
 }
@@ -52,6 +57,11 @@ export interface AgentServiceOptions {
   activity: AgentActivity;
   stories: () => Promise<StoryIndex>;
   clientInfo: { name: string; version: string };
+  /**
+   * `shared`: threads sent together go to the agent in one chat, so it sees them all at once.
+   * Default `per-thread`: each thread has its own chat, and they run one after another.
+   */
+  chats?: AgentChatMode;
   /** How an agent is started. Default: as a child process. */
   connect?: AgentRunnerOptions['connect'];
 }
@@ -86,14 +96,21 @@ export function createAgentService(options: AgentServiceOptions): AgentService {
         startAgent(agent, handlers, { cwd: options.cwd, clientInfo: options.clientInfo, signal })),
     cwd: options.cwd,
     mcpServers: [{ name: COLAB_MCP_NAME, url: options.mcpUrl }],
-    async prompt(ref, { continued, mcp }) {
-      const found = await threadOf(ref);
-      if (!found) return undefined;
+    together: options.chats === 'shared',
+    async prompt(refs, { continued, mcp }) {
+      const found = (await Promise.all(refs.map(threadOf))).filter((entry) => entry !== undefined);
+      if (found.length === 0) return undefined;
       const index = await options.stories().catch((): StoryIndex => ({}));
       const lookup = (storyId: string): StoryIndex[string] | undefined =>
         Object.hasOwn(index, storyId) ? index[storyId] : undefined;
-      const thread = summarizeThread(found.thread, found.collection, lookup, store.threadMatch);
-      return threadPrompt({ thread: { ...thread }, continued, mcp: mcp ? { name: COLAB_MCP_NAME } : undefined });
+      const threads = found.map(({ thread, collection }) => ({
+        ...summarizeThread(thread, collection, lookup, store.threadMatch),
+      }));
+      const server = mcp ? { name: COLAB_MCP_NAME } : undefined;
+      // Threads sent together are given together, also when all but one have since gone.
+      return refs.length > 1
+        ? threadsPrompt({ threads, mcp: server })
+        : threadPrompt({ thread: threads[0]!, continued, mcp: server });
     },
     /** The same check the end-of-turn hook makes for agents the user runs themself. */
     async followUp() {
@@ -102,7 +119,7 @@ export function createAgentService(options: AgentServiceOptions): AgentService {
       return { text: describeUncommented(changes), note: 'Asked it to comment on the stories it changed' };
     },
     /** A thread must not end in silence: when the agent did not answer in it, its last words go there. */
-    async finished(run, { message }) {
+    async finished(run, { message, shared }) {
       const found = await threadOf(run);
       if (!found) return;
       const since = run.startedAt ?? run.createdAt;
@@ -111,13 +128,14 @@ export function createAgentService(options: AgentServiceOptions): AgentService {
       await store.addReply({
         collectionId: run.collectionId,
         threadId: run.threadId,
-        reply: { author: 'agent', body: (message || NO_REPLY).slice(0, MAX_MESSAGE_LENGTH) },
+        reply: { author: 'agent', body: (shared ? NO_REPLY_SHARED : message || NO_REPLY).slice(0, MAX_MESSAGE_LENGTH) },
       });
     },
   });
 
   const state = (): AgentRunsState => ({
     enabled: true,
+    together: options.chats === 'shared',
     agents: catalog.agents().map(({ id, name }) => ({ id, name })),
     runs: runner.runs(),
   });

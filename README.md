@@ -678,7 +678,15 @@ The first entry is the default. The registry is read when the dev server starts 
 - When the agent asks before it acts, the thread shows what it wants to do with the agent's own choices. These threads count under **Waiting on me**. CoLab's own tools, such as replying in the thread, are allowed without asking.
 - If the agent can't be started or stops with an error, the thread says why and offers **Try again**.
 
-The agent gets one session per thread and works on one thread at a time; the rest wait in a queue. A thread you send again continues its session, so the agent remembers what it did there. If the agent ends its turn without replying in the thread, the dev server posts its answer as the reply. If it changed a story in a collection without commenting on it, it is asked once to do so, like [the hook](#have-the-agent-comment-on-its-changes) does. Runs live in the dev server: they carry on when you close the page, and end when Storybook stops.
+**One chat per thread, or one for all.** By default each thread has its own chat (one agent session) and the agent works on one thread at a time; the rest wait in a queue. A thread can be stopped or tried again on its own, and its chat is about that thread only. To have threads sent together reach the agent in one chat, set `agentChats`:
+
+```ts
+options: { agents: ['claude-acp'], agentChats: 'shared' },
+```
+
+With `'shared'`, **Send N to …** gives the agent all N threads in one turn, so it reads them together and can make one change that answers several; it is still asked to reply in each. They then move together: they show the same state, **Stop** on one stops the chat for all, and an error fails all that were in it. **Ask agent** on a single thread is the same in both modes.
+
+A thread you send again continues the chat it was last in, so the agent remembers what it did there. If the agent ends its turn without replying in the thread, the dev server posts its answer as the reply; in a shared chat, where the last words answer no thread in particular, it posts a note that points to the chat instead. If it changed a story in a collection without commenting on it, it is asked once to do so, like [the hook](#have-the-agent-comment-on-its-changes) does. Runs live in the dev server: they carry on when you close the page, and end when Storybook stops.
 
 **What the agent may do** is its session mode. Without `mode`, an agent starts in its own default, which for some agents comes from your own settings for it. `claude-acp` from the registry starts in `acceptEdits`: it edits files without asking and asks before anything else, such as running a command. Set `mode` to change that, for example `{ registry: 'claude-acp', mode: 'default' }` to be asked about edits too.
 

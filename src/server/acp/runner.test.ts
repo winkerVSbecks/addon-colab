@@ -40,7 +40,8 @@ function setup(script: FakeAgentScript = {}, options: Partial<AgentRunnerOptions
     connect: fake.connect,
     cwd: '/project',
     mcpServers: MCP,
-    prompt: async ({ threadId }, { continued }) => `${continued ? 'again' : 'first'}:${threadId}`,
+    prompt: async (threads, { continued }) =>
+      `${continued ? 'again' : 'first'}:${threads.map((t) => t.threadId).join('+')}`,
     ...options,
   });
   runner.subscribe((runs) => seen.push(runs));
@@ -53,6 +54,10 @@ function setup(script: FakeAgentScript = {}, options: Partial<AgentRunnerOptions
       expect(runs.every((run) => ['done', 'stopped', 'failed'].includes(run.state))).toBe(true);
     });
   return { fake, runner, seen, stateOf, settled };
+}
+
+function chatOf(runner: AgentRunner, threadId: string): string {
+  return runner.runs().find((run) => run.threadId === threadId)?.chatId ?? 'no-chat';
 }
 
 function gate(): Gate {
@@ -183,6 +188,7 @@ describe('what the agent reports', () => {
     await settled();
     expect(finished).toHaveBeenCalledWith(expect.objectContaining({ threadId: 't1', state: 'done' }), {
       message: 'Made the corners 4px.',
+      shared: false,
     });
     expect(runner.runs()[0]!.activity).toBeUndefined();
   });
@@ -251,7 +257,7 @@ describe('follow-up', () => {
         },
       ]
     `);
-    expect(finished).toHaveBeenCalledWith(expect.anything(), { message: 're:first:t1' });
+    expect(finished).toHaveBeenCalledWith(expect.anything(), { message: 're:first:t1', shared: false });
   });
 });
 
@@ -266,8 +272,123 @@ describe('follow-up failures', () => {
     await runner.send({ collectionId: 'review', threadIds: ['t1'] });
     await settled();
     expect(runner.runs()[0]!.state).toBe('done');
-    expect(finished).toHaveBeenCalledWith(expect.anything(), { message: 'Done.' });
+    expect(finished).toHaveBeenCalledWith(expect.anything(), { message: 'Done.', shared: false });
     vi.restoreAllMocks();
+  });
+});
+
+describe('threads sent together', () => {
+  it('go to the agent in one turn of one chat, and change state together', async () => {
+    const finished = vi.fn();
+    const { runner, fake, seen, settled } = setup(
+      {
+        async onPrompt(turn) {
+          await turn.tool('Edit src/Button.tsx');
+          await turn.say('Both done.');
+        },
+      },
+      { finished, together: true },
+    );
+    const runs = await runner.send({ collectionId: 'review', threadIds: ['t1', 't2'] });
+    expect(runs[0]!.chatId).toBe(runs[1]!.chatId);
+    await settled();
+
+    expect(fake.calls.prompts).toEqual([{ sessionId: 'session-1', text: 'first:t1+t2' }]);
+    expect(runner.runs().map((run) => run.state)).toEqual(['done', 'done']);
+    // Never one working while the other waits.
+    expect(seen.some((all) => all.length === 2 && all[0]!.state !== all[1]!.state)).toBe(false);
+    expect(finished).toHaveBeenCalledTimes(2);
+    const lines = (threadId: string): string[] =>
+      runner.transcript(chatOf(runner, threadId)).map((e) => `${e.kind}: ${e.text}`);
+    expect(lines('t1')).toMatchInlineSnapshot(`
+      [
+        "sent: Sent 2 threads to Fake",
+        "tool: Edit src/Button.tsx",
+        "message: Both done.",
+        "end: Finished",
+      ]
+    `);
+    expect(lines('t2')).toEqual(lines('t1'));
+  });
+
+  it('keeps a chat of its own for each thread without it', async () => {
+    const { runner, fake, settled } = setup();
+    const runs = await runner.send({ collectionId: 'review', threadIds: ['t1', 't2'] });
+    expect(runs[0]!.chatId).not.toBe(runs[1]!.chatId);
+    await settled();
+    expect(fake.calls.prompts.map((prompt) => prompt.text)).toEqual(['first:t1', 'first:t2']);
+  });
+
+  it('continues the shared chat when one of its threads is sent again alone', async () => {
+    const { runner, fake, settled } = setup({}, { together: true });
+    const [first] = await runner.send({ collectionId: 'review', threadIds: ['t1', 't2'] });
+    await settled();
+    const [again] = await runner.send({ collectionId: 'review', threadIds: ['t1'] });
+    await settled();
+    expect(again!.chatId).toBe(first!.chatId);
+    expect(fake.calls.prompts).toMatchInlineSnapshot(`
+      [
+        {
+          "sessionId": "session-1",
+          "text": "first:t1+t2",
+        },
+        {
+          "sessionId": "session-1",
+          "text": "again:t1",
+        },
+      ]
+    `);
+  });
+
+  it('takes one thread out of a chat that has not started, and stops a started chat whole', async () => {
+    const { runner, fake, settled } = setup(
+      {
+        async onPrompt(turn) {
+          await turn.cancelled;
+          return 'cancelled' as const;
+        },
+      },
+      { together: true },
+    );
+    await runner.send({ collectionId: 'review', threadIds: ['busy'] });
+    const [a, b, c] = await runner.send({ collectionId: 'review', threadIds: ['t1', 't2', 't3'] });
+    expect(runner.stop(a!.id)).toBe(true);
+    const stateOf = (id: string): AgentRun['state'] => runner.runs().find((run) => run.id === id)!.state;
+    expect([stateOf(a!.id), stateOf(b!.id), stateOf(c!.id)]).toEqual(['stopped', 'queued', 'queued']);
+
+    runner.stop(runner.runs().find((run) => run.threadId === 'busy')!.id);
+    await vi.waitFor(() => expect(stateOf(b!.id)).toBe('working'));
+    expect(stateOf(c!.id)).toBe('working');
+    expect(runner.stop(c!.id)).toBe(true);
+    await settled();
+    expect([stateOf(b!.id), stateOf(c!.id)]).toEqual(['stopped', 'stopped']);
+
+    // The thread taken out never was in the others' chat: no transcript of theirs, and a chat of its own.
+    expect(runner.transcript(chatOf(runner, 't1'))).toEqual([]);
+    await runner.send({ collectionId: 'review', threadIds: ['t1'] });
+    await vi.waitFor(() => expect(fake.calls.prompts.at(-1)!.text).toBe('first:t1'));
+    runner.stopAll();
+    await settled();
+  });
+
+  it('counts steps for the chat, so every thread in it sees it grow', async () => {
+    const { runner, settled } = setup({ onPrompt: (turn) => turn.say('ok') }, { together: true });
+    await runner.send({ collectionId: 'review', threadIds: ['t1', 't2'] });
+    await settled();
+    expect(runner.runs().map((run) => run.steps)).toEqual([3, 3]);
+    await runner.send({ collectionId: 'review', threadIds: ['t1'] });
+    await settled();
+    expect(runner.runs().map((run) => run.steps)).toEqual([6, 6]);
+  });
+
+  it('forgets a chat once none of its threads is in it', async () => {
+    const { runner, settled } = setup({ onPrompt: (turn) => turn.say('ok') }, { together: true });
+    await runner.send({ collectionId: 'review', threadIds: ['t1', 't2'] });
+    await settled();
+    await runner.send({ collectionId: 'review', threadIds: ['t1', 't2'] });
+    await settled();
+    // A new chat: the first one's entries are gone with it.
+    expect(runner.runs().map((run) => run.steps)).toEqual([3, 3]);
   });
 });
 
@@ -286,8 +407,7 @@ describe('transcript', () => {
     runner.answerPermission(run!.id, runner.runs()[0]!.permission!.requestId, 'allow');
     await settled();
 
-    const lines = (): string[] =>
-      runner.transcript({ collectionId: 'review', threadId: 't1' }).map((e) => `${e.kind}: ${e.text}`);
+    const lines = (): string[] => runner.transcript(chatOf(runner, 't1')).map((e) => `${e.kind}: ${e.text}`);
     expect(lines()).toMatchInlineSnapshot(`
       [
         "sent: Sent the thread to Fake",
@@ -300,7 +420,7 @@ describe('transcript', () => {
       ]
     `);
     expect(runner.runs()[0]!.steps).toBe(7);
-    expect(runner.transcript({ collectionId: 'review', threadId: 'other' })).toEqual([]);
+    expect(runner.transcript(chatOf(runner, 'other'))).toEqual([]);
 
     // The same thread again: its chat goes on.
     const [again] = await runner.send({ collectionId: 'review', threadIds: ['t1'] });
@@ -323,7 +443,7 @@ describe('transcript', () => {
     const { runner, settled } = setup({ onPrompt: () => 'refusal' as const });
     await runner.send({ collectionId: 'review', threadIds: ['t1'] });
     await settled();
-    expect(runner.transcript({ collectionId: 'review', threadId: 't1' }).at(-1)).toMatchObject({
+    expect(runner.transcript(chatOf(runner, 't1')).at(-1)).toMatchObject({
       kind: 'end',
       text: 'Failed: The agent declined to continue.',
     });
@@ -553,7 +673,7 @@ describe('failures', () => {
   it('fails a run whose thread is gone and carries on with the next', async () => {
     const { runner, stateOf, settled } = setup(
       {},
-      { prompt: async ({ threadId }) => (threadId === 'gone' ? undefined : `first:${threadId}`) },
+      { prompt: async ([thread]) => (thread!.threadId === 'gone' ? undefined : `first:${thread!.threadId}`) },
     );
     await runner.send({ collectionId: 'review', threadIds: ['gone', 't2'] });
     await settled();
@@ -642,6 +762,9 @@ describe('agents without HTTP MCP', () => {
     await runner.send({ collectionId: 'review', threadIds: ['t1'] });
     await settled();
     expect(fake.calls.newSessions[0]!.mcpServers).toEqual([]);
-    expect(prompt).toHaveBeenCalledWith(expect.objectContaining({ threadId: 't1' }), { continued: false, mcp: false });
+    expect(prompt).toHaveBeenCalledWith([expect.objectContaining({ threadId: 't1' })], {
+      continued: false,
+      mcp: false,
+    });
   });
 });

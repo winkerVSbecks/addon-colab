@@ -46,10 +46,11 @@ export interface AgentRunnerOptions {
   /** MCP servers every session gets, when the agent accepts servers by URL. */
   mcpServers?: readonly HttpMcpServer[];
   /**
-   * The text of a thread's turn, or `undefined` when the thread is gone. `continued`: its session
-   * already had a turn. `mcp`: the session was given `mcpServers`.
+   * The text of a turn on these threads (one, or several sent together), or `undefined` when none of
+   * them exists any more. `continued`: the session already had a turn. `mcp`: the session was given
+   * `mcpServers`.
    */
-  prompt(thread: ThreadRef, context: { continued: boolean; mcp: boolean }): Promise<string | undefined>;
+  prompt(threads: readonly ThreadRef[], context: { continued: boolean; mcp: boolean }): Promise<string | undefined>;
   /**
    * After a turn that ended normally: one more turn in the same session, at most once per run. `note` is
    * what the transcript says was asked. Its failure is logged, not the run's.
@@ -57,9 +58,11 @@ export interface AgentRunnerOptions {
   followUp?(run: AgentRun): Promise<FollowUp | undefined>;
   /**
    * After a run ended `done`. `message` is the agent's answer: what it last said in the turn it was sent.
-   * Its failure is logged, not the run's.
+   * `shared`: the turn was for several threads. Its failure is logged, not the run's.
    */
-  finished?(run: AgentRun, result: { message: string }): Promise<void> | void;
+  finished?(run: AgentRun, result: { message: string; shared: boolean }): Promise<void> | void;
+  /** Threads sent in one call share one chat, instead of each having its own. */
+  together?: boolean;
   /** Milliseconds without a run after which agent processes are ended. Default 15 minutes; 0 keeps them. */
   idleClose?: number;
   /** Milliseconds a stopped turn gets to end before the agent's process is ended. Default 5000. */
@@ -94,8 +97,8 @@ export interface AgentRunner {
   answerPermission(runId: string, requestId: string, optionId: string | null): boolean;
   /** The latest run of every thread that has had one, oldest first. */
   runs(): AgentRun[];
-  /** Everything that happened in a thread's chat, over all its runs, oldest first. */
-  transcript(thread: ThreadRef): TranscriptEntry[];
+  /** Everything that happened in a chat, over all its runs, oldest first. */
+  transcript(chatId: string): TranscriptEntry[];
   /** Calls `listener` with `runs()` after every change. Returns an unsubscribe function. */
   subscribe(listener: (runs: AgentRun[]) => void): () => void;
   /** Stops everything and ends every agent process. */
@@ -110,8 +113,13 @@ interface Session {
   turns: number;
 }
 
-interface Turn {
-  run: AgentRun;
+/** What the agent does in one turn: one thread, or several sent together. */
+interface Job {
+  chatId: string;
+  runs: AgentRun[];
+}
+
+interface Turn extends Job {
   link?: AgentLink;
   sessionId?: string;
   /** What the agent said since its last tool call. */
@@ -132,7 +140,7 @@ export function createAgentRunner(options: AgentRunnerOptions): AgentRunner {
   const mcpServers = options.mcpServers ?? [];
   /** The latest run of each thread, by `threadKey`. */
   const latest = new Map<string, AgentRun>();
-  const queue: AgentRun[] = [];
+  const queue: Job[] = [];
   const sessions = new Map<string, Session>();
   const links = new Map<string, Promise<AgentLink>>();
   const open = new Set<AgentLink>();
@@ -144,8 +152,7 @@ export function createAgentRunner(options: AgentRunnerOptions): AgentRunner {
   let current: Turn | undefined;
   let closed = false;
 
-  /** How many transcript entries each thread's chat has had, by `threadKey`. */
-  const steps = new Map<string, number>();
+  const chatSteps = new Map<string, number>();
   const stopGrace = options.stopGrace ?? DEFAULT_STOP_GRACE;
 
   const snapshot = (): AgentRun[] =>
@@ -153,7 +160,7 @@ export function createAgentRunner(options: AgentRunnerOptions): AgentRunner {
       .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
       .map((run) => ({
         ...run,
-        ...(steps.has(threadKey(run)) ? { steps: steps.get(threadKey(run)) } : {}),
+        ...(chatSteps.has(run.chatId) ? { steps: chatSteps.get(run.chatId) } : {}),
         ...(run.permission ? { permission: { ...run.permission } } : {}),
       }));
 
@@ -168,31 +175,37 @@ export function createAgentRunner(options: AgentRunnerOptions): AgentRunner {
     }
   };
 
-  /** Adds to the transcript of the run's thread. The caller publishes. */
-  const record = (run: AgentRun, kind: TranscriptEntry['kind'], text: string): void => {
-    const key = threadKey(run);
+  /** Adds to the transcript of the runs' chat. The caller publishes. */
+  const record = (runs: readonly AgentRun[], kind: TranscriptEntry['kind'], text: string): void => {
+    const key = runs[0]!.chatId;
     const entries = transcripts.get(key) ?? [];
     transcripts.set(key, entries);
     entries.push({ at: now().toISOString(), kind, text: text.slice(0, MAX_ENTRY_TEXT) });
     if (entries.length > MAX_ENTRIES) entries.splice(0, entries.length - MAX_ENTRIES);
-    steps.set(key, (steps.get(key) ?? 0) + 1);
+    chatSteps.set(key, (chatSteps.get(key) ?? 0) + 1);
   };
 
-  const change = (run: AgentRun, patch: Partial<AgentRun>): void => {
-    Object.assign(run, patch);
-    if (!isActiveRun(run)) {
-      if (!run.endedAt) record(run, 'end', run.state === 'failed' ? `Failed: ${run.error}` : END_NOTES[run.state]!);
+  /** Changes runs that share a turn, all the same way. */
+  const changeAll = (runs: readonly AgentRun[], patch: Partial<AgentRun>): void => {
+    let ended: AgentRun | undefined;
+    for (const run of runs) {
+      Object.assign(run, patch);
+      if (isActiveRun(run)) continue;
+      // A run stopped while still queued never was in the chat.
+      if (!run.endedAt && run.startedAt) ended = run;
       run.endedAt ??= now().toISOString();
       delete run.permission;
       delete run.activity;
     }
+    if (ended) record(runs, 'end', ended.state === 'failed' ? `Failed: ${ended.error}` : END_NOTES[ended.state]!);
     publish();
   };
+  const change = (run: AgentRun, patch: Partial<AgentRun>): void => changeAll([run], patch);
 
   /** Shows the request to answer, or goes back to working when there is none. */
-  const showAsk = (run: AgentRun, ask: PermissionAsk | undefined): void => {
-    if (!isActiveRun(run)) return;
-    change(run, ask ? { state: 'needs_permission', permission: ask } : { state: 'working', permission: undefined });
+  const showAsk = (runs: readonly AgentRun[], ask: PermissionAsk | undefined): void => {
+    if (!isActiveRun(runs[0]!)) return;
+    changeAll(runs, ask ? { state: 'needs_permission', permission: ask } : { state: 'working', permission: undefined });
   };
 
   const handlers: AgentLinkHandlers = {
@@ -201,21 +214,21 @@ export function createAgentRunner(options: AgentRunnerOptions): AgentRunner {
       if (!turn || turn.sessionId !== sessionId) return;
       if (update.type === 'message') {
         // Chunks of one message make one entry; a page that shows it reads it again while the run works.
-        const last = transcripts.get(threadKey(turn.run))?.at(-1);
+        const last = transcripts.get(turn.chatId)?.at(-1);
         if (turn.message && last?.kind === 'message') {
           last.text = (last.text + update.text).slice(0, MAX_ENTRY_TEXT);
         } else if (update.text.trim()) {
-          record(turn.run, 'message', update.text);
+          record(turn.runs, 'message', update.text);
           publish();
         }
         turn.message += update.text;
         return;
       }
       turn.message = '';
-      if (!isActiveRun(turn.run)) return;
+      if (!isActiveRun(turn.runs[0]!)) return;
       const title = update.title.slice(0, MAX_TITLE);
-      record(turn.run, 'tool', title);
-      change(turn.run, { activity: title });
+      record(turn.runs, 'tool', title);
+      changeAll(turn.runs, { activity: title });
     },
     onPermission(sessionId, asked) {
       const turn = current;
@@ -223,7 +236,7 @@ export function createAgentRunner(options: AgentRunnerOptions): AgentRunner {
       const allowed = turn.link && allowedWithoutAsking(asked, turn.link, mcpServers);
       if (allowed) return Promise.resolve(allowed);
       const ask = toPermissionAsk(asked);
-      record(turn.run, 'permission', `Asked to: ${ask.title}`);
+      record(turn.runs, 'permission', `Asked to: ${ask.title}`);
       const answer = turn.asks.ask(ask);
       // A request behind another changes nothing shown, but the transcript grew.
       publish();
@@ -253,9 +266,8 @@ export function createAgentRunner(options: AgentRunnerOptions): AgentRunner {
     return link;
   };
 
-  /** The thread's session on this link: the one it has, the same one resumed after a restart, or a new one. */
-  const sessionFor = async (run: AgentRun, agent: AgentCommand, link: AgentLink): Promise<Session> => {
-    const key = threadKey(run);
+  /** The chat's session on this link: the one it has, the same one resumed after a restart, or a new one. */
+  const sessionFor = async ({ chatId: key, runs }: Job, agent: AgentCommand, link: AgentLink): Promise<Session> => {
     const known = sessions.get(key);
     if (known?.agentId === agent.id && known.link === link) return known;
 
@@ -279,59 +291,67 @@ export function createAgentRunner(options: AgentRunnerOptions): AgentRunner {
     }
     const session: Session = { agentId: agent.id, sessionId: info.sessionId, link, turns };
     sessions.set(key, session);
-    if (mode) change(run, { mode });
+    if (mode) changeAll(runs, { mode });
     return session;
   };
 
   const execute = async (turn: Turn): Promise<void> => {
-    const { run } = turn;
-    change(run, { state: 'starting', startedAt: now().toISOString() });
+    const { runs } = turn;
+    const first = runs[0]!;
+    changeAll(runs, { state: 'starting', startedAt: now().toISOString() });
 
-    const agent = await options.resolveAgent(run.agentId);
-    if (!agent) return change(run, { state: 'failed', error: `There is no agent "${run.agentId}".` });
+    const agent = await options.resolveAgent(first.agentId);
+    if (!agent) return changeAll(runs, { state: 'failed', error: `There is no agent "${first.agentId}".` });
     const link = (turn.link = await wait(turn, linkFor(agent)));
-    const session = await wait(turn, sessionFor(run, agent, link));
+    const session = await wait(turn, sessionFor(turn, agent, link));
     turn.sessionId = session.sessionId;
 
     const mcp = link.features.httpMcp && mcpServers.length > 0;
-    const text = await wait(turn, options.prompt(run, { continued: session.turns > 0, mcp }));
-    if (text === undefined) return change(run, { state: 'failed', error: 'The thread no longer exists.' });
+    const text = await wait(turn, options.prompt(runs, { continued: session.turns > 0, mcp }));
+    if (text === undefined) {
+      const error = runs.length > 1 ? 'The threads no longer exist.' : 'The thread no longer exists.';
+      return changeAll(runs, { state: 'failed', error });
+    }
 
-    record(run, 'sent', `Sent the thread to ${agent.name}${session.turns > 0 ? ' again' : ''}`);
-    change(run, { state: 'working' });
+    const what = runs.length > 1 ? `${runs.length} threads` : 'the thread';
+    record(runs, 'sent', `Sent ${what} to ${agent.name}${session.turns > 0 && runs.length === 1 ? ' again' : ''}`);
+    changeAll(runs, { state: 'working' });
     session.turns += 1;
     let end = await wait(turn, link.prompt(session.sessionId, text));
     const answer = turn.message.trim();
     if (end === 'end_turn' && !turn.stopping && options.followUp) {
-      const more = await options.followUp({ ...run }).catch((error: unknown) => {
+      const more = await options.followUp({ ...first }).catch((error: unknown) => {
         console.error('[addon-colab] could not prepare the follow-up for the agent', error);
         return undefined;
       });
       if (more !== undefined && !turn.stopping) {
         turn.message = '';
-        record(run, 'sent', more.note);
+        record(runs, 'sent', more.note);
         publish();
         end = await wait(turn, link.prompt(session.sessionId, more.text));
       }
     }
 
-    if (end === 'cancelled' || turn.stopping) return change(run, { state: 'stopped' });
+    if (end === 'cancelled' || turn.stopping) return changeAll(runs, { state: 'stopped' });
     if (end !== 'end_turn') {
-      return change(run, { state: 'failed', error: END_ERRORS[end] ?? `The agent stopped: ${end}.` });
+      return changeAll(runs, { state: 'failed', error: END_ERRORS[end] ?? `The agent stopped: ${end}.` });
     }
-    change(run, { state: 'done' });
-    try {
-      await options.finished?.({ ...run }, { message: answer || turn.message.trim() });
-    } catch (error) {
-      console.error('[addon-colab] could not finish the agent run', error);
+    changeAll(runs, { state: 'done' });
+    const result = { message: answer || turn.message.trim(), shared: runs.length > 1 };
+    for (const run of runs) {
+      try {
+        await options.finished?.({ ...run }, result);
+      } catch (error) {
+        console.error('[addon-colab] could not finish the agent run', error);
+      }
     }
   };
 
   const pump = async (): Promise<void> => {
     if (current || closed) return;
     clearTimeout(idle);
-    const run = queue.shift();
-    if (!run) {
+    const job = queue.shift();
+    if (!job) {
       // An agent nobody uses should not stay running; its chats resume or start again when next sent.
       if (idleClose > 0) idle = setTimeout(() => open.forEach((link) => link.close()), idleClose).unref();
       return;
@@ -340,18 +360,21 @@ export function createAgentRunner(options: AgentRunnerOptions): AgentRunner {
     const halted = new Promise<never>((_resolve, reject) => (halt = () => reject(STOPPED)));
     halted.catch(() => {});
     const asks = createPermissionQueue({
-      shown: (ask) => showAsk(run, ask),
+      shown: (ask) => showAsk(job.runs, ask),
       settled(ask, optionId) {
         const chosen = ask.options.find((option) => option.optionId === optionId)?.name;
-        record(run, 'permission', chosen ? `You answered: ${chosen}` : 'Not answered');
+        record(job.runs, 'permission', chosen ? `You answered: ${chosen}` : 'Not answered');
       },
     });
-    const turn: Turn = (current = { run, message: '', stopping: false, asks, halted, halt });
+    const turn: Turn = (current = { ...job, message: '', stopping: false, asks, halted, halt });
     try {
       await execute(turn);
     } catch (error) {
-      if (isActiveRun(run)) {
-        change(run, turn.stopping ? { state: 'stopped' } : { state: 'failed', error: describeAgentError(error) });
+      if (isActiveRun(job.runs[0]!)) {
+        changeAll(
+          job.runs,
+          turn.stopping ? { state: 'stopped' } : { state: 'failed', error: describeAgentError(error) },
+        );
       }
     } finally {
       clearTimeout(turn.grace);
@@ -366,7 +389,7 @@ export function createAgentRunner(options: AgentRunnerOptions): AgentRunner {
     turn.stopping = true;
     turn.asks.refuseAll();
     const { link, sessionId } = turn;
-    if (!link || !sessionId || turn.run.state === 'starting') return turn.halt();
+    if (!link || !sessionId || turn.runs[0]!.state === 'starting') return turn.halt();
     link.cancel(sessionId).catch(() => {});
     // An agent that does not end its turn when asked would block every later run.
     turn.grace = setTimeout(() => {
@@ -375,14 +398,27 @@ export function createAgentRunner(options: AgentRunnerOptions): AgentRunner {
     }, stopGrace);
   };
 
+  /** Forgets chats no thread is in any more. */
+  const prune = (): void => {
+    const used = new Set([...latest.values()].map((run) => run.chatId));
+    for (const chats of [sessions, transcripts, chatSteps]) {
+      for (const chatId of chats.keys()) if (!used.has(chatId)) chats.delete(chatId);
+    }
+  };
+
   const stop = (runId: string): boolean => {
-    const queued = queue.findIndex((run) => run.id === runId);
-    if (queued !== -1) {
-      const [run] = queue.splice(queued, 1);
-      change(run!, { state: 'stopped' });
+    for (const [index, job] of queue.entries()) {
+      const run = job.runs.find(({ id }) => id === runId);
+      if (!run) continue;
+      // Out of a chat that has not started, the others still go; it never was part of their chat.
+      if (job.runs.length > 1) run.chatId = randomUUID();
+      job.runs.splice(job.runs.indexOf(run), 1);
+      if (job.runs.length === 0) queue.splice(index, 1);
+      change(run, { state: 'stopped' });
       return true;
     }
-    if (current?.run.id !== runId || !isActiveRun(current.run)) return false;
+    // A chat that is going on stops as a whole: its threads share the turn.
+    if (!current?.runs.some((run) => run.id === runId && isActiveRun(run))) return false;
     stopTurn(current);
     return true;
   };
@@ -390,8 +426,10 @@ export function createAgentRunner(options: AgentRunnerOptions): AgentRunner {
   const stopAll = (collectionId?: string): void => {
     const ours = (run: AgentRun): boolean => collectionId === undefined || run.collectionId === collectionId;
     // Queued first: stopping the working turn would otherwise start the next one.
-    for (const run of queue.filter(ours)) stop(run.id);
-    if (current && ours(current.run) && isActiveRun(current.run)) stopTurn(current);
+    for (const job of [...queue]) {
+      for (const run of job.runs.filter(ours)) stop(run.id);
+    }
+    if (current && current.runs.some(ours) && isActiveRun(current.runs[0]!)) stopTurn(current);
   };
 
   return {
@@ -400,6 +438,13 @@ export function createAgentRunner(options: AgentRunnerOptions): AgentRunner {
       const agent = await options.resolveAgent(agentId);
       if (!agent) throw new Error(agentId ? `There is no agent "${agentId}".` : 'No agent is configured.');
       const sent: AgentRun[] = [];
+      const added: AgentRun[] = [];
+      const idle = [...new Set(threadIds)].filter((threadId) => {
+        const existing = latest.get(threadKey({ collectionId, threadId }));
+        return !existing || !isActiveRun(existing);
+      });
+      // Two or more new threads sent together share a new chat; a thread alone continues its own.
+      const shared = options.together && idle.length > 1 ? randomUUID() : undefined;
       for (const threadId of new Set(threadIds)) {
         const key = threadKey({ collectionId, threadId });
         const existing = latest.get(key);
@@ -412,22 +457,27 @@ export function createAgentRunner(options: AgentRunnerOptions): AgentRunner {
           collectionId,
           threadId,
           agentId: agent.id,
+          chatId: shared ?? existing?.chatId ?? randomUUID(),
           state: 'queued',
           createdAt: now().toISOString(),
         };
         latest.set(key, run);
-        queue.push(run);
+        added.push(run);
         sent.push({ ...run });
       }
+      if (shared) queue.push({ chatId: shared, runs: added });
+      else for (const run of added) queue.push({ chatId: run.chatId, runs: [run] });
+      prune();
       publish();
       void pump();
       return sent;
     },
     stop,
     stopAll,
-    transcript: (thread) => (transcripts.get(threadKey(thread)) ?? []).map((entry) => ({ ...entry })),
+    transcript: (chatId) => (transcripts.get(chatId) ?? []).map((entry) => ({ ...entry })),
     answerPermission(runId, requestId, optionId) {
-      return current?.run.id === runId && current.asks.answer(requestId, optionId);
+      const turn = current;
+      return !!turn?.runs.some((run) => run.id === runId) && turn.asks.answer(requestId, optionId);
     },
     runs: snapshot,
     subscribe(listener) {

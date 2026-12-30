@@ -19,6 +19,8 @@ import { chooseAgent, useAgentChoice } from './agent-choice';
 export interface AgentRuns {
   /** This Storybook can run an agent. When `false`, threads show nothing about agents. */
   enabled: boolean;
+  /** Threads sent together share one chat with the agent. */
+  together: boolean;
   /** The agents to choose from. */
   choices: readonly AgentChoice[];
   /** The id of the agent new runs use: the one chosen at this browser, or the project's first. */
@@ -28,8 +30,8 @@ export interface AgentRuns {
   agentName(run?: AgentRun): string;
   /** This collection's chats: the latest run of every thread that has had one, oldest first. */
   runs: readonly AgentRun[];
-  /** A thread's chat with the agent so far. */
-  transcript(threadId: string): Promise<TranscriptEntry[]>;
+  /** A chat with the agent so far: `chatId` as its runs carry it. */
+  transcript(chatId: string): Promise<TranscriptEntry[]>;
   /** The thread's latest run, if it has had one. */
   runOf(threadId: string): AgentRun | undefined;
   /** What went wrong asking the dev server about this thread, to show in it. */
@@ -50,6 +52,7 @@ const SEND_ALL = '\u0000send';
 
 export const NO_AGENTS: AgentRuns = {
   enabled: false,
+  together: false,
   choices: [],
   chosen: undefined,
   choose: () => {},
@@ -118,13 +121,13 @@ export function useAgentRunsByCollection(channel: ChannelLike, active = true): (
           report(threadIds.map(key), error);
       return {
         enabled: true,
+        together: state.together === true,
         choices: state.agents,
         chosen,
         choose: chooseAgent,
         agentName: (run) => names.get(run ? run.agentId : (chosen ?? '')) ?? 'The agent',
         runs: own,
-        transcript: (threadId) =>
-          requestAgentRuns(channel, 'transcript', { collectionId, threadId }).then(({ entries }) => entries),
+        transcript: (chatId) => requestAgentRuns(channel, 'transcript', { chatId }).then(({ entries }) => entries),
         runOf: (threadId) => runs.get(threadId),
         errorOf: (threadId) => errors.get(key(threadId)),
         sendError: errors.get(key(SEND_ALL)),

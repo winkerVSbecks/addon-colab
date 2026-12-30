@@ -40,13 +40,13 @@ const RUNS = [
 ];
 
 const TRANSCRIPTS: Record<string, TranscriptEntry[]> = {
-  't-working': [
+  'chat-t-working': [
     { at: at(50), kind: 'sent', text: 'Sent the thread to Claude' },
     { at: at(45), kind: 'message', text: 'The label is set in Button.stories.ts. I will change it there.' },
     { at: at(40), kind: 'tool', text: 'Read src/stories/Button.stories.ts' },
     { at: at(30), kind: 'tool', text: 'Edit src/stories/Button.tsx' },
   ],
-  't-failed': [
+  'chat-t-failed': [
     { at: at(90), kind: 'sent', text: 'Sent the thread to Claude' },
     { at: at(89), kind: 'end', text: 'Failed: The agent needs you to sign in.' },
   ],
@@ -54,12 +54,13 @@ const TRANSCRIPTS: Record<string, TranscriptEntry[]> = {
 
 const AGENTS = {
   enabled: true,
+  together: false,
   choices: [{ id: 'claude', name: 'Claude' }],
   chosen: 'claude',
   choose: fn(),
   agentName: () => 'Claude',
   runs: RUNS,
-  transcript: async (threadId: string) => TRANSCRIPTS[threadId] ?? [],
+  transcript: async (chatId: string) => TRANSCRIPTS[chatId] ?? [],
   runOf: (threadId: string) => RUNS.find((entry) => entry.threadId === threadId),
   errorOf: () => undefined,
   sendError: undefined,
@@ -79,6 +80,10 @@ const SEVERAL = {
     { id: 'gemini', name: 'Gemini CLI' },
   ],
 };
+
+const TOGETHER = ['t-idle', 't-queued', 't-working'].map((threadId) =>
+  run(threadId, { chatId: 'chat-shared', state: 'working', activity: 'Edit src/stories/Button.tsx' }),
+);
 
 const Frame = styled.div({ position: 'absolute', inset: 0, display: 'flex', justifyContent: 'center' });
 
@@ -235,6 +240,27 @@ export const PickAgent: Story = {
   },
 };
 
+/** Threads sent together (`agentChats: 'shared'`): one chat, which names each of its threads. */
+export const SharedChat: Story = {
+  args: {
+    agents: {
+      ...AGENTS,
+      together: true,
+      runs: TOGETHER,
+      runOf: (threadId: string) => TOGETHER.find((entry) => entry.threadId === threadId),
+      transcript: async () => TRANSCRIPTS['chat-t-working']!,
+    },
+  },
+  play: async ({ canvasElement, args }) => {
+    const sidebar = light(canvasElement);
+    await userEvent.click(sidebar.getByRole('button', { name: 'Agent chats: 1' }));
+    const chats = within(sidebar.getByRole('list', { name: 'Agent chats' }));
+    await expect(chats.getByText(/^3 threads:/)).toBeVisible();
+    await userEvent.click(chats.getByRole('button', { name: 'Open “Use the dark theme here.”' }));
+    await expect(args.onJump).toHaveBeenCalledWith('t-queued');
+  },
+};
+
 function ago(minutes: number): string {
   return new Date(Date.now() - minutes * 60_000).toISOString();
 }
@@ -258,6 +284,7 @@ function thread(id: string, body: string, minutes: number): Thread {
 function run(threadId: string, patch: Partial<AgentRun>): AgentRun {
   return {
     id: `run-${threadId}`,
+    chatId: `chat-${threadId}`,
     collectionId: 'review',
     threadId,
     agentId: 'claude',
