@@ -455,6 +455,15 @@ describe('remove_story, set_story_note, reorder_stories, update_collection', () 
     expect(text).toMatch(/^NOT_FOUND: .*item-nope/);
   });
 
+  it('gives agents the name a story has on the canvas, with the story and its threads', async () => {
+    await store.setItemName({ collectionId: 'design-review', itemId: 'item-button01', name: 'Primary action' });
+    const { stories } = await callJson('get_collection', { collectionId: 'design-review' });
+    const names = stories.map((story: { canvasName?: string }) => story.canvasName);
+    expect(names).toEqual([undefined, 'Primary action', undefined]);
+    const { threads } = await callJson('list_threads', { collectionId: 'design-review' });
+    expect(threads[2].location).toMatchObject({ itemId: 'item-button01', canvasName: 'Primary action' });
+  });
+
   it('sets and removes a note', async () => {
     const noted = await callJson('set_story_note', {
       collectionId: 'design-review',

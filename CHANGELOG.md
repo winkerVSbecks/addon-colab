@@ -4,6 +4,14 @@ All notable changes to `storybook-addon-colab` are recorded here. The format fol
 
 ## [Unreleased]
 
+### Added
+
+- **Rename a story on the canvas.** **… → Rename** in a story's header gives that copy its own name, without changing it in Storybook. Comments use the name too, and agents see it as `canvasName`. ([#125](https://github.com/winkerVSbecks/addon-colab/pull/125))
+
+### Changed
+
+- **Open and remove a story from its … menu.** They replace the buttons in the story's header. ([#125](https://github.com/winkerVSbecks/addon-colab/pull/125))
+
 ### Fixed
 
 - **The send button in a reply box is round again.** The text box squeezed it, so its circle was drawn as an oval.

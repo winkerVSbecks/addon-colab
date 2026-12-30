@@ -17,6 +17,7 @@ import { Button, PopoverProvider } from 'storybook/internal/components';
 import { EditIcon, EllipsisIcon, TrashIcon, ShareAltIcon, PlayIcon } from '@storybook/icons';
 import { styled } from 'storybook/theming/emotion';
 
+import { MAX_ITEM_NAME_LENGTH } from '../../collection-file';
 import { MenuOnlyTrigger, MenuOption, MenuPanel, menuIndexForKey } from '../collection/menu-parts';
 import type { FrameStatus } from './frame-status';
 import { PauseIcon } from './PauseIcon';
@@ -462,6 +463,7 @@ export function StoryFrameView({
           <NameInput
             aria-label="Story name on canvas"
             defaultValue={title}
+            maxLength={MAX_ITEM_NAME_LENGTH}
             autoFocus
             onFocus={(event) => event.currentTarget.select()}
             onPointerDown={(event) => event.stopPropagation()}

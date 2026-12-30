@@ -485,6 +485,7 @@ describe('story items', () => {
     const renamed = await store.setItemName({ ...args, name: '  Hero  ' });
     expect(renamed.collection.items).toEqual([{ ...a, name: 'Hero' }, b]);
     expect((await store.setItemName({ ...args, name: ' ' })).item).toEqual(a);
+    await expect(store.setItemName({ ...args, name: 'x'.repeat(201) })).rejects.toThrow();
   });
 
   it('sets and removes a note', async () => {
