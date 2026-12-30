@@ -40,6 +40,7 @@ import {
   INBOX_COLLECTION_ID,
   INBOX_COLLECTION_NAME,
   isCollectionId,
+  itemNameSchema,
   itemNoteSchema,
   messageBodySchema,
   moveStoryItem,
@@ -58,6 +59,7 @@ import {
   setCollectionView,
   setCollectionViewport,
   clearStoryItemViewports,
+  setStoryItemName,
   setStoryItemNote,
   setStoryItemHeight,
   setStoryItemPositions,
@@ -824,6 +826,19 @@ export function createCollectionStore(options: CollectionStoreOptions): Collecti
         return { collection: next, result: null, unchanged };
       });
       return { collection: collection };
+    },
+
+    async setItemName({ collectionId, itemId, name }) {
+      assertItemId(itemId, 'itemId');
+      const input = parseInput(z.string().max(MAX_NOTE_INPUT).nullable(), name, 'name');
+      if (input !== null && input.trim()) parseInput(itemNameSchema, input, 'name');
+      const { collection, result } = await mutate(collectionId, (current) => {
+        const next = setStoryItemName(current, itemId, input);
+        const item = next.items.find((i) => i.id === itemId)!;
+        const before = current.items.find((i) => i.id === itemId)!;
+        return { collection: next, result: item, unchanged: before.name === item.name };
+      });
+      return { collection, item: result };
     },
 
     async setItemNote({ collectionId, itemId, note }) {

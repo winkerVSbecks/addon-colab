@@ -1,10 +1,10 @@
 /**
  * How a story frame looks, without any loading logic: a header (the story's title; a Live/Pause
- * action; a remove button), the item's note, and a body of a given size that holds the story's iframe
+ * action; an actions menu), the item's note, and a body of a given size that holds the story's iframe
  * or a message. `StoryFrame` drives it; stories render it directly to show every state.
  *
  * The title opens the story in Storybook on a click. With `onSelect` (the canvas) a click on the title
- * selects the frame instead, and a double click or the header's Open button opens the story.
+ * selects the frame instead, and a double click or the header's Open story action opens the story.
  *
  * With `controls="hover"` (the canvas) the header's controls are drawn only while the pointer is over
  * the frame, the frame is selected, focus is inside it, or one of its menus is open; they stay in the
@@ -13,10 +13,12 @@
  */
 import React, { type ReactNode } from 'react';
 
-import { Button } from 'storybook/internal/components';
-import { CloseIcon, ShareAltIcon, PlayIcon } from '@storybook/icons';
+import { Button, PopoverProvider } from 'storybook/internal/components';
+import { EditIcon, EllipsisIcon, TrashIcon, ShareAltIcon, PlayIcon } from '@storybook/icons';
 import { styled } from 'storybook/theming/emotion';
 
+import { MAX_ITEM_NAME_LENGTH } from '../../collection-file';
+import { MenuOnlyTrigger, MenuOption, MenuPanel, menuIndexForKey } from '../collection/menu-parts';
 import type { FrameStatus } from './frame-status';
 import { PauseIcon } from './PauseIcon';
 
@@ -38,12 +40,13 @@ interface StoryFrameViewProps {
   inspecting?: boolean;
   status: FrameStatus;
   onLiveChange?: (live: boolean) => void;
+  onRename?: (name: string | null) => void;
   onRemove?: () => void;
   onRetry?: () => void;
   onReloadLive?: () => void;
   /**
    * Opens the story: a plain click on the title instead of following the link or, with `onSelect`, a
-   * double click on the title or the header's Open button.
+   * double click on the title or the header's Open story action.
    */
   onOpenStory?: (storyId: string) => void;
   /** Called for a plain click (or Enter) on the title, which then selects the frame instead of opening the story. */
@@ -117,12 +120,6 @@ const Root = styled.article(({ theme }) => ({
     .map((frame) => `${frame} ${HOVER_ONLY}`)
     .join(', ')]: { opacity: 1 },
   '@media (hover: none)': { [`&[data-story-frame-controls="hover"] ${HOVER_ONLY}`]: { opacity: 1 } },
-  // `collapse` ones (the Open button) take no room while hidden, so a narrow frame's title keeps it.
-  // Focus reaches them anyway: the title comes first, and focusing it shows them.
-  '@media (hover: hover)': {
-    [`&[data-story-frame-controls="hover"]:not(:hover):not(:focus-within):not([data-story-frame-selected]):not(:has([aria-expanded="true"])) [data-story-frame-hover-only="collapse"]`]:
-      { display: 'none' },
-  },
   '@media (prefers-reduced-motion: reduce)': { [HOVER_ONLY]: { transition: 'none' } },
 }));
 
@@ -133,6 +130,55 @@ const Header = styled.header({
   minHeight: 28,
   minWidth: 0,
 });
+
+const NameInput = styled.input(({ theme }) => ({
+  fieldSizing: 'content',
+  minWidth: 16,
+  maxWidth: '100%',
+  flex: '0 1 auto',
+  boxSizing: 'border-box',
+  outlineOffset: -2,
+  padding: '2px 4px',
+  border: 0,
+  borderRadius: 2,
+  outline: `2px solid ${theme.color.secondary}`,
+  background: theme.background.app,
+  color: theme.color.defaultText,
+  fontFamily: 'inherit',
+  fontSize: theme.typography.size.s2,
+  fontWeight: theme.typography.weight.bold,
+  lineHeight: '20px',
+}));
+
+const Action = styled(MenuOption)({ gridTemplateColumns: '14px 1fr' });
+
+function ActionMenu({ children }: { children: ReactNode }) {
+  const menu = React.useRef<HTMLDivElement>(null);
+  React.useEffect(() => {
+    const options = menu.current?.querySelectorAll('button');
+    options?.forEach((option, index) => (option.tabIndex = index === 0 ? 0 : -1));
+    const frame = requestAnimationFrame(() => options?.[0]?.focus());
+    return () => cancelAnimationFrame(frame);
+  }, []);
+  return (
+    <MenuPanel
+      ref={menu}
+      role="menu"
+      aria-label="Story actions"
+      style={{ minWidth: 160 }}
+      onKeyDown={(event) => {
+        const options = Array.from(event.currentTarget.querySelectorAll('button'));
+        const next = menuIndexForKey(options.indexOf(event.target as HTMLButtonElement), options.length, event.key);
+        if (next === null) return;
+        event.preventDefault();
+        options.forEach((option, index) => (option.tabIndex = index === next ? 0 : -1));
+        options[next]?.focus();
+      }}
+    >
+      {children}
+    </MenuPanel>
+  );
+}
 
 const TitleLink = styled.a(({ theme }) => ({
   flex: '0 1 auto',
@@ -331,6 +377,7 @@ export function StoryFrameView({
   inspecting,
   status,
   onLiveChange,
+  onRename,
   onRemove,
   onRetry,
   onReloadLive,
@@ -350,6 +397,8 @@ export function StoryFrameView({
   overlay,
   children,
 }: StoryFrameViewProps) {
+  const [editing, setEditing] = React.useState(false);
+  const titleRef = React.useRef<HTMLAnchorElement>(null);
   // Fitted: the story is scaled down (never up) to the box and centred across it.
   const fitScale = fit ? Math.min(1, fit.width / width, fit.height / bodyHeight) : undefined;
   const drawScale = fitScale ?? scale;
@@ -410,18 +459,43 @@ export function StoryFrameView({
     >
       <Header>
         {headerStart}
-        <TitleLink
-          href={href}
-          target="_top"
-          title={titleHint}
-          aria-current={selected ? 'true' : undefined}
-          data-story-frame-title=""
-          aria-keyshortcuts={onSelect ? 'I' : undefined}
-          onClick={onTitleClick}
-          onDoubleClick={onTitleDoubleClick}
-        >
-          {title}
-        </TitleLink>
+        {editing ? (
+          <NameInput
+            aria-label="Story name on canvas"
+            defaultValue={title}
+            maxLength={MAX_ITEM_NAME_LENGTH}
+            autoFocus
+            onFocus={(event) => event.currentTarget.select()}
+            onPointerDown={(event) => event.stopPropagation()}
+            onKeyDown={(event) => {
+              event.stopPropagation();
+              if (event.nativeEvent.isComposing || (event.key !== 'Enter' && event.key !== 'Escape')) return;
+              event.preventDefault();
+              if (event.key === 'Escape') event.currentTarget.value = title;
+              event.currentTarget.blur();
+              requestAnimationFrame(() => titleRef.current?.focus({ preventScroll: true }));
+            }}
+            onBlur={(event) => {
+              setEditing(false);
+              const name = event.currentTarget.value.trim();
+              if (name !== title) onRename?.(name || null);
+            }}
+          />
+        ) : (
+          <TitleLink
+            ref={titleRef}
+            href={href}
+            target="_top"
+            title={titleHint}
+            aria-current={selected ? 'true' : undefined}
+            data-story-frame-title=""
+            aria-keyshortcuts={onSelect ? 'I' : undefined}
+            onClick={onTitleClick}
+            onDoubleClick={onTitleDoubleClick}
+          >
+            {title}
+          </TitleLink>
+        )}
         <Actions>
           {headerActions}
           {onReloadLive && (
@@ -462,24 +536,69 @@ export function StoryFrameView({
               </LiveLabel>
             </Button>
           )}
-          {onSelect && onOpenStory && (
-            <Button
-              variant="ghost"
-              padding="small"
-              size="small"
-              ariaLabel={`Open ${fullTitle} in Storybook`}
-              tooltip="Open in Storybook"
-              data-story-frame-open-button=""
-              {...(controls === 'hover' && !stableChrome ? { 'data-story-frame-hover-only': 'collapse' } : {})}
-              onClick={() => onOpenStory(storyId)}
+          {((onSelect && onOpenStory) || onRename || onRemove) && (
+            <PopoverProvider
+              ariaLabel="Story actions"
+              placement="bottom-end"
+              padding={0}
+              popover={({ onHide }) => (
+                <ActionMenu>
+                  {onSelect && onOpenStory && (
+                    <Action
+                      type="button"
+                      role="menuitem"
+                      title="Open in Storybook"
+                      onClick={() => {
+                        onHide();
+                        onOpenStory(storyId);
+                      }}
+                    >
+                      <ShareAltIcon />
+                      Open story
+                    </Action>
+                  )}
+                  {onRename && (
+                    <Action
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        onHide();
+                        // Let the popover return focus to its trigger first.
+                        requestAnimationFrame(() => setEditing(true));
+                      }}
+                    >
+                      <EditIcon />
+                      Rename
+                    </Action>
+                  )}
+                  {onRemove && (
+                    <Action
+                      type="button"
+                      role="menuitem"
+                      title="Remove from canvas"
+                      onClick={() => {
+                        onHide();
+                        onRemove();
+                      }}
+                    >
+                      <TrashIcon />
+                      Delete
+                    </Action>
+                  )}
+                </ActionMenu>
+              )}
             >
-              <ShareAltIcon />
-            </Button>
-          )}
-          {onRemove && (
-            <Button variant="ghost" padding="small" size="small" ariaLabel="Remove" {...hoverOnly} onClick={onRemove}>
-              <CloseIcon />
-            </Button>
+              <MenuOnlyTrigger
+                variant="ghost"
+                padding="small"
+                size="small"
+                ariaLabel="Story actions"
+                tooltip="Story actions"
+                data-story-frame-menu=""
+              >
+                <EllipsisIcon />
+              </MenuOnlyTrigger>
+            </PopoverProvider>
           )}
         </Actions>
       </Header>

@@ -215,6 +215,8 @@ const ReplyBox = styled.div(({ theme }) => ({
     '& button': { margin: '6px 0' },
   },
   '& > div:focus-within': { borderColor: '#0069e0', background: theme.background.content },
+  // The text box takes all the width it can: without this it squeezes the button, and its round icon to an oval.
+  '& button': { flex: 'none' },
   '& textarea': {
     boxSizing: 'border-box',
     minWidth: 0,

@@ -30,6 +30,8 @@ const ID_PATTERN = /^[A-Za-z0-9_-]+$/;
 const MAX_COLLECTION_NAME_LENGTH = 200;
 const MAX_COLLECTION_DESCRIPTION_LENGTH = 2000;
 const MAX_ITEM_NOTE_LENGTH = 500;
+/** A story's own name on the canvas. */
+export const MAX_ITEM_NAME_LENGTH = 200;
 export const MAX_SECTION_NAME_LENGTH = 100;
 /**
  * The longest message (a thread's first message or a reply), in characters after trimming. About
@@ -62,6 +64,9 @@ export const collectionNameSchema = z.string().trim().min(1).max(MAX_COLLECTION_
 export const collectionDescriptionSchema = z.string().trim().min(1).max(MAX_COLLECTION_DESCRIPTION_LENGTH);
 /** Short text from whoever added the story, for example what to look at. */
 export const itemNoteSchema = z.string().trim().min(1).max(MAX_ITEM_NOTE_LENGTH);
+
+/** What a story is called on the canvas, in place of its Storybook label. */
+export const itemNameSchema = z.string().trim().min(1).max(MAX_ITEM_NAME_LENGTH);
 
 /** What a section of the canvas is called, for example "Loading states". */
 export const sectionNameSchema = z.string().trim().min(1).max(MAX_SECTION_NAME_LENGTH);
@@ -110,6 +115,7 @@ export const storySectionSchema = z.object({ id, name: sectionNameSchema });
 export const storyItemSchema = z.object({
   id,
   storyId: z.string().min(1),
+  name: itemNameSchema.optional(),
   note: itemNoteSchema.optional(),
   /** This story's viewport, overriding its own and the collection's. Absent: the story's default. */
   viewport: viewportChoiceSchema.optional(),
@@ -440,8 +446,8 @@ export function addStoryItems(
   index?: number,
   sections: readonly StorySection[] = [],
 ): { collection: CollectionFile; items: StoryItem[] } {
-  const items = inputs.map(({ id: itemId, storyId, note, viewport, position, sectionId }) =>
-    dropUndefined({ id: itemId ?? createId('item'), storyId, note, viewport, position, sectionId }),
+  const items = inputs.map(({ id: itemId, storyId, name, note, viewport, position, sectionId }) =>
+    dropUndefined({ id: itemId ?? createId('item'), storyId, name, note, viewport, position, sectionId }),
   );
   const taken = new Set(collection.items.map((item) => item.id));
   for (const item of items) {
@@ -591,6 +597,11 @@ export function setCollectionDescription(collection: CollectionFile, description
 /** Sets or (with `null` or blank text) removes a story item's note. */
 export function setStoryItemNote(collection: CollectionFile, itemId: string, note: string | null): CollectionFile {
   return updateItem(collection, itemId, (item) => ({ ...item, note: note?.trim() || undefined }));
+}
+
+/** A display name for this placement only. Blank restores the Storybook label. */
+export function setStoryItemName(collection: CollectionFile, itemId: string, name: string | null): CollectionFile {
+  return updateItem(collection, itemId, (item) => ({ ...item, name: name?.trim() || undefined }));
 }
 
 /** Sets or (with `null`) removes the collection-wide viewport ("Auto"). */

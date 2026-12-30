@@ -252,7 +252,7 @@ const defaultStoryName = (storyId: string) => storyFrameTitles(storyId).short;
 function groupTitle(group: ThreadGroup, storyName: (storyId: string) => string): string {
   if (group.kind === 'collection') return 'Whole collection';
   if (group.kind === 'removed') return 'Removed stories';
-  return storyName(group.item!.storyId);
+  return group.item!.name ?? storyName(group.item!.storyId);
 }
 
 /** What a thread is about: "button “Log in” in Header / Logged In", a story's name, or the collection. */
@@ -264,8 +264,9 @@ export function threadAbout(
   const { anchor } = thread;
   if (anchor.type === 'collection') return 'The whole collection';
   const storyId = anchor.type === 'element' ? anchor.target.storyId : anchor.storyId;
-  const name = storyName(storyId);
-  const removed = items.some((item) => item.id === anchor.itemId) ? '' : ' (no longer in the collection)';
+  const item = items.find((entry) => entry.id === anchor.itemId);
+  const name = item?.name ?? storyName(storyId);
+  const removed = item ? '' : ' (no longer in the collection)';
   if (anchor.type === 'element') return `${describeTarget(anchor.target)} in ${name}${removed}`;
   return `${name}${removed}`;
 }

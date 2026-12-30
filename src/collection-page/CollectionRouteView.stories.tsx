@@ -253,7 +253,7 @@ export const ZoomPanel: Story = {
 /**
  * A click on a story's title selects it (here in both the light and the dark page): it is outlined, its header controls stay shown (other stories
  * show theirs only on hover or focus), and it reports the selection for the manager's URL. Delete
- * removes it, Escape deselects. A double click on the title or the Open button opens the story.
+ * removes it, Escape deselects. A double click on the title or the Open story action opens the story.
  */
 export const SelectedStory: Story = {
   name: 'Selected story',
@@ -268,16 +268,16 @@ export const SelectedStory: Story = {
   play: async ({ canvasElement }) => {
     const page = canvasElement.querySelector<HTMLElement>('[data-colab-collection]')!;
     const item = (id: string) => page.querySelector<HTMLElement>(`[data-colab-item="${id}"]`)!;
-    const remove = (id: string) => item(id).querySelector<HTMLElement>('button[aria-label="Remove"]')!;
-    await expect(getComputedStyle(remove('item_1')).opacity).toBe('0');
+    const viewportControl = (id: string) => item(id).querySelector<HTMLElement>('span[data-story-frame-hover-only]')!;
+    await expect(getComputedStyle(viewportControl('item_1')).opacity).toBe('0');
 
     await userEvent.click(item('item_1').querySelector<HTMLElement>('[data-story-frame-title]')!);
     await waitFor(() => expect(item('item_1')).toHaveAttribute('data-selected'));
     await expect(item('item_1').querySelector('[data-story-frame]')).toHaveAttribute('data-story-frame-selected');
     await expect(selections.at(-1)).toEqual({ collectionId: 'checkout-review', itemId: 'item_1' });
     await userEvent.unhover(item('item_1'));
-    await waitFor(() => expect(getComputedStyle(remove('item_1')).opacity).toBe('1'));
-    await expect(getComputedStyle(remove('item_2')).opacity).toBe('0');
+    await waitFor(() => expect(getComputedStyle(viewportControl('item_1')).opacity).toBe('1'));
+    await expect(getComputedStyle(viewportControl('item_2')).opacity).toBe('0');
 
     await userEvent.keyboard('{Escape}');
     await waitFor(() => expect(item('item_1')).not.toHaveAttribute('data-selected'));
@@ -676,7 +676,12 @@ export const ReadOnly: Story = {
       expect.stringMatching(/deployed Storybook/),
     );
     await expect(page.queryByRole('button', { name: 'Arrange stories' })).toBeNull();
-    await expect(page.queryByRole('button', { name: 'Remove' })).toBeNull();
+    const actions = page.getAllByRole('button', { name: 'Story actions' })[0]!;
+    await userEvent.click(actions);
+    const menu = await within(canvasElement.ownerDocument.body).findByRole('menu', { name: 'Story actions' });
+    await expect(within(menu).getAllByRole('menuitem')).toHaveLength(1);
+    await expect(within(menu).getByRole('menuitem', { name: 'Open story' })).toBeVisible();
+    await userEvent.keyboard('{Escape}');
     await expect(canvasElement.querySelector('[data-colab-item-grip]')).toBeNull();
     await expect(canvasElement.querySelector('[data-colab-width-handle]')).toBeNull();
     await expect(canvasElement.querySelector('[data-colab-height-handle]')).toBeNull();

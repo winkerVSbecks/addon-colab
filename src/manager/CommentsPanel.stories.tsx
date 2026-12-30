@@ -523,6 +523,9 @@ export const Narrow: Story = {
       const list = pane.querySelector<HTMLElement>('[data-colab-thread-list]')!;
       await expect(list.clientWidth).toBeLessThanOrEqual(240);
       await expect(list.scrollWidth).toBeLessThanOrEqual(list.clientWidth);
+      // The text box leaves the send button its width: its icon is a circle, not an oval.
+      const { width, height } = pane.querySelector('[data-colab-submit="reply"] svg')!.getBoundingClientRect();
+      await expect(width).toBeCloseTo(height, 1);
     }
   },
 };
