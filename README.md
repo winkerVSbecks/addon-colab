@@ -101,6 +101,8 @@ addons: [{ name: 'storybook-addon-colab', options: { collectionDir: 'design/coll
 
 The folder is created when the dev server starts. You don't need to add it to `stories`: the addon does that itself.
 
+To send comment threads to a coding agent from the page, list agents in `agents`: see [Have Storybook run the agent](#have-storybook-run-the-agent).
+
 In development, nested canvas previews share same-origin WebSockets to keep large collections within the browser's connection budget. If your Vite plugin sends messages to individual HMR clients, or your nested previews use a different connection policy from the outer preview, set CoLab's `sharePreviewSockets: false` option to give each preview its own connection.
 
 ### Collections in a deployed Storybook
@@ -639,6 +641,46 @@ cp -r node_modules/storybook-addon-colab/skills/colab-comment-changes .claude/sk
 
 `UserPromptSubmit` tells the addon that an agent is at work, so its edits show from the start of a turn. When Storybook is not running, the hooks do nothing. The dev server can't tell agents apart: with several at once, one may be asked about another's change.
 
+### Have Storybook run the agent
+
+Instead of switching to a terminal, you can send a thread to a coding agent from the page. The dev server starts the agent, gives it the thread and this Storybook's MCP endpoint, and the agent works in your project and replies in the thread. It speaks the [Agent Client Protocol](https://agentclientprotocol.com) (ACP), so any agent that does can be used.
+
+It is off until you list agents in the addon's options:
+
+```ts
+addons: [
+  {
+    name: 'storybook-addon-colab',
+    options: {
+      agents: ['claude-acp'],
+    },
+  },
+],
+```
+
+Each entry of `agents` is one of:
+
+| Entry                                                                               | Meaning                                                                                                                                                                                                                   |
+| ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `'claude-acp'`                                                                      | An agent from the [ACP registry](https://agentclientprotocol.com/registry), by its id there. It is started with `npx` or `uvx`, which must be installed; agents the registry only offers as a download are not supported. |
+| `{ registry: 'gemini', name: 'Gemini', mode: '…', env: { … } }`                     | A registry agent with a different name, session mode or environment.                                                                                                                                                      |
+| `{ name: 'My agent', command: 'node', args: ['agent.mjs'], env: { … }, mode: '…' }` | A command of your own that speaks ACP on its standard input and output.                                                                                                                                                   |
+| `'*'`                                                                               | Every registry agent that can be started.                                                                                                                                                                                 |
+
+The first entry is the default. The registry is read when the dev server starts and a copy is kept in Storybook's cache; if it can't be reached and there is no copy, registry agents are left out and your own commands still work. Agents use your own sign-in: sign in once in a terminal before you use one from the page (`claude`, `codex`, `gemini`, …).
+
+**On the page**, with Comments on:
+
+- **Ask agent** is the sparkle button next to **Resolve** on an open thread, on a collection page and in a story page's Comments panel. It sends that thread.
+- **Send N to …**, above the thread list, sends every open thread you wrote last in. With several agents, the menu next to it picks the one to use; your browser remembers it.
+- While the agent works, the thread says so, with what the agent is doing when you open it and a **Stop** button. The bar above the list counts the threads the agent is working on, has queued, or needs you for; click the count to list only those. **Stop all** cancels them.
+- When the agent asks before it acts, the thread shows what it wants to do with the agent's own choices. These threads count under **Waiting on me**. CoLab's own tools, such as replying in the thread, are allowed without asking.
+- If the agent can't be started or stops with an error, the thread says why and offers **Try again**.
+
+The agent gets one session per thread and works on one thread at a time; the rest wait in a queue. A thread you send again continues its session, so the agent remembers what it did there. If the agent ends its turn without replying in the thread, the dev server posts its answer as the reply. If it changed a story in a collection without commenting on it, it is asked once to do so, like [the hook](#have-the-agent-comment-on-its-changes) does. Runs live in the dev server: they carry on when you close the page, and end when Storybook stops.
+
+**What the agent may do** is its session mode. Without `mode`, an agent starts in its own default, which for some agents comes from your own settings for it. `claude-acp` from the registry starts in `acceptEdits`: it edits files without asking and asks before anything else, such as running a command. Set `mode` to change that, for example `{ registry: 'claude-acp', mode: 'default' }` to be asked about edits too.
+
 ### What a thread's location contains
 
 Every thread returned by the tools has a `location`. For a thread on an element:
@@ -690,6 +732,19 @@ The endpoint has no authentication, like the rest of Storybook's dev server. Any
   Sending comments to the agent does not follow these rules: whatever host you use, it works only from the computer Storybook runs on.
 
   `allowedHosts` does not make the endpoint private: anyone who can reach your machine's IP address can still read and write collections. Do not use `--host 0.0.0.0` on a network you don't trust.
+
+**Running agents from the page** ([Have Storybook run the agent](#have-storybook-run-the-agent)) lets whatever can reach the dev server have code edited and commands run on your machine, so it is more guarded than the endpoint:
+
+- It is off unless `agents` is set, and only the development server runs agents; a static build never does.
+- The page can only choose among the agents you listed. It sends an agent's id, never a command. With `'*'`, that list is every agent in the ACP registry, each of which `npx` or `uvx` downloads and runs when chosen; list the ones you use instead if you'd rather not trust the whole registry.
+- Agents are not started when Storybook listens on an address other machines can reach (`--host 0.0.0.0`, a LAN address). To allow it anyway, set `COLAB_AGENTS_ANY_HOST=1`; then everything under "If you run Storybook with `--host 0.0.0.0`" above applies to running agents too.
+- Agents are not started either when `core.allowedHosts` in `.storybook/main` names other hosts or is `true`: that setting switches off the checks that keep other websites and machines off the dev server's channel. `COLAB_AGENTS_ANY_HOST=1` allows it too.
+- From the ACP registry, only an npm or PyPI package name with a version is started. A registry entry cannot set variables that decide what code runs (`NODE_OPTIONS`, `PATH`, `npm_config_*` and the like); its other variables are passed to the agent.
+- **Stop** asks the agent to end its turn. An agent that has not done so after five seconds has its process ended, and is started again for the next thread.
+- An agent's process is ended after fifteen minutes without a thread to work on, when the dev server closes, and when Storybook exits, also if it was still starting. What a failed agent printed goes to Storybook's terminal, not to the page.
+- **Send N** asks you to confirm before several threads go to the agent, and a permission request shows the command or files with the agent's own title when the agent gives them.
+- If the ACP registry could not be read, it is read again the next time you send a thread, at most every thirty seconds.
+- A thread's text is the agent's instructions. Collection files are in your repository, so a thread written by someone else, for example in a branch you checked out, reaches the agent when you send it. Read a thread before sending it, as you would a script before running it, and keep a mode that asks before commands run.
 
 ### Guide the visible local Storybook
 
@@ -961,6 +1016,8 @@ One JSON file per collection, named after its id: `.storybook/collections/design
 - When there are no collections yet, Storybook prints `No story files found for the specified pattern: …/collections/*.json` at startup. It is harmless; Storybook gives addons no way to silence it.
 - **Sidebar icons depend on Storybook's sidebar markup.** Storybook has no option to change a row's icon, so the addon swaps it with a stylesheet. If a Storybook update changes that markup, the rows show Storybook's default icons again; nothing else breaks.
 - **Sidebar counts use `sidebar.renderLabel` and `sidebar.renderAriaLabel`.** If your `.storybook/manager` sets either, the addon keeps your function: your label is shown as you render it, with the number after it. A `setConfig({ sidebar })` that runs later, for example in another addon's `register` callback that runs after this one, replaces the addon's functions, and the number goes away (the icons stay).
+- **Agents run from the page work one thread at a time**, and their runs are kept in the dev server's memory: restarting Storybook forgets them, and with them each thread's session. Registry agents that are only distributed as a download can't be started.
+- **A permission request names its tool as the agent describes it.** Only Claude's agent says which MCP server a tool belongs to, so with other agents you may be asked to allow CoLab's own tools, such as replying in the thread.
 - Real-time multi-user editing, accounts and permissions are out of scope. So are drawing, image export and sending screenshots of the collection to the agent (people can [add images to comments](#images-in-comments)).
 
 ## Development
