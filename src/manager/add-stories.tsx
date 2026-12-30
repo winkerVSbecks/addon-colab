@@ -22,8 +22,8 @@ export function registerAddStories(api: API) {
 
   if (typeof document !== 'undefined') {
     installSidebarDrag({
-      selectStory: (storyId) => api.selectStory(storyId),
-      getData: (storyId) => api.getData(storyId) as { type?: string; tags?: string[] } | undefined,
+      selectStory: (storyId, ref) => api.selectStory(storyId, undefined, { ref }),
+      getData: (storyId, ref) => api.getData(storyId, ref) as { type?: string; tags?: string[] } | undefined,
       onDragChange: (dragging) => addons.getChannel().emit(STORY_DRAG_EVENT, dragging),
     });
   }
