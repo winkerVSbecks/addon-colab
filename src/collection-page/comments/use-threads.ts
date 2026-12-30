@@ -22,8 +22,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import type { Anchor, CollectionFile, TargetIdentityFacts, Thread, ThreadMatch } from '../../collection-file';
 import { agentInbox } from '../../agent-inbox';
-import { type ChannelLike, requestCollection } from '../../channel';
+import { type ChannelLike, requestCollection, saveTimeout } from '../../channel';
 import { isCollectionParked } from '../parked';
+import { type DraftImage, imageInputs } from './message-images';
 import { saveReply, saveThreadStatus } from './thread-actions';
 
 /** A thread being written: what it is about. Its text is kept here so a closed composer keeps it. */
@@ -38,6 +39,8 @@ export interface Draft {
   label: string;
   /** Typed so far. */
   text: string;
+  /** Added so far. */
+  images?: DraftImage[];
   /**
    * How many times a new thread was refused because this draft has text (a press on another
    * element); its frame answers each by bringing the composer back, focused, and flashing its pin.
@@ -46,6 +49,10 @@ export interface Draft {
   /** Its composer starts closed, behind its pin: a draft come back to, rather than one just started. */
   tucked?: boolean;
 }
+
+/** Whether there is anything to lose: text or an image. */
+export const hasContent = <D extends Pick<Draft, 'text' | 'images'>>(draft: D | null | undefined): draft is D =>
+  !!draft && (!!draft.text.trim() || !!draft.images?.length);
 
 interface UseThreadsOptions {
   collection: CollectionFile;
@@ -175,7 +182,7 @@ export function useThreads({ collection, channel, onError, readOnly = false, lis
         return false;
       }
       if (caption && (readOnly || draftRef.current || pins.current.preference === false)) return false;
-      if (draftRef.current?.text.trim()) {
+      if (hasContent(draftRef.current)) {
         nudgeDraft();
         return false;
       }
@@ -190,6 +197,10 @@ export function useThreads({ collection, channel, onError, readOnly = false, lis
     setDraft((current) => (current ? { ...current, text } : current));
   }, []);
 
+  const setDraftImages = useCallback((images: DraftImage[]) => {
+    setDraft((current) => (current ? { ...current, images } : current));
+  }, []);
+
   /** Fills in what was still loading about the draft's anchor (an element target's story facts). */
   const updateDraftAnchor = useCallback((from: Draft['anchor'], to: Draft['anchor']) => {
     setDraft((current) => (current?.anchor === from ? { ...current, anchor: to } : current));
@@ -200,14 +211,24 @@ export function useThreads({ collection, channel, onError, readOnly = false, lis
   const collectionId = collection.id;
 
   const submitDraft = useCallback(
-    async (body: string) => {
+    async (body: string, images?: readonly DraftImage[]) => {
       const current = draftRef.current;
       if (!current || !body.trim()) return false;
       try {
-        const { thread } = await requestCollection(channel, 'addThread', {
-          collectionId,
-          thread: { author: current.agent ? 'agent' : 'user', body: body.trim(), anchor: current.anchor },
-        });
+        const { thread } = await requestCollection(
+          channel,
+          'addThread',
+          {
+            collectionId,
+            thread: {
+              author: current.agent ? 'agent' : 'user',
+              body: body.trim(),
+              anchor: current.anchor,
+              ...imageInputs(images),
+            },
+          },
+          saveTimeout(images),
+        );
         if (thread.author === 'user') agentInbox(channel).send(collectionId, thread.id);
         setPending((list) => [...list, thread]);
         setDraft((now) =>
@@ -223,7 +244,8 @@ export function useThreads({ collection, channel, onError, readOnly = false, lis
   );
 
   const reply = useCallback(
-    (threadId: string, body: string, replyId?: string) => saveReply(channel, collectionId, threadId, body, replyId),
+    (threadId: string, body: string, replyId?: string, images?: readonly DraftImage[]) =>
+      saveReply(channel, collectionId, threadId, body, replyId, images),
     [collectionId, channel],
   );
 
@@ -312,7 +334,7 @@ export function useThreads({ collection, channel, onError, readOnly = false, lis
       if (readOnly) return;
       setMode(true);
       setRepinning(threadId);
-      if (draftRef.current && !draftRef.current.text.trim()) setDraft(null);
+      if (!hasContent(draftRef.current)) setDraft(null);
     },
     [readOnly, setMode],
   );
@@ -371,7 +393,7 @@ export function useThreads({ collection, channel, onError, readOnly = false, lis
   useEffect(() => {
     if (mode) return;
     setRepinning(null);
-    if (draftRef.current && !draftRef.current.text.trim()) setDraft(null);
+    if (!hasContent(draftRef.current)) setDraft(null);
   }, [mode]);
 
   const openIdRef = useRef(openId);
@@ -405,6 +427,7 @@ export function useThreads({ collection, channel, onError, readOnly = false, lis
     startDraft,
     nudgeDraft,
     setDraftText,
+    setDraftImages,
     updateDraftAnchor,
     cancelDraft,
     submitDraft,

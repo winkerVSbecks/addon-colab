@@ -3,6 +3,7 @@ import React from 'react';
 
 import { AgentNote } from './AgentBar';
 import { type CloseReason, NonModalPopover } from './NonModalPopover';
+import type { DraftImage } from './message-images';
 import { Composer, ComposerCard, Muted } from './thread-ui';
 import type { Draft } from './use-threads';
 
@@ -11,7 +12,7 @@ export interface DraftComposerProps {
   anchor: HTMLElement;
   /** See `NonModalPopover`. */
   clip?: Element | null;
-  draft: Pick<Draft, 'label' | 'text' | 'agent'>;
+  draft: Pick<Draft, 'label' | 'text' | 'images' | 'agent'>;
   /** Shown above the text: where the thread is saved, for one. */
   note?: React.ReactNode;
   /** It cannot be sent now; the text can still be written. */
@@ -20,7 +21,8 @@ export interface DraftComposerProps {
   readOnly?: boolean;
   onClose: (reason: CloseReason, target?: Element) => void;
   onTextChange: (text: string) => void;
-  onSubmit: (body: string) => Promise<boolean>;
+  onImagesChange?: (images: DraftImage[]) => void;
+  onSubmit: (body: string, images: readonly DraftImage[]) => Promise<boolean>;
   onCancel: () => void;
 }
 
@@ -33,6 +35,7 @@ export function DraftComposer({
   readOnly,
   onClose,
   onTextChange,
+  onImagesChange,
   onSubmit,
   onCancel,
 }: DraftComposerProps) {
@@ -46,10 +49,12 @@ export function DraftComposer({
           placeholder="Add a comment…"
           submitLabel="Comment"
           initial={draft.text}
+          initialImages={draft.images}
           autoFocus={!draft.agent}
           blocked={blocked}
           readOnly={readOnly}
           onTextChange={onTextChange}
+          onImagesChange={onImagesChange}
           onSubmit={onSubmit}
           onCancel={onCancel}
         />

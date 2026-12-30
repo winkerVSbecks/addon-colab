@@ -1,7 +1,9 @@
 import type { Thread } from '../../collection-file';
+import type { DraftImage } from './message-images';
 
 interface ReplyDraft {
   text: string;
+  images?: DraftImage[];
   /** Undefined means the submitted buffer no longer owns the editor. */
   pending?: Promise<boolean | undefined>;
   replyId?: string;

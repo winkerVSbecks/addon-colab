@@ -9,6 +9,7 @@ import type { AgentInboxView } from '../../agent-inbox';
 import { withLightAndDark } from '../../stories-support';
 import { AgentInboxContext } from './AgentBar';
 import { LONG_AGENT_REPLY, LONG_DRAFT, LONG_URL, LONG_USER_COMMENT, URL_COMMENT } from './long-comment-text';
+import { ImagesIn } from './message-images';
 import { ThreadSidebar, type ThreadSidebarProps } from './ThreadSidebar';
 
 const items: StoryItem[] = [
@@ -30,7 +31,7 @@ function thread(
   author: Author,
   body: string,
   minutesAgo: number,
-  replies: ReturnType<typeof message>[] = [],
+  replies: Thread['replies'] = [],
   resolved = false,
 ): Thread {
   return {
@@ -343,6 +344,77 @@ export const Repinning: Story = {
 
 /** A conversation open, with Resolve, the agent's messages set apart, and the reply box. */
 export const Conversation: Story = { args: { openId: 't-logout' } };
+
+const drawing = (width: number, height: number, colour: string) =>
+  `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><rect width="100%" height="100%" fill="${colour}"/><rect x="24" y="24" width="${width / 2}" height="20" rx="4" fill="#fff"/><rect x="24" y="64" width="${width / 3}" height="12" rx="4" fill="#fff" opacity=".6"/></svg>`;
+const drawings = [
+  { file: `${'a'.repeat(20)}.png`, width: 640, height: 400, name: 'mockup.png', colour: '#1f6feb' },
+  { file: `${'b'.repeat(20)}.png`, width: 320, height: 640, name: 'mobile.png', colour: '#0a7d5a' },
+];
+const [wide, tall] = drawings.map(({ file, width, height, name }) => ({ file, width, height, name }));
+
+/** Images in a comment and in a reply without words, and one whose file is gone. */
+export const WithImages: Story = {
+  args: {
+    openId: 't-images',
+    threads: [
+      {
+        ...thread('t-images', logIn, 'user', 'Can it look more like this?', 40, [
+          { ...message('image-r1', 'user', '[image]', 30), images: [tall!] },
+          { ...message('image-r2', 'user', 'And this one.', 20), images: [{ ...wide!, name: 'lost.png' }] },
+        ]),
+        images: [wide!],
+      },
+      { ...thread('t-image-only', logIn, 'user', '[image]', 90), images: [wide!, tall!] },
+    ],
+  },
+  parameters: { paneHeight: 900 },
+  render: (args) => (
+    <ImagesIn
+      collectionId="story"
+      urlOf={({ file, name }) => {
+        const found = name !== 'lost.png' && drawings.find((entry) => entry.file === file);
+        return found
+          ? `data:image/svg+xml,${encodeURIComponent(drawing(found.width, found.height, found.colour))}`
+          : 'data:image/png;base64,';
+      }}
+    >
+      <Stateful {...args} />
+    </ImagesIn>
+  ),
+  play: async ({ canvasElement }) => {
+    for (const sidebar of sidebars(canvasElement)) {
+      const ui = within(sidebar);
+      await waitFor(() => expect(ui.getByText('lost.png (file not found)')).toBeVisible());
+      await expect(ui.getAllByRole('img', { name: /mockup|mobile/ })).toHaveLength(2);
+      await expect(ui.queryByText('[image]')).toBeNull();
+      // Every image stays inside its thread's card.
+      const card = sidebar.querySelector('[data-colab-thread="t-images"]')!.getBoundingClientRect();
+      for (const image of ui.getAllByRole('img', { name: /mockup|mobile/ }))
+        await expect(image.getBoundingClientRect().bottom).toBeLessThan(card.bottom);
+    }
+  },
+};
+
+/** An image waiting in the reply box: it can be sent without words. */
+export const ReplyWithImage: Story = {
+  args: { openId: 't-logout' },
+  play: async ({ canvasElement, args }) => {
+    const canvas = new OffscreenCanvas(120, 80);
+    const context = canvas.getContext('2d')!;
+    context.fillStyle = '#1f6feb';
+    context.fillRect(0, 0, 120, 80);
+    const file = new File([await canvas.convertToBlob()], 'mockup.png', { type: 'image/png' });
+    for (const sidebar of sidebars(canvasElement)) {
+      const ui = within(sidebar);
+      await expect(ui.getByRole('button', { name: 'Reply' })).toBeDisabled();
+      await userEvent.upload(sidebar.querySelector<HTMLInputElement>('input[type="file"]')!, file);
+      await waitFor(() => expect(ui.getByRole('button', { name: 'Remove mockup.png' })).toBeVisible());
+      await expect(ui.getByRole('button', { name: 'Reply' })).toBeEnabled();
+    }
+    await expect(args.onReply).not.toHaveBeenCalled();
+  },
+};
 
 /** Sending with the button returns focus to the thread. */
 export const SendWithButton: Story = {

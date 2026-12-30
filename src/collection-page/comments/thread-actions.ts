@@ -3,7 +3,8 @@
  * Comments panel on story pages (`manager/story-threads.ts`), so both save the same way.
  */
 import { agentInbox } from '../../agent-inbox';
-import { type ChannelLike, requestCollection } from '../../channel';
+import { type ChannelLike, requestCollection, saveTimeout } from '../../channel';
+import { type DraftImage, imageInputs } from './message-images';
 
 /**
  * Saves the user's reply and sends it to the agent; rejects when the save is not confirmed. A lost answer can follow a write that
@@ -15,13 +16,14 @@ export async function saveReply(
   threadId: string,
   body: string,
   replyId?: string,
+  images?: readonly DraftImage[],
 ): Promise<true> {
-  await requestCollection(channel, 'addReply', {
-    collectionId,
-    threadId,
-    replyId,
-    reply: { author: 'user', body: body.trim() },
-  });
+  await requestCollection(
+    channel,
+    'addReply',
+    { collectionId, threadId, replyId, reply: { author: 'user', body: body.trim(), ...imageInputs(images) } },
+    saveTimeout(images),
+  );
   agentInbox(channel).send(collectionId, threadId);
   return true;
 }

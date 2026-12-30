@@ -79,7 +79,7 @@ describe('presence', () => {
 
 describe('the end-of-turn hook', () => {
   const answer = (event: unknown) =>
-    answerAgentHook(event, { activity, store: { ...store, get: vi.fn(), threadMatch: vi.fn() } });
+    answerAgentHook(event, { activity, store: { ...store, get: vi.fn(), threadMatch: vi.fn(), dir: '' } });
   const stop = (again = false) => answer({ hook_event_name: 'Stop', stop_hook_active: again });
 
   it('asks once for a comment on a changed story in a collection', async () => {

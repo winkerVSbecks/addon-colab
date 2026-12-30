@@ -161,12 +161,13 @@ import { agentInbox } from '../../agent-inbox';
 import { AgentInboxContext, DeliveryNote } from '../comments/AgentBar';
 import { RepinHint, ThreadSidebar, detachedNote, threadAbout } from '../comments/ThreadSidebar';
 import { PinDiscussion } from '../comments/ThreadRow';
+import { ImagesIn } from '../comments/message-images';
 import { RepinPrompt } from '../comments/RepinPrompt';
 import { setThreadListShown, useThreadListShown } from '../comments/thread-list-setting';
 import type { OpenThreadDetail } from '../../guidance/tour';
 import { replyDraftsFor } from '../comments/reply-drafts';
 import { openThreadOrder, stepThread } from '../comments/thread-list';
-import { type Draft, isTyping, useCommentModeKeys, useThreads } from '../comments/use-threads';
+import { type Draft, hasContent, isTyping, useCommentModeKeys, useThreads } from '../comments/use-threads';
 import { isCollectionParked, onCollectionShown, useParked } from '../parked';
 import { agentAnnouncement } from '../frame/agent-announcement';
 import { AgentPresenceBadge, StoryIframe } from '../frame/AgentPresenceBadge';
@@ -747,7 +748,7 @@ const CollectionItem = memo(function CollectionItem({
       data-tight-below={below === 0 ? '' : undefined}
       data-tight-corner={corner === 0 ? '' : undefined}
       data-colab-item={item.id}
-      data-colab-has-draft={draft?.text.trim() ? '' : undefined}
+      data-colab-has-draft={hasContent(draft) ? '' : undefined}
       data-colab-item-story={item.storyId}
       data-colab-item-ref={item.refId}
       data-moving={moving ? '' : undefined}
@@ -2552,53 +2553,55 @@ function LoadedPage({
           {domOrder.map(renderItem)}
           <SnapGuides guides={drag ? drag.guides : resizeGuides} />
         </CanvasSurface>
-        {showList && (
-          <ThreadSidebar
-            navigation={threadNavigation}
-            drafts={replyDrafts}
-            pin={threadPin}
-            collectionId={shown.id}
-            threads={threadState.threads}
-            items={items}
-            openId={openId}
-            onJump={threadState.jump}
-            onClose={() => threadState.open(null)}
-            onReply={threadState.reply}
-            onResolve={threadState.resolve}
-            onReopen={threadState.reopen}
-            readOnly={readOnly}
-            matches={threadState.matches}
-            onRepin={threadState.repin}
-            repinning={threadState.repinning}
-            onCancelRepin={threadState.cancelRepin}
-            onCollapse={() => showThreadList(false)}
-          />
-        )}
-        {!showList && threadState.repinning && <RepinHint floating onCancel={threadState.cancelRepin} />}
-        {!showList && openThread && threadPin?.dataset.colabPin === openThread.id && !threadState.repinning && (
-          <PinDiscussion
-            key={openThread.id}
-            thread={openThread}
-            about={threadAbout(openThread, items)}
-            pin={threadPin}
-            extra={
-              !readOnly &&
-              openThread.status === 'open' &&
-              openThread.anchor.type === 'element' &&
-              detachedNote(threadState.matches.get(openThread.id)) && (
-                <RepinPrompt onRepin={() => threadState.repin(openThread.id)} />
-              )
-            }
-            delivery={<DeliveryNote collectionId={shown.id} threadId={openThread.id} />}
-            readOnly={readOnly}
-            drafts={replyDrafts}
-            onReply={threadState.reply}
-            onStatus={() =>
-              (openThread.status === 'resolved' ? threadState.reopen : threadState.resolve)(openThread.id)
-            }
-            onClose={() => threadState.open(null)}
-          />
-        )}
+        <ImagesIn collectionId={collection.id}>
+          {showList && (
+            <ThreadSidebar
+              navigation={threadNavigation}
+              drafts={replyDrafts}
+              pin={threadPin}
+              collectionId={shown.id}
+              threads={threadState.threads}
+              items={items}
+              openId={openId}
+              onJump={threadState.jump}
+              onClose={() => threadState.open(null)}
+              onReply={threadState.reply}
+              onResolve={threadState.resolve}
+              onReopen={threadState.reopen}
+              readOnly={readOnly}
+              matches={threadState.matches}
+              onRepin={threadState.repin}
+              repinning={threadState.repinning}
+              onCancelRepin={threadState.cancelRepin}
+              onCollapse={() => showThreadList(false)}
+            />
+          )}
+          {!showList && threadState.repinning && <RepinHint floating onCancel={threadState.cancelRepin} />}
+          {!showList && openThread && threadPin?.dataset.colabPin === openThread.id && !threadState.repinning && (
+            <PinDiscussion
+              key={openThread.id}
+              thread={openThread}
+              about={threadAbout(openThread, items)}
+              pin={threadPin}
+              extra={
+                !readOnly &&
+                openThread.status === 'open' &&
+                openThread.anchor.type === 'element' &&
+                detachedNote(threadState.matches.get(openThread.id)) && (
+                  <RepinPrompt onRepin={() => threadState.repin(openThread.id)} />
+                )
+              }
+              delivery={<DeliveryNote collectionId={shown.id} threadId={openThread.id} />}
+              readOnly={readOnly}
+              drafts={replyDrafts}
+              onReply={threadState.reply}
+              onStatus={() =>
+                (openThread.status === 'resolved' ? threadState.reopen : threadState.resolve)(openThread.id)
+              }
+              onClose={() => threadState.open(null)}
+            />
+          )}
+        </ImagesIn>
       </Main>
       <PageNotice notice={notice} onDismiss={dismissNotice} />
       <Announcer aria-live="polite" data-colab-announcer="">

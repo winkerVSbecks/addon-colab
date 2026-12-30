@@ -8,6 +8,7 @@
 import type { AgentActivity, UncommentedChange } from './agent-activity';
 import type { ServerAgentInbox, TakenThread } from './agent-inbox';
 import type { CollectionStore } from './collection-store';
+import { imagePath } from './comment-images';
 import { type StoryLookup, summarizeThread } from './mcp/format';
 
 export const COLAB_AGENT_HOOK_ENDPOINT = '/colab/agent-hook';
@@ -28,15 +29,24 @@ const MAX_COMMENTS_TEXT = 8_000;
 /** What an agent is told when comments are handed to it outside a tool call. */
 export function describeComments(
   taken: readonly TakenThread[],
-  { lookup, store }: { lookup: StoryLookup; store: Pick<CollectionStore, 'threadMatch'> },
+  { lookup, store }: { lookup: StoryLookup; store: Pick<CollectionStore, 'threadMatch' | 'dir'> },
 ): string {
   const threads = JSON.stringify(
     taken.map(({ thread, collection }) =>
-      summarizeThread(thread, collection, lookup, (id, threadId) => store.threadMatch(id, threadId)),
+      summarizeThread(
+        thread,
+        collection,
+        lookup,
+        (id, threadId) => store.threadMatch(id, threadId),
+        (id, file) => imagePath(store.dir, id, file),
+      ),
     ),
   );
+  const images = taken.some(({ thread }) => [thread, ...thread.replies].some((message) => message.images?.length))
+    ? ' They have images, often the design to build: look at them with view_thread_images first.'
+    : '';
   const ids = taken.map(({ thread, collection }) => `${thread.id} (in ${collection.id})`).join(', ');
-  return `The user sent ${taken.length === 1 ? 'a comment' : `comments in ${taken.length} threads`} from CoLab. Work through ${taken.length === 1 ? 'it' : 'them'} now with the storybook-colab MCP tools: find the code from the thread's location, make the change, say what changed with reply_to_thread, then resolve_thread when it is done.
+  return `The user sent ${taken.length === 1 ? 'a comment' : `comments in ${taken.length} threads`} from CoLab. Work through ${taken.length === 1 ? 'it' : 'them'} now with the storybook-colab MCP tools: find the code from the thread's location, make the change, say what changed with reply_to_thread, then resolve_thread when it is done.${images}
 ${threads.length > MAX_COMMENTS_TEXT ? `Read them with list_threads { waitingOn: "agent" }: ${ids}` : threads}`;
 }
 
@@ -50,7 +60,7 @@ export async function answerAgentHook(
     stories,
   }: {
     activity: AgentActivity;
-    store: Pick<CollectionStore, 'findStory' | 'get' | 'threadMatch'>;
+    store: Pick<CollectionStore, 'findStory' | 'get' | 'threadMatch' | 'dir'>;
     inbox?: ServerAgentInbox;
     /** For the comments' titles and story files. */
     stories?: () => Promise<StoryLookup>;

@@ -53,6 +53,16 @@ await writeCommentCollection({
   items: [{ id: 'item-1', storyId: 'example-button--primary' }],
   threads: [thread('t-one', 'First'), thread('t-two', 'Second')],
 });
+// Checks before this one used the same Storybook as an agent: take what they left and end that agent's turn.
+for (let blocked = true; blocked; ) {
+  const response = await fetch(`${SB}/colab/agent-hook`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ hook_event_name: 'Stop', stop_hook_active: true }),
+  });
+  if (!response.ok) throw new Error(`The agent hook answered ${response.status}`);
+  blocked = (await response.json()).decision === 'block';
+}
 const { browser, page, errors } = await launch({ dpr: 2, width: 1440, height: 900 });
 await page.goto(COLLECTION_URL);
 await waitForCollection(page, 1);

@@ -28,6 +28,7 @@ import type {
   ViewportChoice,
   Position,
 } from './collection-file';
+import type { ImageInput } from './comment-images';
 import { ADDON_ID } from './constants';
 import type { ViewportOption } from './viewports';
 
@@ -77,12 +78,14 @@ export type CollectionChangeEvent =
 
 /** A story to add. The store gives it an id. */
 type StoryItemInput = Omit<StoryItem, 'id'>;
-type ThreadInput = Pick<Thread, 'author' | 'body' | 'anchor'>;
+/** A new message's images: the files themselves, saved in the same operation as the message. */
+type WithImages = { images?: ImageInput[] };
+type ThreadInput = Pick<Thread, 'author' | 'body' | 'anchor'> & WithImages;
 /** An anchor to a story or an element in it, before the story has an item to name. */
 export type UnplacedAnchor =
   | Omit<Extract<Anchor, { type: 'element' }>, 'itemId'>
   | Omit<Extract<Anchor, { type: 'story' }>, 'itemId'>;
-type ReplyInput = Pick<Reply, 'author' | 'body'>;
+type ReplyInput = Pick<Reply, 'author' | 'body'> & WithImages;
 
 /**
  * Every store operation: its arguments and its result. The store (`src/server/collection-store.ts`)
@@ -213,7 +216,7 @@ export interface CollectionOperations {
    * first item. Fails with `INVALID_FILE`, changing nothing, when `inbox.json` does not validate.
    */
   addInboxThread: {
-    args: { thread: Pick<Thread, 'author' | 'body'> & { anchor: UnplacedAnchor } };
+    args: { thread: Pick<Thread, 'author' | 'body'> & WithImages & { anchor: UnplacedAnchor } };
     result: { collection: CollectionFile; item: StoryItem; thread: Thread };
   };
   addReply: {
@@ -378,6 +381,10 @@ export function decodeCollectionMessage<T>(data: unknown): T | undefined {
 
 /** The part of a Storybook channel this module needs; manager, preview and server channels all fit. */
 export type ChannelLike = Pick<Channel, 'emit' | 'on' | 'off'>;
+
+/** How long to wait for a message to be saved: one with images can be several megabytes. */
+export const saveTimeout = (images: readonly unknown[] | undefined): { timeout: number } | undefined =>
+  images?.length ? { timeout: 30_000 } : undefined;
 
 /** Rejection from `requestCollection`: the server's message plus a `code` to branch on. */
 export class CollectionRequestError extends Error {
