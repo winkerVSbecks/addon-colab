@@ -1,6 +1,7 @@
 import React from 'react';
 
 import {
+  CURRENT_STORY_WAS_SET,
   SET_CURRENT_STORY,
   STORY_CHANGED,
   STORY_INDEX_INVALIDATED,
@@ -85,8 +86,9 @@ addons.register(ADDON_ID, (api) => {
   });
   // Collection pages follow the manager's theme, not the system colour scheme.
   installManagerTheme(channel as ChannelLike);
-  // Storybook's zoom stays at 100% on collection pages, where its toolbar is hidden.
-  holdStorybookZoomOnCollections(api, [STORY_CHANGED, STORY_SPECIFIED]);
+  // Storybook's zoom stays at 100% on collection pages, where its toolbar is hidden. A collection opened
+  // before the preview has started is only announced by CURRENT_STORY_WAS_SET.
+  holdStorybookZoomOnCollections(api, [STORY_CHANGED, STORY_SPECIFIED, CURRENT_STORY_WAS_SET]);
 
   // The selected frame on a collection page is in the URL (`frame`); a story opened from a frame gets
   // "Back to <collection>" in the toolbar. Both only navigate, so read-only pages have them too.
