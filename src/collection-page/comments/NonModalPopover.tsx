@@ -27,6 +27,7 @@ import {
   storyContent,
   within,
 } from './discussion-place';
+import { isZoomWheel, passWheelTo } from '../frame/zoom-wheel';
 import { CANVAS_MOVED_EVENT, DISCUSSION_MOVED_EVENT } from './frame-geometry';
 
 const GAP = 8;
@@ -262,6 +263,18 @@ export function NonModalPopover({
     },
     [anchor],
   );
+
+  // A pinch or Ctrl/Cmd+wheel over it zooms the canvas behind it. Otherwise the browser zooms the whole page,
+  // this box with it. Not a React handler: those are passive and can't stop the browser.
+  useEffect(() => {
+    const element = box.current;
+    if (!element || !clip) return;
+    const onWheel = (event: WheelEvent) => {
+      if (!event.defaultPrevented && isZoomWheel(event) && passWheelTo(clip, event)) event.preventDefault();
+    };
+    element.addEventListener('wheel', onWheel, { passive: false });
+    return () => element.removeEventListener('wheel', onWheel);
+  }, [clip]);
 
   const move = (to: { left: number; top: number } | null) => {
     if (to) movedTo.set(anchor, to);

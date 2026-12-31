@@ -211,7 +211,7 @@ export function createGuideToolset(send: typeof requestGuide = requestGuide) {
           ),
           large: v.optional(v.pipe(v.boolean(), v.description('Pan 200 instead of 50 screen pixels.'))),
           scale: v.optional(
-            v.pipe(v.number(), v.minValue(0.1), v.maxValue(4), v.description('Absolute zoom from 0.1 to 4.')),
+            v.pipe(v.number(), v.minValue(0.02), v.maxValue(4), v.description('Absolute zoom from 0.02 to 4.')),
           ),
           step: v.optional(v.pipe(v.picklist(['in', 'out']), v.description('Move one zoom level.'))),
           itemIds: v.optional(

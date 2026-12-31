@@ -29,7 +29,10 @@ export const IMAGE_FILE_PATTERN = /^[a-f0-9]{20}\.(png|jpg|gif|webp)$/;
 export const imageTypeOf = (file: string): ImageType =>
   (Object.keys(IMAGE_TYPES) as ImageType[]).find((type) => file.endsWith(`.${IMAGE_TYPES[type]}`)) ?? 'image/png';
 
-const side = z.number().int().min(1).max(20_000);
+/** What a saved image may be, in px, on the longer side. */
+export const MAX_FILE_SIDE = 20_000;
+
+const side = z.number().int().min(1).max(MAX_FILE_SIDE);
 /** What the picture was called on the person's computer: the alt text. */
 const name = z.string().trim().min(1).max(200).optional();
 

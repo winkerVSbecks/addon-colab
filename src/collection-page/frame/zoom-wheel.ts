@@ -34,6 +34,31 @@ export function framePointInPage(frame: FrameBox, x: number, y: number): { x: nu
   };
 }
 
+/** Sends a wheel on to `target`, at `at` in its window's client px. Returns whether `target` used it. */
+export function passWheelTo(target: Element, event: WheelEvent, at = { x: event.clientX, y: event.clientY }): boolean {
+  const view = target.ownerDocument.defaultView;
+  if (!view) return false;
+  return !target.dispatchEvent(
+    new view.WheelEvent('wheel', {
+      bubbles: true,
+      cancelable: true,
+      composed: true,
+      clientX: at.x,
+      clientY: at.y,
+      screenX: event.screenX,
+      screenY: event.screenY,
+      deltaX: event.deltaX,
+      deltaY: event.deltaY,
+      deltaZ: event.deltaZ,
+      deltaMode: event.deltaMode,
+      ctrlKey: event.ctrlKey,
+      metaKey: event.metaKey,
+      shiftKey: event.shiftKey,
+      altKey: event.altKey,
+    }),
+  );
+}
+
 /** Whether a wheel asks to zoom: Ctrl (and a trackpad pinch) or Cmd held. */
 export const isZoomWheel = (event: Pick<WheelEvent, 'ctrlKey' | 'metaKey'>) => event.ctrlKey || event.metaKey;
 
@@ -69,31 +94,13 @@ export function forwardZoomWheel(iframe: HTMLIFrameElement, pan = false): () => 
   } catch {
     return () => {};
   }
-  const outer = iframe.ownerDocument.defaultView;
-  if (!view || !outer) return () => {};
+  if (!view || !iframe.ownerDocument.defaultView) return () => {};
 
   const target = view;
   const onWheel = (event: WheelEvent) => {
     if (event.defaultPrevented) return;
     const at = framePointInPage(iframe, event.clientX, event.clientY);
-    const forwarded = new outer.WheelEvent('wheel', {
-      bubbles: true,
-      cancelable: true,
-      composed: true,
-      clientX: at.x,
-      clientY: at.y,
-      screenX: event.screenX,
-      screenY: event.screenY,
-      deltaX: event.deltaX,
-      deltaY: event.deltaY,
-      deltaZ: event.deltaZ,
-      deltaMode: event.deltaMode,
-      ctrlKey: event.ctrlKey,
-      metaKey: event.metaKey,
-      shiftKey: event.shiftKey,
-      altKey: event.altKey,
-    });
-    if (!iframe.dispatchEvent(forwarded)) event.preventDefault();
+    if (passWheelTo(iframe, event, at)) event.preventDefault();
   };
   // Capturing on the window, so a story that stops the wheel's propagation still zooms the page.
   const zoom = (event: WheelEvent) => {

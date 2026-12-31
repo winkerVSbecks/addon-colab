@@ -1,4 +1,4 @@
-import { mkdtemp, readdir, readFile, rm, utimes, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, symlink, utimes, writeFile } from 'node:fs/promises';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -15,7 +15,7 @@ import { describeComments } from './agent-hook';
 import { type ServerAgentInbox, createAgentInbox } from './agent-inbox';
 import { collectionVitePlugin } from './collection-index';
 import { type CollectionStore, createCollectionStore } from './collection-store';
-import { createImageHandler } from './comment-images';
+import { createImageHandler, imageSize, readImageFile } from './comment-images';
 import { createColabMcpServer } from './mcp/tools';
 
 const PNG = Buffer.from(
@@ -172,6 +172,48 @@ describe('serving', () => {
   });
 });
 
+describe('reading a file to attach', () => {
+  // Headers only, of images 300 × 200.
+  it.each([
+    ['PNG', '89504e470d0a1a0a0000000d494844520000012c000000c8'],
+    ['GIF', '4749463839612c01c800'],
+    ['JPEG, after another segment', 'ffd8ffe000040000ffc000110800c8012c03'],
+    ['WebP, lossy', '52494646000000005745425056503820000000000000009d012a2c01c800'],
+    ['WebP, lossless', '5249464600000000574542505650384c000000002f2bc13100'],
+    ['WebP, extended', '524946460000000057454250565038580a000000000000002b0100c70000'],
+  ])('reads the size of a %s', (_, header) =>
+    expect(imageSize(Buffer.from(header, 'hex'))).toEqual({ width: 300, height: 200 }),
+  );
+  it('gives no size for one cut short, or something else', () => {
+    expect(imageSize(PNG.subarray(0, 12))).toBeUndefined();
+    expect(imageSize(Buffer.from('ffd8ffe0', 'hex'))).toBeUndefined();
+    expect(imageSize(Buffer.from('<svg/>'))).toBeUndefined();
+  });
+
+  it('reads only images, and only in the folders it may', async () => {
+    const project = join(dir, 'project');
+    await mkdir(project);
+    await writeFile(join(project, 'shot.png'), PNG);
+    await writeFile(join(project, 'secret.txt'), 'token');
+    await writeFile(join(dir, 'private.png'), PNG);
+    await symlink(join(dir, 'private.png'), join(project, 'link.png'));
+    const read = (path: string) => readImageFile(path, undefined, [project]);
+    expect(await read(join(project, 'shot.png'))).toEqual({
+      data: PNG.toString('base64'),
+      width: 1,
+      height: 1,
+      name: 'shot.png',
+    });
+    await expect(read(join(project, 'secret.txt'))).rejects.toThrow('is not a PNG');
+    for (const path of [join(dir, 'private.png'), join(project, 'link.png'), `${project}/../private.png`, project])
+      await expect(read(path)).rejects.toThrow('is not a file in the project folder');
+    await expect(read('shot.png')).rejects.toThrow('absolute');
+    await expect(read(join(project, 'none.png'))).rejects.toThrow('save or copy it there');
+    await writeFile(join(project, 'large.png'), Buffer.concat([PNG, Buffer.alloc(MAX_IMAGE_BYTES)]));
+    await expect(read(join(project, 'large.png'))).rejects.toThrow('larger than 3.5 MB');
+  });
+});
+
 describe('the agent', () => {
   let client: Client;
   let inbox: ServerAgentInbox;
@@ -184,7 +226,7 @@ describe('the agent', () => {
     inbox = createAgentInbox();
     client = new Client({ name: 'test', version: '0' });
     const [a, b] = InMemoryTransport.createLinkedPair();
-    await Promise.all([createColabMcpServer({ store, inbox }).connect(b), client.connect(a)]);
+    await Promise.all([createColabMcpServer({ store, inbox, localCaller: true }).connect(b), client.connect(a)]);
   });
   afterEach(() => client.close());
 
@@ -232,6 +274,50 @@ describe('the agent', () => {
     const told = describeComments([{ thread, collection }], { lookup: () => undefined, store });
     expect(told).toContain('view_thread_images');
     expect(told).toContain(path);
+  });
+
+  it('starts a thread and replies with images, and is not shown its own again', async () => {
+    const path = join(dir, 'prod.png');
+    await writeFile(path, PNG);
+    const images = [{ path, name: 'Header in production' }];
+    const saved = { width: 1, height: 1, name: 'Header in production' };
+    const args = { collectionId: 'board', body: 'It looks like this', images };
+    const [started] = await call('start_thread', { ...args, anchor: { type: 'collection' } });
+    const { threadId } = JSON.parse(started!.text!);
+    await call('reply_to_thread', { ...args, threadId });
+    const [thread] = (await store.get({ id: 'board' })).threads;
+    expect(thread).toMatchObject({ author: 'agent', images: [saved], replies: [{ author: 'agent', images: [saved] }] });
+    expect(await store.image('board', thread!.images![0]!.file)).toMatchObject({ data: PNG });
+    expect(await call('list_threads', {})).toHaveLength(1);
+    const viewed = await call('view_thread_images', { collectionId: 'board', threadId });
+    expect(viewed.filter(({ type }) => type === 'image')).toHaveLength(2);
+
+    // Nothing is written when one of them can't be read.
+    const [refused] = await call('reply_to_thread', { ...args, threadId, images: [...images, { path: '/etc/hosts' }] });
+    expect(refused!.text).toMatch(/^INVALID_INPUT: image "\/etc\/hosts"/);
+    expect((await store.get({ id: 'board' })).threads[0]!.replies).toHaveLength(1);
+  });
+
+  it('is told where a large image is instead of being sent it', async () => {
+    const { thread } = await addThread([{ ...png(1), height: 9000 }]);
+    const content = await call('view_thread_images', { collectionId: 'board', threadId: thread.id });
+    expect(content.some(({ type }) => type === 'image')).toBe(false);
+    expect(content[1]!.text).toContain(join(folder(), thread.images![0]!.file));
+  });
+
+  it('can’t name files from another computer', async () => {
+    const { thread } = await addThread();
+    const remote = new Client({ name: 'test', version: '0' });
+    const [a, b] = InMemoryTransport.createLinkedPair();
+    await Promise.all([createColabMcpServer({ store }).connect(b), remote.connect(a)]);
+    const path = join(dir, 'shot.png');
+    await writeFile(path, PNG);
+    const result = await remote.callTool({
+      name: 'reply_to_thread',
+      arguments: { collectionId: 'board', threadId: thread.id, body: 'x', images: [{ path }] },
+    });
+    expect(result.isError).toBe(true);
+    await remote.close();
   });
 
   it('is told when a file is missing', async () => {

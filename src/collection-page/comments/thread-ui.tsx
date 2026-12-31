@@ -127,7 +127,7 @@ export function isResolveKey(event: KeyboardEvent) {
   );
 }
 
-function isComposing(event: KeyboardEvent) {
+export function isComposing(event: KeyboardEvent) {
   // WebKit can end composition just before dispatching the Enter that confirms it.
   return event.isComposing || event.keyCode === 229;
 }

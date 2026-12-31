@@ -344,7 +344,7 @@ try {
   await waitForCollection(page, 4);
   await page.waitForURL((url) => url.searchParams.get('frame') === 'a');
   assert.equal((await canvas('state')).primary, 'a');
-  file.items.at(-1).position.y = 30000;
+  file.items.at(-1).position.y = 90000;
   await write();
   await page.reload();
   await waitForCollection(page, 4);
@@ -354,7 +354,7 @@ try {
     'invalid target',
   );
   const clipped = await canvas('fit');
-  assert.equal(clipped.zoom, 0.1);
+  assert.equal(clipped.zoom, 0.02);
   assert.equal(clipped.clipped, true);
   const far = preview.locator('[data-colab-item=far]');
   const delayed = async (signal) => {

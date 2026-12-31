@@ -37,13 +37,13 @@ import {
   threadStatusSchema,
 } from '../../collection-file';
 import { collectionStoryId } from '../../collection-entry';
-import type { CommentImage } from '../../comment-images';
+import { type CommentImage, MAX_IMAGE_BYTES, MAX_IMAGE_SIDE, MAX_IMAGES } from '../../comment-images';
 import type { UnplacedAnchor } from '../../channel';
 import { parseViewportInput, viewportSize } from '../../viewports';
 import { readingOrder } from '../../collection-page/canvas/canvas-geometry';
 import type { AgentActivity } from '../agent-activity';
 import type { ServerAgentInbox } from '../agent-inbox';
-import { imagePath } from '../comment-images';
+import { ImageFileError, imagePath, readImageFile } from '../comment-images';
 import { CollectionStoreError, type CollectionStore } from '../collection-store';
 import {
   arrangementOf,
@@ -72,6 +72,11 @@ export interface ColabMcpServerOptions {
   activity?: AgentActivity;
   /** The user's comments on their way to the agent. Without it, `wait_for_comments` finds none. */
   inbox?: ServerAgentInbox;
+  /**
+   * The caller runs on this computer, so it may name image files to attach. Otherwise anyone who reaches the dev
+   * server could read them.
+   */
+  localCaller?: boolean;
   /** Aborted when the caller has gone. */
   signal?: AbortSignal;
   /**
@@ -110,7 +115,8 @@ Comment on any story, in a collection or not: give the anchor a storyId in place
 
 Work through feedback: list_threads with waitingOn "agent" (open threads whose last message is from the user) → find the code from each thread's location (storyFile, storyId, selector, html, text, role/name, context) → fix it → reply_to_thread to say what changed → resolve_thread when done. waitingOn "user" lists the threads where you are waiting for an answer.
 A message can link to something in this Storybook by its URL: a collection's "url" with &thread=<threadId>, &frame=<itemId> or &section=<sectionId> added. Look it up by that id. To point the user to another thread, story or section, write such a URL in your message: the page shows it by name.
-Images: a message can carry images (a screenshot, a mockup, a sketch), listed under its "images". They are part of what the user asked for, often the design to build, so look at them before you change code. list_threads shows the first few; view_thread_images shows a thread's.
+Images: a message can carry images (a screenshot, a mockup, a sketch), listed under its "images". They are part of what the user asked for, often the design to build, so look at them before you change code. list_threads shows the first few; view_thread_images shows a thread's. You can add images too: give start_thread or reply_to_thread the paths of image files, such as a screenshot you took. Do it when the user asks what something looks like, or when a picture says it better.
+Formatting: \`code\`, a code block between lines of three backticks, and lines that start with "> " for a quote are shown formatted. Other Markdown is shown as typed.
 
 Comments as the user sends them: when the user asks you to listen, watch or wait for comments, call wait_for_comments. It returns as soon as the user sends one, with the threads to work through as above; when done, call it again. When it returns no threads, call it again straight away, without a message to the user, and stay in the turn; stop when the user asks you to. Do not start it on your own when the user has not asked for it.
 
@@ -136,6 +142,18 @@ const anchorStoryIdInput = z
   );
 const threadIdInput = shortId.describe('Thread id from list_threads or get_collection.');
 const body = messageBodySchema;
+const imagesInput = z
+  .array(
+    z.strictObject({
+      path: z.string().min(1).max(4096).describe('Absolute path of the file on the computer Storybook runs on.'),
+      name: z.string().trim().min(1).max(200).optional().describe('What it shows, e.g. "Header in production".'),
+    }),
+  )
+  .max(MAX_IMAGES)
+  .optional()
+  .describe(
+    `Images to show with the message, e.g. a screenshot you took: up to ${MAX_IMAGES} PNG, JPEG, GIF or WebP files of at most ${MAX_IMAGE_BYTES / 1_000_000} MB each, in the project folder or the temp folder. Copies are saved as they are beside the collection, where they are usually committed and published with it, so attach nothing private.`,
+  );
 const viewportInput = z
   .union([z.string().min(1).max(100), z.number()])
   .describe(
@@ -235,6 +253,7 @@ export function createColabMcpServer({
   store,
   activity,
   inbox,
+  localCaller = false,
   signal,
   stories,
   baseUrl,
@@ -262,14 +281,15 @@ export function createColabMcpServer({
   /** Images as the agent sees them, each after a line that says which message it is on. */
   const showImages = async (images: readonly MessageImage[]): Promise<CallToolResult['content']> => {
     const content: CallToolResult['content'] = [];
-    for (const { collectionId, threadId, replyId, author, file, name } of images) {
+    for (const { collectionId, threadId, replyId, author, file, name, width, height } of images) {
       const image = await store.image(collectionId, file);
+      const large = Math.max(width, height) > MAX_IMAGE_SIDE;
       const where = `${name ? `${JSON.stringify(name)} ` : ''}on thread ${threadId}${replyId ? `, reply ${replyId}` : ''}, from the ${author}`;
       content.push({
         type: 'text',
-        text: `Image ${where}${image ? ':' : ` can't be shown: ${pathOf(collectionId, file)} is missing or is not an image.`}`,
+        text: `Image ${where}${!image ? ` can't be shown: ${pathOf(collectionId, file)} is missing or is not an image.` : large ? ` is too large to show here (${width} × ${height}): ${pathOf(collectionId, file)}` : ':'}`,
       });
-      if (image) content.push({ type: 'image', data: image.data.toString('base64'), mimeType: image.type });
+      if (image && !large) content.push({ type: 'image', data: image.data.toString('base64'), mimeType: image.type });
     }
     return content;
   };
@@ -288,6 +308,13 @@ export function createColabMcpServer({
           ]
         : []),
     ]);
+  };
+  /** The files the agent named, read to be saved with its message. */
+  const attached = async (images: { path: string; name?: string }[] | undefined) => {
+    if (!images?.length) return {};
+    if (!localCaller)
+      throw new ToolInputError('images can only be attached from the computer Storybook runs on; send the text alone');
+    return { images: await Promise.all(images.map(({ path, name }) => readImageFile(path, name))) };
   };
   const contextFor = (index: IndexSnapshot): FormatContext => ({
     lookup: index.lookup,
@@ -843,7 +870,7 @@ export function createColabMcpServer({
               ...summarizeThread(thread, collection, lookup, matchOf, pathOf),
               url: collectionUrl(collection.id),
             });
-            if (thread.status === 'open') images.push(...messageImages(thread, collection.id));
+            if (thread.status === 'open') images.push(...userImages(thread, collection.id));
           }
         }
         threads.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
@@ -856,7 +883,7 @@ export function createColabMcpServer({
     'view_thread_images',
     {
       title: 'View the images in a thread',
-      description: `Shows the images people added to a thread's messages (screenshots, mockups, sketches), each with the message it is on. Use it when list_threads or get_collection lists "images" on a message you have not seen. Up to ${MAX_VIEWED_IMAGES} per call; give replyId, or "first" for the message that started the thread, to see one message's images.`,
+      description: `Shows the images on a thread's messages (screenshots, mockups, sketches), each with the message it is on. Use it when list_threads or get_collection lists "images" on a message you have not seen. Up to ${MAX_VIEWED_IMAGES} per call; give replyId, or "first" for the message that started the thread, to see one message's images.`,
       inputSchema: {
         collectionId,
         threadId: threadIdInput,
@@ -927,7 +954,7 @@ export function createColabMcpServer({
             threads,
             next: 'Work through these, reply in each thread, then call wait_for_comments again.',
           },
-          result.taken.flatMap(({ thread, collection }) => messageImages(thread, collection.id)),
+          result.taken.flatMap(({ thread, collection }) => userImages(thread, collection.id)),
         );
       }),
   );
@@ -948,11 +975,13 @@ export function createColabMcpServer({
           `The message, e.g. a question for the user. At most ${MAX_MESSAGE_LENGTH.toLocaleString('en-US')} characters.`,
         ),
         anchor: anchorInput,
+        images: imagesInput,
       },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     },
-    ({ collectionId: id, body: text, anchor }) =>
+    ({ collectionId: id, body: text, anchor, images }) =>
       run(async () => {
+        const files = await attached(images);
         const index = await readIndex();
         const placed = await placeAnchor(anchor, id);
         if (placed.collectionId === null) {
@@ -971,7 +1000,7 @@ export function createColabMcpServer({
           );
           delete unplaced.itemId;
           const { thread, collection } = await store.addInboxThread({
-            thread: { author: 'agent', body: text, anchor: unplaced as UnplacedAnchor },
+            thread: { author: 'agent', body: text, anchor: unplaced as UnplacedAnchor, ...files },
           });
           wrote(thread, collection);
           return threadResult(thread, collection);
@@ -979,7 +1008,12 @@ export function createColabMcpServer({
         const collection = await store.get({ id: placed.collectionId });
         const { thread, collection: updated } = await store.addThread({
           collectionId: placed.collectionId,
-          thread: { author: 'agent', body: text, anchor: resolveAnchor(placed.anchor, collection, index.lookup) },
+          thread: {
+            author: 'agent',
+            body: text,
+            anchor: resolveAnchor(placed.anchor, collection, index.lookup),
+            ...files,
+          },
         });
         wrote(thread, updated);
         return threadResult(thread, updated);
@@ -991,20 +1025,21 @@ export function createColabMcpServer({
     {
       title: 'Reply in a thread',
       description:
-        'Adds a reply, written by the agent, to a thread (for example to answer the user or say what was changed). Does not change its status; use resolve_thread for that. Returns the thread with all replies.',
+        'Adds a reply, written by the agent, to a thread (for example to answer the user or say what was changed), with images if they help. Does not change its status; use resolve_thread for that. Returns the thread with all replies.',
       inputSchema: {
         collectionId,
         threadId: threadIdInput,
         body: body.describe(`The reply text. At most ${MAX_MESSAGE_LENGTH.toLocaleString('en-US')} characters.`),
+        images: imagesInput,
       },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     },
-    ({ collectionId: id, threadId, body: text }) =>
+    ({ collectionId: id, threadId, body: text, images }) =>
       run(async () => {
         const { thread, collection: collection } = await store.addReply({
           collectionId: id,
           threadId,
-          reply: { author: 'agent', body: text },
+          reply: { author: 'agent', body: text, ...(await attached(images)) },
         });
         wrote(thread, collection);
         return threadResult(thread, collection);
@@ -1303,6 +1338,10 @@ function messageImages(thread: Thread, collectionId: string): MessageImage[] {
   );
 }
 
+/** The ones to show an agent without being asked: it has seen its own. */
+const userImages = (thread: Thread, collectionId: string) =>
+  messageImages(thread, collectionId).filter(({ author }) => author === 'user');
+
 /** A tool's value with more to show after it. */
 class WithContent {
   constructor(
@@ -1323,7 +1362,7 @@ async function run(body: () => Promise<unknown>): Promise<CallToolResult> {
     let text: string;
     if (error instanceof CollectionStoreError) {
       text = `${error.code}: ${error.message}`;
-    } else if (error instanceof ToolInputError) {
+    } else if (error instanceof ToolInputError || error instanceof ImageFileError) {
       text = `INVALID_INPUT: ${error.message}`;
     } else {
       text = `INTERNAL: ${error instanceof Error ? error.message : String(error)}`;

@@ -238,7 +238,7 @@ await page.waitForTimeout(250);
 const stepped = (await state(page)).zoom;
 check(
   'the − button steps down a zoom level',
-  stepped < zoomed.zoom && [0.1, 0.25, 0.5, 0.75, 0.9, 1, 1.1, 1.25, 1.5, 2, 3, 4].includes(stepped),
+  stepped < zoomed.zoom && [0.02, 0.05, 0.1, 0.25, 0.5, 0.75, 0.9, 1, 1.1, 1.25, 1.5, 2, 3, 4].includes(stepped),
   stepped,
 );
 await preview.locator('[data-colab-zoom="in"]').click();

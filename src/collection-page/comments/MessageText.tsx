@@ -1,11 +1,12 @@
 /**
- * A comment's text with its links. A link to a comment, a frame, a section, a collection or a story in this
+ * A comment's text with its links, code and quotes. A link to a comment, a frame, a section, a collection or a story in this
  * Storybook reads as what it opens, and opens it here; any other opens in a new tab (`src/colab-links.ts`).
  */
 import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { BookmarkHollowIcon, CheckIcon, CommentIcon, LinkIcon, OutlineIcon } from '@storybook/icons';
 import { styled } from 'storybook/theming/emotion';
 import { type ColabLink, linkParts, linkUrl } from '../../colab-links';
+import { formatBlocks, inlineParts, unformatted } from '../../comment-format';
 
 export interface LinkActions {
   /** What a link opens, in a few words; `missing`: it is no longer there. */
@@ -29,7 +30,7 @@ export function linkKind(link: ColabLink): string {
 const MAX_LABEL = 48;
 /** A comment as the label of a link to it: the start of its text, on one line. */
 export function commentLabel(body: string): string {
-  const line = body
+  const line = unformatted(body)
     .replace(/https?:\/\/\S+/g, 'link')
     .replace(/\s+/g, ' ')
     .trim();
@@ -51,8 +52,82 @@ const kindIcon = (link: ColabLink) =>
 
 const baseUrl = () => document.baseURI;
 
-/** `plain`: only words, for text inside a button. */
+const Code = styled.code(({ theme }) => ({
+  padding: '1px 4px',
+  borderRadius: 3,
+  border: `1px solid ${theme.appBorderColor}`,
+  background: theme.base === 'dark' ? theme.background.hoverable : 'hsl(210 50% 98%)',
+  color: 'inherit',
+  fontFamily: theme.typography.fonts.mono,
+  fontSize: '0.9em',
+  overflowWrap: 'anywhere',
+  '&[data-colab-code="block"]': {
+    display: 'block',
+    margin: '6px 0',
+    padding: '6px 8px',
+    maxHeight: 240,
+    overflow: 'auto',
+    whiteSpace: 'pre',
+    overflowWrap: 'normal',
+    '&:first-child': { marginTop: 0 },
+    '&:last-child': { marginBottom: 0 },
+  },
+}));
+
+const Quote = styled.span(({ theme }) => ({
+  display: 'block',
+  margin: '6px 0',
+  paddingLeft: 8,
+  borderLeft: `3px solid ${theme.appBorderColor}`,
+  color: 'var(--muted)',
+  '&:first-child': { marginTop: 0 },
+  '&:last-child': { marginBottom: 0 },
+}));
+
+/** A comment's text with its links, `code` and quotes (`comment-format`). `plain`: only words, for text inside a button. */
 export function MessageText({ text, plain = false }: { text: string; plain?: boolean }) {
+  const blocks = formatBlocks(text);
+  if (blocks.length === 1 && blocks[0]!.kind === 'text') return <Line text={text} plain={plain} />;
+  return (
+    <>
+      {blocks.map((block, i) => {
+        if (block.kind === 'text') return <Line key={i} text={block.text} plain={plain} />;
+        if (block.kind === 'quote')
+          return (
+            <Quote key={i} role="blockquote" data-colab-quote="">
+              <Line text={block.text} plain={plain} />
+            </Quote>
+          );
+        if (plain) return <Code key={i}>{block.text}</Code>;
+        return (
+          // Focusable, so the keyboard can scroll it.
+          <Code key={i} data-colab-code="block" tabIndex={0}>
+            {block.text}
+          </Code>
+        );
+      })}
+    </>
+  );
+}
+
+/** Text without quotes or code blocks: its links and `code`. */
+function Line({ text, plain }: { text: string; plain: boolean }) {
+  return (
+    <>
+      {inlineParts(text).map((part, i) =>
+        typeof part === 'string' ? (
+          <Linked key={i} text={part} plain={plain} />
+        ) : (
+          <Code key={i} data-colab-code="">
+            {part.code}
+          </Code>
+        ),
+      )}
+    </>
+  );
+}
+
+function Linked({ text, plain }: { text: string; plain: boolean }) {
   const links = useContext(Links);
   const base = baseUrl();
   const parts = linkParts(text, base);
@@ -106,7 +181,7 @@ export function MessageText({ text, plain = false }: { text: string; plain?: boo
 export function useSpokenText(): (text: string) => string {
   const links = useContext(Links);
   return (text) =>
-    linkParts(text, baseUrl())
+    linkParts(unformatted(text), baseUrl())
       .map((part) =>
         typeof part === 'string'
           ? part
@@ -117,8 +192,9 @@ export function useSpokenText(): (text: string) => string {
       .join('');
 }
 
-/** Whether a text has links, which can't be in a button. */
-export const hasLinks = (text: string) => linkParts(text, baseUrl()).some((part) => typeof part !== 'string');
+/** Whether a text is more than words: links, which can't be in a button, or formatting. */
+export const isRich = (text: string) =>
+  unformatted(text) !== text || linkParts(text, baseUrl()).some((part) => typeof part !== 'string');
 
 async function copyText(text: string): Promise<boolean> {
   try {

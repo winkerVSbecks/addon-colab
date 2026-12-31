@@ -4,8 +4,10 @@ import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, fn, userEvent, waitFor } from 'storybook/test';
 import { styled } from 'storybook/theming/emotion';
 
+import type { AgentInbox, AgentInboxView } from '../../agent-inbox';
 import { MAX_MESSAGE_LENGTH } from '../../collection-file';
 import { withLightAndDark } from '../../stories-support';
+import { AgentInboxContext, AgentNote } from './AgentBar';
 import { LONG_DRAFT, LONG_USER_COMMENT, URL_COMMENT } from './long-comment-text';
 import { NonModalPopover } from './NonModalPopover';
 import { Composer, ComposerCard, Muted } from './thread-ui';
@@ -23,6 +25,12 @@ const Pin = styled.button(({ theme }) => ({
   background: theme.color.secondary,
 }));
 
+const inboxOf = (agent: AgentInboxView['agent']): AgentInbox => {
+  const view: AgentInboxView = { agent, batching: false, held: 0, threads: {} };
+  return { getState: () => view, subscribe: () => () => {}, send: fn(), setBatching: fn(), flush: fn() };
+};
+const inboxes = { listening: inboxOf('listening'), working: inboxOf('working'), away: inboxOf('away') };
+
 interface NewThreadProps {
   /** What the thread is about, as the composer's label shows it. */
   label: string;
@@ -30,10 +38,12 @@ interface NewThreadProps {
   draft: string;
   onSubmit: (body: string) => Promise<boolean>;
   onCancel: () => void;
+  /** Whether an agent listens. Without it, nothing is said about agents. */
+  agent?: AgentInboxView['agent'];
 }
 
 /** The new-thread composer as the collection page shows it: in its popover next to the draft pin. */
-function NewThread({ label, draft, onSubmit, onCancel }: NewThreadProps) {
+function NewThread({ label, draft, onSubmit, onCancel, agent }: NewThreadProps) {
   const [pin, setPin] = useState<HTMLButtonElement | null>(null);
   return (
     <>
@@ -50,6 +60,11 @@ function NewThread({ label, draft, onSubmit, onCancel }: NewThreadProps) {
               onSubmit={onSubmit}
               onCancel={onCancel}
             />
+            {agent && (
+              <AgentInboxContext.Provider value={inboxes[agent]}>
+                <AgentNote />
+              </AgentInboxContext.Provider>
+            )}
           </ComposerCard>
         </NonModalPopover>
       )}
@@ -158,4 +173,22 @@ export const NearLimit: Story = {
       await expect(send.disabled || send.getAttribute('aria-disabled') === 'true').toBe(false);
     }
   },
+};
+
+const expectNote = async (canvasElement: HTMLElement, text: string) => {
+  await waitFor(() => expect(popovers(canvasElement)).toHaveLength(2));
+  for (const popover of popovers(canvasElement))
+    await expect(popover.querySelector('[data-colab-agent-note]')).toHaveTextContent(text);
+};
+
+/** Under the box: whether an agent gets the comment at once, with the status mark the sidebar has. */
+export const AgentListening: Story = {
+  args: { draft: 'Make this a secondary button.', agent: 'listening' },
+  play: async ({ canvasElement }) => expectNote(canvasElement, 'Agent listening'),
+};
+
+/** Nobody listens: the mark is hollow. */
+export const NoAgentListening: Story = {
+  args: { draft: 'Make this a secondary button.', agent: 'away' },
+  play: async ({ canvasElement }) => expectNote(canvasElement, 'No agent listening'),
 };

@@ -42,7 +42,9 @@ export function describeComments(
       ),
     ),
   );
-  const images = taken.some(({ thread }) => [thread, ...thread.replies].some((message) => message.images?.length))
+  const images = taken.some(({ thread }) =>
+    [thread, ...thread.replies].some((message) => message.author === 'user' && message.images?.length),
+  )
     ? ' They have images, often the design to build: look at them with view_thread_images first.'
     : '';
   const ids = taken.map(({ thread, collection }) => `${thread.id} (in ${collection.id})`).join(', ');

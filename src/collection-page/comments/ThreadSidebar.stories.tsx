@@ -416,6 +416,43 @@ export const Links: Story = {
   },
 };
 
+/** Code, a code block and a quote. Collapsed, a thread shows the start of its words. */
+export const Formatting: Story = {
+  args: {
+    openId: 't-format',
+    threads: [
+      thread(
+        't-format',
+        logIn,
+        'user',
+        'Use `gap: 8px` here, as in `Card`:\n```css\n.actions {\n  gap: 8px;\n}\n```',
+        90,
+        [
+          message(
+            'f1',
+            'agent',
+            '> Use `gap: 8px` here\n\nDone. The buttons now sit closer together, and `.actions` wraps on a phone.',
+            60,
+          ),
+        ],
+      ),
+      thread('t-quote', logIn, 'user', '> It wraps on a phone\n\nIt should not wrap in `compact` mode.', 30),
+    ],
+  },
+  play: async ({ canvasElement }) => {
+    for (const pane of sidebars(canvasElement)) {
+      const open = pane.querySelector<HTMLElement>('[data-colab-thread="t-format"]')!;
+      await expect(open.querySelector('[data-colab-code="block"]')).toHaveTextContent('.actions { gap: 8px; }');
+      await expect(within(open).getByRole('blockquote')).toHaveTextContent('Use gap: 8px here');
+      // The row is a button: what can be selected or scrolled is under it.
+      await expect(pane.querySelector('[data-colab-thread-row] [data-colab-code="block"]')).toBeNull();
+      await expect(pane.querySelector('[data-colab-thread-row="t-quote"]')).toHaveAccessibleName(
+        /It wraps on a phone It should not wrap in compact mode/,
+      );
+    }
+  },
+};
+
 /** The user's own comment being changed in place. Only their messages have Edit and Delete. */
 export const EditComment: Story = {
   args: { openId: 't-logout' },

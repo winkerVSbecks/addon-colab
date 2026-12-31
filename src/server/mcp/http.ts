@@ -63,7 +63,12 @@ export function createMcpRequestHandler(options: McpHandlerOptions): Handler {
 
     const gone = new AbortController();
     res.on('close', () => gone.abort());
-    const server = createColabMcpServer({ ...options, baseUrl: requestOrigin(req), signal: gone.signal });
+    const server = createColabMcpServer({
+      ...options,
+      baseUrl: requestOrigin(req),
+      localCaller: isLocalRequest(req),
+      signal: gone.signal,
+    });
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
     res.on('close', () => {
       void transport.close();

@@ -57,6 +57,7 @@ const Bar = styled.div(({ theme }) => ({
   '& input': { margin: 0 },
 }));
 
+/** The agent's status in one mark, in the bar and beside the short version. */
 const Dot = styled.span(({ theme }) => ({
   flex: 'none',
   width: 8,
@@ -104,6 +105,11 @@ export function AgentBar() {
 export function AgentNote() {
   const state = useInboxState(useContext(AgentInboxContext));
   if (!state) return null;
-  const text = state.batching ? 'Batch is on: held until you send it' : AGENT_LABELS[state.agent];
-  return <Muted data-colab-agent-note="">{text}</Muted>;
+  if (state.batching) return <Muted data-colab-agent-note="">Batch is on: held until you send it</Muted>;
+  return (
+    <Muted data-colab-agent-note={state.agent} title={AGENT_TITLES[state.agent]}>
+      <Dot data-agent={state.agent} aria-hidden style={{ display: 'inline-block', marginRight: 6 }} />
+      {AGENT_LABELS[state.agent]}
+    </Muted>
+  );
 }

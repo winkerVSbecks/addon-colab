@@ -114,6 +114,8 @@ try {
   await open('spacing');
   await popupReply.fill('Keep this reply');
   await popupReply.press('Escape');
+  assert.equal(await focused(f.locator('[data-colab-discussion] [data-pin-messages]')), true);
+  await page.keyboard.press('Escape');
   assert.equal(await focused(marker('spacing')), true);
   assert.equal(await row('spacing').getAttribute('aria-expanded'), 'false');
   assert.deepEqual(readCollection().threads, threads);
