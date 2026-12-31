@@ -24,7 +24,7 @@ import { RepinPrompt } from './RepinPrompt';
 import type { OwnMessageProps } from './OwnMessage';
 import type { DraftImage } from './message-images';
 import { ThreadRow } from './ThreadRow';
-import { type AgentRuns, AgentRunsBar, NO_AGENTS, agentRowParts, summarizeRuns } from './agent-runs';
+import { AgentChats, type AgentRuns, AgentRunsBar, NO_AGENTS, agentRowParts, summarizeRuns } from './agent-runs';
 import { replyDraftsFor, type ReplyDrafts } from './reply-drafts';
 import { isTyping } from './use-threads';
 
@@ -363,21 +363,10 @@ export function ThreadSidebar({
   const zoom = zoomProp ?? measuredZoom;
   const [filter, setFilter] = useState<ThreadFilter>(initialFilter);
   const runs = useMemo(() => summarizeRuns(threads, agents.runOf), [threads, agents]);
-  // Only the threads the agent has, whatever the filter; over once it has none.
-  const [narrowedTo, setNarrowed] = useState(false);
-  const narrowed = narrowedTo && runs.active.size > 0;
+  // The agent's chats in place of the list.
+  const [chatsShown, setChatsShown] = useState(false);
   const counts = useMemo(() => filterCounts(threads, runs.asking), [threads, runs]);
-  const groups = useMemo(
-    () =>
-      narrowed
-        ? threadGroups(
-            threads.filter((thread) => runs.active.has(thread.id)),
-            items,
-            'all',
-          )
-        : threadGroups(threads, items, filter, runs.asking),
-    [threads, items, filter, narrowed, runs],
-  );
+  const groups = useMemo(() => threadGroups(threads, items, filter, runs.asking), [threads, items, filter, runs]);
   const open = openId ? threads.find((thread) => thread.id === openId) : undefined;
 
   const [localDrafts] = useState(() => replyDraftsFor());
@@ -517,13 +506,24 @@ export function ThreadSidebar({
         counts={counts}
         onChange={(value) => {
           if (open && !matchesFilter(open, value, runs.asking)) onClose();
-          setNarrowed(false);
+          setChatsShown(false);
           setFilter(value);
         }}
       />
-      {!readOnly && <AgentRunsBar agents={agents} summary={runs} narrowed={narrowed} onNarrow={setNarrowed} />}
+      {!readOnly && <AgentRunsBar agents={agents} summary={runs} chatsShown={chatsShown} onShowChats={setChatsShown} />}
       <ScrollPane ref={listRef} data-colab-thread-list="" role="region" aria-label="Thread list" tabIndex={-1}>
-        {threads.length === 0 ? (
+        {chatsShown && agents.enabled ? (
+          <AgentChats
+            agents={agents}
+            threads={threads}
+            onOpenThread={(id) => {
+              const thread = threads.find((entry) => entry.id === id);
+              if (thread && !matchesFilter(thread, filter, runs.asking)) setFilter('all');
+              setChatsShown(false);
+              onJump(id);
+            }}
+          />
+        ) : threads.length === 0 ? (
           <Empty data-colab-thread-empty="">
             <strong>No threads yet</strong>
             {readOnly

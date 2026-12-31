@@ -9,7 +9,7 @@ import { startAgent } from './agent-process';
 import { type AgentCatalog, fixedCatalog } from './catalog';
 import { threadPrompt } from './prompt';
 import { type AgentRunnerOptions, createAgentRunner, type SendRequest } from './runner';
-import { type AgentCommand, type AgentRun, isActiveRun, type ThreadRef } from './types';
+import { type AgentCommand, type AgentRun, isActiveRun, type ThreadRef, type TranscriptEntry } from './types';
 
 /** The name agents see the CoLab MCP server under; the same one the README tells people to use. */
 export const COLAB_MCP_NAME = 'storybook-colab';
@@ -35,6 +35,8 @@ export interface AgentService {
   stop(runId: string): boolean;
   /** With `collectionId`, only that collection's runs. */
   stopAll(collectionId?: string): void;
+  /** A thread's chat with the agent so far; empty when it has had none. */
+  transcript(thread: ThreadRef): TranscriptEntry[];
   answerPermission(runId: string, requestId: string, optionId: string | null): boolean;
   close(): void;
 }
@@ -97,7 +99,7 @@ export function createAgentService(options: AgentServiceOptions): AgentService {
     async followUp() {
       const changes = await activity.uncommented(store, { remind: true });
       if (!changes.length) return undefined;
-      return describeUncommented(changes);
+      return { text: describeUncommented(changes), note: 'Asked it to comment on the stories it changed' };
     },
     /** A thread must not end in silence: when the agent did not answer in it, its last words go there. */
     async finished(run, { message }) {
@@ -161,6 +163,7 @@ export function createAgentService(options: AgentServiceOptions): AgentService {
     },
     stop: runner.stop,
     stopAll: runner.stopAll,
+    transcript: runner.transcript,
     answerPermission: runner.answerPermission,
     close() {
       unfollow();
@@ -180,6 +183,7 @@ export function disabledAgentService(): AgentService {
     send: async () => refuse(),
     stop: refuse,
     stopAll: refuse,
+    transcript: refuse,
     answerPermission: refuse,
     close: () => {},
   };

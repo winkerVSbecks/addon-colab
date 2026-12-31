@@ -673,7 +673,8 @@ The first entry is the default. The registry is read when the dev server starts 
 
 - **Ask agent** is the sparkle button next to **Resolve** on an open thread, on a collection page and in a story page's Comments panel. It sends that thread.
 - **Send N to …**, above the thread list, sends every open thread you wrote last in. With several agents, the menu next to it picks the one to use; your browser remembers it.
-- While the agent works, the thread says so, with what the agent is doing when you open it and a **Stop** button. The bar above the list counts the threads the agent is working on, has queued, or needs you for; click the count to list only those. **Stop all** cancels them.
+- While the agent works, the thread says so, with what the agent is doing when you open it and a **Stop** button. The bar above the list counts the threads the agent is working on, has queued, or needs you for, and **Stop all** cancels them. When nothing is waiting to be sent, the bar still names the agent threads go to.
+- **Show agent activity**, in an open thread the agent was sent, lists what the agent was given, said, did and asked there. **Chats**, in the bar, shows the same for every thread the agent was sent in this collection, in place of the thread list: the one it is working on first and open, then the queued ones, then the finished ones. **Open thread** takes you back to the thread.
 - When the agent asks before it acts, the thread shows what it wants to do with the agent's own choices. These threads count under **Waiting on me**. CoLab's own tools, such as replying in the thread, are allowed without asking.
 - If the agent can't be started or stops with an error, the thread says why and offers **Try again**.
 
@@ -1016,7 +1017,7 @@ One JSON file per collection, named after its id: `.storybook/collections/design
 - When there are no collections yet, Storybook prints `No story files found for the specified pattern: …/collections/*.json` at startup. It is harmless; Storybook gives addons no way to silence it.
 - **Sidebar icons depend on Storybook's sidebar markup.** Storybook has no option to change a row's icon, so the addon swaps it with a stylesheet. If a Storybook update changes that markup, the rows show Storybook's default icons again; nothing else breaks.
 - **Sidebar counts use `sidebar.renderLabel` and `sidebar.renderAriaLabel`.** If your `.storybook/manager` sets either, the addon keeps your function: your label is shown as you render it, with the number after it. A `setConfig({ sidebar })` that runs later, for example in another addon's `register` callback that runs after this one, replaces the addon's functions, and the number goes away (the icons stay).
-- **Agents run from the page work one thread at a time**, and their runs are kept in the dev server's memory: restarting Storybook forgets them, and with them each thread's session. Registry agents that are only distributed as a download can't be started.
+- **Agents run from the page work one thread at a time**, and their runs and chats are kept in the dev server's memory: restarting Storybook forgets them, and with them each thread's session. A chat keeps its latest 400 entries. Registry agents that are only distributed as a download can't be started.
 - **A permission request names its tool as the agent describes it.** Only Claude's agent says which MCP server a tool belongs to, so with other agents you may be asked to allow CoLab's own tools, such as replying in the thread.
 - Real-time multi-user editing, accounts and permissions are out of scope. So are drawing, image export and sending screenshots of the collection to the agent (people can [add images to comments](#images-in-comments)).
 

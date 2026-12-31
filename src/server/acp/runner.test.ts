@@ -40,7 +40,7 @@ function setup(script: FakeAgentScript = {}, options: Partial<AgentRunnerOptions
     connect: fake.connect,
     cwd: '/project',
     mcpServers: MCP,
-    prompt: async (thread, { continued }) => `${continued ? 'again' : 'first'}:${thread.threadId}`,
+    prompt: async ({ threadId }, { continued }) => `${continued ? 'again' : 'first'}:${threadId}`,
     ...options,
   });
   runner.subscribe((runs) => seen.push(runs));
@@ -230,7 +230,7 @@ describe('what the agent reports', () => {
 
 describe('follow-up', () => {
   it('runs one more turn in the same session, once', async () => {
-    const followUp = vi.fn(async () => 'comment on your changes');
+    const followUp = vi.fn(async () => ({ text: 'comment on your changes', note: 'Asked for comments' }));
     const finished = vi.fn();
     const { fake, runner, settled } = setup(
       { onPrompt: (turn) => turn.say(`re:${turn.text}`) },
@@ -268,6 +268,65 @@ describe('follow-up failures', () => {
     expect(runner.runs()[0]!.state).toBe('done');
     expect(finished).toHaveBeenCalledWith(expect.anything(), { message: 'Done.' });
     vi.restoreAllMocks();
+  });
+});
+
+describe('transcript', () => {
+  it("keeps what happened in a thread's chat, over its runs", async () => {
+    const { runner, settled } = setup({
+      async onPrompt(turn) {
+        await turn.say('Looking ');
+        await turn.say('at the button.');
+        await turn.tool('Edit src/Button.tsx');
+        if ((await turn.ask('Run pnpm test')) === 'allow') await turn.say('Tests pass.');
+      },
+    });
+    const [run] = await runner.send({ collectionId: 'review', threadIds: ['t1'] });
+    await vi.waitFor(() => expect(runner.runs()[0]!.state).toBe('needs_permission'));
+    runner.answerPermission(run!.id, runner.runs()[0]!.permission!.requestId, 'allow');
+    await settled();
+
+    const lines = (): string[] =>
+      runner.transcript({ collectionId: 'review', threadId: 't1' }).map((e) => `${e.kind}: ${e.text}`);
+    expect(lines()).toMatchInlineSnapshot(`
+      [
+        "sent: Sent the thread to Fake",
+        "message: Looking at the button.",
+        "tool: Edit src/Button.tsx",
+        "permission: Asked to: Run pnpm test",
+        "permission: You answered: Allow",
+        "message: Tests pass.",
+        "end: Finished",
+      ]
+    `);
+    expect(runner.runs()[0]!.steps).toBe(7);
+    expect(runner.transcript({ collectionId: 'review', threadId: 'other' })).toEqual([]);
+
+    // The same thread again: its chat goes on.
+    const [again] = await runner.send({ collectionId: 'review', threadIds: ['t1'] });
+    await vi.waitFor(() => expect(runner.runs()[0]!.state).toBe('needs_permission'));
+    runner.stop(again!.id);
+    await settled();
+    expect(lines().slice(7)).toMatchInlineSnapshot(`
+      [
+        "sent: Sent the thread to Fake again",
+        "message: Looking at the button.",
+        "tool: Edit src/Button.tsx",
+        "permission: Asked to: Run pnpm test",
+        "permission: Not answered",
+        "end: Stopped",
+      ]
+    `);
+  });
+
+  it('says why a run failed', async () => {
+    const { runner, settled } = setup({ onPrompt: () => 'refusal' as const });
+    await runner.send({ collectionId: 'review', threadIds: ['t1'] });
+    await settled();
+    expect(runner.transcript({ collectionId: 'review', threadId: 't1' }).at(-1)).toMatchObject({
+      kind: 'end',
+      text: 'Failed: The agent declined to continue.',
+    });
   });
 });
 
@@ -494,7 +553,7 @@ describe('failures', () => {
   it('fails a run whose thread is gone and carries on with the next', async () => {
     const { runner, stateOf, settled } = setup(
       {},
-      { prompt: async (thread) => (thread.threadId === 'gone' ? undefined : `first:${thread.threadId}`) },
+      { prompt: async ({ threadId }) => (threadId === 'gone' ? undefined : `first:${threadId}`) },
     );
     await runner.send({ collectionId: 'review', threadIds: ['gone', 't2'] });
     await settled();
@@ -583,9 +642,6 @@ describe('agents without HTTP MCP', () => {
     await runner.send({ collectionId: 'review', threadIds: ['t1'] });
     await settled();
     expect(fake.calls.newSessions[0]!.mcpServers).toEqual([]);
-    expect(prompt).toHaveBeenCalledWith(expect.objectContaining({ threadId: 't1' }), {
-      continued: false,
-      mcp: false,
-    });
+    expect(prompt).toHaveBeenCalledWith(expect.objectContaining({ threadId: 't1' }), { continued: false, mcp: false });
   });
 });

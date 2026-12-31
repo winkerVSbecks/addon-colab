@@ -9,7 +9,7 @@ export const AGENT_RUNS_RESPONSE = `${ADDON_ID}/agent-runs-response`;
 /** Server → browser, on every change: an encoded `AgentRunsState`. */
 export const AGENT_RUNS_CHANGED = `${ADDON_ID}/agent-runs-changed`;
 export const ACTIVE_RUN_STATES: readonly AgentRunState[] = ['queued', 'starting', 'working', 'needs_permission'];
-export const AGENT_RUN_OPERATIONS = ['state', 'send', 'stop', 'stopAll', 'answerPermission'] as const;
+export const AGENT_RUN_OPERATIONS = ['state', 'send', 'stop', 'stopAll', 'transcript', 'answerPermission'] as const;
 export const NO_AGENT_RUNS: AgentRunsState = { enabled: false, agents: [], runs: [] };
 /** The most threads one `send` may name. */
 export const MAX_THREADS_PER_SEND = 200;
@@ -71,6 +71,18 @@ export interface AgentRun extends ThreadRef {
   permission?: PermissionAsk;
   /** Why it failed, for the user. */
   error?: string;
+  /** How many transcript entries the thread's chat has had: a page reads the transcript again when it grows. */
+  steps?: number;
+}
+
+/**
+ * One line of a chat's transcript: `sent` (what the agent was given), `message` (what it said), `tool`
+ * (what it did), `permission` (what it asked and the answer), `end` (how a run ended).
+ */
+export interface TranscriptEntry {
+  at: string;
+  kind: 'sent' | 'message' | 'tool' | 'permission' | 'end';
+  text: string;
 }
 
 /** An agent the user can send threads to. */
@@ -95,6 +107,8 @@ export interface AgentRunOperations {
   stop: { args: { runId: string }; result: { stopped: boolean } };
   /** Stops every run of the collection that is waiting or working. */
   stopAll: { args: { collectionId: string }; result: { stopped: true } };
+  /** A thread's chat with the agent so far, over all its runs. */
+  transcript: { args: { collectionId: string; threadId: string }; result: { entries: TranscriptEntry[] } };
   /** `optionId: null` refuses the request. */
   answerPermission: {
     args: { runId: string; requestId: string; optionId: string | null };
