@@ -44,8 +44,10 @@ const AGENTS = {
   agentName: () => 'Claude',
   runOf: (threadId: string) => RUNS.find((entry) => entry.threadId === threadId),
   errorOf: () => undefined,
+  sendError: undefined,
   ask: fn(),
   stop: fn(),
+  stopAll: fn(),
   answer: fn(),
 } satisfies AgentRuns;
 
@@ -86,6 +88,8 @@ export const States: Story = {
     await expect(sidebar.getByText(/Agent working/)).toBeVisible();
     await expect(sidebar.getByText(/Needs approval/)).toBeVisible();
     await expect(sidebar.getByText(/Agent failed/)).toBeVisible();
+    // The permission request waits on the user, like an agent's reply would.
+    await expect(sidebar.getByRole('radio', { name: 'Waiting on me: 1' })).toBeVisible();
     // Threads with a run in progress show its mark in place of the Ask button.
     await expect(sidebar.getAllByRole('button', { name: /^Ask agent/ })).toHaveLength(1);
   },
@@ -132,6 +136,35 @@ export const Failed: Story = {
     await expect(sidebar.getByText(/could not finish/)).toBeVisible();
     await userEvent.click(sidebar.getByRole('button', { name: 'Try again' }));
     await expect(AGENTS.ask).toHaveBeenCalledWith(['t-failed']);
+  },
+};
+
+/** Nothing running: one button sends every thread that waits on the agent. */
+export const SendAll: Story = {
+  args: { agents: { ...AGENTS, runOf: () => undefined } },
+  play: async ({ canvasElement }) => {
+    await userEvent.click(light(canvasElement).getByRole('button', { name: 'Send 5 to Claude' }));
+    // Several threads are sent only once confirmed.
+    await expect(AGENTS.ask).not.toHaveBeenCalled();
+    await userEvent.click(light(canvasElement).getByRole('button', { name: 'Send' }));
+    await expect(AGENTS.ask).toHaveBeenCalledWith(['t-idle', 't-queued', 't-working', 't-asking', 't-failed']);
+  },
+};
+
+/** While the agent works, the summary narrows the list to its threads, and everything can be stopped. */
+export const WorkingSummary: Story = {
+  play: async ({ canvasElement }) => {
+    const sidebar = light(canvasElement);
+    const summary = sidebar.getByRole('button', { name: '1 working · 1 to approve · 1 queued' });
+    await expect(sidebar.getAllByRole('listitem')).toHaveLength(5);
+    await userEvent.click(summary);
+    await expect(summary).toHaveAttribute('aria-pressed', 'true');
+    await expect(sidebar.getAllByRole('listitem')).toHaveLength(3);
+    await userEvent.click(sidebar.getByRole('button', { name: 'Send 2 more' }));
+    await userEvent.click(sidebar.getByRole('button', { name: 'Send' }));
+    await expect(AGENTS.ask).toHaveBeenCalledWith(['t-idle', 't-failed']);
+    await userEvent.click(sidebar.getByRole('button', { name: 'Stop all' }));
+    await expect(AGENTS.stopAll).toHaveBeenCalled();
   },
 };
 

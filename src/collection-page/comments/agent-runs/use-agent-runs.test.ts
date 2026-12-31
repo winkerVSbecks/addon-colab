@@ -150,6 +150,16 @@ describe('useAgentRuns', () => {
     `);
   });
 
+  it('stops every run of its collection in one request', async () => {
+    const dev = server({ ...ENABLED, runs: [run('t1')] });
+    registerAgentRuns(channel, dev.service);
+    await render();
+    await vi.waitFor(() => expect(agents.runOf('t1')).toBeDefined());
+
+    agents.stopAll();
+    await vi.waitFor(() => expect(dev.calls).toEqual([['stopAll', 'review']]));
+  });
+
   it('sends more threads than one request may name in several', async () => {
     const dev = server(ENABLED);
     registerAgentRuns(channel, dev.service);
@@ -161,6 +171,17 @@ describe('useAgentRuns', () => {
     expect(dev.calls.map(([, request]) => (request as { threadIds: string[] }).threadIds.length)).toEqual([
       200, 200, 50,
     ]);
+  });
+
+  it('says so above the list when sending several threads fails', async () => {
+    const dev = server(ENABLED);
+    dev.failSend(new AgentServiceError('No agent is available.', 'NOT_FOUND'));
+    registerAgentRuns(channel, dev.service);
+    await render();
+    await vi.waitFor(() => expect(agents.enabled).toBe(true));
+
+    await act(async () => agents.ask(['t1', 't2']));
+    await vi.waitFor(() => expect(agents.sendError).toBe('No agent is available.'));
   });
 
   it('drops an error once the thread has a run that moves on', async () => {

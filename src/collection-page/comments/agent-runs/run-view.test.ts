@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
 import type { AgentRun } from '../../../agent-runs';
-import { activeRuns, runView } from './run-view';
+import type { Thread } from '../../../collection-file';
+import { type RunSummary, runView, summarizeRuns, summaryLabel } from './run-view';
 
 const OPEN = { status: 'open' as const };
 const RESOLVED = { status: 'resolved' as const };
@@ -13,6 +14,18 @@ const RUN: AgentRun = {
   state: 'queued',
   createdAt: '2026-01-01T00:00:00.000Z',
 };
+const THREAD: Thread = {
+  id: 'mine',
+  author: 'user',
+  body: 'mine',
+  status: 'open',
+  anchor: { type: 'collection' },
+  createdAt: '2026-01-01T00:00:00.000Z',
+  replies: [],
+};
+const ANSWER = { id: 'reply-1', author: 'agent' as const, body: 'Done', createdAt: '2026-01-01T00:01:00.000Z' };
+const NOTHING: RunSummary = { sendable: [], active: new Set(), asking: new Set(), running: 0, queued: 0 };
+
 describe('runView', () => {
   it.each([
     {
@@ -102,14 +115,55 @@ describe('runView', () => {
   });
 });
 
-describe('activeRuns', () => {
-  it("lists one collection's runs that are waiting or working", () => {
-    const runs: AgentRun[] = [
-      { ...RUN, id: 'a', state: 'working' },
-      { ...RUN, id: 'b', state: 'done' },
-      { ...RUN, id: 'c', state: 'queued', collectionId: 'other' },
-      { ...RUN, id: 'd', state: 'needs_permission' },
+describe('summarizeRuns', () => {
+  it('tells what can be sent from what the agent already has', () => {
+    const threads: Thread[] = [
+      { ...THREAD, id: 'mine' },
+      { ...THREAD, id: 'answered', replies: [ANSWER] },
+      { ...THREAD, id: 'closed', status: 'resolved' },
+      { ...THREAD, id: 'working' },
+      { ...THREAD, id: 'queued' },
+      { ...THREAD, id: 'asking' },
+      { ...THREAD, id: 'failed' },
     ];
-    expect(activeRuns(runs, 'review').map(({ id }) => id)).toEqual(['a', 'd']);
+    const runs = new Map<string, AgentRun>([
+      ['working', { ...RUN, threadId: 'working', state: 'working' }],
+      ['queued', { ...RUN, threadId: 'queued', state: 'queued' }],
+      ['asking', { ...RUN, threadId: 'asking', state: 'needs_permission' }],
+      ['failed', { ...RUN, threadId: 'failed', state: 'failed' }],
+    ]);
+    expect(summarizeRuns(threads, (id) => runs.get(id))).toMatchInlineSnapshot(`
+      {
+        "active": Set {
+          "working",
+          "queued",
+          "asking",
+        },
+        "asking": Set {
+          "asking",
+        },
+        "queued": 1,
+        "running": 2,
+        "sendable": [
+          "mine",
+          "failed",
+        ],
+      }
+    `);
+  });
+});
+
+describe('summaryLabel', () => {
+  it.each([
+    {
+      name: 'everything',
+      input: { ...NOTHING, running: 2, asking: new Set(['asking']), queued: 1 },
+      expected: '1 working · 1 to approve · 1 queued',
+    },
+    { name: 'only what there is', input: { ...NOTHING, running: 1 }, expected: '1 working' },
+    { name: 'only requests', input: { ...NOTHING, running: 1, asking: new Set(['a']) }, expected: '1 to approve' },
+    { name: 'nothing', input: NOTHING, expected: '' },
+  ])('says $name', ({ input, expected }) => {
+    expect(summaryLabel(input)).toBe(expected);
   });
 });

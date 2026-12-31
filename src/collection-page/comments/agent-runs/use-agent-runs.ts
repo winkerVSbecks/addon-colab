@@ -21,20 +21,29 @@ export interface AgentRuns {
   runOf(threadId: string): AgentRun | undefined;
   /** What went wrong asking the dev server about this thread, to show in it. */
   errorOf(threadId: string): string | undefined;
+  /** What went wrong the last time several threads were sent at once. */
+  sendError: string | undefined;
   /** Sends threads to the agent: one or many. */
   ask(threadIds: readonly string[]): void;
   stop(run: AgentRun): void;
+  /** Stops every run of this collection that is waiting or working. */
+  stopAll(): void;
   /** Answers the run's permission request; `null` refuses it. */
   answer(run: AgentRun, optionId: string | null): void;
 }
+
+/** Not a thread id: where the error of a send of several threads is kept. */
+const SEND_ALL = '\u0000send';
 
 export const NO_AGENTS: AgentRuns = {
   enabled: false,
   agentName: () => 'The agent',
   runOf: () => undefined,
   errorOf: () => undefined,
+  sendError: undefined,
   ask: () => {},
   stop: () => {},
+  stopAll: () => {},
   answer: () => {},
 };
 
@@ -91,15 +100,20 @@ export function useAgentRunsByCollection(channel: ChannelLike, active = true): (
         agentName: (run) => (run ? names.get(run.agentId) : state.agents[0]?.name) ?? 'The agent',
         runOf: (threadId) => runs.get(threadId),
         errorOf: (threadId) => errors.get(key(threadId)),
+        sendError: errors.get(key(SEND_ALL)),
         ask(threadIds) {
-          report(threadIds.map(key));
+          const several = threadIds.length > 1 ? [SEND_ALL] : [];
+          report([...threadIds, ...several].map(key));
           for (let start = 0; start < threadIds.length; start += MAX_THREADS_PER_SEND) {
             const batch = threadIds.slice(start, start + MAX_THREADS_PER_SEND);
-            requestAgentRuns(channel, 'send', { collectionId, threadIds: batch }).catch(failed(batch));
+            requestAgentRuns(channel, 'send', { collectionId, threadIds: batch }).catch(failed([...batch, ...several]));
           }
         },
         stop(run) {
           requestAgentRuns(channel, 'stop', { runId: run.id }).catch(failed([run.threadId]));
+        },
+        stopAll() {
+          requestAgentRuns(channel, 'stopAll', { collectionId }).catch(failed([SEND_ALL]));
         },
         answer(run, optionId) {
           if (!run.permission) return;

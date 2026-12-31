@@ -116,10 +116,12 @@ export function getAgentService(options: ServerOptions & { agents?: unknown }, d
   const known = services.get(key);
   if (known) return known;
 
+  const warn = (message: string): void => console.warn(`[addon-colab] ${message}`);
   const { agents, errors } = agentCommands(options.agents);
-  for (const error of errors) console.warn(`[addon-colab] ${error}; that agent is left out`);
+  for (const error of errors) warn(`${error}; that agent is left out`);
   const blocked = agents.length ? agentRunsBlocked(options) : undefined;
-  if (blocked) console.warn(`[addon-colab] Not running agents: ${blocked}.`);
+  // A static build never runs them: nothing to say.
+  if (blocked && options.configType === 'DEVELOPMENT') warn(`Not running agents: ${blocked}.`);
 
   const service =
     agents.length && !blocked

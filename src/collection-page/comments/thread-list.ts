@@ -41,19 +41,23 @@ export function waitingBadge(thread: Thread): 'Agent asked' | 'Agent replied' | 
   return userWrote ? 'Agent replied' : 'Agent asked';
 }
 
-export function matchesFilter(thread: Thread, filter: ThreadFilter): boolean {
+/**
+ * `asked`: ids of threads where something else waits for the user, such as an agent asking permission.
+ * They count as waiting on the user whoever wrote last.
+ */
+export function matchesFilter(thread: Thread, filter: ThreadFilter, asked?: ReadonlySet<string>): boolean {
   if (filter === 'all') return true;
   if (filter === 'resolved') return thread.status === 'resolved';
-  if (filter === 'waiting') return waitingOnUser(thread);
+  if (filter === 'waiting') return waitingOnUser(thread) || !!asked?.has(thread.id);
   return thread.status === 'open';
 }
 
-export function filterCounts(threads: readonly Thread[]): Record<ThreadFilter, number> {
+export function filterCounts(threads: readonly Thread[], asked?: ReadonlySet<string>): Record<ThreadFilter, number> {
   const counts: Record<ThreadFilter, number> = { open: 0, waiting: 0, resolved: 0, all: threads.length };
   for (const thread of threads) {
     if (thread.status === 'resolved') counts.resolved++;
     else counts.open++;
-    if (waitingOnUser(thread)) counts.waiting++;
+    if (matchesFilter(thread, 'waiting', asked)) counts.waiting++;
   }
   return counts;
 }
@@ -87,6 +91,7 @@ export function threadGroups(
   threads: readonly Thread[],
   items: readonly StoryItem[],
   filter: ThreadFilter,
+  asked?: ReadonlySet<string>,
 ): ThreadGroup[] {
   const itemIds = new Set(items.map((item) => item.id));
   const buckets = new Map<string, Thread[]>();
@@ -104,7 +109,7 @@ export function threadGroups(
   const groups: ThreadGroup[] = [];
   const push = (key: string, kind: ThreadGroupKind, bucket: Thread[] | undefined, item?: StoryItem) => {
     if (!bucket) return;
-    const shown = bucket.filter((thread) => matchesFilter(thread, filter)).sort(byStatusThenAge);
+    const shown = bucket.filter((thread) => matchesFilter(thread, filter, asked)).sort(byStatusThenAge);
     if (shown.length === 0) return;
     groups.push({
       key,
