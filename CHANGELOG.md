@@ -4,25 +4,27 @@ All notable changes to `storybook-addon-colab` are recorded here. The format fol
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-31
+
 ### Added
 
-- **Send threads to a coding agent from the page.** List agents in the addon's new `agents` option, by their id in the ACP registry (`'claude-acp'`) or as a command of your own, and each open thread gets an **Ask agent** button next to **Resolve**; **Send N to …** above the thread list sends every thread you wrote last in. The dev server starts the agent over the Agent Client Protocol and gives it the thread; the agent works in your project and replies in the thread. While it works, the thread shows what it is doing, asks you when the agent wants permission, and can stop it. **Chats** lists what the agent said and did in each thread it was sent. Each thread has its own chat with the agent; `agentChats: 'shared'` gives threads sent together one chat instead. Agents stay off when `core.allowedHosts` opens the dev server to other host names. Agents run only on a dev server that listens on your machine alone. See [Have Storybook run the agent](https://github.com/winkerVSbecks/addon-colab#have-storybook-run-the-agent).
-- **Agents reply with images.** Ask what something looks like in production, and your agent can answer with a screenshot: `reply_to_thread` and `start_thread` take up to four image files from the project or the temp folder of the computer Storybook runs on. See [Images in comments](https://github.com/winkerVSbecks/addon-colab#images-in-comments).
-- **Code and quotes in comments.** Text between backticks, blocks of code between lines of three backticks, and lines that start with `> ` are shown formatted, in your messages and your agent's.
-
-- **Arrange whole sections.** On a canvas with sections, **Arrange** puts the sections in a grid, in rows or side by side and leaves the stories inside them as they are. **Stories in each section**, in the same menu, lays out the stories inside them. See [Sections](https://github.com/winkerVSbecks/addon-colab#sections).
-- **Select several sections.** <kbd>Shift</kbd>-click their names, then drag one of them, or use the arrow keys, to move them all.
+- **Send threads to a coding agent from the page.** List agents in the addon's new `agents` option, by their id in the ACP registry (`'claude-acp'`) or as a command of your own, and each open thread gets an **Ask agent** button next to **Resolve**; **Send N to …** above the thread list sends every thread you wrote last in. The dev server starts the agent over the Agent Client Protocol and gives it the thread; the agent works in your project and replies in the thread. While it works, the thread shows what it is doing, asks you when the agent wants permission, and can stop it. **Chats** lists what the agent said and did in each thread it was sent. Each thread has its own chat with the agent; `agentChats: 'shared'` gives threads sent together one chat instead. Agents stay off when `core.allowedHosts` opens the dev server to other host names. Agents run only on a dev server that listens on your machine alone. See [Have Storybook run the agent](https://github.com/winkerVSbecks/addon-colab#have-storybook-run-the-agent). ([#135](https://github.com/winkerVSbecks/addon-colab/pull/135), [#136](https://github.com/winkerVSbecks/addon-colab/pull/136), [#138](https://github.com/winkerVSbecks/addon-colab/pull/138), [#139](https://github.com/winkerVSbecks/addon-colab/pull/139), [#140](https://github.com/winkerVSbecks/addon-colab/pull/140), [#141](https://github.com/winkerVSbecks/addon-colab/pull/141), [#142](https://github.com/winkerVSbecks/addon-colab/pull/142), [#143](https://github.com/winkerVSbecks/addon-colab/pull/143))
+- **Agents reply with images.** Ask what something looks like in production, and your agent can answer with a screenshot: `reply_to_thread` and `start_thread` take up to four image files from the project or the temp folder of the computer Storybook runs on. See [Images in comments](https://github.com/winkerVSbecks/addon-colab#images-in-comments). ([#145](https://github.com/winkerVSbecks/addon-colab/pull/145))
+- **Code and quotes in comments.** Text between backticks, blocks of code between lines of three backticks, and lines that start with `> ` are shown formatted, in your messages and your agent's. ([#145](https://github.com/winkerVSbecks/addon-colab/pull/145))
+- **Arrange whole sections.** On a canvas with sections, **Arrange** puts the sections in a grid, in rows or side by side and leaves the stories inside them as they are. **Stories in each section**, in the same menu, lays out the stories inside them. See [Sections](https://github.com/winkerVSbecks/addon-colab#sections). ([#146](https://github.com/winkerVSbecks/addon-colab/pull/146))
+- **Select several sections.** <kbd>Shift</kbd>-click their names, then drag one of them, or use the arrow keys, to move them all. ([#146](https://github.com/winkerVSbecks/addon-colab/pull/146))
 
 ### Changed
 
-- **The canvas controls are in the middle**, at the bottom of the canvas, instead of in the corner.
-- **Zoom out to 2%.** The canvas stopped at 10%, which was too close to see several long pages at once. Zoom to fit goes as far too.
-- **Esc in a reply box goes back to the conversation** and keeps what you wrote. Press it again to close the thread.
-- **A clearer icon for the canvas background**, and the box for a new comment shows the sidebar's status mark next to **Agent listening**.
+- **The canvas controls are in the middle**, at the bottom of the canvas, instead of in the corner. ([#146](https://github.com/winkerVSbecks/addon-colab/pull/146))
+- **Zoom out to 2%.** The canvas stopped at 10%, which was too close to see several long pages at once. Zoom to fit goes as far too. ([#145](https://github.com/winkerVSbecks/addon-colab/pull/145))
+- **Esc in a reply box goes back to the conversation** and keeps what you wrote. Press it again to close the thread. ([#145](https://github.com/winkerVSbecks/addon-colab/pull/145))
+- **A clearer icon for the canvas background**, and the box for a new comment shows the sidebar's status mark next to **Agent listening**. ([#145](https://github.com/winkerVSbecks/addon-colab/pull/145))
 
 ### Fixed
 
-- **Pinching over an open comment zooms the canvas.** It zoomed the whole page, and the comment with it.
+- **Pinching over an open comment zooms the canvas.** It zoomed the whole page, and the comment with it. ([#145](https://github.com/winkerVSbecks/addon-colab/pull/145))
+- **A collection opens at the right zoom.** Opened while Storybook was still starting, it kept the zoom of the story before it, with no toolbar to undo it. ([#144](https://github.com/winkerVSbecks/addon-colab/pull/144))
 
 ## [0.10.0] - 2026-12-30
 
@@ -317,7 +319,8 @@ The first pre-release. Install it with `npm install -D storybook-addon-colab@nex
 
 See [Known limitations](https://github.com/winkerVSbecks/addon-colab#known-limitations) and [How comment pins find their element](https://github.com/winkerVSbecks/addon-colab#how-comment-pins-find-their-element-and-when-they-dont) in the README for the full list.
 
-[Unreleased]: https://github.com/winkerVSbecks/addon-colab/compare/v0.10.0...HEAD
+[Unreleased]: https://github.com/winkerVSbecks/addon-colab/compare/v0.11.0...HEAD
+[0.11.0]: https://github.com/winkerVSbecks/addon-colab/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/winkerVSbecks/addon-colab/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/winkerVSbecks/addon-colab/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/winkerVSbecks/addon-colab/compare/v0.7.0...v0.8.0
