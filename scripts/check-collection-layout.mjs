@@ -2,7 +2,7 @@
 // - a collection page has no Storybook toolbar and no addon panel; both are back on a story, and the
 //   toolbar is back on a docs page;
 // - a zoom set on a story is back at 100% when a collection page opens (no toolbar there to undo it),
-//   and stays at 100% back on the story.
+//   and stays at 100% back on the story, also when the collection opens before the preview has started.
 // Run with `pnpm check:browser collection-layout`.
 import { SB, check, COLLECTION_ID, done, launch, waitForCollection, writeCollection } from './collection-lib.mjs';
 
@@ -70,6 +70,30 @@ try {
     !c.toolbar && !c.panel && c.zoom === 1,
     c,
   );
+
+  // Hold back the preview's story index, so that the preview starts with the collection already open.
+  let release;
+  const held = new Promise((resolve) => (release = resolve));
+  let asked;
+  const starting = new Promise((resolve) => (asked = resolve));
+  await page.route('**/index.json*', async (route) => {
+    if (route.request().frame() !== page.mainFrame()) {
+      asked();
+      await held;
+    }
+    await route.continue();
+  });
+  await page.goto(`${SB}/?path=/story/${STORY_ID}`);
+  await starting;
+  await page.click('button[aria-label="Change zoom level"]');
+  await page.click('[role="dialog"] button[aria-label="Zoom to 200%"]');
+  await page.keyboard.press('Escape');
+  await open(COLLECTION_STORY_ID);
+  check('the story is zoomed before the preview has started', (await chrome()).zoom === 2, await chrome());
+  release();
+  await waitForCollection(page, 4);
+  c = await chrome();
+  check('opened before the preview has started, a collection page is at 100%', c.zoom === 1, c);
 
   check('no page errors', errors.length === 0, errors.list?.() ?? errors);
 } finally {
