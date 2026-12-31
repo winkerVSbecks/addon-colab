@@ -7,6 +7,18 @@ All notable changes to `storybook-addon-colab` are recorded here. The format fol
 ### Added
 
 - **Send threads to a coding agent from the page.** List agents in the addon's new `agents` option, by their id in the ACP registry (`'claude-acp'`) or as a command of your own, and each open thread gets an **Ask agent** button next to **Resolve**; **Send N to …** above the thread list sends every thread you wrote last in. The dev server starts the agent over the Agent Client Protocol and gives it the thread; the agent works in your project and replies in the thread. While it works, the thread shows what it is doing, asks you when the agent wants permission, and can stop it. **Chats** lists what the agent said and did in each thread it was sent. Each thread has its own chat with the agent; `agentChats: 'shared'` gives threads sent together one chat instead. Agents stay off when `core.allowedHosts` opens the dev server to other host names. Agents run only on a dev server that listens on your machine alone. See [Have Storybook run the agent](https://github.com/winkerVSbecks/addon-colab#have-storybook-run-the-agent).
+- **Agents reply with images.** Ask what something looks like in production, and your agent can answer with a screenshot: `reply_to_thread` and `start_thread` take up to four image files from the project or the temp folder of the computer Storybook runs on. See [Images in comments](https://github.com/winkerVSbecks/addon-colab#images-in-comments).
+- **Code and quotes in comments.** Text between backticks, blocks of code between lines of three backticks, and lines that start with `> ` are shown formatted, in your messages and your agent's.
+
+### Changed
+
+- **Zoom out to 2%.** The canvas stopped at 10%, which was too close to see several long pages at once. Zoom to fit goes as far too.
+- **Esc in a reply box goes back to the conversation** and keeps what you wrote. Press it again to close the thread.
+- **A clearer icon for the canvas background**, and the box for a new comment shows the sidebar's status mark next to **Agent listening**.
+
+### Fixed
+
+- **Pinching over an open comment zooms the canvas.** It zoomed the whole page, and the comment with it.
 
 ## [0.10.0] - 2026-12-30
 

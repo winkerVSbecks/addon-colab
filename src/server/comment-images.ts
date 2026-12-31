@@ -1,8 +1,9 @@
 /** Comment images on disk, and the dev server's route for them. See `../comment-images` for where they live. */
 import { createHash } from 'node:crypto';
-import { mkdir, readdir, readFile, rename, rm, rmdir, stat, utimes, writeFile } from 'node:fs/promises';
+import { mkdir, open, readdir, readFile, realpath, rename, rm, rmdir, stat, utimes, writeFile } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { basename, isAbsolute, join, relative, sep } from 'node:path';
 
 import { type CollectionFile, isCollectionId, type Thread } from '../collection-file';
 import {
@@ -13,6 +14,7 @@ import {
   type ImageType,
   IMAGES_PATH,
   imageTypeOf,
+  MAX_FILE_SIDE,
   MAX_IMAGE_BYTES,
 } from '../comment-images';
 import { originAllowed } from './mcp/http';
@@ -31,6 +33,85 @@ export function sniffImage(data: Buffer): ImageType | undefined {
   if (/^GIF8[79]a/.test(data.toString('latin1', 0, 6))) return 'image/gif';
   if (data.toString('latin1', 0, 4) === 'RIFF' && data.toString('latin1', 8, 12) === 'WEBP') return 'image/webp';
   return undefined;
+}
+
+/** An image's size in px from its header, or `undefined` when it can't be told. */
+export function imageSize(data: Buffer): { width: number; height: number } | undefined {
+  const type = sniffImage(data);
+  try {
+    if (type === 'image/png') return { width: data.readUInt32BE(16), height: data.readUInt32BE(20) };
+    if (type === 'image/gif') return { width: data.readUInt16LE(6), height: data.readUInt16LE(8) };
+    if (type === 'image/webp') {
+      const format = data.toString('latin1', 12, 16);
+      if (format === 'VP8X') return { width: data.readUIntLE(24, 3) + 1, height: data.readUIntLE(27, 3) + 1 };
+      if (format === 'VP8 ') return { width: data.readUInt16LE(26) & 0x3fff, height: data.readUInt16LE(28) & 0x3fff };
+      if (format !== 'VP8L') return undefined;
+      const bits = data.readUInt32LE(21);
+      return { width: (bits & 0x3fff) + 1, height: ((bits >>> 14) & 0x3fff) + 1 };
+    }
+    if (type !== 'image/jpeg') return undefined;
+    for (let at = 2; data[at] === 0xff; ) {
+      const marker = data[at + 1]!;
+      // Fill bytes before a marker.
+      if (marker === 0xff) at += 1;
+      // A start of frame, which has the size; C4, C8 and CC are other segments.
+      else if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker))
+        return { width: data.readUInt16BE(at + 7), height: data.readUInt16BE(at + 5) };
+      else at += 2 + data.readUInt16BE(at + 2);
+    }
+  } catch {
+    // Cut short.
+  }
+  return undefined;
+}
+
+/** Why a file an agent named can't be attached, in words for the agent. */
+export class ImageFileError extends Error {}
+
+/** Where an agent's images may be: the project and the temp folders, where its own tools put screenshots. */
+const imageFolders = () => [process.cwd(), tmpdir(), ...(process.platform === 'win32' ? [] : ['/tmp'])];
+
+const isInside = (folder: string, path: string) => {
+  const way = relative(folder, path);
+  return way !== '' && way !== '..' && !way.startsWith(`..${sep}`) && !isAbsolute(way);
+};
+
+/**
+ * Reads an image an agent wants on its message. Agents may call CoLab's tools without asking the user, so this
+ * never reads outside `folders`: a comment could otherwise talk one into publishing a private picture.
+ */
+export async function readImageFile(
+  path: string,
+  name?: string,
+  folders: readonly string[] = imageFolders(),
+): Promise<ImageInput> {
+  const fail = (why: string) => new ImageFileError(`image "${path}" ${why}`);
+  if (!isAbsolute(path)) throw fail('must be an absolute path');
+  const roots = await Promise.all(folders.map((folder) => realpath(folder).catch(() => undefined)));
+  // Links followed, so one in the project can't lead out of it.
+  const real = await realpath(path).catch(() => undefined);
+  if (!real || !roots.some((root) => root && isInside(root, real)))
+    throw fail(`is not a file in the project folder (${folders[0]}) or the temp folder; save or copy it there first`);
+  let data: Buffer;
+  try {
+    // Checked before it is opened: opening a pipe waits for its other end.
+    if (!(await stat(real)).isFile()) throw fail('is not a file');
+    const file = await open(real);
+    try {
+      if ((await file.stat()).size > MAX_IMAGE_BYTES)
+        throw fail(`is larger than ${MAX_IMAGE_BYTES / 1_000_000} MB; save a smaller one`);
+      data = await file.readFile();
+    } finally {
+      await file.close();
+    }
+  } catch (error) {
+    throw error instanceof ImageFileError ? error : fail("can't be read");
+  }
+  const size = imageSize(data);
+  if (!size?.width || !size.height) throw fail('is not a PNG, JPEG, GIF or WebP image');
+  if (Math.max(size.width, size.height) > MAX_FILE_SIDE)
+    throw fail(`is ${size.width} × ${size.height}; the most is ${MAX_FILE_SIDE} pixels on a side`);
+  return { data: data.toString('base64'), ...size, name: name ?? basename(path).slice(0, 200) };
 }
 
 export interface DecodedImage {

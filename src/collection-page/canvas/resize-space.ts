@@ -1,8 +1,10 @@
-import { MIN_ZOOM, type Rect } from './canvas-geometry';
+import type { Rect } from './canvas-geometry';
 
 // World units. The largest target is the 16 screen px corner. CSS scales grips
 // inside the available space so camera changes never need new measurements.
-const MAX_REACH = 16 / MIN_ZOOM;
+// Below 10% zoom they shrink with the stories, which are only a few pixels wide there.
+const SMALLEST_FULL_SIZE_ZOOM = 0.1;
+const MAX_REACH = 16 / SMALLEST_FULL_SIZE_ZOOM;
 
 export function resizeSpace(own: Rect, boxes: readonly Rect[]) {
   let right = MAX_REACH;

@@ -49,7 +49,7 @@ const Panel = styled.div(({ theme }) => ({
   transition: 'opacity 120ms',
 }));
 
-// A fixed width, so the panel does not change size between 10% and 400%.
+// A fixed width, so the panel does not change size between 2% and 400%.
 const Divider = styled.div(({ theme }) => ({
   alignSelf: 'stretch',
   width: 1,

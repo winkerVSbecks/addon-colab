@@ -6,7 +6,7 @@ import type { Author, Thread } from '../../collection-file';
 import { imagesLabel, isImageOnly, messageText, messageWords } from '../../comment-images';
 import { type DraftImage, DraftImages, MessageImages, useImagePicker } from './message-images';
 import { newReplyId, type ReplyDrafts } from './reply-drafts';
-import { CopyLink, MessageText, hasLinks, useSpokenText } from './MessageText';
+import { CopyLink, MessageText, isRich, useSpokenText } from './MessageText';
 import { NonModalPopover } from './NonModalPopover';
 import {
   Edited,
@@ -20,7 +20,7 @@ import {
 import { SparkleIcon } from './SparkleIcon';
 import { describeTarget, timeAgo } from './comment-pins';
 import { repliesLabel, spokenExcerpt, waitingBadge } from './thread-list';
-import { authorLabel, handleComposerKey, isResolveKey, lengthHint, useMinuteTick } from './thread-ui';
+import { authorLabel, handleComposerKey, isComposing, isResolveKey, lengthHint, useMinuteTick } from './thread-ui';
 
 const Card = styled.li(({ theme }) => ({
   position: 'relative',
@@ -458,7 +458,15 @@ function Reply({
           data-colab-composer={name}
           onChange={(e) => onChange(e.target.value)}
           onPaste={picker.onPaste}
-          onKeyDown={(event) => handleComposerKey(event, send)}
+          onKeyDown={(event) => {
+            // Escape leaves the box for the conversation it is in. From there, Escape closes the thread.
+            if (event.key === 'Escape' && !isComposing(event.nativeEvent) && focusThread()) {
+              event.preventDefault();
+              event.stopPropagation();
+              return;
+            }
+            handleComposerKey(event, send);
+          }}
         />
         <DraftImages images={images} onRemove={picker.remove} disabled={busy} />
         {message && (
@@ -816,8 +824,9 @@ export function ThreadRow({
   const region = useId();
   const ownButtons = expanded && own.can(thread);
   const editingFirst = expanded && own.edit?.messageId === thread.id && own.edit.view === 'row';
-  // The row is a button, which can't hold links: with any, its text is under it while it is open.
-  const linked = expanded && hasLinks(thread.body);
+  // The row is a button, which can't hold links or text to select: with links or formatting, its text is under it
+  // while it is open.
+  const rich = expanded && isRich(thread.body);
   const spoken = useSpokenText();
   return (
     <Card data-thread-id={thread.id} data-colab-thread={expanded ? thread.id : undefined} onKeyDown={onKeyDown}>
@@ -826,7 +835,7 @@ export function ThreadRow({
         type="button"
         data-colab-thread-row={thread.id}
         data-status={thread.status}
-        data-text-below={editingFirst || linked ? '' : undefined}
+        data-text-below={editingFirst || rich ? '' : undefined}
         data-waiting={badge ? '' : undefined}
         aria-expanded={expanded}
         aria-controls={expanded ? region : undefined}
@@ -859,7 +868,7 @@ export function ThreadRow({
         </span>
         <span
           data-colab-thread-excerpt=""
-          data-colab-message={expanded && !linked ? '' : undefined}
+          data-colab-message={expanded && !rich ? '' : undefined}
           data-author={thread.author}
         >
           {expanded && isImageOnly(thread) ? null : <MessageText text={messageWords(thread)} plain />}
@@ -900,7 +909,7 @@ export function ThreadRow({
         <div id={region} style={{ display: 'contents' }}>
           <div data-first-message="">
             <OwnMessageBody own={own} thread={thread} messageId={thread.id} view="row">
-              {linked && (
+              {rich && (
                 <p data-colab-message="" data-author={thread.author}>
                   <MessageText text={thread.body} />
                 </p>
@@ -908,7 +917,7 @@ export function ThreadRow({
             </OwnMessageBody>
           </div>
           {thread.images && (
-            <div style={{ padding: '0 8px 8px 36px', marginTop: linked || editingFirst || own.removing ? 0 : -6 }}>
+            <div style={{ padding: '0 8px 8px 36px', marginTop: rich || editingFirst || own.removing ? 0 : -6 }}>
               <MessageImages images={thread.images} />
             </div>
           )}

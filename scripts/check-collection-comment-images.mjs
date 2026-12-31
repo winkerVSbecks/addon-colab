@@ -3,10 +3,12 @@
 // - a message can be an image alone; a file that is no image is refused, with the reason;
 // - a 4000 px image and four large ones at once are scaled down and get through Storybook's channel;
 // - they show in the sidebar and in the card at the pin, load, and are files beside the collection;
-// - an agent gets the pictures over MCP;
+// - an agent gets the pictures over MCP, and replies with its own;
 // - the same on a story's own page.
 // Writes screenshots to $OUT. Run with `pnpm check:browser comment-images`.
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 import { check, COLLECTION_FILE, COLLECTION_URL, done, launch, readCollection, SB } from './collection-lib.mjs';
 import { waitForThreads, writeCommentCollection } from './comments-lib.mjs';
@@ -167,6 +169,23 @@ const path = JSON.parse(listed[0].text).threads[0].images[0].path;
 check('and the path of its file', existsSync(path), path);
 const viewed = await tool('view_thread_images', { collectionId: 'collection', threadId: thread.id });
 check('and all seven on request', viewed.filter(({ type }) => type === 'image').length === 7);
+
+const shot = join(mkdtempSync(join(tmpdir(), 'colab-shot-')), 'prod.png');
+writeFileSync(shot, await draw(800, 300, '#639'));
+await tool('reply_to_thread', {
+  collectionId: 'collection',
+  threadId: thread.id,
+  body: 'In production it looks like this:',
+  images: [{ path: shot, name: 'In production' }],
+});
+check('an agent’s own picture shows in its reply', await loaded(card.getByRole('img', { name: 'In production' })));
+const answer = readCollection().threads[0].replies.at(-1);
+check(
+  'and is saved with it',
+  answer.author === 'agent' && readFileSync(imageFile(answer.images[0])).equals(readFileSync(shot)),
+);
+await card.getByRole('img', { name: 'In production' }).scrollIntoViewIfNeeded();
+await page.screenshot({ path: `${OUT}/comment-images-agent.png` });
 
 // On the story's own page.
 await page.goto(`${SB}/?path=/story/${BUTTON}`);

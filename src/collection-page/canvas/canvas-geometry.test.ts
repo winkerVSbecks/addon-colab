@@ -71,6 +71,7 @@ describe('viewport maths', () => {
     expect(stepZoom(1, -1)).toBe(0.9);
     expect(stepZoom(0.8, -1)).toBe(0.75);
     expect(stepZoom(MAX_ZOOM, 1)).toBe(MAX_ZOOM);
+    expect(stepZoom(0.1, -1)).toBe(0.05);
     expect(stepZoom(MIN_ZOOM, -1)).toBe(MIN_ZOOM);
   });
 
@@ -97,7 +98,7 @@ describe('viewport maths', () => {
 
   it('focuses a rect too tall even at the smallest zoom from its top', () => {
     const tall = focusViewport({ x: 0, y: 100, width: 100, height: 100_000 }, size(1000, 600));
-    expect(tall.zoom).toBe(0.1);
+    expect(tall.zoom).toBe(MIN_ZOOM);
     expect(worldToScreen(tall, { x: 0, y: 100 }).y).toBe(LAYOUT_GAP);
   });
 

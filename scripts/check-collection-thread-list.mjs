@@ -1,6 +1,6 @@
 // Comments without the thread sidebar: the toolbar's sidebar button closes it and
 // leaves pins, comment mode and the open thread as they are.
-// - closed, a pin opens its whole discussion: reply, R to resolve, Escape back to the pin;
+// - closed, a pin opens its whole discussion: reply, R to resolve, Escape to the conversation and then back to the pin;
 // - a half-written reply is the same text in the card and in the sidebar;
 // - J and K go between the threads that have pins, and focus lands in the discussion;
 // - a detached pin is re-pinned from its card;
@@ -138,7 +138,45 @@ try {
   await reply.press('Enter');
   check('a reply is saved', await until(() => saved('first').replies.at(-1).body === 'Half a reply, longer'));
   check('and its box is empty again', await until(async () => (await reply.inputValue()) === ''));
+  await reply.fill('Not sent');
   await reply.press('Escape');
+  check(
+    'Escape in the reply box goes to the conversation, and keeps the thread and the text',
+    (await focused(card('first').locator('[data-pin-messages]'))) && (await reply.inputValue()) === 'Not sent',
+  );
+  await reply.fill('');
+  await card('first').locator('[data-pin-messages]').focus();
+  // A pinch arrives as Ctrl+wheel. Over the card it zooms the canvas, and never the page with the card in it.
+  const zoomed = await card('first').evaluate((el) => {
+    const doc = el.ownerDocument;
+    const level = () => doc.querySelector('[data-colab-zoom-level]').getAttribute('data-colab-zoom-level');
+    const before = level();
+    const box = el.getBoundingClientRect();
+    const wheel = (init) =>
+      !el.dispatchEvent(
+        new WheelEvent('wheel', {
+          bubbles: true,
+          cancelable: true,
+          clientX: box.x + 20,
+          clientY: box.y + 60,
+          deltaY: -10,
+          ...init,
+        }),
+      );
+    const taken = wheel({ ctrlKey: true });
+    const scrolled = wheel({});
+    return new Promise((resolve) =>
+      requestAnimationFrame(() =>
+        requestAnimationFrame(() => resolve({ taken, scrolled, before: Number(before), after: Number(level()) })),
+      ),
+    );
+  });
+  check(
+    'a pinch over the card zooms the canvas, not the page, and scrolling stays in the card',
+    zoomed.taken && !zoomed.scrolled && zoomed.after > zoomed.before,
+    zoomed,
+  );
+  await page.keyboard.press('Escape');
   await cards.waitFor({ state: 'detached' });
   check('Escape closes the thread and goes back to its pin', await focused(pin('first')));
   check('comment mode stays on', await commentMode(page));

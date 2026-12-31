@@ -37,6 +37,7 @@ import type { ElementTarget, Thread, ThreadMatch } from '../collection-file';
 import { sortComments } from '../collection-page/comments/comment-pins';
 import { resolveTarget, selectorFor, targetMatch } from '../collection-page/comments/element-target';
 import { isClippedAway, storyRoot } from '../collection-page/comments/story-dom';
+import { unformatted } from '../comment-format';
 import { messageWords } from '../comment-images';
 import { spokenExcerpt } from '../collection-page/comments/thread-list';
 import { type AtEdge, isOnDark, markStyles, storyEdges } from './mark-style';
@@ -260,7 +261,7 @@ export function createStoryMarks({
             entries.map(({ ref, number, thread }) => ({
               id: threadKey(ref),
               title: `Open thread ${number}`,
-              description: spokenExcerpt(messageWords(thread)),
+              description: spokenExcerpt(unformatted(messageWords(thread))),
               clickable: true,
             })),
           ],

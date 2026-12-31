@@ -4,7 +4,7 @@
  *
  * - Pan: drag in hand mode, drag anywhere with the middle button or while Space is held, scroll
  *   (Shift+scroll goes sideways), or the arrow keys while the canvas itself has focus.
- * - Zoom (10% to 400%): pinch or Ctrl/⌘+scroll around the pointer, the toolbar's zoom controls, or
+ * - Zoom (2% to 400%): pinch or Ctrl/⌘+scroll around the pointer, the toolbar's zoom controls, or
  *   + and − (0 for 100%, Shift+1 to fit) while focus is on the canvas and not in a text box.
  * - Pan and zoom are kept for the browser tab (sessionStorage), never in the file. The first visit
  *   zooms to fit.

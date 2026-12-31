@@ -11,7 +11,7 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
 
 import { PopoverProvider } from 'storybook/internal/components';
-import { CheckIcon, GridIcon, PaintBrushIcon } from '@storybook/icons';
+import { CheckIcon, GridIcon, PaintBrushAltIcon } from '@storybook/icons';
 import { styled, useTheme } from 'storybook/theming/emotion';
 
 import { MenuName, MenuOnlyTrigger, MenuOption, MenuPanel, menuIndexForKey } from '../collection/menu-parts';
@@ -132,7 +132,7 @@ export function CanvasBackgroundMenu({ value, onChange, themeColor }: CanvasBack
           setOpen(true);
         }}
       >
-        <PaintBrushIcon />
+        <PaintBrushAltIcon />
       </MenuOnlyTrigger>
     </PopoverProvider>
   );

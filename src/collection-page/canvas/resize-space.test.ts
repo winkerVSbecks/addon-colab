@@ -1,14 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { resizeSpace } from './resize-space';
-import { MIN_ZOOM } from './canvas-geometry';
 
+const FAR_OUT = 0.1;
 const tall = { x: 0, y: 0, width: 1202, height: 8338 };
 const short = { x: 1242, y: 0, width: 1202, height: 103 };
 
 describe('canvas resize gutters', () => {
   it('keeps the width rail out of the adjacent Retry at Fit without reducing it at 1x', () => {
     const { right } = resizeSpace(tall, [tall, short]);
-    expect(Math.min(12, right * MIN_ZOOM)).toBe(4);
+    expect(Math.min(12, right * FAR_OUT)).toBe(4);
     expect(Math.min(12, right)).toBe(12);
   });
   it('allows the nearer staggered neighbour on either axis to win independent of DOM order', () => {
@@ -26,8 +26,8 @@ describe('canvas resize gutters', () => {
     const diagonal = { ...short, x: 2460, y: 110 };
     const { right, below, corner } = resizeSpace(short, [diagonal]);
     expect(corner).toBe(16);
-    expect(right * MIN_ZOOM).toBeGreaterThanOrEqual(12);
-    expect(below * MIN_ZOOM).toBeGreaterThanOrEqual(12);
+    expect(right * FAR_OUT).toBeGreaterThanOrEqual(12);
+    expect(below * FAR_OUT).toBeGreaterThanOrEqual(12);
   });
   it('keeps neighbouring grips from taking the same gutter in a staggered row', () => {
     const next = { ...short, x: 2484 };

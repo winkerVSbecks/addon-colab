@@ -38,10 +38,11 @@ export interface Size {
 /** Arrow-key pan distances in screen pixels, with and without Shift. */
 export const KEY_PAN = 50;
 export const KEY_PAN_LARGE = 200;
-export const MIN_ZOOM = 0.1;
+/** Low enough to see several long pages, stacked, at once. */
+export const MIN_ZOOM = 0.02;
 export const MAX_ZOOM = 4;
-/** The zoom buttons' levels: Storybook's own zoom levels, within the canvas's range. */
-export const ZOOM_STEPS = [0.1, 0.25, 0.5, 0.75, 0.9, 1, 1.1, 1.25, 1.5, 2, 3, 4] as const;
+/** The zoom buttons' levels: Storybook's own zoom levels, within the canvas's range, and two below them. */
+export const ZOOM_STEPS = [0.02, 0.05, 0.1, 0.25, 0.5, 0.75, 0.9, 1, 1.1, 1.25, 1.5, 2, 3, 4] as const;
 
 /** Space between stories laid out automatically, and around them when zoomed to fit (world px). */
 export const LAYOUT_GAP = 40;
