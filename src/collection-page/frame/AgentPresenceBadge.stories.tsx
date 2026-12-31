@@ -137,6 +137,7 @@ const measure = (canvasElement: HTMLElement, selector: string) =>
       toward: badge.dataset.toward,
       badge: badge.getBoundingClientRect(),
       canvas: canvas.getBoundingClientRect(),
+      controls: canvas.querySelector('[data-colab-canvas-controls]')!.getBoundingClientRect(),
       element: { left: at.left + element.left, top: at.top + element.top, bottom: at.top + element.bottom },
     };
   });
@@ -173,6 +174,8 @@ export const ElementOutOfView: Story = {
         expect(page).toMatchObject({ on: 'element', toward: 'down' });
         expect(page.element.top).toBeGreaterThan(page.canvas.bottom);
         expectOnScreen(page);
+        // Beside the control bar, not under it.
+        expect(page.badge.right <= page.controls.left || page.badge.bottom <= page.controls.top).toBe(true);
       }
     }, LOADS);
   },
