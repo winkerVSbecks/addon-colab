@@ -34,4 +34,22 @@ export default [
   ...tseslint.configs.recommended,
   ...storybook.configs['flat/recommended'],
   prettierRecommended,
+  {
+    // The ACP client is used through its index only, so its internals can change freely.
+    files: ['src/**'],
+    ignores: ['src/server/acp/**'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              regex: 'server/acp/(?!index$).+',
+              message: "Import from 'server/acp' (its index), not from a file inside it.",
+            },
+          ],
+        },
+      ],
+    },
+  },
 ];
