@@ -2,15 +2,17 @@
  * The Comments panel and its tab, on the manager's state. Apart from `CommentsPanel.tsx` so that its
  * stories do not load Storybook's manager API.
  */
-import React, { useEffect, useSyncExternalStore } from 'react';
+import React, { useEffect, useMemo, useSyncExternalStore } from 'react';
 
 import { hasContent } from '../collection-page/comments/use-threads';
 import { AddonPanel } from 'storybook/internal/components';
-import { useStorybookApi, useStorybookState } from 'storybook/manager-api';
+import { addons, useStorybookApi, useStorybookState } from 'storybook/manager-api';
 
 import type { AgentInbox } from '../agent-inbox';
 import { AgentInboxContext } from '../collection-page/comments/AgentBar';
 import { COLLECTION_TITLE } from '../collection-entry';
+import type { ChannelLike } from '../channel';
+import { useAgentRunsByCollection } from '../collection-page/comments/agent-runs';
 import { COMMENTS_PANEL_ID } from '../constants';
 import { CommentsPanel, type CommentsPanelProps, CommentsTitle } from './CommentsPanel';
 import { type StoryCommenting, type StoryCommentingState, commentingOf } from './story-commenting';
@@ -57,6 +59,8 @@ export function CommentsPanelHost({
   inbox: AgentInbox;
 } & Pick<CommentsPanelProps, 'onOpenCollection'>) {
   const state = useViewedThreads(threads);
+  const channel = useMemo(() => addons.getChannel() as ChannelLike, []);
+  const agentsFor = useAgentRunsByCollection(channel, !!commenting);
   const { viewMode, refId } = useStorybookState();
   const { show, places } = useSyncExternalStore(marks.subscribe, marks.getState);
   const latest = useSyncExternalStore(commenting?.subscribe ?? never, commenting?.getState ?? (() => NOT_COMMENTING));
@@ -75,6 +79,7 @@ export function CommentsPanelHost({
         <AgentInboxContext.Provider value={inbox}>
           <CommentsPanel
             state={state}
+            agentsFor={agentsFor}
             marks={{ show, places, setShow: marks.setShow }}
             commenting={
               commenting && state.storyId

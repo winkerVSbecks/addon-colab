@@ -54,6 +54,9 @@ const Card = styled.li(({ theme }) => ({
     '& p': { margin: '-4px 0 0', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', lineHeight: 1.45 },
     '&:not(:empty)': { paddingBottom: 8 },
   },
+  // `data-shown` keeps what else there is to do with the thread there without hover: it reports something going on.
+  '& [data-row-actions] > [data-colab-thread-actions]': { display: 'flex' },
+  '& [data-row-actions] > [data-colab-thread-actions][data-shown]': { opacity: 1, pointerEvents: 'auto' },
   '@media (hover: none), (any-pointer: coarse)': {
     '& [data-row-actions] > *': { opacity: 1, pointerEvents: 'auto' },
   },
@@ -575,6 +578,10 @@ interface RowProps extends OwnMessageProps {
   extra?: React.ReactNode;
   /** The link to the thread. Without it, no Copy link. */
   link?: string;
+  /** Beside Resolve: one small control for something else to do with the thread. */
+  actions?: React.ReactNode;
+  /** `actions` shows without pointing at the thread, because it reports something going on. */
+  actionsShown?: boolean;
   expanded: boolean;
   pin?: HTMLElement | null;
   readOnly: boolean;
@@ -628,6 +635,8 @@ interface DiscussionProps {
   pin: HTMLElement;
   status: React.ReactNode;
   link?: string;
+  /** After `status`. */
+  actions?: React.ReactNode;
   /** First in the card, such as what to do about a detached pin. */
   extra?: React.ReactNode;
   /** What became of the last comment on its way to the agent. */
@@ -640,7 +649,20 @@ interface DiscussionProps {
 }
 
 /** The whole conversation, in a card at its pin. */
-function Discussion({ thread, about, pin, status, link, extra, delivery, reply, own, row, onClose }: DiscussionProps) {
+function Discussion({
+  thread,
+  about,
+  pin,
+  status,
+  link,
+  actions,
+  extra,
+  delivery,
+  reply,
+  own,
+  row,
+  onClose,
+}: DiscussionProps) {
   const close = () => {
     onClose();
     pin.focus({ preventScroll: true });
@@ -670,6 +692,7 @@ function Discussion({ thread, about, pin, status, link, extra, delivery, reply, 
             <DragIcon size={12} />
           </Action>
           {status}
+          {actions}
           {link && (
             <CopyLink
               url={link}
@@ -698,7 +721,17 @@ function Discussion({ thread, about, pin, status, link, extra, delivery, reply, 
 
 type PinDiscussionProps = Pick<
   RowProps,
-  'thread' | 'about' | 'link' | 'extra' | 'readOnly' | 'onStatus' | 'drafts' | 'onReply' | 'onEdit' | 'onDelete'
+  | 'thread'
+  | 'about'
+  | 'link'
+  | 'extra'
+  | 'actions'
+  | 'readOnly'
+  | 'onStatus'
+  | 'drafts'
+  | 'onReply'
+  | 'onEdit'
+  | 'onDelete'
 > & {
   pin: HTMLElement;
   delivery?: React.ReactNode;
@@ -711,6 +744,7 @@ export function PinDiscussion({
   about,
   link,
   extra,
+  actions,
   readOnly,
   onStatus,
   drafts,
@@ -735,6 +769,7 @@ export function PinDiscussion({
         pin={pin}
         status={status}
         link={link}
+        actions={actions}
         extra={extra}
         delivery={delivery}
         reply={readOnly ? undefined : reply}
@@ -755,6 +790,8 @@ export function ThreadRow({
   delivery,
   extra,
   link,
+  actions,
+  actionsShown,
   expanded,
   pin,
   readOnly,
@@ -812,7 +849,10 @@ export function ThreadRow({
         <Avatar author={thread.author} large />
         <span
           data-row-byline=""
-          style={{ paddingRight: (readOnly ? 0 : 76) + (ownButtons ? 48 : 0) + (expanded && link ? 34 : 0) }}
+          style={{
+            paddingRight:
+              (readOnly ? 0 : 76) + (ownButtons ? 48 : 0) + (expanded && link ? 34 : 0) + (actions ? 32 : 0),
+          }}
         >
           <b>{authorLabel(thread.author)}</b>
           <When iso={thread.createdAt} /> <Edited at={thread.editedAt} />
@@ -844,10 +884,15 @@ export function ThreadRow({
             .join(' · ') || about}
         </span>
       </Row>
-      {(status || ownButtons || (expanded && link)) && (
+      {(status || actions || ownButtons || (expanded && link)) && (
         <div data-row-actions="">
           {ownButtons && <OwnMessageButtons own={own} message={thread} view="row" first />}
           {expanded && link && <CopyLink url={link} what="this comment" />}
+          {actions && (
+            <span data-colab-thread-actions="" data-shown={actionsShown ? '' : undefined}>
+              {actions}
+            </span>
+          )}
           {status}
         </div>
       )}
@@ -877,6 +922,7 @@ export function ThreadRow({
               pin={pin}
               status={status}
               link={link}
+              actions={actions}
               reply={readOnly ? undefined : reply}
               own={own}
               row={row}

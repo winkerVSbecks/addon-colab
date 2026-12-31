@@ -166,6 +166,7 @@ import { CopyLink, type LinkActions, LinkProvider, commentLabel, linkKind } from
 import { PinDiscussion } from '../comments/ThreadRow';
 import { ImagesIn } from '../comments/message-images';
 import { messageWords } from '../../comment-images';
+import { AgentRunAction, AgentRunStatus, runView, useAgentRuns } from '../comments/agent-runs';
 import { RepinPrompt } from '../comments/RepinPrompt';
 import { setThreadListShown, useThreadListShown } from '../comments/thread-list-setting';
 import type { OpenThreadDetail } from '../../guidance/tour';
@@ -2174,6 +2175,7 @@ function LoadedPage({
   const showError = useCallback((message: string) => setNotice({ tone: 'error', message }), []);
   const listShown = useThreadListShown();
   const threadState = useThreads({ collection: shown, channel, onError: showError, readOnly, listShown });
+  const agents = useAgentRuns(channel, shown.id, !readOnly);
   const { mode: commentMode, setMode: setCommentMode, draft, openId, byItem, reveal, revealed } = threadState;
   const { jump, threads } = threadState;
   const pinsHidden = threadState.pinPreference === false;
@@ -2659,6 +2661,7 @@ function LoadedPage({
                 onRepin={threadState.repin}
                 repinning={threadState.repinning}
                 onCancelRepin={threadState.cancelRepin}
+                agents={agents}
               />
             )}
             {!showList && threadState.repinning && <RepinHint floating onCancel={threadState.cancelRepin} />}
@@ -2670,12 +2673,20 @@ function LoadedPage({
                 link={linkTo({ threadId: openThread.id })}
                 pin={threadPin}
                 extra={
-                  !readOnly &&
-                  openThread.status === 'open' &&
-                  openThread.anchor.type === 'element' &&
-                  detachedNote(threadState.matches.get(openThread.id)) && (
-                    <RepinPrompt onRepin={() => threadState.repin(openThread.id)} />
-                  )
+                  <>
+                    {!readOnly &&
+                      openThread.status === 'open' &&
+                      openThread.anchor.type === 'element' &&
+                      detachedNote(threadState.matches.get(openThread.id)) && (
+                        <RepinPrompt onRepin={() => threadState.repin(openThread.id)} />
+                      )}
+                    <AgentRunStatus thread={openThread} agents={agents} popup />
+                  </>
+                }
+                actions={
+                  agents.enabled && !readOnly && !runView(agents.runOf(openThread.id), openThread).active ? (
+                    <AgentRunAction thread={openThread} agents={agents} />
+                  ) : undefined
                 }
                 delivery={<DeliveryNote collectionId={shown.id} threadId={openThread.id} />}
                 readOnly={readOnly}

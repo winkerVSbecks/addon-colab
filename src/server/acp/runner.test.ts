@@ -494,7 +494,7 @@ describe('failures', () => {
   it('fails a run whose thread is gone and carries on with the next', async () => {
     const { runner, stateOf, settled } = setup(
       {},
-      { prompt: async (thread) => (thread.threadId === 'gone' ? undefined : `first:${thread.threadId}`) },
+      { prompt: async ({ threadId }) => (threadId === 'gone' ? undefined : `first:${threadId}`) },
     );
     await runner.send({ collectionId: 'review', threadIds: ['gone', 't2'] });
     await settled();
@@ -583,9 +583,6 @@ describe('agents without HTTP MCP', () => {
     await runner.send({ collectionId: 'review', threadIds: ['t1'] });
     await settled();
     expect(fake.calls.newSessions[0]!.mcpServers).toEqual([]);
-    expect(prompt).toHaveBeenCalledWith(expect.objectContaining({ threadId: 't1' }), {
-      continued: false,
-      mcp: false,
-    });
+    expect(prompt).toHaveBeenCalledWith(expect.objectContaining({ threadId: 't1' }), { continued: false, mcp: false });
   });
 });
