@@ -73,6 +73,28 @@ describe('ArrangePanel', () => {
   });
 });
 
+describe('ArrangePanel with sections', () => {
+  it('offers the arrangements for the sections, then for the stories in them, as one list for the arrow keys', () => {
+    const [onArrange, onArrangeSections, onHide] = [vi.fn(), vi.fn(), vi.fn()];
+    act(() =>
+      root.render(
+        createElement(LightTheme, null, createElement(ArrangePanel, { onArrange, onArrangeSections, onHide })),
+      ),
+    );
+    const groups = [...host.querySelectorAll('[role="group"]')];
+    expect(groups.map((group) => group.getAttribute('aria-label'))).toEqual(['Sections', 'Stories in each section']);
+    const items = [...host.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')];
+    expect(items).toHaveLength(6);
+    expect(items.filter((item) => item.tabIndex === 0)).toEqual([items[0]]);
+    key(items[0]!, 'ArrowUp');
+    expect(document.activeElement).toBe(items[5]);
+    act(() => items[2]!.click());
+    expect(onArrangeSections.mock.calls).toEqual([['columns']]);
+    act(() => items[3]!.click());
+    expect(onArrange.mock.calls).toEqual([['grid']]);
+  });
+});
+
 describe('ArrangeMenu', () => {
   function renderMenu(disabled = false) {
     act(() =>

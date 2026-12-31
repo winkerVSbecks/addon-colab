@@ -4,7 +4,9 @@
  * through, so dragging on it still draws a selection rectangle. The name is the section's handle and
  * stays the same size on screen at any zoom (`--colab-unzoom`):
  *
- * - a click selects the section's stories, a drag moves them together (as do the arrow keys on it);
+ * - a click selects the section's stories, and with Shift adds the section to the selection or takes it out;
+ * - a drag moves them together (as do the arrow keys on it), with every other selected section when this
+ *   one is selected too;
  * - a double click, Enter or F2 renames it in place: Enter or leaving the box saves, Escape gives up;
  * - the buttons after it copy a link to the section, and remove the section and leave its stories where they are.
  */
@@ -24,6 +26,7 @@ const Box = styled.div(({ theme }) => ({
   borderRadius: 8,
   border: `calc(1px * var(--colab-unzoom, 1)) solid ${theme.base === 'dark' ? 'rgba(255, 255, 255, 0.22)' : 'rgba(0, 0, 0, 0.18)'}`,
   background: theme.base === 'dark' ? 'rgba(255, 255, 255, 0.06)' : 'rgba(0, 0, 0, 0.04)',
+  '&[data-selected]': { borderColor: theme.color.secondary },
   '&[data-target], &[data-moving]': {
     borderColor: theme.color.secondary,
     borderWidth: 'calc(2px * var(--colab-unzoom, 1))',
@@ -115,8 +118,8 @@ const NameInput = styled.input(({ theme }) => ({
 }));
 
 export interface SectionActions {
-  /** Selects the section's stories. */
-  select: (sectionId: string) => void;
+  /** Selects the section's stories; with `toggle`, adds them to the selection or takes them out of it. */
+  select: (sectionId: string, toggle: boolean) => void;
   /** A press on the name, which may become a move. */
   press: (sectionId: string, event: React.PointerEvent<HTMLElement>) => void;
   nudge: (sectionId: string, by: Point) => void;
@@ -199,9 +202,9 @@ export function SectionFrame({
             onPointerDown={(event) => {
               if (!readOnly && event.button === 0) actions.press(id, event);
             }}
-            onClick={() => actions.select(id)}
-            onDoubleClick={() => {
-              if (!readOnly) actions.startNaming(id);
+            onClick={(event) => actions.select(id, event.shiftKey)}
+            onDoubleClick={(event) => {
+              if (!readOnly && !event.shiftKey) actions.startNaming(id);
             }}
             onKeyDown={(event) => {
               if (readOnly || event.altKey || event.ctrlKey || event.metaKey) return;

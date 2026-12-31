@@ -26,9 +26,14 @@ const spanOverlap = (start: number, end: number, otherStart: number, otherEnd: n
 
 /**
  * Positions for the stories in `before` (where they were, at the size they were) once they are the
- * size in `sizes` (a story missing from it keeps its size), so none overlaps another.
+ * size in `sizes` (a story missing from it keeps its size), so none overlaps another. `most` is the most
+ * space kept between two (`LAYOUT_GAP` above).
  */
-export function reflowPositions(before: readonly Box[], sizes: ReadonlyMap<string, Size>): Map<string, Position> {
+export function reflowPositions(
+  before: readonly Box[],
+  sizes: ReadonlyMap<string, Size>,
+  most = LAYOUT_GAP,
+): Map<string, Position> {
   // Only the size: the map may hold whole boxes, whose positions must not leak into the result.
   const sizeOf = (box: Box): Size => {
     const { width, height } = sizes.get(box.id) ?? box;
@@ -44,7 +49,7 @@ export function reflowPositions(before: readonly Box[], sizes: ReadonlyMap<strin
       if (other === box) break;
       const gap = box.x - right(other);
       if (gap < 0 || !spanOverlap(other.y, bottom(other), box.y, bottom(box))) continue;
-      next = Math.max(next, x.get(other.id)! + sizeOf(other).width + Math.min(gap, LAYOUT_GAP));
+      next = Math.max(next, x.get(other.id)! + sizeOf(other).width + Math.min(gap, most));
     }
     x.set(box.id, next);
   }
@@ -58,12 +63,12 @@ export function reflowPositions(before: readonly Box[], sizes: ReadonlyMap<strin
       for (const other of placed) {
         const gap = box.y - bottom(other.box);
         // Below one it was under it keeps its gap; one beside (or on) it goes a layout gap below it.
-        const clearance = gap >= 0 ? Math.min(gap, LAYOUT_GAP) : 0;
+        const clearance = gap >= 0 ? Math.min(gap, most) : 0;
         const tooClose =
           spanOverlap(other.rect.x, right(other.rect), rect.x, right(rect)) &&
           spanOverlap(other.rect.y - clearance, bottom(other.rect) + clearance, rect.y, bottom(rect));
         if (!tooClose) continue;
-        rect.y = bottom(other.rect) + (gap >= 0 ? clearance : LAYOUT_GAP);
+        rect.y = bottom(other.rect) + (gap >= 0 ? clearance : most);
         moved = true;
       }
     }

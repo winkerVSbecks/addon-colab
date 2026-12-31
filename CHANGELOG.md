@@ -10,8 +10,12 @@ All notable changes to `storybook-addon-colab` are recorded here. The format fol
 - **Agents reply with images.** Ask what something looks like in production, and your agent can answer with a screenshot: `reply_to_thread` and `start_thread` take up to four image files from the project or the temp folder of the computer Storybook runs on. See [Images in comments](https://github.com/winkerVSbecks/addon-colab#images-in-comments).
 - **Code and quotes in comments.** Text between backticks, blocks of code between lines of three backticks, and lines that start with `> ` are shown formatted, in your messages and your agent's.
 
+- **Arrange whole sections.** On a canvas with sections, **Arrange** puts the sections in a grid, in rows or side by side and leaves the stories inside them as they are. **Stories in each section**, in the same menu, lays out the stories inside them. See [Sections](https://github.com/winkerVSbecks/addon-colab#sections).
+- **Select several sections.** <kbd>Shift</kbd>-click their names, then drag one of them, or use the arrow keys, to move them all.
+
 ### Changed
 
+- **The canvas controls are in the middle**, at the bottom of the canvas, instead of in the corner.
 - **Zoom out to 2%.** The canvas stopped at 10%, which was too close to see several long pages at once. Zoom to fit goes as far too.
 - **Esc in a reply box goes back to the conversation** and keeps what you wrote. Press it again to close the thread.
 - **A clearer icon for the canvas background**, and the box for a new comment shows the sidebar's status mark next to **Agent listening**.
