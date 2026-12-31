@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { AgentRun, AgentRunsState } from '../../../agent-runs';
 import { type AgentService, AgentServiceError, registerAgentRuns } from '../../../server/acp/index';
+import { AGENT_CHOICE_STORAGE_KEY, resetAgentChoice } from './agent-choice';
 import { type AgentRuns, useAgentRuns } from './use-agent-runs';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -71,6 +72,8 @@ function Probe({ active }: { active: boolean }): null {
 const render = (active = true): Promise<void> => act(async () => root.render(createElement(Probe, { active })));
 
 beforeEach(() => {
+  localStorage.clear();
+  resetAgentChoice();
   channel = new Channel({});
   root = createRoot(document.createElement('div'));
 });
@@ -128,7 +131,7 @@ describe('useAgentRuns', () => {
         [
           "send",
           {
-            "agentId": undefined,
+            "agentId": "claude",
             "collectionId": "review",
             "threadIds": [
               "t2",
@@ -148,6 +151,30 @@ describe('useAgentRuns', () => {
         ],
       ]
     `);
+  });
+
+  it('sends threads to the agent chosen at this browser, and remembers it', async () => {
+    const dev = server({
+      ...ENABLED,
+      agents: [
+        { id: 'claude', name: 'Claude' },
+        { id: 'codex', name: 'Codex' },
+      ],
+    });
+    registerAgentRuns(channel, dev.service);
+    await render();
+    await vi.waitFor(() => expect(agents.chosen).toBe('claude'));
+
+    await act(async () => agents.choose('codex'));
+    expect(agents).toMatchObject({ chosen: 'codex' });
+    expect(agents.agentName()).toBe('Codex');
+    expect(localStorage.getItem(AGENT_CHOICE_STORAGE_KEY)).toBe('codex');
+    agents.ask(['t1']);
+    await vi.waitFor(() => expect(dev.calls).toEqual([['send', expect.objectContaining({ agentId: 'codex' })]]));
+
+    // An agent the project no longer offers gives way to its default.
+    await act(async () => agents.choose('gone'));
+    expect(agents.chosen).toBe('claude');
   });
 
   it('stops every run of its collection in one request', async () => {
@@ -195,6 +222,14 @@ describe('useAgentRuns', () => {
 
     await act(async () => dev.set({ ...ENABLED, runs: [run('t1', { state: 'working' })] }));
     await vi.waitFor(() => expect(agents.errorOf('t1')).toBeUndefined());
+  });
+
+  it('says nothing about agents when there is none to send to', async () => {
+    const dev = server({ ...ENABLED, agents: [] });
+    registerAgentRuns(channel, dev.service);
+    await render();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(agents.enabled).toBe(false);
   });
 
   it('keeps what went wrong with the thread it was about, until it is sent again', async () => {

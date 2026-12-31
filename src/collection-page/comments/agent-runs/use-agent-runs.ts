@@ -1,20 +1,28 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import {
+  type AgentChoice,
   type AgentRun,
   type AgentRunsState,
   AgentRunsRequestError,
   followAgentRuns,
   MAX_THREADS_PER_SEND,
   NO_AGENT_RUNS,
+  SEND_TIMEOUT,
   requestAgentRuns,
 } from '../../../agent-runs';
 import type { ChannelLike } from '../../../channel';
+import { chooseAgent, useAgentChoice } from './agent-choice';
 
 /** Agent runs as thread rows use them. */
 export interface AgentRuns {
   /** This Storybook can run an agent. When `false`, threads show nothing about agents. */
   enabled: boolean;
+  /** The agents to choose from. */
+  choices: readonly AgentChoice[];
+  /** The id of the agent new runs use: the one chosen at this browser, or the project's first. */
+  chosen: string | undefined;
+  choose(agentId: string): void;
   /** The name of the agent a run uses, or of the one a new run would use. */
   agentName(run?: AgentRun): string;
   /** The thread's latest run, if it has had one. */
@@ -37,6 +45,9 @@ const SEND_ALL = '\u0000send';
 
 export const NO_AGENTS: AgentRuns = {
   enabled: false,
+  choices: [],
+  chosen: undefined,
+  choose: () => {},
   agentName: () => 'The agent',
   runOf: () => undefined,
   errorOf: () => undefined,
@@ -51,6 +62,7 @@ export const NO_AGENTS: AgentRuns = {
 export function useAgentRunsByCollection(channel: ChannelLike, active = true): (collectionId: string) => AgentRuns {
   const [state, setState] = useState<AgentRunsState>(NO_AGENT_RUNS);
   const [errors, setErrors] = useState<ReadonlyMap<string, string>>(new Map());
+  const stored = useAgentChoice();
 
   useEffect(() => {
     if (!active) return;
@@ -83,8 +95,11 @@ export function useAgentRunsByCollection(channel: ChannelLike, active = true): (
   }, [state.runs, report]);
 
   return useMemo(() => {
-    if (!active || !state.enabled) return () => NO_AGENTS;
+    // Nothing to send to, e.g. the registry could not be read: say nothing about agents.
+    if (!active || !state.enabled || state.agents.length === 0) return () => NO_AGENTS;
     const names = new Map(state.agents.map(({ id, name }) => [id, name]));
+    // A choice the project no longer offers gives way to its default.
+    const chosen = stored !== null && names.has(stored) ? stored : state.agents[0]?.id;
     const made = new Map<string, AgentRuns>();
     const make = (collectionId: string): AgentRuns => {
       const key = (threadId: string): string => collectionId + '\n' + threadId;
@@ -97,7 +112,10 @@ export function useAgentRunsByCollection(channel: ChannelLike, active = true): (
           report(threadIds.map(key), error);
       return {
         enabled: true,
-        agentName: (run) => (run ? names.get(run.agentId) : state.agents[0]?.name) ?? 'The agent',
+        choices: state.agents,
+        chosen,
+        choose: chooseAgent,
+        agentName: (run) => names.get(run ? run.agentId : (chosen ?? '')) ?? 'The agent',
         runOf: (threadId) => runs.get(threadId),
         errorOf: (threadId) => errors.get(key(threadId)),
         sendError: errors.get(key(SEND_ALL)),
@@ -106,7 +124,12 @@ export function useAgentRunsByCollection(channel: ChannelLike, active = true): (
           report([...threadIds, ...several].map(key));
           for (let start = 0; start < threadIds.length; start += MAX_THREADS_PER_SEND) {
             const batch = threadIds.slice(start, start + MAX_THREADS_PER_SEND);
-            requestAgentRuns(channel, 'send', { collectionId, threadIds: batch }).catch(failed([...batch, ...several]));
+            requestAgentRuns(
+              channel,
+              'send',
+              { collectionId, threadIds: batch, agentId: chosen },
+              { timeout: SEND_TIMEOUT },
+            ).catch(failed([...batch, ...several]));
           }
         },
         stop(run) {
@@ -129,7 +152,7 @@ export function useAgentRunsByCollection(channel: ChannelLike, active = true): (
       if (!agents) made.set(collectionId, (agents = make(collectionId)));
       return agents;
     };
-  }, [active, state, errors, channel, report]);
+  }, [active, state, errors, stored, channel, report]);
 }
 
 /** The agent runs of one collection. */

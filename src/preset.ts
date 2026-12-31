@@ -28,7 +28,9 @@ export interface ColabAddonOptions {
   collectionA11y?: 'document';
   /**
    * Dev only. Coding agents that speak ACP, which the dev server starts to work on comment threads when the
-   * user asks. The first is the default. Agents run only while Storybook listens on this machine alone.
+   * user asks: ids from the ACP registry (`'claude-acp'`), `'*'` for all of its agents, or commands of your
+   * own (`{ name, command, args }`). The first is the default. Agents run only while Storybook listens on
+   * this machine alone.
    */
   agents?: AgentConfig[];
   /** Dev only. Set to false when a Vite plugin needs a separate HMR socket for each preview. */

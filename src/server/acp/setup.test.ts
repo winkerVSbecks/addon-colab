@@ -1,39 +1,69 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { agentCommands, agentRunsBlocked, ANY_HOST_ENV, localMcpUrl } from './setup';
+import { agentEntries, agentRunsBlocked, ANY_HOST_ENV, localMcpUrl } from './setup';
 
 const DEV = { configType: 'DEVELOPMENT' as const, port: 6006 };
 
 afterEach(() => vi.unstubAllEnvs());
 
-describe('agentCommands', () => {
-  it('reads the configured agents, with an id from the name', () => {
+describe('agentEntries', () => {
+  it("reads the project's own agents, with an id from the name", () => {
     expect(
-      agentCommands([
+      agentEntries([
         { name: 'Claude Agent', command: 'npx', args: ['-y', 'some-agent'], mode: 'acceptEdits' },
         { name: 'Mine', id: 'mine', command: '/usr/local/bin/my-agent', env: { KEY: 'value' } },
       ]),
     ).toMatchInlineSnapshot(`
       {
-        "agents": [
+        "entries": [
           {
-            "args": [
-              "-y",
-              "some-agent",
-            ],
-            "command": "npx",
-            "id": "claude-agent",
-            "mode": "acceptEdits",
-            "name": "Claude Agent",
+            "agent": {
+              "args": [
+                "-y",
+                "some-agent",
+              ],
+              "command": "npx",
+              "id": "claude-agent",
+              "mode": "acceptEdits",
+              "name": "Claude Agent",
+            },
+            "kind": "command",
           },
           {
-            "args": [],
-            "command": "/usr/local/bin/my-agent",
-            "env": {
-              "KEY": "value",
+            "agent": {
+              "args": [],
+              "command": "/usr/local/bin/my-agent",
+              "env": {
+                "KEY": "value",
+              },
+              "id": "mine",
+              "name": "Mine",
             },
-            "id": "mine",
-            "name": "Mine",
+            "kind": "command",
+          },
+        ],
+        "errors": [],
+      }
+    `);
+  });
+
+  it('reads agents of the registry by id, with what the project changes, and "*" for all of them', () => {
+    expect(agentEntries(['claude-acp', { registry: 'gemini', name: 'Gemini', mode: 'yolo' }, '*']))
+      .toMatchInlineSnapshot(`
+      {
+        "entries": [
+          {
+            "id": "claude-acp",
+            "kind": "registry",
+          },
+          {
+            "id": "gemini",
+            "kind": "registry",
+            "mode": "yolo",
+            "name": "Gemini",
+          },
+          {
+            "kind": "all",
           },
         ],
         "errors": [],
@@ -49,32 +79,36 @@ describe('agentCommands', () => {
       input: { name: 'Bad args', command: 'x', args: 'not-a-list' },
       expected: 'agents[0].args: expected a list of strings',
     },
-    { name: 'nothing', input: null, expected: 'agents[0]: expected an object' },
+    { name: 'nothing', input: null, expected: 'agents[0]: expected a registry id or an object' },
+    { name: 'an empty registry id', input: { registry: '' }, expected: 'agents[0].registry: expected a registry id' },
+    {
+      name: 'env values that are not text',
+      input: { name: 'Bad env', command: 'x', env: { KEY: 1 } },
+      expected: 'agents[0].env: expected text values',
+    },
   ])('leaves out an entry with $name and says why', ({ input, expected }) => {
-    expect(agentCommands([input])).toEqual({ agents: [], errors: [expected] });
+    expect(agentEntries([input])).toEqual({ entries: [], errors: [expected] });
   });
 
-  it('keeps the first of two agents with one id', () => {
-    expect(
-      agentCommands([
-        { name: 'Ok', command: 'ok' },
-        { name: 'ok', command: 'again' },
-      ]),
-    ).toEqual({
-      agents: [{ id: 'ok', name: 'Ok', command: 'ok', args: [] }],
+  it.each([
+    { name: 'a command with the same name', input: { name: 'ok', command: 'again' } },
+    { name: 'a registry id', input: 'ok' },
+  ])('keeps the first of two agents with one id: $name', ({ input }) => {
+    expect(agentEntries([{ name: 'Ok', command: 'ok' }, input])).toEqual({
+      entries: [{ kind: 'command', agent: { id: 'ok', name: 'Ok', command: 'ok', args: [] } }],
       errors: ['agents[1]: another agent already has the id "ok"'],
     });
   });
 
   it.each([
-    { name: 'an absent option', input: undefined, expected: { agents: [], errors: [] } },
+    { name: 'an absent option', input: undefined, expected: { entries: [], errors: [] } },
     {
       name: 'an option that is not a list',
-      input: 'claude',
-      expected: { agents: [], errors: ['agents: expected a list'] },
+      input: 'claude-acp',
+      expected: { entries: [], errors: ['agents: expected a list'] },
     },
   ])('has no agents for $name', ({ input, expected }) => {
-    expect(agentCommands(input)).toEqual(expected);
+    expect(agentEntries(input)).toEqual(expected);
   });
 });
 
