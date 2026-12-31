@@ -9,6 +9,7 @@ import type { Options } from 'storybook/internal/types';
 import { enabled, registerOverview, type OverviewProvider } from './server/overview';
 import type { ChannelLike } from './channel';
 import { PAUSED_TIMERS_SCRIPT } from './paused-timers';
+import { type AgentConfig, closeAgentService, getAgentService, registerAgentRuns } from './server/acp/index';
 import { getAgentActivity } from './server/agent-activity';
 import { agentEditsPlugin } from './server/agent-edits';
 import { getAgentInbox } from './server/agent-inbox';
@@ -25,6 +26,11 @@ export interface ColabAddonOptions {
   overview?: OverviewProvider;
   /** Dev only. Scan the collection document with axe and leave nested stories to their own checks. */
   collectionA11y?: 'document';
+  /**
+   * Dev only. Coding agents that speak ACP, which the dev server starts to work on comment threads when the
+   * user asks. The first is the default. Agents run only while Storybook listens on this machine alone.
+   */
+  agents?: AgentConfig[];
   /** Dev only. Set to false when a Vite plugin needs a separate HMR socket for each preview. */
   sharePreviewSockets?: boolean;
   /**
@@ -40,6 +46,16 @@ export function collectionDirFor(options: Pick<Options, 'configDir'> & ColabAddo
     return isAbsolute(options.collectionDir) ? options.collectionDir : resolve(process.cwd(), options.collectionDir);
   }
   return join(resolve(options.configDir), 'collections');
+}
+
+/** Storybook's `core.allowedHosts`: `true` (anything) when it cannot be read, so agents then stay off. */
+async function allowedHosts(options: Options): Promise<readonly string[] | true> {
+  try {
+    const core = await options.presets.apply<{ allowedHosts?: string[] | true }>('core', {});
+    return core?.allowedHosts ?? [];
+  } catch {
+    return true;
+  }
 }
 
 // Same hook Storybook's core features (save story, create story, open in editor) use; dev server only.
@@ -61,8 +77,16 @@ export const experimental_serverChannel = async <C extends ChannelLike>(
   }
   if (enabled(options)) channels.set(scope(options), channel);
   registerCollectionChannel(channel, store);
-  registerAgentPresence(channel, getAgentActivity(store.dir));
+  const activity = getAgentActivity(store.dir);
+  registerAgentPresence(channel, activity);
   registerAgentInbox(channel, getAgentInbox(store.dir), store);
+  registerAgentRuns(
+    channel,
+    getAgentService(
+      { ...options, allowedHosts: await allowedHosts(options) },
+      { store, activity, stories: () => indexedStories(options) },
+    ),
+  );
   return channel;
 };
 
@@ -86,6 +110,8 @@ export const experimental_devServer = async <A extends DevServerApp>(
       });
     }
   }
+  const { dir } = getCollectionStore({ dir: collectionDirFor(options) });
+  app.server?.once('close', () => closeAgentService(dir, options.port));
   await registerColabMcp(app, options, { dir: collectionDirFor(options) });
   return app;
 };
