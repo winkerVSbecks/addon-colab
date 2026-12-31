@@ -11,6 +11,7 @@ const RUN: AgentRun = {
   collectionId: 'review',
   threadId: 't1',
   agentId: 'claude',
+  chatId: 'chat-1',
   state: 'queued',
   createdAt: '2026-01-01T00:00:00.000Z',
 };

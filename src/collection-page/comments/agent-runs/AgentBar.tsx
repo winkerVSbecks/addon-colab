@@ -21,7 +21,7 @@ export function AgentBar({ agents, summary, chatsShown, onShowChats }: AgentBarP
   const count = summary.sendable.length;
   const pick = agents.choices.length > 1;
   const name = agents.agentName();
-  const chats = agents.runs.length;
+  const chats = new Set(agents.runs.map((run) => run.chatId)).size;
   const picker = pick && (
     <Picker
       aria-label="Agent to send threads to"
@@ -40,7 +40,7 @@ export function AgentBar({ agents, summary, chatsShown, onShowChats }: AgentBarP
   const send = count > 0 && (
     <BarButton
       type="button"
-      title={`${name} works on ${count === 1 ? 'the thread' : 'each of the threads'} you wrote last in, one at a time, and replies there`}
+      title={`${name} works on ${count === 1 ? 'the thread' : 'each of the threads'} you wrote last in, ${count === 1 ? '' : agents.together ? 'all in one chat, ' : 'one at a time, '}and replies there`}
       aria-label={`Send ${count}${busy ? ' more' : ''} to ${name}`}
       data-colab-agent-send-all={count}
       onClick={() => (count > 1 ? setConfirming(true) : agents.ask(summary.sendable))}

@@ -91,9 +91,9 @@ function handlersFor(service: AgentService): Handlers {
       service.stopAll(collectionId as string);
       return { stopped: true };
     },
-    async transcript({ collectionId, threadId }) {
-      if (!isId(collectionId) || !isId(threadId)) invalid('collectionId and threadId: expected ids');
-      return { entries: service.transcript({ collectionId: collectionId as string, threadId: threadId as string }) };
+    async transcript({ chatId }) {
+      if (!isId(chatId)) invalid('chatId: expected a chat id');
+      return { entries: service.transcript(chatId as string) };
     },
     async answerPermission({ runId, requestId, optionId }) {
       if (!isId(runId) || !isId(requestId)) invalid('runId and requestId: expected ids');

@@ -9,7 +9,13 @@ import type { Options } from 'storybook/internal/types';
 import { enabled, registerOverview, type OverviewProvider } from './server/overview';
 import type { ChannelLike } from './channel';
 import { PAUSED_TIMERS_SCRIPT } from './paused-timers';
-import { type AgentConfig, closeAgentService, getAgentService, registerAgentRuns } from './server/acp/index';
+import {
+  type AgentChatMode,
+  type AgentConfig,
+  closeAgentService,
+  getAgentService,
+  registerAgentRuns,
+} from './server/acp/index';
 import { getAgentActivity } from './server/agent-activity';
 import { agentEditsPlugin } from './server/agent-edits';
 import { getAgentInbox } from './server/agent-inbox';
@@ -33,6 +39,11 @@ export interface ColabAddonOptions {
    * this machine alone.
    */
   agents?: AgentConfig[];
+  /**
+   * Dev only. How threads sent together reach the agent. `'per-thread'` (default): each thread has its own
+   * chat, and they run one after another. `'shared'`: one chat for all of them, so the agent sees them at once.
+   */
+  agentChats?: AgentChatMode;
   /** Dev only. Set to false when a Vite plugin needs a separate HMR socket for each preview. */
   sharePreviewSockets?: boolean;
   /**

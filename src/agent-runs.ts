@@ -59,6 +59,11 @@ export interface AgentRun extends ThreadRef {
   id: string;
   /** `AgentCommand.id` of the agent that runs it. */
   agentId: string;
+  /**
+   * The chat it is part of: one session with the agent. A thread sent alone keeps its chat from run to
+   * run; threads sent together share one, and then change state together.
+   */
+  chatId: string;
   state: AgentRunState;
   createdAt: string;
   startedAt?: string;
@@ -96,6 +101,8 @@ export interface AgentRunsState {
   enabled: boolean;
   /** The agents to choose from; the first is the default. */
   agents: AgentChoice[];
+  /** Threads sent together share one chat with the agent, instead of each having its own. */
+  together?: boolean;
   /** The latest run of every thread that has had one, oldest first. */
   runs: AgentRun[];
 }
@@ -107,8 +114,8 @@ export interface AgentRunOperations {
   stop: { args: { runId: string }; result: { stopped: boolean } };
   /** Stops every run of the collection that is waiting or working. */
   stopAll: { args: { collectionId: string }; result: { stopped: true } };
-  /** A thread's chat with the agent so far, over all its runs. */
-  transcript: { args: { collectionId: string; threadId: string }; result: { entries: TranscriptEntry[] } };
+  /** A chat with the agent so far, over all its runs: `chatId` as its runs carry it. */
+  transcript: { args: { chatId: string }; result: { entries: TranscriptEntry[] } };
   /** `optionId: null` refuses the request. */
   answerPermission: {
     args: { runId: string; requestId: string; optionId: string | null };

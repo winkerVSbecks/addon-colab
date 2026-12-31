@@ -34,14 +34,14 @@ export interface AgentActivityProps {
 export function useTranscript(agents: AgentRuns, run: AgentRun | undefined, shown: boolean): TranscriptState {
   const [entries, setEntries] = useState<TranscriptEntry[]>();
   const [error, setError] = useState<string>();
-  const threadId = run?.threadId;
+  const chatId = run?.chatId;
   const live = !!run && isActiveRun(run) && run.state !== 'queued';
   const stamp = run ? `${run.id}:${run.steps ?? 0}:${run.state}` : '';
   useEffect(() => {
-    if (!shown || !threadId) return;
+    if (!shown || !chatId) return;
     let stale = false;
     const read = (): Promise<unknown> =>
-      agents.transcript(threadId).then(
+      agents.transcript(chatId).then(
         (read) => {
           if (stale) return;
           setEntries(read);
@@ -56,7 +56,7 @@ export function useTranscript(agents: AgentRuns, run: AgentRun | undefined, show
       clearInterval(timer);
     };
     // Not on `agents`, which changes with every run of the collection: `stamp` says when this chat did.
-  }, [shown, threadId, stamp, live]);
+  }, [shown, chatId, stamp, live]);
   return { entries, error };
 }
 

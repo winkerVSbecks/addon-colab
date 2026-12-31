@@ -139,7 +139,10 @@ export function closeAgentService(storeDir: string, port: number | undefined): v
  * The agent service of one dev server: created on first use, closed with the server or the process. Options are
  * read once: a later call for the same server gets the first one's.
  */
-export function getAgentService(options: ServerOptions & { agents?: unknown }, deps: Dependencies): AgentService {
+export function getAgentService(
+  options: ServerOptions & { agents?: unknown; agentChats?: unknown },
+  deps: Dependencies,
+): AgentService {
   const key = serviceKey(deps.store.dir, options.port);
   const known = services.get(key);
   if (known) return known;
@@ -147,6 +150,10 @@ export function getAgentService(options: ServerOptions & { agents?: unknown }, d
   const warn = (message: string): void => console.warn(`[addon-colab] ${message}`);
   const { entries, errors } = agentEntries(options.agents);
   for (const error of errors) warn(`${error}; that agent is left out`);
+  const chats = options.agentChats === 'shared' ? 'shared' : 'per-thread';
+  if (options.agentChats !== undefined && options.agentChats !== chats) {
+    warn(`agentChats: expected 'per-thread' or 'shared'; using 'per-thread'`);
+  }
   const blocked = entries.length ? agentRunsBlocked(options) : undefined;
   // A static build never runs them: nothing to say.
   if (blocked && options.configType === 'DEVELOPMENT') warn(`Not running agents: ${blocked}.`);
@@ -160,6 +167,7 @@ export function getAgentService(options: ServerOptions & { agents?: unknown }, d
               loadRegistry({ cacheFile: resolvePathInStorybookCache('acp-registry.json', 'addon-colab') }),
             warn,
           }),
+          chats,
           cwd: process.cwd(),
           mcpUrl: localMcpUrl(options),
           store: deps.store,

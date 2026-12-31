@@ -27,6 +27,7 @@ const run = (threadId: string, patch: Partial<AgentRun> = {}): AgentRun => ({
   collectionId: 'review',
   threadId,
   agentId: 'claude',
+  chatId: 'chat-1',
   state: 'working',
   createdAt: '2026-01-01T00:00:00.000Z',
   ...patch,
@@ -47,7 +48,7 @@ function server(initial: AgentRunsState): FakeServer {
     },
     stop: (runId) => (calls.push(['stop', runId]), true),
     stopAll: (collectionId) => void calls.push(['stopAll', collectionId]),
-    transcript: (thread) => [{ at: '2026-01-01T00:00:00.000Z', kind: 'tool', text: 'Read ' + thread.threadId }],
+    transcript: (chatId) => [{ at: '2026-01-01T00:00:00.000Z', kind: 'tool', text: 'Read ' + chatId }],
     answerPermission: (...args) => (calls.push(['answer', ...args]), true),
     close: () => {},
   };
@@ -183,7 +184,9 @@ describe('useAgentRuns', () => {
     registerAgentRuns(channel, dev.service);
     await render();
     await vi.waitFor(() => expect(agents.runs.map(({ threadId }) => threadId)).toEqual(['t1']));
-    expect(await agents.transcript('t1')).toEqual([{ at: '2026-01-01T00:00:00.000Z', kind: 'tool', text: 'Read t1' }]);
+    expect(await agents.transcript('chat-1')).toEqual([
+      { at: '2026-01-01T00:00:00.000Z', kind: 'tool', text: 'Read chat-1' },
+    ]);
   });
 
   it('stops every run of its collection in one request', async () => {
