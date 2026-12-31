@@ -138,7 +138,7 @@ await page.waitForTimeout(200);
 s = await state(page);
 check('the % button zooms to 100%', s.zoom === 1, s.zoom);
 const area = await boxInPage(page, '[data-colab-canvas]');
-// Background drag: from an empty spot near the bottom right, above the zoom panel.
+// Background drag: from an empty spot near the bottom right.
 const empty = { x: area.x + area.width - 30, y: area.y + area.height - 80 };
 const first = s.items[0];
 await page.mouse.move(empty.x, empty.y);

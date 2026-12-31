@@ -73,7 +73,7 @@ function SectionPanel({
       <Panel data-colab-section-panel="">
         <Help>
           Select the stories to put in a section first: drag across them on the canvas, or{' '}
-          <span style={{ whiteSpace: 'nowrap' }}>Shift-click</span> their titles.
+          <span style={{ whiteSpace: 'nowrap' }}>Shift-click</span> their titles or their sections’ names.
         </Help>
       </Panel>
     );

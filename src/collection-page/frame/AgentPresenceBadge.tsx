@@ -137,13 +137,18 @@ function elementRect(iframe: HTMLIFrameElement | null, selector: string | undefi
 }
 
 const PINS = '[data-colab-pin], [data-colab-draft-pin]';
+/** The bar at the bottom of the canvas, over the stories. */
+const CONTROLS = '[data-colab-canvas-controls]';
 /** Where open threads and the new-comment box are drawn (`NonModalPopover`). */
 const popoverHost = (canvas: Element) => canvas.closest('[data-colab-kept]') ?? canvas.ownerDocument.body;
 const obstaclesOn = (canvas: Element) =>
   [
-    ...canvas.querySelectorAll(PINS),
+    ...canvas.querySelectorAll(`${PINS}, ${CONTROLS}`),
     ...popoverHost(canvas).querySelectorAll('[data-colab-popover]:not([data-hidden])'),
-  ].map(rectOf);
+  ]
+    .map(rectOf)
+    // Not drawn: the bar while Storybook's controls are hidden.
+    .filter((rect) => rect.width > 0);
 
 /** Calls `onChange` when a pin or an open thread comes, goes, moves or changes size. */
 function watchObstacles(item: Element, canvas: Element, onChange: () => void) {

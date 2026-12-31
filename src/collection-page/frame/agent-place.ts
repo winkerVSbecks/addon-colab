@@ -6,7 +6,7 @@
  * - On an element that is out of view: at the edge of the visible story nearest to it, saying which way it is.
  * - On no element: above the frame's top left corner, and when that is out of view, down or along the frame to
  *   the first place that is not. It leaves the screen only with the frame itself.
- * - Where a pin or an open thread is in the way: the nearest place clear of them that is still at the element
+ * - Where a pin, an open thread or the canvas's control bar is in the way: the nearest place clear of them that is still at the element
  *   (or the frame), without its label if only the icon fits. With no such place it stays where it was.
  */
 import { type Rect, intersectRects } from '../comments/frame-geometry';
@@ -36,7 +36,7 @@ export interface AgentPlaceInput {
   size: { width: number; height: number };
   /** The icon's width, as drawn. */
   icon: number;
-  /** What it must not cover: pins and open threads. */
+  /** What it must not cover: pins, open threads and the canvas's control bar. */
   obstacles?: readonly Rect[];
 }
 

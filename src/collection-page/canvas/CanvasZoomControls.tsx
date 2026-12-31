@@ -1,6 +1,6 @@
 /**
  * The canvas view's zoom: zoom out, the zoom level (press for 100%), zoom in, and zoom to fit, in a
- * small panel floating in the canvas's bottom-right corner (`CanvasSurface` places it outside the
+ * small bar floating at the canvas's bottom edge, in the middle (`CanvasSurface` places it outside the
  * part that pans and zooms, so it stays put and at its own size). It is not in the collection toolbar,
  * so that bar has the same controls in the same places in every view. While a collection is in the
  * canvas view this is its only zoom: the manager hides Storybook's own zoom buttons and puts
@@ -29,12 +29,16 @@ interface CanvasZoomControlsProps {
   children?: React.ReactNode;
 }
 
-/** Where the panel sits: this far in from the canvas's bottom and right edges (px). */
+/** Where the bar sits: this far up from the canvas's bottom edge (px). */
 export const ZOOM_PANEL_INSET = 8;
 
 const Panel = styled.div(({ theme }) => ({
   position: 'absolute',
-  right: ZOOM_PANEL_INSET,
+  // Centred with margins: half of an odd width, as a transform, would blur it.
+  left: 0,
+  right: 0,
+  width: 'fit-content',
+  margin: '0 auto',
   bottom: ZOOM_PANEL_INSET,
   zIndex: 2,
   display: 'flex',

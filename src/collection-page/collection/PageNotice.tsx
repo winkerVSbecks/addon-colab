@@ -1,5 +1,5 @@
 /**
- * A short message at the bottom-left of the collection page: something the user did that did not work (a
+ * A short message at the bottom-left of the collection page, above the canvas's control bar: something the user did that did not work (a
  * failed save, a collection dropped in a collection), or something that can be undone (a removed frame,
  * with an Undo button). Clears itself after a few seconds.
  */
@@ -27,7 +27,8 @@ const ACTION_NOTICE_MS = 10000;
 const Box = styled.div(({ theme }) => ({
   position: 'absolute',
   left: 12,
-  bottom: 12,
+  // Clear of the control bar (`CanvasZoomControls`), which a long message would reach on a narrow page.
+  bottom: 54,
   zIndex: 3,
   maxWidth: 420,
   display: 'flex',

@@ -176,7 +176,7 @@ export const Grid: Story = {
   parameters: { paneHeight: 560 },
   play: async ({ canvasElement }) => {
     const root = canvasElement.querySelector<HTMLElement>('[data-colab-canvas]')!;
-    // The zoom floats on the canvas (bottom-right), outside the part that pans and zooms.
+    // The zoom floats on the canvas (bottom centre), outside the part that pans and zooms.
     const zoom = within(root).getByRole('group', { name: 'Canvas zoom' });
     await expect(zoom).toBeVisible();
     await expect(zoom.closest('[data-view="canvas"]')).toBeNull();
@@ -188,7 +188,7 @@ export const Grid: Story = {
 };
 
 /**
- * The zoom panel floats in the canvas's bottom-right corner. It keeps its place and size as the canvas
+ * The zoom panel floats at the canvas's bottom edge, in the middle. It keeps its place and size as the canvas
  * zooms and pans, and the toolbar's buttons keep theirs. It fades out only while the label of a story
  * being resized is under it.
  */
@@ -209,7 +209,7 @@ export const ZoomPanel: Story = {
 
     const area = root.getBoundingClientRect();
     const corner = panel.getBoundingClientRect();
-    await expect(Math.abs(area.right - corner.right - 8)).toBeLessThanOrEqual(1);
+    await expect(Math.abs(corner.left - area.left - (area.right - corner.right))).toBeLessThanOrEqual(1);
     await expect(Math.abs(area.bottom - corner.bottom - 8)).toBeLessThanOrEqual(1);
 
     const before = places();
@@ -1000,6 +1000,94 @@ export const Sections: Story = {
       await expect(inside).toHaveLength(2);
     }
     await expect(within(root).getByRole('group', { name: 'Section All the buttons, 2 stories' })).toBeVisible();
+  },
+};
+
+/**
+ * Several sections at once: Arrange puts whole sections side by side and leaves the stories in them as
+ * they are, and Shift-clicked names select sections, which then move together.
+ */
+export const ArrangeSections: Story = {
+  name: 'Arrange sections',
+  args: {
+    renderCollection: (collection) => <CollectionPage collection={collection} channel={answering} />,
+    state: {
+      kind: 'ready',
+      collection: {
+        ...collectionWith('canvas'),
+        id: 'arrange-sections',
+        sections: [
+          { id: 'section_a', name: 'Buttons' },
+          { id: 'section_b', name: 'Headers' },
+          { id: 'section_c', name: 'Pages' },
+        ],
+        items: [
+          { id: 'item_0', storyId: 'example-button--primary', position: { x: 0, y: 0 }, sectionId: 'section_a' },
+          { id: 'item_1', storyId: 'example-button--secondary', position: { x: 60, y: 260 }, sectionId: 'section_a' },
+          { id: 'item_2', storyId: 'example-header--logged-in', position: { x: 0, y: 700 }, sectionId: 'section_b' },
+          { id: 'item_3', storyId: 'example-page--logged-out', position: { x: 0, y: 1100 }, sectionId: 'section_c' },
+        ],
+      },
+    },
+  },
+  parameters: { paneHeight: 560 },
+  play: async ({ canvasElement }) => {
+    const root = canvasElement.querySelector<HTMLElement>('[data-colab-canvas]')!;
+    const page = within(root.closest('[data-colab-collection]') as HTMLElement);
+    const body = within(canvasElement.ownerDocument.body);
+    const ids = ['item_0', 'item_1', 'item_2', 'item_3'];
+    const item = (id: string) => root.querySelector<HTMLElement>(`[data-colab-item="${id}"]`)!;
+    const places = () => ids.map((id) => item(id).dataset.colabPosition);
+    const name = (section: string) => within(root).getByRole('button', { name: new RegExp(`^${section}\\.`) });
+    const selected = () =>
+      [...root.querySelectorAll<HTMLElement>('[data-colab-section][data-selected]')].map(
+        (section) => section.dataset.colabSection,
+      );
+    for (const id of ids) await expectRendered(item(id));
+    const stacked = places();
+
+    await userEvent.click(page.getByRole('button', { name: 'Arrange stories' }));
+    const sections = within(await body.findByRole('group', { name: 'Sections' }));
+    await userEvent.click(sections.getByRole('menuitem', { name: /Columns/ }));
+    await waitFor(() => expect(places()).not.toEqual(stacked));
+    const boxes = [...root.querySelectorAll('[data-colab-section]')].map((box) => box.getBoundingClientRect());
+    await expect(new Set(boxes.map((box) => Math.round(box.top))).size).toBe(1);
+    await expect(boxes[1]!.left).toBeGreaterThan(boxes[0]!.right);
+    await expect(boxes[2]!.left).toBeGreaterThan(boxes[1]!.right);
+    // The stories in a section keep their places in it.
+    const [x0, y0] = positionOf(item('item_0'));
+    await expect(positionOf(item('item_1'))).toEqual([x0! + 60, y0! + 260]);
+
+    await userEvent.keyboard('{Meta>}z{/Meta}');
+    await waitFor(() => expect(places()).toEqual(stacked));
+    await userEvent.keyboard('{Meta>}{Shift>}z{/Shift}{/Meta}');
+    await waitFor(() => expect(places()).not.toEqual(stacked));
+
+    // Two sections selected: the arrow keys on either name move both, and not the third.
+    await userEvent.click(name('Buttons'));
+    const user = userEvent.setup();
+    await user.keyboard('{Shift>}');
+    await user.click(name('Pages'));
+    await user.keyboard('{/Shift}');
+    await waitFor(() => expect(selected()).toEqual(['section_a', 'section_c']));
+    const before = ids.map((id) => positionOf(item(id)));
+    name('Pages').focus();
+    await userEvent.keyboard('{ArrowDown}');
+    await waitFor(() =>
+      expect(ids.map((id) => positionOf(item(id)))).toEqual(
+        before.map(([x, y], index) => (index === 2 ? [x, y] : [x, y! + 10])),
+      ),
+    );
+    // Shift again takes one out; without Shift only the clicked one is left.
+    await user.keyboard('{Shift>}');
+    await user.click(name('Buttons'));
+    await user.keyboard('{/Shift}');
+    await waitFor(() => expect(selected()).toEqual(['section_c']));
+    await user.keyboard('{Shift>}');
+    await user.click(name('Buttons'));
+    await user.keyboard('{/Shift}');
+    await waitFor(() => expect(selected()).toEqual(['section_a', 'section_c']));
+    await waitFor(() => expect(body.queryByTestId('tooltip')).toBeNull());
   },
 };
 

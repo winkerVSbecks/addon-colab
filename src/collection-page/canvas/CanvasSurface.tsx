@@ -134,6 +134,8 @@ interface CanvasSurfaceProps {
 
 /** The floating controls' marker: nothing on them pans the canvas. */
 const CONTROLS = '[data-colab-canvas-controls]';
+/** Height that zoom to fit leaves free for the control bar, besides its padding (px). */
+const FIT_ROOM = 12;
 /** Elements that Space activates, so a Space press on one is left to it while it has the keyboard. */
 const CONTROL = 'button, [role="button"], [role="switch"], [role="checkbox"], [role="radio"], [role="tab"]';
 
@@ -435,7 +437,8 @@ export const CanvasSurface = forwardRef<CanvasHandle, CanvasSurfaceProps>(functi
     const box = latest.current.bounds();
     const area = size();
     if (!box || !area.width || !area.height) return setView(START_VIEWPORT);
-    setView(fitViewport(box, area));
+    // Above the control bar, which would otherwise touch the lowest story.
+    setView(fitViewport(box, { width: area.width, height: area.height - FIT_ROOM }));
     fitting.current = !!rootRef.current?.querySelector(
       '[data-story-frame-status="idle"], [data-story-frame-status="queued"], [data-story-frame-status="loading"]',
     );

@@ -57,7 +57,8 @@
  *
  * Sections (`../canvas/SectionFrame`) are named groups of stories: Shift+S or the toolbar's Section menu
  * makes one of the selected stories, dragging its name moves them together, and a story dropped in its
- * box joins it. Its box is drawn around its stories, so it follows them.
+ * box joins it. Shift-clicking names selects several sections, which then move together, and Arrange can
+ * lay out the sections as well as the stories in them (`../canvas/arrange-sections`). Its box is drawn around its stories, so it follows them.
  *
  * `readOnly` (a static build, where there is no collection server): the stories can be panned, zoomed,
  * viewed and opened, and threads read, but nothing is saved, so the controls that would save (moving,
@@ -125,6 +126,7 @@ import { CanvasZoomControls } from '../canvas/CanvasZoomControls';
 import { useCanvasBackground } from '../canvas/canvas-background';
 import { TemporaryWidth } from '../canvas/TemporaryWidth';
 import { type SectionActions, SectionFrame } from '../canvas/SectionFrame';
+import { arrangeBlocks, arrangeInSections, canvasBlocks } from '../canvas/arrange-sections';
 import { SnapGuides } from '../canvas/SnapGuides';
 import { resizeSpace } from '../canvas/resize-space';
 import { WidthHandle } from '../canvas/WidthHandle';
@@ -548,10 +550,10 @@ interface LayoutEntry extends UndoEntry {
   at: number;
 }
 
-/** What is being dragged by its title bar or name: one story, or a section with all of its stories. */
+/** What is being dragged by its title bar or name: one story, or sections with all of their stories. */
 interface Drag {
   itemId?: string;
-  sectionId?: string;
+  sectionIds?: readonly string[];
   positions: ReadonlyMap<string, Position>;
   guides: readonly SnapGuide[];
   /** The section a dragged story goes into when dropped now. */
@@ -1526,6 +1528,14 @@ function LoadedPage({
       (error) => fail("Couldn't arrange the stories", error),
     );
   };
+  // With sections, Arrange moves the sections, or the stories inside them, and saves the positions: only
+  // the page knows how big the stories are, so the file can't say "sections side by side".
+  const placeSections = (place: typeof arrangeBlocks, arrangement: Arrangement, what: string) => {
+    fitPending.current = true;
+    void savePositions(place(canvasBoxes(), arrangement), {
+      undo: { label: `Arrange ${what} as ${ARRANGEMENT_LABELS[arrangement]}` },
+    });
+  };
   useLayoutEffect(() => {
     if (!fitPending.current) return;
     fitPending.current = false;
@@ -1871,32 +1881,44 @@ function LoadedPage({
 
   const sectionActions: SectionActions = {
     linkTo: (sectionId) => linkTo({ sectionId }),
-    select: (sectionId) => choose(membersOf(sectionId).map((item) => item.id)),
+    select: (sectionId, toggle) => {
+      const members = membersOf(sectionId).map((item) => item.id);
+      if (!toggle) return choose(members);
+      const rest = selection.filter((id) => !members.includes(id));
+      const next = isSectionSelected(sectionId) ? rest : [...rest, ...members];
+      choose(next);
+      const count = shown.sections?.filter((section) => isSectionSelected(section.id, next)).length ?? 0;
+      setAnnouncement(count === 1 ? '1 section selected' : `${count} sections selected`);
+    },
     press: (sectionId, event) => {
       const boxes = canvasBoxes();
-      const box = sectionBoxes(boxes).get(sectionId);
+      const { sectionIds, itemIds, label } = movedWith(sectionId);
+      const members = boxes.filter((entry) => itemIds.has(entry.id));
+      const others = boxes.filter((entry) => !itemIds.has(entry.id));
+      const box = boundsOf([...members, ...sectionBoxes(members).values()]);
       if (!box) return;
-      const members = boxes.filter((entry) => entry.sectionId === sectionId);
-      const others = boxes.filter((entry) => entry.sectionId !== sectionId);
       const at = (to: Point) =>
         new Map(members.map(({ id, x, y }) => [id, roundPosition({ x: x + to.x - box.x, y: y + to.y - box.y })]));
       dragBox(event, box, [...others, ...sectionBoxes(others).values()], {
-        start: () => choose(members.map((member) => member.id)),
-        move: (to, guides) => setDrag({ sectionId, positions: at(to), guides }),
-        drop: (to) => void savePositions(at(to), { undo: { label: `Move ${sectionName(sectionId)}` } }),
+        start: () => {
+          if (!isSectionSelected(sectionId)) choose(members.map((member) => member.id));
+        },
+        move: (to, guides) => setDrag({ sectionIds, positions: at(to), guides }),
+        drop: (to) => void savePositions(at(to), { undo: { label } }),
       });
     },
     nudge: (sectionId, by) => {
+      const { sectionIds, itemIds, label } = movedWith(sectionId);
       const next = new Map(
-        membersOf(sectionId).map(({ id }) => {
+        [...itemIds].map((id) => {
           const from = positions.get(id)!;
           return [id, roundPosition({ x: from.x + by.x, y: from.y + by.y })];
         }),
       );
       void savePositions(next, {
-        undo: { label: `Move ${sectionName(sectionId)}`, merge: `nudge:${sectionId}` },
+        undo: { label, merge: `nudge:${sectionIds.join()}` },
       });
-      const [first] = next.values();
+      const first = next.get(membersOf(sectionId)[0]!.id);
       if (first) setAnnouncement(`${sectionName(sectionId)} moved to x ${first.x}, y ${first.y}`);
       requestAnimationFrame(() => {
         const bar = pageRef.current?.querySelector(`[data-colab-section-bar="${CSS.escape(sectionId)}"]`);
@@ -1925,6 +1947,29 @@ function LoadedPage({
       pageRef.current?.querySelector<HTMLElement>('[data-colab-canvas]')?.focus({ preventScroll: true });
     },
   };
+  function isSectionSelected(sectionId: string, among: readonly string[] = selection) {
+    const members = membersOf(sectionId);
+    return members.length > 0 && members.every((item) => among.includes(item.id));
+  }
+  /**
+   * What moves when a section is moved by its name: the section or, when it is selected, every selected
+   * section and the selected stories in no section. A story selected without the rest of its section
+   * stays: moving it would stretch that section.
+   */
+  function movedWith(sectionId: string) {
+    const together = isSectionSelected(sectionId);
+    const sectionIds = together
+      ? (shown.sections ?? []).map((section) => section.id).filter((id) => isSectionSelected(id))
+      : [sectionId];
+    const loose = together ? items.filter((item) => !item.sectionId && selection.includes(item.id)) : [];
+    const itemIds = new Set([...sectionIds.flatMap(membersOf), ...loose].map((item) => item.id));
+    const what = loose.length
+      ? 'the selection'
+      : sectionIds.length > 1
+        ? `${sectionIds.length} sections`
+        : sectionName(sectionId);
+    return { sectionIds, itemIds, label: `Move ${what}` };
+  }
   function sectionName(sectionId: string) {
     return shown.sections?.find((section) => section.id === sectionId)?.name ?? 'section';
   }
@@ -2561,7 +2606,18 @@ function LoadedPage({
             }
             description={shown.description}
             count={items.length}
-            onArrange={readOnly ? undefined : arrange}
+            onArrange={
+              readOnly
+                ? undefined
+                : sectionLayout.size
+                  ? (arrangement) => placeSections(arrangeInSections, arrangement, 'stories in sections')
+                  : arrange
+            }
+            onArrangeSections={
+              sectionLayout.size && canvasBlocks(boxes).length > 1
+                ? (arrangement) => placeSections(arrangeBlocks, arrangement, 'sections')
+                : undefined
+            }
             section={readOnly ? undefined : sectionMenu}
             readOnly={readOnly}
             commenting={commentMode}
@@ -2626,9 +2682,9 @@ function LoadedPage({
                   section={section}
                   box={box}
                   count={members.length}
-                  selected={members.every((item) => selection.includes(item.id))}
+                  selected={isSectionSelected(section.id)}
                   target={drag?.target === section.id}
-                  moving={drag?.sectionId === section.id}
+                  moving={!!drag?.sectionIds?.includes(section.id)}
                   naming={naming?.id === section.id}
                   readOnly={readOnly}
                   actions={sectionActions}

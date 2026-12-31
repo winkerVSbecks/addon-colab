@@ -32,6 +32,8 @@ interface CollectionToolbarProps {
   count: number;
   /** Moves every story into an arrangement, once. Without it there is no Arrange menu. */
   onArrange?: (arrangement: Arrangement) => void;
+  /** Moves the sections into an arrangement, once, when there are any to arrange. */
+  onArrangeSections?: (arrangement: Arrangement) => void;
   /** What the Section menu does with the selected stories. Without it there is no Section menu. */
   section?: SectionMenuProps;
   /** Says the collection can't be changed here (a static build), and why. */
@@ -187,6 +189,7 @@ export function CollectionToolbar({
   description,
   count,
   onArrange,
+  onArrangeSections,
   section,
   readOnly = false,
   commenting = false,
@@ -221,7 +224,14 @@ export function CollectionToolbar({
           </>
         )}
         {section && <SectionMenu {...section} disabled={count === 0} label={ArrangeLabel} />}
-        {onArrange && <ArrangeMenu onArrange={onArrange} disabled={count === 0} label={ArrangeLabel} />}
+        {onArrange && (
+          <ArrangeMenu
+            onArrange={onArrange}
+            onArrangeSections={onArrangeSections}
+            disabled={count === 0}
+            label={ArrangeLabel}
+          />
+        )}
         {onCommentingChange && (
           <>
             {onArrange && <Separator data-colab-toolbar-divider="" />}
