@@ -9,7 +9,7 @@ A reviewer needs to find a story, scan a row at speed, inspect a detail, leave a
 - **Direct manipulation.** The canvas follows my gesture, stops when I stop and reverses when I reverse. A click acts at the point I chose without a second attempt.
 - **Trust.** Only the surface I’m using receives input. I can tell when my comment is saved, find it again and recover from a failed save.
 
-The [interaction contract](../../CANVAS-INTERACTIONS.md) defines the states. **Run this full gate on every release candidate before tagging or handing it over as fixed. Include PIX-04 on every canvas jank check.** The release owner records the candidate and signs off the evidence. This is a reviewer procedure. CI, a targeted smoke run or a settled screenshot alone cannot certify it.
+The [interaction contract](../../CANVAS-INTERACTIONS.md) defines the states. **Run this full gate on every release candidate before merging its release pull request (the merge publishes it) or handing it over as fixed. Include PIX-04 on every canvas jank check.** The release owner records the candidate and signs off the evidence. This is a reviewer procedure. CI, a targeted smoke run or a settled screenshot alone cannot certify it.
 
 ## Set up the run
 

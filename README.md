@@ -1070,16 +1070,18 @@ The published Storybook for `main` is at the link in the badge above. Each branc
 
 ## Releasing
 
-Releases are published to npm by [`.github/workflows/release.yml`](.github/workflows/release.yml) when a tag `v<version>` is pushed. It uses [npm trusted publishing](https://docs.npmjs.com/trusted-publishers): GitHub Actions proves its identity to npm with a short-lived OIDC token, so no npm token is stored in the repository or its secrets.
+**Merging a pull request that changes the `version` in `package.json` releases it.** [`.github/workflows/release.yml`](.github/workflows/release.yml) publishes the version to npm, tags the commit `v<version>` and creates the GitHub release with the notes from `CHANGELOG.md`. Merges that leave the version alone publish nothing. It uses [npm trusted publishing](https://docs.npmjs.com/trusted-publishers): GitHub Actions proves its identity to npm with a short-lived OIDC token, so no npm token is stored in the repository or its secrets.
 
-The workflow runs only for pushed tags that start with `v`, never for pull requests or branch pushes. It has two jobs:
+The workflow runs twice for a release, and never for pull requests:
 
-1. **Check, test and build** (read-only): fails at once unless the tag is exactly `v` + the `version` in `package.json`. It then asks the npm registry whether that exact version is already published (a 404 means no; any other failure to get an answer stops the run, so a registry outage is never read as either answer), runs `pnpm install --frozen-lockfile`, `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build`, and lists the package contents with `npm publish --dry-run` (or `npm pack --dry-run` if the version is already on npm, because the publish dry run refuses a published version).
-2. **Publish to npm**: runs only if the version is not on npm yet; otherwise it is skipped, without asking for approval, and the first job's notice says the version is already on npm. It runs in the GitHub environment `npm`, so it waits for approval if the environment requires it. It upgrades npm to 11.21.3, builds again and runs `npm publish --provenance`.
+1. **On `main`**, after every merge. It asks the npm registry whether the version in `package.json` is already published (a 404 means no; any other failure to get an answer stops the run, so a registry outage is never read as either answer) and stops there if it is, or if the tag `v<version>` already exists. Otherwise it checks that `CHANGELOG.md` has a dated entry for the version, runs `pnpm install --frozen-lockfile`, `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build` and `npm publish --dry-run`, creates the tag and starts the workflow on it. If a check fails, there is no tag and nothing is published: merge a fix, and the next run releases the version.
+2. **On the tag.** It fails at once unless the tag is exactly `v` + the `version` in `package.json`. It runs the same checks, builds again and runs `npm publish --provenance` with npm 11.21.3 in the GitHub environment `npm`, then creates the GitHub release. If this run fails, re-run its failed jobs from the **Actions** tab.
 
-Neither job uses a dependency cache: a cache shared with other workflow runs could change what gets published.
+Publishing runs on the tag because the `npm` environment accepts only `v*` tags. The first run has to start the second itself: GitHub starts no workflow for a tag that a workflow pushed with its own token.
 
-**Dist-tag rule:** a normal version (0.x included) is published under `latest`, npm's default, so `npm install storybook-addon-colab` installs it. A pre-release version (anything with a `-`, such as `1.0.0-rc.1`) is published under `next`. The workflow always passes the dist-tag with `--tag`; change the rule in its "Check that the tag matches package.json" step. `package.json` sets no `publishConfig.tag`.
+No job uses a dependency cache: a cache shared with other workflow runs could change what gets published.
+
+**Dist-tag rule:** a normal version (0.x included) is published under `latest`, npm's default, so `npm install storybook-addon-colab` installs it. A pre-release version (anything with a `-`, such as `1.0.0-rc.1`) is published under `next`. The workflow always passes the dist-tag with `--tag`; change the rule in its "Read the version" step. `package.json` sets no `publishConfig.tag`.
 
 ### What npm's documentation requires
 
@@ -1087,7 +1089,7 @@ From [Trusted publishing for npm packages](https://docs.npmjs.com/trusted-publis
 
 - **npm CLI 11.5.1 or later and Node 22.14.0 or later.** The workflow uses Node 24 and installs npm 11.21.3.
 - **GitHub-hosted runners only.** Self-hosted runners are not supported.
-- **`id-token: write`** on the publishing job, which lets it request the OIDC token ([GitHub's OIDC reference](https://docs.github.com/en/actions/reference/security/oidc)). The workflow grants only `id-token: write` and `contents: read`, and only to the publish job.
+- **`id-token: write`** on the publishing job, which lets it request the OIDC token ([GitHub's OIDC reference](https://docs.github.com/en/actions/reference/security/oidc)). Only the publish job gets it, with `contents: read`. The jobs that create the tag and the GitHub release can write to the repository, but can't publish to npm.
 - **Provenance** is generated automatically for trusted publishing from GitHub Actions when both the repository and the package are public. (`--provenance` is passed as well; it is harmless.)
 - **`repository.url` in `package.json` must match the GitHub repository** exactly.
 - **The trusted publisher names the workflow file name (`release.yml`), the repository (`winkerVSbecks/addon-colab`) and, optionally, an environment (`npm`).** "All fields are case-sensitive and must be exact." npm does not check them when you save; a mistake shows up as an authentication error when publishing. A connection can't be edited, only deleted and recreated.
@@ -1096,15 +1098,15 @@ From [Trusted publishing for npm packages](https://docs.npmjs.com/trusted-publis
 
 ### Release checklist
 
-Before tagging any candidate, run the full [CoLab canvas release checklist](docs/qa/canvas-regression-checklist.md) and attach its evidence record. Add a durable reproduction for every regression before closing it.
+The merge is the last point to stop a release. Before merging a release pull request, run the full [CoLab canvas release checklist](docs/qa/canvas-regression-checklist.md) and attach its evidence record. Add a durable reproduction for every regression before closing it.
 
 0.1.0 is on npm (published by hand, so both `latest` and `next` point at it). For 0.2.0 and every release after it:
 
-1. **Check the `npm` environment on GitHub**: repository **Settings → Environments → `npm`**, with yourself as a **required reviewer** and the deployment tag rule `v*`. Recommended: a tag ruleset (**Settings → Rules → Rulesets**) for `v*` that only you can bypass.
-2. **Set the version and changelog** on a branch: `version` in `package.json` and its entry in `CHANGELOG.md` (replace "Unreleased" with the date, and check the compare link at the bottom). Merge to `main`.
-3. **The first time only, and no more than 2 days before you push the tag, add the trusted publisher**: on npmjs.com open `storybook-addon-colab` → **Settings** → **Trusted publishing** → **GitHub Actions**, and enter organization or user `winkerVSbecks` (exactly this case), repository `addon-colab`, workflow filename `release.yml`, environment `npm`, and allow **npm publish**. Or, with npm 11.15.0 or later: `npm trust github storybook-addon-colab --file release.yml --repo winkerVSbecks/addon-colab --env npm --allow-publish`.
-4. **Tag and push** from an up-to-date `main`: `git switch main && git pull && git tag v0.2.0 && git push origin v0.2.0`. Approve the `npm` deployment when the first job has passed.
-5. **Check the result**: `npm view storybook-addon-colab dist-tags` should show `latest: 0.2.0` (`next` stays on 0.1.0 until a pre-release is published; `npm dist-tag rm storybook-addon-colab next` removes it if you prefer), and the package page should show the provenance badge. If more than 2 days passed after step 3 without a successful publish, delete the trusted publisher and add it again before pushing the tag.
+1. **Check the `npm` environment on GitHub**: repository **Settings → Environments → `npm`**, with the deployment tag rule `v*`. A **required reviewer** is optional: with one, each release waits for approval before it is published. Don't add a tag ruleset that stops GitHub Actions from creating `v*` tags.
+2. **Set the version and changelog** on a branch: `version` in `package.json` and its entry in `CHANGELOG.md` (replace "Unreleased" with the date, and check the compare link at the bottom), and open a pull request.
+3. **The first time only, and no more than 2 days before you merge the release, add the trusted publisher**: on npmjs.com open `storybook-addon-colab` → **Settings** → **Trusted publishing** → **GitHub Actions**, and enter organization or user `winkerVSbecks` (exactly this case), repository `addon-colab`, workflow filename `release.yml`, environment `npm`, and allow **npm publish**. Or, with npm 11.15.0 or later: `npm trust github storybook-addon-colab --file release.yml --repo winkerVSbecks/addon-colab --env npm --allow-publish`.
+4. **Merge the pull request** when its checks have passed. To release by hand instead, push the tag from an up-to-date `main`: `git switch main && git pull && git tag v0.2.0 && git push origin v0.2.0`.
+5. **Check the result**: `npm view storybook-addon-colab dist-tags` should show `latest: 0.2.0` (`next` stays on 0.1.0 until a pre-release is published; `npm dist-tag rm storybook-addon-colab next` removes it if you prefer), and the package page should show the provenance badge. A new version can take a few minutes to appear. If more than 2 days passed after step 3 without a successful publish, delete the trusted publisher and add it again, then re-run the failed jobs.
 6. **After the first workflow publish has succeeded**, open the package's **Settings → Publishing access** and choose **Require two-factor authentication and disallow tokens**. Trusted publishing keeps working.
 
 To lint the package before a release: `npx publint` and `npx @arethetypeswrong/cli --pack . --profile esm-only --exclude-entrypoints ./preset ./manager`. The addon is ESM-only, like Storybook 11, and the `preset` and `manager` entries are loaded by Storybook, not imported, so they ship without types.
